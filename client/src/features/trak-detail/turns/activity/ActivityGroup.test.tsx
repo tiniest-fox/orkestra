@@ -397,7 +397,7 @@ describe("ActivityGroup — an MCP call", () => {
   it("opens onto its mark and server/tool, and never the provider's name", () => {
     render(<ActivityGroup group={[read("a.ts"), ok, mcp("linear/get_issue"), ok]} />)
 
-    fireEvent.click(screen.getByRole("button", { name: "Read a.ts, and called tools" }))
+    fireEvent.click(screen.getByRole("button", { name: "Read a.ts, and called linear" }))
 
     expect(screen.getByLabelText("MCP tool")).toBeDefined()
     expect(screen.getByText("linear/get_issue")).toBeDefined()

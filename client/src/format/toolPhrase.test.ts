@@ -129,6 +129,13 @@ describe("phraseForRun", () => {
 const tool = (kind: ToolEntryDto["kind"], detail: string): ToolEntryDto =>
   makeTool({ name: kind, kind, detail })
 
+/**
+ * An MCP call as both normalizers write one: a call to `mcp__linear__get_issue` arrives as
+ * `mcp_tool_call`, kind `Mcp`, with `linear/get_issue` for the detail.
+ */
+const mcpCall = (detail: string): ToolEntryDto =>
+  makeTool({ name: "mcp_tool_call", kind: "Mcp", detail })
+
 /** An inline Python edit of `path`, which is how agents in the snapshot edit a file. */
 const pyEdit = (path: string): string =>
   `python3 - <<'EOF'\np='${path}'\ns=open(p).read()\nopen(p,'w').write(s.replace('a','b'))\nEOF`
@@ -285,6 +292,49 @@ describe("phraseForRun, with what the calls acted on", () => {
       claude("pnpm lint"),
     ]
     expect(phraseForRun(calls)).toBe("Committed, tested a.test.ts, and checked lint")
+  })
+
+  it("names the server an MCP call went to, and counts the servers rather than the calls", () => {
+    expect(phraseForRun([mcpCall("linear/get_issue"), mcpCall("linear/list_comments")])).toBe(
+      "Called linear",
+    )
+    expect(
+      phraseForRun([mcpCall("orkestra-trak/read_artifact"), mcpCall("linear/get_issue")]),
+    ).toBe("Called orkestra-trak +1")
+    expect(phraseForRun([mcpCall("plugin_figma_figma/get_design_context")])).toBe(
+      "Called plugin_figma_figma",
+    )
+  })
+
+  it("reads the server out of a raw `mcp__<server>__<tool>` name no normalizer mapped", () => {
+    const raw = makeTool({ name: "mcp__claude_ai_Slack__slack_read_thread", kind: "Other" })
+    expect(phraseForRun([raw])).toBe("Called claude_ai_Slack")
+  })
+
+  it("ranks an MCP call just below called endpoints, above listed and read", () => {
+    const calls = [
+      tool("Read", "/repo/src/a.ts"),
+      mcpCall("linear/get_issue"),
+      claude("sed -i '' s/a/b/ src/a.ts"),
+      codex("curl -s localhost:3000/api/health"),
+    ]
+    expect(phraseForRun(calls)).toBe(
+      "Read, called MCP servers, edited a.ts, and called /api/health",
+    )
+    expect(phraseForRun(calls.slice(0, 2))).toBe("Read a.ts, and called linear")
+    const looked = [codex("rg -n issue src"), ...calls.slice(1, 2)]
+    expect(phraseForRun(looked)).toBe("Searched issue, and called linear")
+  })
+
+  it("keeps an MCP call with no server, and a tool beside it naming none, as `called tools`", () => {
+    const serverless = mcpCall("get_issue")
+    expect(phraseForRun([serverless, makeTool({ name: "Skill", kind: "Other" })])).toBe(
+      "Called tools",
+    )
+    const named = mcpCall("linear/get_issue")
+    expect(phraseForRun([named, makeTool({ name: "Skill", kind: "Other" })])).toBe(
+      "Called linear, and called tools",
+    )
   })
 
   it("says ToolSearch loaded tools rather than called them", () => {

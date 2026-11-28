@@ -26,7 +26,8 @@ type Kind = ToolEntryDto["kind"]
  *
  * `Bash` is the fallback only: a shell call whose command names its effects takes the verbs
  * `shellVerbs` gives it, and the same verb as the dedicated tool — a `cat` and a `Read` are
- * one `read`. An MCP call is one more `called tools`, beside the unclassified ones.
+ * one `read`. An MCP call whose server is unknown is one more `called tools`, beside the
+ * unclassified ones; one whose server is known is `MCP_PHRASE`.
  */
 const PHRASE: Record<Kind, string> = {
   Bash: "ran commands",
@@ -61,6 +62,7 @@ const RANK: readonly string[] = [
   "searched",
   "reviewed changes",
   "called endpoints",
+  "called MCP servers",
   "listed",
   "read",
 ]
@@ -83,13 +85,39 @@ const FILE_VERBS: ReadonlySet<string> = new Set([
 ])
 
 /** The verbs whose subjects are cut at `SUBJECT_CAP`. */
-const CAPPED_VERBS: ReadonlySet<string> = new Set(["searched", "called endpoints"])
+const CAPPED_VERBS: ReadonlySet<string> = new Set([
+  "searched",
+  "called endpoints",
+  "called MCP servers",
+])
 
 /** How a verb reads in front of its detail, where that is not the verb itself. */
 const LEAD: Readonly<Record<string, string>> = {
   "took screenshots": "took screenshots of",
   "reviewed changes": "reviewed",
   "called endpoints": "called",
+  "called MCP servers": "called",
+}
+
+/**
+ * An MCP call whose server is known: `Called linear +1`, bare `called MCP servers`. Its own
+ * phrase rather than `called tools`, so a `Skill` call beside it, which names no server,
+ * does not leave the MCP call bare too.
+ */
+const MCP_PHRASE = "called MCP servers"
+
+/**
+ * The server an MCP call went to. Both normalizers write it as the `detail`'s first part,
+ * `server/tool`; a raw `mcp__<server>__<tool>` name is read too, which is what a call no
+ * normalizer mapped still carries. `undefined` where neither says, as in a Codex call that
+ * named no server.
+ */
+const serverOf = (call: ToolEntryDto): string | undefined => {
+  const raw = /^mcp__(.+?)__./.exec(call.name)?.[1]
+  if (raw !== undefined) return raw
+  if (call.kind !== "Mcp") return undefined
+  const cut = call.detail?.indexOf("/") ?? -1
+  return cut > 0 ? call.detail?.slice(0, cut) : undefined
 }
 
 /**
@@ -114,6 +142,8 @@ const toolDid = (call: ToolEntryDto): Did => {
     const each = call.kind === "Grep" ? alternativesOf(pattern, true) : [pattern]
     return { phrase: PHRASE[call.kind], subjects: pattern.trim() === "" ? undefined : each }
   }
+  const server = serverOf(call)
+  if (server !== undefined) return { phrase: MCP_PHRASE, subjects: [server] }
   // Claude's tool for loading the schemas of deferred tools: it calls none of them.
   if (call.kind === "Other" && call.name === "ToolSearch") {
     return { phrase: "loaded tools", subjects: undefined }

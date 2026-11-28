@@ -29,6 +29,7 @@ import {
   TITLE,
   detail,
   PLANNED,
+  PIECE_READ,
   BUILT,
   openCall,
   renderDetail,
@@ -947,7 +948,7 @@ describe("a position the engine is working at", () => {
     renderDetail()
 
     await loaded()
-    await openCall(PLANNED)
+    await openCall(PIECE_READ)
     expect(screen.getByText("traks-list/TrakRow.tsx")).toBeDefined()
     expect(screen.queryByText("Keeping the work on the branch")).toBeNull()
     expect(screen.queryByText("A trak for each piece, with its own plan")).toBeNull()

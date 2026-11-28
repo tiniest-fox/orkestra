@@ -186,6 +186,27 @@ describe("codexNormalizer — file changes and a command that failed", () => {
     ])
   })
 
+  it("carries every changed path of a change over several files, and none for one", () => {
+    const change = (paths: readonly string[]): readonly ProviderEvent[] =>
+      started()(
+        itemLine("started", {
+          type: "fileChange",
+          changes: paths.map((path) => ({ path, kind: { type: "update" } })),
+        }),
+      )
+    expect(change(["/w/src/a.ts", "/w/src/b.ts", "/w/src/c.ts"])).toMatchObject([
+      {
+        _tag: "ToolUse",
+        kind: "Edit",
+        detail: "/w/src/a.ts",
+        paths: ["/w/src/a.ts", "/w/src/b.ts", "/w/src/c.ts"],
+      },
+    ])
+    const [one] = change(["/w/src/a.ts"])
+    expect(one).toMatchObject({ _tag: "ToolUse", detail: "/w/src/a.ts" })
+    expect(one).not.toHaveProperty("paths")
+  })
+
   it("joins each outcome to its own call by id, so the failure lands on the command", () => {
     const events = eventsOf(lines)
     const uses = events.flatMap((e) => (e._tag === "ToolUse" ? [e.call] : []))

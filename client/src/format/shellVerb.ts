@@ -6,14 +6,21 @@
  * names each call by the effects it had — or by nothing, where the command does not say
  * clearly enough, and the caller falls back to `ran commands`.
  *
+ * **Each verb carries what it acted on**: the patterns a search looked for, the files a
+ * read, an edit or a test named, the scripts a check ran. A subject is given only where the
+ * command spells it — a glob, a variable, a directory or a path under an unknown `cd` makes
+ * the verb's subjects `undefined`, which the row draws as the bare verb. A row may count
+ * subjects, so a guessed one would be a false number.
+ *
  * **It reads the run, not one call**, because two of its rules span calls: a file written
  * and later removed was scratch, and an edit the run later restores was an experiment.
  * Neither belongs in a row describing the work, and only the whole run can tell.
  *
- * **Only general-purpose tools and package-script names are recognized.** A project's own
- * CLI, a script path or a repo's check script has no verb here: client code may not know
- * what any one project's commands are, and a guess about one would be a confident wrong
- * label on every other.
+ * **Only general-purpose tools and package-script names are recognized**, and the three
+ * CLIs Orkestra vendors from one package into every project it seeds: `atelier`,
+ * `stillroom` and `walkdown`. Any other project's CLI, a script path or a repo's check
+ * script has no verb here: client code may not know what one project's commands are, and a
+ * guess about one would be a confident wrong label on every other.
  *
  * **Classified when the row is drawn, never stored**, so a log written before this file
  * changed reads with today's verbs. Pure and dependency-free for that reason.
@@ -24,14 +31,28 @@ export type ShellVerb =
   | "read"
   | "searched"
   | "listed"
+  | "reviewed changes"
+  | "called endpoints"
   | "edited"
   | "wrote"
   | "deleted"
   | "moved"
+  | "formatted"
   | "tested"
   | "checked"
   | "committed"
+  | "took screenshots"
   | "waited"
+
+/**
+ * One verb of a call, with what it acted on: file paths, patterns, script names, endpoint
+ * paths, revision ranges or design names, by verb. `undefined` where any of them could not
+ * be read from the command, so the row says the bare verb rather than a guess.
+ */
+export type ShellDid = {
+  readonly verb: ShellVerb
+  readonly subjects: readonly string[] | undefined
+}
 
 /** A command's vote: a verb, or `other` for a command this file cannot name. */
 type Vote = Exclude<ShellVerb, "waited"> | "other"
@@ -46,13 +67,22 @@ const EFFECT_VERBS: ReadonlySet<Vote> = new Set([
   "edited",
   "moved",
   "deleted",
+  "formatted",
   "committed",
   "tested",
   "checked",
+  "took screenshots",
 ])
 
 /** The read-only verbs, weakest first: a call with only these takes its strongest one. */
 const READ_ONLY: readonly ("read" | "listed" | "searched")[] = ["read", "listed", "searched"]
+
+/**
+ * The read-only verbs that each say something the others do not, so a call with no effect
+ * names every one it has beside its strongest of `READ_ONLY`: `git diff` and a `grep`
+ * after it reviewed changes and searched.
+ */
+const ALONGSIDE: ReadonlySet<Vote> = new Set(["reviewed changes", "called endpoints"])
 
 /** The votes a filter stage keeps: after a pipe, only a stage that changes a file counts. */
 const EFFECTS: ReadonlySet<Vote> = new Set(["wrote", "edited", "moved", "deleted"])
@@ -391,11 +421,33 @@ type Act = {
   readonly sleeps?: boolean
   /** Whether it sits inside a `while` or `until` loop, which is how an agent waits. */
   readonly looped?: boolean
+  /**
+   * What the verb acted on, where that is not `paths`: the files a read or a test named,
+   * the patterns of a search. `undefined` in the list is one the command does not spell.
+   * Absent, the subjects are `paths`.
+   */
+  readonly subjects?: readonly (string | undefined)[]
 }
 
 const act = (verb: Vote | "none", extra: Partial<Act> = {}): Act => ({ verb, paths: [], ...extra })
 
 const acts = (votes: readonly Vote[]): readonly Act[] => votes.map((vote) => act(vote))
+
+/** One act with what it acted on. */
+const about = (verb: Vote, subjects: readonly (string | undefined)[]): readonly Act[] => [
+  act(verb, { subjects }),
+]
+
+/**
+ * Whether a resolved path names a file rather than a directory: its last part has an
+ * extension. Nothing here can look at the disk, so `src/widgets` and `Makefile` both fail,
+ * which costs a detail and never states a wrong count.
+ */
+export const looksLikeFile = (path: string): boolean => /[^/.][^/]*\.[A-Za-z0-9]+$/.test(path)
+
+/** A path's key where it names one known file, else `undefined`. */
+const fileOf = (target: Target): string | undefined =>
+  target.key !== undefined && looksLikeFile(target.key) ? target.key : undefined
 
 const UNMATCHABLE = /[*?[{$~`]/
 
@@ -468,7 +520,8 @@ const touching = (verb: Vote, checked: readonly Target[], extra: Partial<Act> = 
   })
 
 const TEST_SCRIPTS: ReadonlySet<string> = new Set(["test"])
-const CHECK_SCRIPTS: ReadonlySet<string> = new Set(["lint", "check", "typecheck", "format:check"])
+const CHECK_SCRIPTS: ReadonlySet<string> = new Set(["lint", "check", "typecheck"])
+const FORMAT_SCRIPTS: ReadonlySet<string> = new Set(["fmt", "format"])
 const PACKAGE_MANAGERS: ReadonlySet<string> = new Set(["pnpm", "npm", "yarn", "bun"])
 const PACKAGE_VALUED: ReadonlySet<string> = new Set([
   "--filter",
@@ -480,15 +533,51 @@ const PACKAGE_VALUED: ReadonlySet<string> = new Set([
   "--cwd",
 ])
 
+/** A package script that checks: a known name, or any `*:check` such as `docs:check`. */
+const isCheckScript = (script: string): boolean =>
+  CHECK_SCRIPTS.has(script) || script.endsWith(":check")
+
+/** The options of a test runner that take a value, so the value is not read as a file. */
+const TEST_VALUED: ReadonlySet<string> = new Set([
+  "--project",
+  "--config",
+  "-c",
+  "--reporter",
+  "-t",
+  "--testNamePattern",
+  "--root",
+  "--dir",
+  "--shard",
+  "--pool",
+  "-k",
+  "-m",
+  "-p",
+  "--format",
+  "-f",
+])
+
+/**
+ * What a test command ran: the files it named. A directory, a name filter or no operand at
+ * all leaves the files unknown, since the runner chose them.
+ */
+const testedFiles = (args: readonly string[], resolve: Resolve): readonly Act[] => {
+  const named = pathArgs(args[0] === "run" ? args.slice(1) : args, TEST_VALUED)
+  return about(
+    "tested",
+    named.length === 0 ? [undefined] : named.map((word) => fileOf(resolve(word))),
+  )
+}
+
 /** `pnpm --filter x test`, `npm run lint`, `yarn workspace w check`, `pnpm vitest run`. */
 const packageActs = (words: readonly string[], resolve: Resolve): readonly Act[] => {
   let rest = skipFlags(words.slice(1), PACKAGE_VALUED)
   if (rest[0] === "workspace") rest = skipFlags(rest.slice(2), PACKAGE_VALUED)
   if (rest[0] === "run" || rest[0] === "run-script") rest = skipFlags(rest.slice(1), NO_VALUES)
-  const [script = ""] = rest
-  if (script === "exec" || script === "dlx") return commandActs(rest.slice(1), [], resolve)
-  if (TEST_SCRIPTS.has(script)) return acts(["tested"])
-  if (CHECK_SCRIPTS.has(script)) return acts(["checked"])
+  const [script = "", ...args] = rest
+  if (script === "exec" || script === "dlx") return commandActs(args, [], resolve)
+  if (TEST_SCRIPTS.has(script)) return testedFiles(args, resolve)
+  if (isCheckScript(script)) return about("checked", [script])
+  if (FORMAT_SCRIPTS.has(script)) return acts(["formatted"])
   return script === "" ? acts(["other"]) : commandActs(rest, [], resolve)
 }
 
@@ -509,25 +598,44 @@ const SUBCOMMANDS: Readonly<Record<string, Readonly<Record<string, Vote>>>> = {
   mix: { test: "tested" },
 }
 
-/** Git subcommands that change nothing: they inform the agent and do not vote. */
-const GIT_QUIET: ReadonlySet<string> = new Set([
+/** Git subcommands that look at the changes, which a call that does nothing else reviewed. */
+const GIT_REVIEWS: ReadonlySet<string> = new Set([
   "status",
   "diff",
   "log",
   "show",
+  "blame",
+  "shortlog",
+  "whatchanged",
+])
+
+/**
+ * The revisions a review names, where it spells them as a range or a commit: `a..HEAD`,
+ * `abc1234`. A branch name or no revision at all leaves the subject unknown, because a
+ * value of `-n 5` and a path look the same here.
+ */
+const reviewed = (args: readonly string[]): readonly Act[] => {
+  const dashes = args.indexOf("--")
+  const revisions = (dashes < 0 ? args : args.slice(0, dashes)).filter(
+    (arg) =>
+      !isFlag(arg) &&
+      (/^[\w/~^@{}-]+\.\.\.?[\w/~^@{}-]*$/.test(arg) || /^[0-9a-f]{7,40}$/.test(arg)),
+  )
+  return about("reviewed changes", revisions.length === 0 ? [undefined] : revisions)
+}
+
+/** Git subcommands that change nothing: they inform the agent and do not vote. */
+const GIT_QUIET: ReadonlySet<string> = new Set([
   "rev-parse",
   "merge-base",
-  "blame",
   "describe",
   "reflog",
-  "shortlog",
   "rev-list",
   "cat-file",
   "ls-remote",
   "for-each-ref",
   "symbolic-ref",
   "name-rev",
-  "whatchanged",
 ])
 
 const GIT_VALUED: ReadonlySet<string> = new Set(["-C", "-c", "--git-dir", "--work-tree"])
@@ -562,8 +670,9 @@ const pathArgs = (args: readonly string[], valued: ReadonlySet<string>): readonl
 const gitActs = (words: readonly string[], resolve: Resolve): readonly Act[] => {
   const [sub = "", ...args] = skipFlags(words.slice(1), GIT_VALUED)
   if (sub === "show" && args.some((arg) => !isFlag(arg) && arg.includes(":"))) return acts(["read"])
+  if (GIT_REVIEWS.has(sub)) return reviewed(sub === "status" ? [] : args)
   if (GIT_QUIET.has(sub) || gitLists(sub, args)) return []
-  if (sub === "grep") return acts(["searched"])
+  if (sub === "grep") return searched(["grep", ...args])
   if (sub === "ls-files") return acts(["listed"])
   if (sub === "commit") return acts(["committed"])
   // Staging changes nothing in the work tree; it is the commit's first half, and voting
@@ -581,7 +690,113 @@ const gitActs = (words: readonly string[], resolve: Resolve): readonly Act[] => 
   return acts(["other"])
 }
 
+/** The options of `grep`, `rg`, `ag` and `ack` that take a value. */
+const GREP_VALUED: ReadonlySet<string> = new Set([
+  "-A",
+  "-B",
+  "-C",
+  "-m",
+  "-d",
+  "-D",
+  "-g",
+  "-t",
+  "-T",
+  "-M",
+  "-j",
+  "--glob",
+  "--iglob",
+  "--type",
+  "--type-not",
+  "--max-count",
+  "--max-depth",
+  "--context",
+  "--after-context",
+  "--before-context",
+  "--include",
+  "--exclude",
+  "--exclude-dir",
+])
+
+/** Whether a search reads its pattern as an extended regex, where a bare `|` is alternation. */
+const isExtended = (head: string, words: readonly string[]): boolean =>
+  head !== "grep" ||
+  words.some((word) => /^-[a-zA-Z]*[EP]/.test(word) || word === "--extended-regexp")
+
+/**
+ * The alternatives a pattern searches for: `a\|b` in a basic regex, `a|b` in an extended
+ * one, each a pattern of its own. A bar inside a group or a bracket class is part of it.
+ */
+export const alternativesOf = (pattern: string, extended: boolean): readonly string[] => {
+  const [open, close, bar] = extended ? ["(", ")", "|"] : ["\\(", "\\)", "\\|"]
+  const parts: string[] = []
+  let depth = 0
+  let from = 0
+  let i = 0
+  while (i < pattern.length) {
+    const token = pattern.charAt(i) === "\\" ? pattern.slice(i, i + 2) : pattern.charAt(i)
+    if (token === "[") {
+      const end = pattern.indexOf("]", i + 2)
+      i = end < 0 ? pattern.length : end + 1
+      continue
+    }
+    if (token === open) depth += 1
+    else if (token === close) depth -= 1
+    else if (token === bar && depth === 0) {
+      parts.push(pattern.slice(from, i))
+      from = i + token.length
+    }
+    i += token.length
+  }
+  parts.push(pattern.slice(from))
+  return parts.filter((part) => part.trim() !== "")
+}
+
+/** A pattern the command spells, or `undefined` for one held in a variable or a file. */
+const spelledPattern = (pattern: string): string | undefined =>
+  pattern.trim() === "" || /\$[{(\w]|`/.test(pattern) ? undefined : pattern
+
+/**
+ * What a `grep`, `rg`, `ag`, `ack` or `git grep` looked for: each `-e` value, else its
+ * first operand. A `-f` reads the patterns from a file, so they are unknown.
+ */
+const searched = (words: readonly string[]): readonly Act[] => {
+  const head = basename(words[0] ?? "")
+  const fixed = head === "fgrep" || words.some((word) => /^-[a-zA-Z]*F/.test(word))
+  const given: (string | undefined)[] = []
+  const rest: string[] = []
+  for (let i = 1; i < words.length; i += 1) {
+    const word = words[i] ?? ""
+    if (word === "-e" || word === "--regexp") {
+      given.push(words[i + 1])
+      i += 1
+    } else if (word === "-f" || word === "--file") given.push(undefined)
+    else if (GREP_VALUED.has(word)) i += 1
+    else if (!isFlag(word)) rest.push(word)
+  }
+  const patterns = given.length > 0 ? given : [rest[0]]
+  const extended = isExtended(head, words)
+  return about(
+    "searched",
+    patterns.flatMap((pattern): readonly (string | undefined)[] => {
+      const spelled = pattern === undefined ? undefined : spelledPattern(pattern)
+      if (spelled === undefined) return [undefined]
+      const each = fixed ? [spelled] : alternativesOf(spelled, extended)
+      return each.length === 0 ? [undefined] : each
+    }),
+  )
+}
+
 const FIND_SEARCHES = /^-(i?name|i?path|i?regex|wholename|iwholename)$/
+
+/**
+ * The patterns a `find` matched names against: the value of each `-name` and its kin. One
+ * after `-not` or `!` is what the search left out, not what it looked for.
+ */
+const findPatterns = (words: readonly string[]): readonly (string | undefined)[] =>
+  words.flatMap((word, i) => {
+    const negated = words[i - 1] === "-not" || words[i - 1] === "!"
+    return FIND_SEARCHES.test(word) && !negated ? [spelledPattern(words[i + 1] ?? "")] : []
+  })
 
 /** Where a `find` starts: the words before its first test, or the current directory. */
 const findRoots = (words: readonly string[]): readonly string[] => {
@@ -599,8 +814,9 @@ const findActs = (words: readonly string[], resolve: Resolve): readonly Act[] =>
   }
   const exec = words.findIndex((word) => /^-(exec|execdir|ok)$/.test(word))
   const inner = exec < 0 ? [] : words.slice(exec + 1, words.indexOf(";", exec) >>> 0)
-  const own: Vote = words.some((word) => FIND_SEARCHES.test(word)) ? "searched" : "listed"
-  return [act(own), ...(inner.length > 0 ? commandActs(inner, [], resolve) : [])]
+  const patterns = findPatterns(words)
+  const own = patterns.length > 0 ? about("searched", patterns) : acts(["listed"])
+  return [...own, ...(inner.length > 0 ? commandActs(inner, [], resolve) : [])]
 }
 
 /** A script's text, judged by whether it reads and writes files. */
@@ -663,8 +879,8 @@ const interpreterActs = (
   resolve: Resolve,
 ): readonly Act[] => {
   const [, flag = "", module = ""] = words
-  if (flag === "-m" && module === "pytest") return acts(["tested"])
-  if (flag === "-m" && CHECKERS.has(module)) return acts(["checked"])
+  if (flag === "-m" && module === "pytest") return testedFiles(words.slice(3), resolve)
+  if (flag === "-m" && CHECKERS.has(module)) return about("checked", [module])
   const inPlace = words.some((word) => /^-[a-z]*i/.test(word) && !word.startsWith("--"))
   if (basename(words[0] ?? "") === "perl" && inPlace) {
     return [touching("edited", editedPaths(words).map(resolve))]
@@ -680,8 +896,9 @@ const sedActs = (words: readonly string[], resolve: Resolve): readonly Act[] => 
     return [touching("edited", editedPaths(words).map(resolve))]
   }
   // A `sed` that prints a file, transformed or not, has read it; one fed by a pipe is a filter.
-  const prints = flags.some((flag) => /^-[a-zA-Z]*n/.test(flag)) || editedPaths(words).length > 0
-  return acts([prints ? "read" : "other"])
+  const files = editedPaths(words)
+  const prints = flags.some((flag) => /^-[a-zA-Z]*n/.test(flag)) || files.length > 0
+  return prints ? readFiles(files, resolve) : acts(["other"])
 }
 
 const isRecursive = (words: readonly string[]): boolean =>
@@ -709,11 +926,126 @@ const FILE_ACTS: Readonly<
   tee: (words, resolve) => [touching("wrote", operands(words).map(resolve), { made: true })],
   mkdir: (words, resolve) => [act("none", { paths: operands(words).map(resolve), made: true })],
   sleep: () => [act("none", { sleeps: true })],
-  cat: (words) => acts(operands(words).length > 0 ? ["read"] : []),
+  cat: (words, resolve) => {
+    const named = operands(words)
+    return named.length > 0 ? readFiles(named, resolve) : []
+  },
+}
+
+/** The options of `head`, `tail` and their kin that take a value. */
+const READ_VALUED: ReadonlySet<string> = new Set(["-n", "-c", "--lines", "--bytes", "-b", "-s"])
+
+/** A read of the files it names, each known only where it resolves to one file. */
+const readFiles = (named: readonly string[], resolve: Resolve): readonly Act[] =>
+  about("read", named.length === 0 ? [undefined] : named.map((word) => fileOf(resolve(word))))
+
+/** The options of `curl` that take a value, so the value is not read as the address. */
+const CURL_VALUED: ReadonlySet<string> = new Set([
+  "-X",
+  "--request",
+  "-H",
+  "--header",
+  "-d",
+  "--data",
+  "--data-raw",
+  "--data-binary",
+  "--json",
+  "-o",
+  "--output",
+  "-w",
+  "--write-out",
+  "-u",
+  "--user",
+  "-m",
+  "--max-time",
+  "--connect-timeout",
+  "--retry",
+  "-A",
+  "-e",
+  "-F",
+  "--form",
+  "-b",
+  "-c",
+  "-T",
+  "-x",
+])
+
+/**
+ * The path of an address, which says what was asked where the host and port are the same
+ * on every call: `127.0.0.1:3000/api/health?x=1` is `/api/health`. Unknown where the path
+ * is held in a variable.
+ */
+const endpointOf = (address: string): string | undefined => {
+  const rest = address.replace(/^[a-z]+:\/\//i, "")
+  const slash = rest.indexOf("/")
+  const path = (slash < 0 ? "/" : rest.slice(slash)).replace(/[?#].*$/, "")
+  return /[$`]/.test(path) ? undefined : path
+}
+
+const curlActs = (words: readonly string[]): readonly Act[] => {
+  const addresses = pathArgs(words.slice(1), CURL_VALUED)
+  return about("called endpoints", addresses.length === 0 ? [undefined] : addresses.map(endpointOf))
+}
+
+/** The design a ref names: its last part, as `trak-report/own-surface` is `own-surface`. */
+const designOf = (ref: string | undefined): string | undefined =>
+  ref === undefined || /[$`*]/.test(ref) ? undefined : basename(ref.replace(/\/+$/, ""))
+
+/**
+ * The vendored CLIs, by subcommand. Only what a subcommand does to the work is a verb;
+ * serving a page, publishing one and running an experiment read `ran commands`.
+ */
+const VENDORED: Readonly<Record<string, Readonly<Record<string, Vote>>>> = {
+  atelier: {
+    shot: "took screenshots",
+    check: "checked",
+    read: "read",
+    brief: "read",
+    list: "read",
+    new: "wrote",
+    proof: "wrote",
+    pick: "wrote",
+    adopt: "wrote",
+    inject: "wrote",
+    note: "wrote",
+    prune: "deleted",
+  },
+  stillroom: { take: "wrote", note: "wrote", init: "wrote", check: "checked" },
+  walkdown: { hunks: "reviewed changes", check: "checked", read: "read", build: "wrote" },
+}
+
+const vendoredActs = (head: string, words: readonly string[]): readonly Act[] => {
+  const [sub = "", ...args] = words.slice(1)
+  const vote = VENDORED[head]?.[sub] ?? "other"
+  const [ref] = pathArgs(args, new Set(["--set", "--width", "--as", "--repo", "--scope"]))
+  if (vote === "took screenshots") return about(vote, [designOf(ref)])
+  if (vote === "reviewed changes") return reviewed(args)
+  return acts([vote])
+}
+
+/** `oxfmt` and `prettier`: a check with `--check`, else a write of the files it names. */
+const formatterActs = (words: readonly string[], resolve: Resolve): readonly Act[] => {
+  if (words.includes("--check") || words.includes("-c"))
+    return about("checked", [basename(words[0] ?? "")])
+  const named = pathArgs(words.slice(1), new Set(["--config", "--ignore-path", "--log-level"]))
+  return about(
+    "formatted",
+    named.length === 0 ? [undefined] : named.map((word) => fileOf(resolve(word))),
+  )
 }
 
 const READERS: ReadonlySet<string> = new Set(["head", "tail", "nl", "less", "more", "bat", "wc"])
-const SEARCHERS: ReadonlySet<string> = new Set(["grep", "egrep", "fgrep", "rg", "ag", "ack", "fd"])
+const SEARCHERS: ReadonlySet<string> = new Set(["grep", "egrep", "fgrep", "rg", "ag", "ack"])
+const FD_VALUED: ReadonlySet<string> = new Set([
+  "-e",
+  "--extension",
+  "-t",
+  "--type",
+  "-d",
+  "-E",
+  "-x",
+  "-X",
+])
 const LISTERS: ReadonlySet<string> = new Set(["ls", "tree", "eza", "exa"])
 
 /** What a command whose wrappers are peeled off did. */
@@ -729,19 +1061,21 @@ const commandActs = (
   if (file !== undefined) return file(words, resolve)
   if (head === "" || SILENT.has(head)) return []
   if (/^(ba|z|da)?sh$/.test(head) && /^-[a-z]*c[a-z]*$/.test(second)) return actsOf(words[2] ?? "")
-  if (READERS.has(head)) return acts(["read"])
-  if (SEARCHERS.has(head)) return acts(["searched"])
+  if (READERS.has(head)) return readFiles(pathArgs(words.slice(1), READ_VALUED), resolve)
+  if (head === "fd")
+    return about("searched", [spelledPattern(pathArgs(words.slice(1), FD_VALUED)[0] ?? "")])
+  if (SEARCHERS.has(head)) return searched(words)
   if (LISTERS.has(head)) return acts(["listed"])
   if (head === "find") return findActs(words, resolve)
   if (head === "sed") return sedActs(words, resolve)
   if (head === "git") return gitActs(words, resolve)
   if (PACKAGE_MANAGERS.has(head)) return packageActs(words, resolve)
   if (INTERPRETERS.has(head)) return interpreterActs(words, bodies, resolve)
-  if (TEST_RUNNERS.has(head)) return acts(["tested"])
-  if (CHECKERS.has(head)) return acts(["checked"])
-  if (head === "prettier" || head === "oxfmt") {
-    return acts([words.includes("--check") || words.includes("-c") ? "checked" : "other"])
-  }
+  if (TEST_RUNNERS.has(head)) return testedFiles(words.slice(1), resolve)
+  if (CHECKERS.has(head)) return about("checked", [head])
+  if (head === "prettier" || head === "oxfmt") return formatterActs(words, resolve)
+  if (head === "curl") return curlActs(words)
+  if (VENDORED[head] !== undefined) return vendoredActs(head, words)
   return acts([SUBCOMMANDS[head]?.[second] ?? "other"])
 }
 
@@ -932,29 +1266,63 @@ const waited = (done: readonly Act[]): boolean =>
     (each) => each.verb === "none" || (each.looped === true && !EFFECT_VERBS.has(each.verb)),
   )
 
-/** What one call says, once the run has settled which of its acts count. */
-const verbsOf = (done: readonly Act[]): readonly (ShellVerb | undefined)[] => {
-  if (waited(done)) return ["waited"]
+/** What an act did its verb to, by `subjects`, else by the work paths it named. */
+const subjectsOf = (each: Act): readonly (string | undefined)[] => {
+  if (each.subjects !== undefined) return each.subjects.length === 0 ? [undefined] : each.subjects
+  const work = each.paths.filter((path) => path.work)
+  if (each.recursive === true || work.length === 0) return [undefined]
+  return work.map(fileOf)
+}
+
+/** Every subject the call's acts of `verb` name, once each, or `undefined` if one is unknown. */
+const subjectsFor = (done: readonly Act[], verb: Vote): readonly string[] | undefined => {
+  const known = new Set<string>()
+  for (const each of done.filter((one) => one.verb === verb)) {
+    for (const subject of subjectsOf(each)) {
+      if (subject === undefined) return undefined
+      known.add(subject)
+    }
+  }
+  return [...known]
+}
+
+/**
+ * Which verbs one call says, in the order it did them: every effect, beside a command it
+ * cannot name; else every `ALONGSIDE` verb with the strongest `READ_ONLY` one.
+ */
+const votesOf = (done: readonly Act[]): readonly (Vote | "waited")[] => {
   const votes = done.flatMap((each) => (each.verb === "none" ? [] : [each.verb]))
   const loud = [...new Set(votes.filter((vote) => vote === "other" || EFFECT_VERBS.has(vote)))]
-  if (loud.some((vote) => vote !== "other")) {
-    return loud.map((vote) => (vote === "other" ? undefined : vote))
-  }
-  if (loud.length > 0) return [undefined]
-  return [READ_ONLY.findLast((vote) => votes.includes(vote))]
+  if (loud.some((vote) => vote !== "other")) return loud
+  // A command nothing here names, beside a `sleep`, was the agent waiting on it.
+  if (loud.length > 0) return done.some((each) => each.sleeps === true) ? ["waited"] : ["other"]
+  const strongest = READ_ONLY.findLast((vote) => votes.includes(vote))
+  const quiet = new Set(votes.filter((vote) => ALONGSIDE.has(vote) || vote === strongest))
+  return quiet.size > 0 ? [...quiet] : ["other"]
+}
+
+/** What one call says, once the run has settled which of its acts count. */
+const verbsOf = (done: readonly Act[]): readonly (ShellDid | undefined)[] => {
+  if (waited(done)) return [{ verb: "waited", subjects: undefined }]
+  return votesOf(done).map((vote) => {
+    if (vote === "other") return undefined
+    if (vote === "waited") return { verb: vote, subjects: undefined }
+    return { verb: vote, subjects: subjectsFor(done, vote) }
+  })
 }
 
 /**
  * What each shell call of a run did: one list per command, in order, each holding the
- * call's verbs in the order it did them. `undefined` in a list is `ran commands` — a
- * command nothing here can name, or a call where nothing voted.
+ * call's verbs in the order it did them, with what each acted on. `undefined` in a list is
+ * `ran commands` — a command nothing here can name, or a call where nothing voted.
  *
- * A call names **every distinct effect** — `git mv a b && rm c` moved and deleted — and a
- * read-only verb only when it has no effect, its strongest: searched, then listed, then read.
+ * A call names **every distinct effect** — `git mv a b && rm c` moved and deleted — and
+ * read-only verbs only when it has no effect: its strongest of searched, listed and read,
+ * beside any review of changes or call to an endpoint.
  */
 export const shellVerbs = (
   commands: readonly string[],
-): readonly (readonly (ShellVerb | undefined)[])[] => {
+): readonly (readonly (ShellDid | undefined)[])[] => {
   const calls = commands.map(actsOf)
   const placed = calls.flatMap((done, call) => done.map((each) => ({ act: each, call })))
   const dropped = new Set<Act>()

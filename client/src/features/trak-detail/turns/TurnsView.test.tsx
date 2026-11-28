@@ -279,7 +279,7 @@ describe("TurnsView", () => {
     view([filed("done")])
 
     expect(screen.queryByText(/Usage\(/)).toBeNull()
-    expect(screen.getByText("Read")).toBeDefined()
+    expect(screen.getByText(/^Read /)).toBeDefined()
     // A pause is not bookkeeping, and it is dropped for a different reason: nothing is
     // driving this turn, so the wait it stands for is over — see the pauses describe.
     expect(screen.queryByText("Thinking")).toBeNull()
@@ -445,7 +445,7 @@ describe("TurnsView, on a turn whose pauses carry words", () => {
   it("separates the calls either side of a summary into two runs", () => {
     drawn(reasoned, false)
 
-    expect(screen.getAllByText("Read")).toHaveLength(2)
+    expect(screen.getAllByText(/^Read /)).toHaveLength(2)
   })
 
   it("draws only the summary the agent is still on, with the dots", () => {
@@ -484,7 +484,7 @@ describe("TurnsView, on the paths a call names", () => {
         cancelling={undefined}
       />,
     )
-    fireEvent.click(screen.getByRole("button", { name: "Read" }))
+    fireEvent.click(screen.getByRole("button", { name: /^Read / }))
   }
 
   it("draws a call relative to the checkout it ran in", () => {

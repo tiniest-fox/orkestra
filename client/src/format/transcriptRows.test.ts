@@ -1266,11 +1266,11 @@ describe("latestActivity — the trak row's line", () => {
       tool("Read", "Read", "b.ts"),
       tool("Bash", "Bash"),
     ]
-    expect(latestActivity(entries, undefined)).toBe("Read, and ran commands")
+    expect(latestActivity(entries, undefined)).toBe("Read a.ts +1, and ran commands")
   })
 
   it("names a lone call the same way", () => {
-    expect(latestActivity([tool("Edit", "Edit", "a.ts")], undefined)).toBe("Edited")
+    expect(latestActivity([tool("Edit", "Edit", "a.ts")], undefined)).toBe("Edited a.ts")
   })
 
   it("names shell calls by what their commands did, as the group row does", () => {
@@ -1280,7 +1280,7 @@ describe("latestActivity — the trak row's line", () => {
       tool("Bash", "Bash", "sed -i '' s/a/b/ src/a.ts"),
       tool("Read", "Read", "src/b.ts"),
     ]
-    expect(latestActivity(entries, undefined)).toBe("Read, searched, and edited")
+    expect(latestActivity(entries, undefined)).toBe("Read, searched x, and edited a.ts")
     expect(latestActivity(entries, undefined)).toBe(phraseForRun(entries))
   })
 

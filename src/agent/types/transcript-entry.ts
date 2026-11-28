@@ -110,6 +110,8 @@ export const ToolEntry = Schema.TaggedStruct("Tool", {
   detail: Schema.optional(Schema.String),
   /** The command behind a `detail` that is not it — see `ProviderEvent.ToolUse`. */
   command: Schema.optional(Schema.String),
+  /** Every path a call changed, where it changed more than one — see `ProviderEvent.ToolUse`. */
+  paths: Schema.optional(Schema.Array(Schema.String)),
   /**
    * This call's own id, which is what a `Subagent` points at. Carried on every call
    * rather than on delegations alone: it is one short string, and a rule that kept it

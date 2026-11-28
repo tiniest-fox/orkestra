@@ -90,6 +90,12 @@ describe("entryOf", () => {
     expect("command" in entryOf(call())).toBe(false)
   })
 
+  it("keeps every path of a change over several files, and adds no key for one", () => {
+    const paths = ["/w/a.ts", "/w/b.ts"]
+    expect(entryOf(call({ kind: "Edit", detail: "/w/a.ts", paths }))).toMatchObject({ paths })
+    expect("paths" in entryOf(call())).toBe(false)
+  })
+
   it("keeps a detached call marked, and says nothing about an inline one", () => {
     // The one thing on the wire that separates a subagent the turn is blocked on from
     // one it is not. Absent rather than `false` on the inline side, because that is what

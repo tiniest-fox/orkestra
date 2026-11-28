@@ -182,6 +182,10 @@ export type ProviderEvent = Data.TaggedEnum<{
    * written to be read. Absent wherever `detail` already is the command, so nothing on
    * the wire says the same thing twice.
    *
+   * **`paths` is every path a call changed, where it changed more than one** — a Codex
+   * `fileChange` is one item over several files, and `detail` holds the first. Absent
+   * wherever `detail` is the only path, which is every call a provider names one file in.
+   *
    * **`backgrounded` is a fact about the call, not about delegation**: `Bash` takes
    * `run_in_background` exactly as `Agent` does. It is the only thing on the wire that
    * says the turn did not wait, which is what separates a subagent the turn is blocked
@@ -202,6 +206,7 @@ export type ProviderEvent = Data.TaggedEnum<{
     readonly kind: ActivityKind
     readonly detail: string | undefined
     readonly command: string | undefined
+    readonly paths?: readonly string[]
     readonly backgrounded: boolean | undefined
     readonly call: string | undefined
     readonly parent: string | undefined

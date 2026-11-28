@@ -253,7 +253,9 @@ describe("phraseForRun, with what the calls acted on", () => {
     )
     expect(phraseForRun([tool("Edit", "/repo/src/toolPhrase.ts")])).toBe("Edited toolPhrase.ts")
   })
+})
 
+describe("phraseForRun, counting what the calls acted on", () => {
   it("counts three edited files, under Claude and under Codex", () => {
     const claudeEdits = ["a.ts", "b.ts", "c.ts"].map((name) => tool("Edit", `/repo/src/${name}`))
     expect(phraseForRun(claudeEdits)).toBe("Edited a.ts +2")
@@ -272,6 +274,26 @@ describe("phraseForRun, with what the calls acted on", () => {
     ).toBe("Edited")
     expect(phraseForRun([claude("cat a.ts; cat $F")])).toBe("Read")
     expect(phraseForRun([claude("rm -rf src/old"), claude("rm src/a.ts")])).toBe("Deleted")
+  })
+
+  it("says the bare verb where a variable sits beside named files, never a count of the rest", () => {
+    expect(phraseForRun([claude("rm $f src/a.ts src/b.ts")])).toBe("Deleted")
+    expect(phraseForRun([claude("git rm $f src/a.ts")])).toBe("Deleted")
+    expect(phraseForRun([claude(`sed -i 's/a/b/' "$FILE" src/a.ts`)])).toBe("Edited")
+    expect(phraseForRun([claude("cat $F src/a.ts")])).toBe("Read")
+    expect(phraseForRun([claude("git mv $f src/a.ts src/b/")])).toBe("Moved")
+    expect(phraseForRun([claude("touch src/a.ts ${OUT}/b.ts")])).toBe("Wrote")
+  })
+
+  it("leaves known scratch out of the count, and only that", () => {
+    expect(phraseForRun([claude("rm /tmp/x src/a.ts")])).toBe("Deleted a.ts")
+    expect(phraseForRun([claude("rm -f .experiments/probe.ts src/a.ts src/b.ts")])).toBe(
+      "Deleted a.ts +1",
+    )
+  })
+
+  it("says the bare verb for a Codex change with an unnamed path", () => {
+    expect(phraseForRun([makeTool({ name: "fileChange", kind: "Edit" })])).toBe("Edited")
   })
 
   it("counts one file once, however a call spelled it", () => {
@@ -293,7 +315,9 @@ describe("phraseForRun, with what the calls acted on", () => {
     ]
     expect(phraseForRun(calls)).toBe("Committed, tested a.test.ts, and checked lint")
   })
+})
 
+describe("phraseForRun, on MCP calls", () => {
   it("names the server an MCP call went to, and counts the servers rather than the calls", () => {
     expect(phraseForRun([mcpCall("linear/get_issue"), mcpCall("linear/list_comments")])).toBe(
       "Called linear",

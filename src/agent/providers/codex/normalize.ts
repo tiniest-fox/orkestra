@@ -460,6 +460,8 @@ const parseJson = (line: string): Option.Option<unknown> => {
  * where every path is added; `Edit` where any is changed or deleted, since one edit
  * among adds is a change to what was there. The first path is the `detail`, and every
  * path is `paths` where there is more than one, so a row can say how many files changed.
+ * **A change with no path leaves both out**: either alone would name fewer files than the
+ * item changed, and a row would state that smaller number as a count.
  */
 const activityOf = (
   item: Item,
@@ -476,10 +478,11 @@ const activityOf = (
     case "fileChange": {
       const changes = item.changes ?? []
       const paths = changes.flatMap((c) => (c.path === undefined ? [] : [c.path]))
+      const named = paths.length === changes.length
       return {
         kind: changes.length > 0 && changes.every((c) => c.kind?.type === "add") ? "Write" : "Edit",
-        detail: changes[0]?.path,
-        ...(paths.length > 1 ? { paths } : {}),
+        detail: named ? paths[0] : undefined,
+        ...(named && paths.length > 1 ? { paths } : {}),
       }
     }
     case "mcpToolCall":

@@ -207,6 +207,21 @@ describe("codexNormalizer — file changes and a command that failed", () => {
     expect(one).not.toHaveProperty("paths")
   })
 
+  it("names no path at all where one change of several has none, so no row counts too few", () => {
+    const [unnamed] = started()(
+      itemLine("started", {
+        type: "fileChange",
+        changes: [
+          { path: "/w/src/a.ts", kind: { type: "update" } },
+          { kind: { type: "update" } },
+          { path: "/w/src/c.ts", kind: { type: "update" } },
+        ],
+      }),
+    )
+    expect(unnamed).toMatchObject({ _tag: "ToolUse", kind: "Edit", detail: undefined })
+    expect(unnamed).not.toHaveProperty("paths")
+  })
+
   it("joins each outcome to its own call by id, so the failure lands on the command", () => {
     const events = eventsOf(lines)
     const uses = events.flatMap((e) => (e._tag === "ToolUse" ? [e.call] : []))

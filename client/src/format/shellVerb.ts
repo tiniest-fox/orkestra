@@ -400,6 +400,11 @@ type Target = {
    * any `cd`, and both would then pass for work.
    */
   readonly work: boolean
+  /**
+   * Whether it is known to be scratch, as written or where it resolved. The one kind of path
+   * a verb's count may leave out: a variable is not work either, but it could be any file.
+   */
+  readonly scratch: boolean
 }
 
 type Resolve = (path: string) => Target
@@ -469,11 +474,12 @@ const resolver =
   (cwd: string | undefined): Resolve =>
   (path) => {
     if (cwd === undefined && !path.startsWith("/")) {
-      return { text: path, key: undefined, work: isWorkPath(path) }
+      return { text: path, key: undefined, work: isWorkPath(path), scratch: isScratch(path) }
     }
     const text = joined(cwd ?? "", path)
     const work = isWorkPath(path) && isWorkPath(text)
-    return { text, key: UNMATCHABLE.test(text) ? undefined : text, work }
+    const scratch = isScratch(path) || isScratch(text)
+    return { text, key: UNMATCHABLE.test(text) ? undefined : text, work, scratch }
   }
 
 /** A variable at the start of a path, as in `$D/x` or `${D}`. */
@@ -1266,12 +1272,14 @@ const waited = (done: readonly Act[]): boolean =>
     (each) => each.verb === "none" || (each.looped === true && !EFFECT_VERBS.has(each.verb)),
   )
 
-/** What an act did its verb to, by `subjects`, else by the work paths it named. */
+/** What an act did its verb to, by `subjects`, else by every path it named but scratch. */
 const subjectsOf = (each: Act): readonly (string | undefined)[] => {
   if (each.subjects !== undefined) return each.subjects.length === 0 ? [undefined] : each.subjects
-  const work = each.paths.filter((path) => path.work)
-  if (each.recursive === true || work.length === 0) return [undefined]
-  return work.map(fileOf)
+  // Only scratch leaves the count. A variable beside two literals could be a third file, so
+  // `fileOf` makes it unknown, and the verb is said bare rather than as a count of two.
+  const counted = each.paths.filter((path) => !path.scratch)
+  if (each.recursive === true || counted.length === 0) return [undefined]
+  return counted.map(fileOf)
 }
 
 /** Every subject the call's acts of `verb` name, once each, or `undefined` if one is unknown. */

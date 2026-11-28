@@ -1212,6 +1212,14 @@ describe("toTranscriptEntryDto — the position its turn ran for", () => {
     expect(
       toTranscriptEntryDto({ _tag: "Tool", name: "Agent", kind: "Task", backgrounded: true }),
     ).toStrictEqual({ _tag: "Tool", name: "Agent", kind: "Task", backgrounded: true })
+    expect(
+      toTranscriptEntryDto({
+        _tag: "Tool",
+        name: "fileChange",
+        kind: "Edit",
+        paths: ["a.ts", "b"],
+      }),
+    ).toStrictEqual({ _tag: "Tool", name: "fileChange", kind: "Edit", paths: ["a.ts", "b"] })
     expect(toTranscriptEntryDto({ _tag: "Spawned", pid: 7, at: 1000 })).toStrictEqual({
       _tag: "Spawned",
       pid: 7,

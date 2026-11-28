@@ -1384,6 +1384,7 @@ export const toTranscriptEntryDto = (entry: TranscriptEntry): TranscriptEntryDto
         kind: entry.kind,
         ...(entry.detail === undefined ? {} : { detail: entry.detail }),
         ...(entry.command === undefined ? {} : { command: entry.command }),
+        ...(entry.paths === undefined ? {} : { paths: entry.paths }),
         ...(entry.call === undefined ? {} : { call: entry.call }),
         ...(entry.backgrounded === undefined ? {} : { backgrounded: entry.backgrounded }),
         ...insideDto(entry.parent),

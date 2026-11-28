@@ -6,11 +6,13 @@
  */
 
 import { describe, expect, it } from "vitest"
-import { type ShellVerb, shellVerbs } from "./shellVerb"
+import { type ShellDid, type ShellVerb, alternativesOf, shellVerbs } from "./shellVerb"
+
+const verbOf = (did: ShellDid | undefined): ShellVerb | undefined => did?.verb
 
 /** What one call on its own says: its verbs, with `undefined` for `ran commands`. */
 const shellVerb = (command: string): readonly (ShellVerb | undefined)[] | undefined =>
-  shellVerbs([command])[0]
+  shellVerbs([command])[0]?.map(verbOf)
 
 /** How Codex wraps every command it runs. */
 const codex = (command: string): string => `/bin/zsh -lc '${command.replaceAll("'", `'"'"'`)}'`
@@ -87,13 +89,41 @@ const VERBS: readonly (readonly [command: string, verb: ShellVerb])[] = [
   ["bundle exec rubocop -A lib/widgets/table.rb", "checked"],
   ["bin/brakeman --no-pager -q -w2", "checked"],
   ["pnpm format:check", "checked"],
+  ["pnpm docs:check 2>&1 | tail -5", "checked"],
   ["npx prettier --check src", "checked"],
   ["cargo clippy --all-targets", "checked"],
+  // formatted
+  ["pnpm exec oxfmt src/a.ts", "formatted"],
+  ["npx prettier --write docs/guide.md", "formatted"],
+  ["pnpm fmt", "formatted"],
+  // reviewed changes
+  ["git status --short", "reviewed changes"],
+  ["git diff --stat 657001a..HEAD", "reviewed changes"],
+  ["git log --oneline -5", "reviewed changes"],
+  ["git show abc1234 --stat", "reviewed changes"],
+  ["branch=$(git rev-parse --abbrev-ref HEAD)\ngit diff --stat", "reviewed changes"],
+  ["walkdown hunks main..HEAD --repo .", "reviewed changes"],
+  // called endpoints
+  ["curl -s http://127.0.0.1:3000/api/widgets", "called endpoints"],
+  [
+    "curl -sS -X POST -H 'content-type: application/json' localhost:5173/api/x -d '{}'",
+    "called endpoints",
+  ],
+  // took screenshots
+  ["atelier shot proof/chip-witty-jade-otter", "took screenshots"],
+  // the vendored CLIs
+  ["atelier check proof/chip-witty-jade-otter", "checked"],
+  ["atelier proof client/src/components/Chip.tsx --as chip-x", "wrote"],
+  ["atelier read tool-phrase-detail/final", "read"],
+  ["stillroom take widgets/clean/t2", "wrote"],
+  ["stillroom check widgets", "checked"],
+  ["walkdown check .walkdowns/a.json --repo .", "checked"],
   // committed
   ["git add -A && git commit -q -m 'Add the widget'", "committed"],
   // waited
   ["sleep 200", "waited"],
   ["sleep 595; echo waited", "waited"],
+  ["sleep 30; gh run view 1", "waited"],
   ["until grep -q 'Tests' /tmp/run.log; do sleep 5; done", "waited"],
   ["while ! curl -sf localhost:5173 >/dev/null; do sleep 1; done", "waited"],
   ["git commit -qam 'Fix the widget' && git log --oneline -1", "committed"],
@@ -108,8 +138,6 @@ const UNNAMED: readonly (readonly [why: string, command: string])[] = [
   ["a scratch script, then running it", "cat > /tmp/x.rb <<'EOF'\nputs 1\nEOF\nruby /tmp/x.rb"],
   ["a fetch", "git fetch -q origin"],
   ["a stash listing", "git stash list"],
-  ["a status, which changes nothing", "git status --short"],
-  ["the engine's diff preamble", "branch=$(git rev-parse --abbrev-ref HEAD)\ngit diff --stat"],
   ["a project CLI", "widgetctl render x --width 1100 2>&1 | tail -2"],
   ["a repository's check script", "bash scripts/checks.sh > /tmp/verify.log 2>&1"],
   [
@@ -118,7 +146,8 @@ const UNNAMED: readonly (readonly [why: string, command: string])[] = [
   ],
   ["a heredoc script that only prints", "python3 - <<'EOF'\nprint(open('a').read())\nEOF"],
   ["GitHub", "gh pr view 42 --json comments"],
-  ["a network call", "curl -s http://127.0.0.1:3000/api/widgets"],
+  ["a design gallery's server", "atelier dev --port 4000"],
+  ["an experiment run", "stillroom run widgets/clean/t2"],
   ["a read beside an unknown command", "cat package.json; some-cli run"],
   ["a script file run by its interpreter", "python3 scripts/seed.py"],
   ["a package script nothing here knows", "pnpm verify"],
@@ -127,7 +156,7 @@ const UNNAMED: readonly (readonly [why: string, command: string])[] = [
 
 /** One run's shell calls, as `phraseForRun` hands them over. */
 const run = (...commands: readonly string[]): readonly (readonly (ShellVerb | undefined)[])[] =>
-  shellVerbs(commands)
+  shellVerbs(commands).map((dids) => dids.map(verbOf))
 
 describe("shellVerbs, one call at a time", () => {
   it.each(VERBS)("names %j as %s", (command, verb) => {
@@ -168,13 +197,22 @@ describe("shellVerbs, one call at a time", () => {
     expect(shellVerb("cat a.ts; ls src; grep -n x b.ts")).toEqual(["searched"])
   })
 
-  it("does not call a wait that also read anything a wait", () => {
+  it("does not call a wait that also did something it can name a wait", () => {
     expect(shellVerb("sleep 5 && cat f")).toEqual(["read"])
-    expect(shellVerb("sleep 5; gh run view 1")).toEqual([undefined])
+    expect(shellVerb("sleep 5; pnpm test")).toEqual(["tested"])
+  })
+
+  it("names a review or an endpoint beside the strongest read-only verb", () => {
+    expect(shellVerb("git diff a..b; sed -n 1,9p f.ts")).toEqual(["reviewed changes", "read"])
+    expect(shellVerb("curl -s localhost:3000/api/x; grep -n x f.ts; cat g.ts")).toEqual([
+      "called endpoints",
+      "searched",
+    ])
+    expect(shellVerb("git status --short && git commit -qm x")).toEqual(["committed"])
   })
 
   it("ignores a filter stage after a pipe unless it writes a file", () => {
-    expect(shellVerb("git diff | grep -n x")).toEqual([undefined])
+    expect(shellVerb("git diff | grep -n x")).toEqual(["reviewed changes"])
     expect(shellVerb("git diff | tee docs/diff.txt")).toEqual(["wrote"])
   })
 
@@ -370,5 +408,151 @@ describe("shellVerbs, undone edits", () => {
       ["edited"],
       [undefined],
     ])
+  })
+})
+
+/** What one call's verbs acted on, verb by verb. */
+const subjects = (command: string): readonly (readonly [string, readonly string[] | undefined])[] =>
+  (shellVerbs([command])[0] ?? []).map((did) => [did?.verb ?? "ran commands", did?.subjects])
+
+/**
+ * Each command beside what its verb acted on. Shapes from the research snapshot's runs,
+ * shortened; `undefined` is a subject the command does not spell, which draws the bare verb.
+ */
+const SUBJECTS: readonly (readonly [
+  command: string,
+  verb: ShellVerb,
+  of: readonly string[] | undefined,
+])[] = [
+  // searched: the pattern, split into its alternatives
+  ["grep -rn loadTemplates src", "searched", ["loadTemplates"]],
+  [
+    `grep -n '"fmt\\|"fmt:check\\|"docs:check' package.json`,
+    "searched",
+    ['"fmt', '"fmt:check', '"docs:check'],
+  ],
+  ['grep -rn "OverflowMenu\\|MenuItem" client/src/*.tsx', "searched", ["OverflowMenu", "MenuItem"]],
+  [
+    'grep -n "CreateTrakRequestDto = " -A15 shared/src/dto/*.ts',
+    "searched",
+    ["CreateTrakRequestDto = "],
+  ],
+  ["rg -n 'useWidget|WidgetProps' src -g '*.ts'", "searched", ["useWidget", "WidgetProps"]],
+  ["grep -E -n 'a|b' f.ts", "searched", ["a", "b"]],
+  ["rg -n '(a|b)c' src", "searched", ["(a|b)c"]],
+  ["grep -n -e foo -e bar src/a.ts", "searched", ["foo", "bar"]],
+  ["grep -F 'a\\|b' f.ts", "searched", ["a\\|b"]],
+  ["git grep -n useWidget src", "searched", ["useWidget"]],
+  ["find . -name '*.test.ts' -not -path './node_modules/*'", "searched", ["*.test.ts"]],
+  ["fd -e ts widget", "searched", ["widget"]],
+  ['grep -rn "$NAME" src', "searched", undefined],
+  ["grep -f patterns.txt src", "searched", undefined],
+  // read: the files named
+  ["cat src/a.ts src/b.ts", "read", ["src/a.ts", "src/b.ts"]],
+  ["sed -n '1,40p' src/app/report.test.ts", "read", ["src/app/report.test.ts"]],
+  ["head -n 50 lib/table.rb", "read", ["lib/table.rb"]],
+  ["cd client && cat src/a.ts", "read", ["client/src/a.ts"]],
+  ["cat src/*.ts", "read", undefined],
+  ["cat $F", "read", undefined],
+  // edited, wrote, deleted, moved: the work paths
+  ["sed -i '' s/a/b/ src/a.ts src/b.ts", "edited", ["src/a.ts", "src/b.ts"]],
+  [
+    "python3 - <<'EOF'\np='src/app/redact.ts'\ns=open(p).read()\nopen(p,'w').write(s)\nEOF",
+    "edited",
+    ["src/app/redact.ts"],
+  ],
+  [
+    'f=src/a.ts; python3 - "$f" <<EOF\nimport sys\ns=open(sys.argv[1]).read()\nopen(sys.argv[1],"w").write(s)\nEOF',
+    "edited",
+    undefined,
+  ],
+  ["cat > docs/a.md <<'EOF'\nx\nEOF", "wrote", ["docs/a.md"]],
+  ["rm src/old.ts", "deleted", ["src/old.ts"]],
+  ["rm -rf src/old", "deleted", undefined],
+  ["git mv src/a.ts src/b/a.ts", "moved", ["src/a.ts"]],
+  // tested: the files named, unknown where the runner chose them
+  ["pnpm vitest run src/app/report.test.ts", "tested", ["src/app/report.test.ts"]],
+  ["timeout 900 npx vitest run --project flows test/a.test.ts", "tested", ["test/a.test.ts"]],
+  ["pnpm test", "tested", undefined],
+  ["pnpm vitest run src/widgets", "tested", undefined],
+  ["go test ./...", "tested", undefined],
+  // checked: the script or the checker
+  ["pnpm check", "checked", ["check"]],
+  [
+    "pnpm fmt:check | tail -5; pnpm check | tail -5; pnpm lint",
+    "checked",
+    ["fmt:check", "check", "lint"],
+  ],
+  ["pnpm exec tsc --noEmit", "checked", ["tsc"]],
+  ["atelier check proof/x", "checked", undefined],
+  // formatted
+  ["pnpm exec oxfmt src/a.ts", "formatted", ["src/a.ts"]],
+  ["pnpm exec oxfmt $(git status --porcelain | awk '{print $2}')", "formatted", undefined],
+  ["npx prettier --write .", "formatted", undefined],
+  // reviewed changes: a range or a commit
+  ["git diff --stat 657001a..HEAD", "reviewed changes", ["657001a..HEAD"]],
+  ["git log --oneline origin/main...HEAD", "reviewed changes", ["origin/main...HEAD"]],
+  ["git show abc1234", "reviewed changes", ["abc1234"]],
+  ["git diff main", "reviewed changes", undefined],
+  ["git status --short", "reviewed changes", undefined],
+  // called endpoints: the address's path
+  [
+    "curl -s 127.0.0.1:27053/api/traks/sim-at-gate/report",
+    "called endpoints",
+    ["/api/traks/sim-at-gate/report"],
+  ],
+  ["curl -sf http://localhost:$PORT/api/health?x=1", "called endpoints", ["/api/health"]],
+  ["curl -s localhost:3000/api/traks/$ID", "called endpoints", undefined],
+  // took screenshots: the design
+  ["atelier shot trak-report/own-surface --set mode=dark", "took screenshots", ["own-surface"]],
+  ["atelier shot", "took screenshots", undefined],
+  // never a subject
+  ["git commit -qm 'Add the widget'", "committed", undefined],
+  ["ls -la src", "listed", undefined],
+]
+
+describe("shellVerbs, what each verb acted on", () => {
+  it.each(SUBJECTS)("reads %j as %s %j", (command, verb, of) => {
+    expect(subjects(command)).toEqual([[verb, of]])
+  })
+
+  it("names each subject once", () => {
+    expect(subjects("cat a.ts; head a.ts")).toEqual([["read", ["a.ts"]]])
+  })
+
+  it("leaves every subject of a verb unknown when one is", () => {
+    expect(subjects("sed -i '' s/a/b/ src/a.ts; rm docs/*.tmp; sed -i '' s/c/d/ src/*.ts")).toEqual(
+      [
+        ["edited", undefined],
+        ["deleted", undefined],
+      ],
+    )
+  })
+
+  it("leaves a scratch path out of what an effect acted on", () => {
+    expect(subjects("cp src/a.ts /tmp/a.ts && sed -i '' s/a/b/ src/a.ts")).toEqual([
+      ["edited", ["src/a.ts"]],
+    ])
+  })
+
+  it("gives only the verbs a call says their subjects", () => {
+    expect(subjects("sed -n 1,40p src/a.ts; grep -n '^describe\\|^  it(' src/a.ts")).toEqual([
+      ["searched", ["^describe", "^  it("]],
+    ])
+  })
+})
+
+describe("alternativesOf", () => {
+  it("splits a basic regex on an escaped bar and an extended one on a bare bar", () => {
+    expect(alternativesOf("a\\|b", false)).toEqual(["a", "b"])
+    expect(alternativesOf("a|b", false)).toEqual(["a|b"])
+    expect(alternativesOf("a|b", true)).toEqual(["a", "b"])
+    expect(alternativesOf("a\\|b", true)).toEqual(["a\\|b"])
+  })
+
+  it("keeps a bar inside a group or a class", () => {
+    expect(alternativesOf("x\\(a\\|b\\)", false)).toEqual(["x\\(a\\|b\\)"])
+    expect(alternativesOf("(a|b)c|d", true)).toEqual(["(a|b)c", "d"])
+    expect(alternativesOf("[|]x|y", true)).toEqual(["[|]x", "y"])
   })
 })

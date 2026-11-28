@@ -33,7 +33,7 @@ import {
   ID,
   TITLE,
   detail,
-  PLANNED,
+  PIECE_READ,
   BUILT,
   openCall,
   renderAt,
@@ -188,7 +188,7 @@ describe("a spawn's pieces", () => {
     await press(/Map/)
     fireEvent.click(map().getByRole("button", { name: /draw the columns/ }))
     // A press on the map is a navigation, so the pane is still the position being left until
-    // it commits — and every piece's row reads `Read`, so a call opened before then
+    // it commits — and every piece's row starts `Read`, so a call opened before then
     // is the wrong piece's.
     await waitFor(() => {
       expect(screen.getByRole("navigation").textContent).toContain("draw the columns")
@@ -196,9 +196,9 @@ describe("a spawn's pieces", () => {
 
     // The second piece's own line. The parent has none of these, and the first piece's
     // is a different file — pooling them is the failure this pins. Both pieces read a
-    // file, so the folded row says the same words for either and the path is the whole of
+    // file, so the folded row starts alike for either and the path is the whole of
     // the difference: opened, every time this asks which piece it is looking at.
-    await openCall(PLANNED)
+    await openCall(PIECE_READ)
     expect(screen.getByText("trak-detail/TrakMap.tsx")).toBeDefined()
     expect(screen.queryByText("traks-list/TrakRow.tsx")).toBeNull()
   })
@@ -210,7 +210,7 @@ describe("a spawn's pieces", () => {
     // It opens at the spawn, and a spawn has no position of its own to stand at — so it
     // stands at the first step of the first piece.
     await loaded()
-    await openCall(PLANNED)
+    await openCall(PIECE_READ)
     expect(screen.getByText("traks-list/TrakRow.tsx")).toBeDefined()
 
     // Forward twice: past that piece's second step and into the second piece. By the arrows
@@ -223,13 +223,13 @@ describe("a spawn's pieces", () => {
     // gets a render in between; a test firing twice in one tick does not.
     await step("Next step")
     await step("Next step")
-    await openCall(PLANNED)
+    await openCall(PIECE_READ)
     expect(screen.getByText("trak-detail/TrakMap.tsx")).toBeDefined()
 
     // And back, which has to land inside the piece before rather than on the parent's plan.
     await step("Previous step")
     await step("Previous step")
-    await openCall(PLANNED)
+    await openCall(PIECE_READ)
     expect(screen.getByText("traks-list/TrakRow.tsx")).toBeDefined()
   })
 
@@ -240,7 +240,7 @@ describe("a spawn's pieces", () => {
     await loaded()
     await goTo("builder — draw the columns")
 
-    await openCall(PLANNED)
+    await openCall(PIECE_READ)
     expect(screen.getByText("trak-detail/TrakMap.tsx")).toBeDefined()
     expect(screen.queryByText("traks-list/TrakRow.tsx")).toBeNull()
   })
@@ -555,7 +555,7 @@ describe("a link that points at a piece", () => {
         "?spot=c1111111-2222-4333-8444-555555555555%3Astep%3A0",
       )
     })
-    await openCall(PLANNED)
+    await openCall(PIECE_READ)
     expect(screen.getByText("traks-list/TrakRow.tsx")).toBeDefined()
   })
 
@@ -565,7 +565,7 @@ describe("a link that points at a piece", () => {
 
     // The second piece rather than the first, which is where the drawer would have opened
     // on its own — a spawn has no position of its own to stand at.
-    await openCall(PLANNED)
+    await openCall(PIECE_READ)
     expect(screen.getByText("trak-detail/TrakMap.tsx")).toBeDefined()
     expect(screen.queryByText("traks-list/TrakRow.tsx")).toBeNull()
   })
@@ -675,9 +675,9 @@ describe("a failed trak resting on a spawn band", () => {
     // The piece's own call is on screen, so this is its log the notice is over — and the
     // press is the parent's, so a sentence closing that log would read as the piece's own
     // ending.
-    expect(await screen.findByRole("button", { name: PLANNED })).toBeDefined()
+    expect(await screen.findByRole("button", { name: PIECE_READ })).toBeDefined()
     const shown = document.body.textContent
-    expect(shown.indexOf("the checkout could not be prepared")).toBeLessThan(shown.indexOf(PLANNED))
+    expect(shown.indexOf("the checkout could not be prepared")).toBeLessThan(shown.indexOf("Read "))
   })
 
   it("draws the piece's own notice under it where the piece has stopped too", async () => {

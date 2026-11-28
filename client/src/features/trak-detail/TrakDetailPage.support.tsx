@@ -113,16 +113,23 @@ export const detail = (over: Partial<TrakDetailDto> = {}): TrakDetailDto =>
     ],
     ...over,
   })
-export const PLANNED = "Read"
-export const BUILT = "Edited"
+export const PLANNED = "Read plan.md"
+export const BUILT = "Edited dto.ts"
+
+/**
+ * A piece's folded read, whichever piece it is. Each piece reads a different file, and
+ * the row names only the file, so a case asking which piece it stands at opens the call
+ * and checks the whole path.
+ */
+export const PIECE_READ = /^Read /
 
 /**
  * Open a folded call, so the path it names is on screen.
  *
- * Only where the phrase cannot answer the question — two positions that both read a file
- * say the same words, and the path underneath is the whole of the difference.
+ * Only where the phrase cannot answer the question — the row names a file and not its
+ * directory, so two files of one name read alike, and the whole path is under the row.
  */
-export const openCall = async (name: string): Promise<void> => {
+export const openCall = async (name: string | RegExp): Promise<void> => {
   fireEvent.click(await screen.findByRole("button", { name }))
 }
 

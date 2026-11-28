@@ -76,6 +76,11 @@ export const ToolEntryDto = Schema.TaggedStruct("Tool", {
    * description is the `detail`. Absent wherever `detail` is the command already.
    */
   command: Schema.optional(Schema.String),
+  /**
+   * Every path a call changed, where it changed more than one: a Codex `fileChange` over
+   * several files, whose `detail` is the first. Absent wherever `detail` is the only path.
+   */
+  paths: Schema.optional(Schema.Array(Schema.String)),
   /** This call's own id — what a `Subagent` entry's `call` points at. */
   call: Schema.optional(Schema.String),
   /**

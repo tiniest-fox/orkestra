@@ -55,6 +55,7 @@ export const entryOf = (event: ProviderEvent): TranscriptEntry =>
         kind: e.kind,
         ...(e.detail === undefined ? {} : { detail: e.detail }),
         ...(e.command === undefined ? {} : { command: e.command }),
+        ...(e.paths === undefined ? {} : { paths: e.paths }),
         // Only ever `true` on the event — absent is what an inline call has, and what
         // every call already on disk has.
         ...(e.backgrounded === undefined ? {} : { backgrounded: e.backgrounded }),

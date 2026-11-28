@@ -64,7 +64,7 @@ import {
  * three different tools, which is what keeps *this position's turns and no other's* an
  * assertion the collapsed rows can still make.
  */
-const COMPOSED = "Searched"
+const COMPOSED = "Searched **/*.ts"
 
 describe("TrakDetailPage", () => {
   it("opens where the trak is, showing that position's turns and no other's", async () => {
@@ -1233,7 +1233,8 @@ describe("a change map on the step's document", () => {
     expect(screen.getByRole("button", { name: /Unexplained/ })).toBeDefined()
 
     fireEvent.click(screen.getByRole("button", { name: /The wire/ }))
-    fireEvent.click(screen.getByRole("button", { name: /dto\.ts/ }))
+    // The file's row in the map, not the transcript's `Edited dto.ts` above it.
+    fireEvent.click(screen.getByRole("button", { name: /^(?!Edited )[\s\S]*dto\.ts/ }))
     expect(screen.getByText("The whole change to this file")).toBeDefined()
 
     fireEvent.click(screen.getByRole("button", { name: /Open in Changes/ }))

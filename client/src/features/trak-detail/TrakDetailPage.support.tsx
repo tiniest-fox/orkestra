@@ -75,8 +75,6 @@ export const server = setupServer(
   http.get("*/api/traks/:id", () => new HttpResponse(null, { status: 404 })),
   // The map and the Changes tab ask the branch's changes; a case about them answers its own.
   http.get("*/api/traks/:id/changes", () => HttpResponse.json(makeChanges({ files: [] }))),
-  // The header's terminal and editor picks write the choice; a case about them records it.
-  http.post("*/api/openers", () => new HttpResponse(null, { status: 204 })),
 )
 
 beforeAll(() => {

@@ -17,7 +17,7 @@ import type { CreatedDto } from "@orkestra/shared/dto/actions"
 import type { RefusalDto } from "@orkestra/shared/dto/common"
 import type { AgentDto } from "@orkestra/shared/dto/fleet"
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest"
-import { makeAgent, makeHostGit, makeCliUsage } from "../../fixtures"
+import { makeAgent, makeHostGit, makeCliUsage, makeModels } from "../../fixtures"
 import { routeTree } from "../../routes"
 
 const server = setupServer(
@@ -32,6 +32,13 @@ const server = setupServer(
   http.get("*/api/goals", () => HttpResponse.json({ goals: [] })),
   // The bar's project openers, as a machine with no scan: nothing drawn in the slot.
   http.get("*/api/openers", () => new HttpResponse(null, { status: 204 })),
+  // The page asks the models a chat may run on.
+  http.get("*/api/models", () => HttpResponse.json(makeModels())),
+  // The git bar's process cell asks the project checkout's processes on every mount.
+  http.get("*/api/processes", () => HttpResponse.json({ processes: [] })),
+  // A created trak lands on its own page, which no case here draws: it is gone.
+  http.get("*/api/traks/:id", () => new HttpResponse(null, { status: 404 })),
+  http.get("*/api/traks/:id/processes", () => HttpResponse.json({ processes: [] })),
 )
 
 beforeAll(() => {

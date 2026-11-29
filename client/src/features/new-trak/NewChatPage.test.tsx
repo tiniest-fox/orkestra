@@ -33,6 +33,13 @@ const server = setupServer(
   http.get("*/api/openers", () => new HttpResponse(null, { status: 204 })),
   http.get("*/api/traks", () => HttpResponse.json({ traks: [], archived: 0 })),
   http.get("*/api/models", () => HttpResponse.json(makeModels())),
+  // The page asks the library for each agent's mark.
+  http.get("*/api/agents", () => HttpResponse.json([])),
+  // The git bar's process cell asks the project checkout's processes on every mount.
+  http.get("*/api/processes", () => HttpResponse.json({ processes: [] })),
+  // A created trak lands on its own page, which no case here draws: it is gone.
+  http.get("*/api/traks/:id", () => new HttpResponse(null, { status: 404 })),
+  http.get("*/api/traks/:id/processes", () => HttpResponse.json({ processes: [] })),
 )
 
 beforeAll(() => {

@@ -46,6 +46,10 @@ const server = setupServer(
   http.get("*/api/goals", () => HttpResponse.json({ goals: [detail.goal] })),
   http.get("*/api/goals/g1", () => HttpResponse.json(detail)),
   http.get("*/api/goals/g2", () => HttpResponse.json(drafting)),
+  // A phone's header asks the engine's name, and the new-build band its build.
+  http.get("*/api/health", () => HttpResponse.json({ cwd: "/repo", version: "0.0.0" })),
+  // The git bar's process cell asks the project checkout's processes on every mount.
+  http.get("*/api/processes", () => HttpResponse.json({ processes: [] })),
 )
 
 beforeAll(() => {

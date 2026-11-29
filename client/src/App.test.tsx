@@ -36,6 +36,10 @@ const server = setupServer(
   http.get("*/api/health", () =>
     HttpResponse.json({ cwd: "/Users/k/Repos/harbor-web", version: "0.0.0" }),
   ),
+  // The page asks the library for each agent's mark.
+  http.get("*/api/agents", () => HttpResponse.json([])),
+  // The git bar's process cell asks the project checkout's processes on every mount.
+  http.get("*/api/processes", () => HttpResponse.json({ processes: [] })),
 )
 
 /** Every path the engine was asked for, so a test can say what was *not* asked. */

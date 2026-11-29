@@ -12,7 +12,7 @@
 import { HttpResponse, http } from "msw"
 import { setupServer } from "msw/node"
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest"
-import { makeDetail, makeHostGit, makePlan, makeCliUsage } from "./fixtures"
+import { makeDetail, makeHostGit, makePlan, makeCliUsage, makeModels } from "./fixtures"
 
 const ID = "11111111-2222-4333-8444-555555555555"
 const TITLE = "Serve the client under a prefix"
@@ -29,6 +29,11 @@ const server = setupServer(
     HttpResponse.json(makeDetail({ id: ID, plan: makePlan({ title: TITLE }) })),
   ),
   http.get("*/api/traks/:id/processes", () => HttpResponse.json({ processes: [] })),
+  // The trak page asks the library for each position's agent mark and the plan gate's models.
+  http.get("*/api/agents", () => HttpResponse.json([])),
+  http.get("*/api/models", () => HttpResponse.json(makeModels())),
+  // The git bar's process cell asks the project checkout's processes on every mount.
+  http.get("*/api/processes", () => HttpResponse.json({ processes: [] })),
 )
 
 /** Every path the engine was asked for. */

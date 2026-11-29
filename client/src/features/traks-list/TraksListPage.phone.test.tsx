@@ -77,6 +77,10 @@ const server = setupServer(
   // The goal banner over the list, which every screen under it draws.
   http.get("*/api/goals", () => HttpResponse.json({ goals: [] })),
   http.get("*/api/traks", () => HttpResponse.json({ traks, archived: 0 })),
+  // The page asks the library for each agent's mark.
+  http.get("*/api/agents", () => HttpResponse.json([])),
+  // A phone's header asks the engine's name, and the new-build band its build.
+  http.get("*/api/health", () => HttpResponse.json({ cwd: "/repo", version: "0.0.0" })),
 )
 
 beforeAll(() => {

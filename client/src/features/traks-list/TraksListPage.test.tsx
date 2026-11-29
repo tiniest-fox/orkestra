@@ -39,6 +39,7 @@ import {
   makeHostGit,
   makeHostedProcess,
   makeCliUsage,
+  makeModels,
 } from "../../fixtures"
 import { branchLimit } from "../../api/forge"
 import { queryKeys } from "../../queryCache"
@@ -59,6 +60,12 @@ const server = setupServer(
   http.get("*/api/goals", () => HttpResponse.json({ goals: [] })),
   // The bar's project openers, as a machine with no scan: nothing drawn in the slot.
   http.get("*/api/openers", () => new HttpResponse(null, { status: 204 })),
+  // The page asks the library for each agent's mark.
+  http.get("*/api/agents", () => HttpResponse.json([])),
+  // The page asks the models a chat may run on.
+  http.get("*/api/models", () => HttpResponse.json(makeModels())),
+  // Each row asks its own checkout's processes.
+  http.get("*/api/traks/:id/processes", () => HttpResponse.json({ processes: [] })),
 )
 
 beforeAll(() => {

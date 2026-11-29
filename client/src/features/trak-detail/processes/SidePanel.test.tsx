@@ -33,6 +33,7 @@ import {
   makeWorktree,
   makeHostGit,
   makeCliUsage,
+  makeModels,
 } from "../../../fixtures"
 import { routeTree } from "../../../routes"
 
@@ -48,6 +49,13 @@ const server = setupServer(
   http.get("*/api/goals", () => HttpResponse.json({ goals: [] })),
   http.get("*/api/agents", () => HttpResponse.json([])),
   http.get("*/api/openers", () => new HttpResponse(null, { status: 204 })),
+  // The git bar's process cell asks the project checkout's processes on every mount.
+  http.get("*/api/processes", () => HttpResponse.json({ processes: [] })),
+  // The trak page asks the models its plan gate offers, and the list behind it its traks.
+  http.get("*/api/models", () => HttpResponse.json(makeModels())),
+  http.get("*/api/traks", () => HttpResponse.json({ traks: [], archived: 0 })),
+  // The new-build band asks the engine's build.
+  http.get("*/api/health", () => HttpResponse.json({ cwd: "/repo", version: "0.0.0" })),
 )
 
 beforeAll(() => {

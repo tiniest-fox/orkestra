@@ -253,8 +253,9 @@ describe("ActivityGroup — a call still running", () => {
     })
     render(<ActivityGroup group={[tests, verify]} live />)
 
-    const lines = screen.getAllByText(/^pnpm /u).map((e) => e.textContent)
-    expect(lines).toEqual(["pnpm test", "pnpm verify"])
+    // `pnpm test` is named by what it does; `pnpm verify` names nothing, so it shows bare.
+    const lines = screen.getAllByText(/^(pnpm |Testing)/u).map((e) => e.textContent)
+    expect(lines).toEqual(["Testing…", "pnpm verify"])
     expect(screen.getByText("Running · 22s")).toBeDefined()
     expect(screen.getByText("Running · 18s")).toBeDefined()
   })
@@ -369,6 +370,36 @@ describe("ActivityGroup — a command the agent described", () => {
     expect(screen.getByText(heredoc)).toBeDefined()
   })
 
+  it("says what a running command is doing when the agent did not describe it", () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(at + 1000)
+    const command = "rg -n phraseForRun client/src"
+    render(
+      <ActivityGroup
+        group={[makeTool({ name: "Bash", kind: "Bash", detail: command, at })]}
+        live
+      />,
+    )
+
+    expect(screen.getByText("Searching phraseForRun…").className).toContain("break-words")
+    expect(screen.queryByText(command)).toBeNull()
+  })
+
+  it("says a Codex command is doing what its wrapped command does", () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(at + 1000)
+    const detail = "/bin/zsh -lc 'cat src/a.ts'"
+    render(
+      <ActivityGroup
+        group={[makeTool({ name: "commandExecution", kind: "Bash", detail, at })]}
+        live
+      />,
+    )
+
+    expect(screen.getByText("Reading a.ts…")).toBeDefined()
+    expect(screen.queryByText(detail)).toBeNull()
+  })
+
   it("says what a running command is for when the agent described it", () => {
     vi.useFakeTimers()
     vi.setSystemTime(at + 1000)
@@ -418,9 +449,18 @@ describe("ActivityGroup — an MCP call", () => {
 })
 
 describe("ActivityGroup, with hooks", () => {
-  const call = makeTool({ name: "commandExecution", kind: "Bash", detail: "rm -rf x", call: "c" })
+  const call = makeTool({
+    name: "commandExecution",
+    kind: "Bash",
+    detail: "rm -rf x",
+    call: "c",
+  })
   const blocked = makeHook({ call: "c", status: "blocked", message: "exit 2" })
-  const stray = makeHook({ call: "gone", event: "postToolUse", status: "failed" })
+  const stray = makeHook({
+    call: "gone",
+    event: "postToolUse",
+    status: "failed",
+  })
   const group = [
     makeHook({ call: "c" }),
     call,

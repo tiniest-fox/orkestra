@@ -7,12 +7,16 @@
  * and folds back into the run's count the moment its result arrives — an open line always
  * means something is in flight.
  *
- * **The text is the call's whole text, wrapping, never truncated** — the one place a
- * command is shown entire, because the reason to look at a running command is to see
- * which one it is. A command shows bare; any other kind leads with the tool's name,
- * `WebFetch <url>`, since a path or a URL alone does not say what is being done with it.
- * A command the agent described shows its description instead — the `detail` the provider
- * chose — and the command waits in the run, for whoever opens it.
+ * **The text is the call's whole text, wrapping, never truncated**, because the reason to
+ * look at a running call is to see which one it is. Any kind but a command leads with the
+ * tool's name, `WebFetch <url>`, since a path or a URL alone does not say what is being done
+ * with it.
+ *
+ * **A command says what it is for, never the command itself where anything else can.** One
+ * the agent described shows its description — the `detail` the provider chose. One it did
+ * not shows what it is doing, `Searching report…`, in the words its run row will use once it
+ * finishes. Either way the command waits in the run, for whoever opens it; only a command
+ * `phraseForRunning` cannot name shows bare, the one place a command is drawn entire.
  *
  * **An MCP call is the exception to drawing whole**: its mark, then `server/tool` on one
  * line, cut at the end. A connector's server name alone can fill a phone's row, and
@@ -37,6 +41,7 @@
 import type { ReactNode } from "react"
 import type { HookEntryDto, ToolEntryDto } from "../../../../api/types"
 import { elapsedText } from "../../../../format/activity"
+import { phraseForRunning } from "../../../../format/toolPhrase"
 import { useSecond } from "../../../../hooks/useSecond"
 import HookMark from "./HookMark"
 import Line from "./Line"
@@ -59,15 +64,18 @@ const RunningCall = ({
     call.at === undefined || ms - call.at < SHOWN_AFTER * 1000
       ? undefined
       : elapsedText(call.at, ms)
+  const doing =
+    call.kind === "Bash" && call.command === undefined ? phraseForRunning(call) : undefined
   const text =
     call.detail === undefined
       ? call.name
       : call.kind === "Bash"
-        ? call.detail
+        ? (doing ?? call.detail)
         : `${call.name} ${call.detail}`
-  // A description is prose and breaks between words; a command has no words to break
-  // between, so it breaks anywhere rather than overflowing the pane.
-  const breaks = call.command === undefined ? "break-all" : "break-words"
+  // A description or a phrase is prose and breaks between words; a command has no words to
+  // break between, so it breaks anywhere rather than overflowing the pane.
+  const prose = call.command !== undefined || doing !== undefined
+  const breaks = prose ? "break-words" : "break-all"
   return (
     <Line
       lead={

@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest"
 import type { ToolEntryDto } from "../api/types"
 import { makeTool } from "../fixtures"
-import { labelsCalls, phraseForRun } from "./toolPhrase"
+import { labelsCalls, phraseForRun, phraseForRunning } from "./toolPhrase"
 
 const KINDS: readonly ToolEntryDto["kind"][] = [
   "Bash",
@@ -30,6 +30,10 @@ const tools = (kinds: readonly ToolEntryDto["kind"][]): readonly ToolEntryDto[] 
 /** A Claude shell call: the command in `command` when the agent described it. */
 const claude = (command: string): ToolEntryDto =>
   makeTool({ name: "Bash", kind: "Bash", detail: "Look around", command })
+
+/** A Claude shell call the agent did not describe: the command is the `detail`. */
+const bare = (command: string): ToolEntryDto =>
+  makeTool({ name: "Bash", kind: "Bash", detail: command })
 
 /** A Codex shell call: the wrapped command in `detail`. */
 const codex = (command: string): ToolEntryDto =>
@@ -369,6 +373,30 @@ describe("phraseForRun, on MCP calls", () => {
 })
 
 const call = (name: string, kind: ToolEntryDto["kind"]): ToolEntryDto => makeTool({ name, kind })
+
+describe("phraseForRunning", () => {
+  it("says what a running command is doing, with what it acts on", () => {
+    expect(phraseForRunning(bare("rg -n phraseForRun client/src"))).toBe("Searching phraseForRun…")
+    expect(phraseForRunning(bare("cat src/a.ts"))).toBe("Reading a.ts…")
+    expect(phraseForRunning(codex("pnpm test src/a.test.ts"))).toBe("Testing a.test.ts…")
+  })
+
+  it("puts every verb of a call that did several things in the present", () => {
+    expect(phraseForRunning(bare("git mv a.ts b.ts && rm c.ts"))).toBe(
+      "Moving a.ts, and deleting c.ts…",
+    )
+    expect(phraseForRunning(bare("mv a.ts b.ts; some-cli run"))).toBe(
+      "Moving a.ts, and running commands…",
+    )
+    expect(phraseForRunning(bare("sleep 30"))).toBe("Waiting…")
+    expect(phraseForRunning(bare("ls -la"))).toBe("Listing…")
+  })
+
+  it("names nothing for a command no verb here can name", () => {
+    expect(phraseForRunning(bare("widgetctl render x"))).toBeUndefined()
+    expect(phraseForRunning(codex("git fetch"))).toBeUndefined()
+  })
+})
 
 describe("labelsCalls", () => {
   it("leaves the names out where the head has already said which tool it was", () => {

@@ -236,7 +236,7 @@ const detailed = (dids: readonly Did[]): ReadonlySet<Did> =>
   )
 
 /**
- * What a whole run is called, when the run can hold more than one kind of call.
+ * The run sentence, its verbs and leads said in `tense`.
  *
  * `Searched report +2, and read TrakControls.tsx +3` — what the calls did, each said once,
  * in the order the agent first did it, the two strongest with what they acted on. A run is
@@ -249,16 +249,14 @@ const detailed = (dids: readonly Did[]): ReadonlySet<Did> =>
  * would ordinarily punctuate a pair. It reads as a list rather than as prose, and every row
  * in this column is the same list of the same shape — so the comma is the thing that makes
  * the second half scannable rather than parsed.
- *
- * Empty for a group with no calls in it, which `ActivityGroup` never asks about: a group
- * is only phrased once its head is known to be a call.
  */
-export const phraseForRun = (calls: readonly ToolEntryDto[]): string => {
-  const dids = gathered(didsFor(calls))
+const sentence = (dids: readonly Did[], tense: (words: string) => string): string => {
   const carrying = detailed(dids)
   const phrases = dids.map((did) => {
     const detail = carrying.has(did) ? detailOf(did) : undefined
-    return detail === undefined ? did.phrase : `${LEAD[did.phrase] ?? did.phrase} ${detail}`
+    return detail === undefined
+      ? tense(did.phrase)
+      : `${tense(LEAD[did.phrase] ?? did.phrase)} ${detail}`
   })
   const [first, ...rest] = phrases
   if (first === undefined) return ""
@@ -266,6 +264,56 @@ export const phraseForRun = (calls: readonly ToolEntryDto[]): string => {
   const last = rest.at(-1)
   if (last === undefined) return head
   return [head, ...rest.slice(0, -1), `and ${last}`].join(", ")
+}
+
+/**
+ * What a whole run is called, when the run can hold more than one kind of call — `sentence`
+ * says how it reads.
+ *
+ * Empty for a group with no calls in it, which `ActivityGroup` never asks about: a group
+ * is only phrased once its head is known to be a call.
+ */
+export const phraseForRun = (calls: readonly ToolEntryDto[]): string =>
+  sentence(gathered(didsFor(calls)), (words) => words)
+
+/**
+ * Each verb a shell call can earn, and each lead in front of its detail, as a call still
+ * running says it. Every `ShellVerb`, `ran commands` and every `LEAD` a shell verb takes has
+ * its entry — a word missing here would leave a running line half in the past tense.
+ */
+const PROGRESSIVE: Readonly<Record<string, string>> = {
+  "ran commands": "running commands",
+  read: "reading",
+  edited: "editing",
+  wrote: "writing",
+  searched: "searching",
+  called: "calling",
+  listed: "listing",
+  "reviewed changes": "reviewing changes",
+  reviewed: "reviewing",
+  "called endpoints": "calling endpoints",
+  deleted: "deleting",
+  moved: "moving",
+  formatted: "formatting",
+  tested: "testing",
+  checked: "checking",
+  committed: "committing",
+  "took screenshots": "taking screenshots",
+  "took screenshots of": "taking screenshots of",
+  waited: "waiting",
+}
+
+/**
+ * What a shell call still running is doing, in the run's vocabulary and in the present:
+ * `Searching report…`, `Moving a.ts, and deleting c.ts…`.
+ *
+ * **`undefined` where nothing here can name the command** — a sentence that would say only
+ * `Running commands…` — because the command itself then says more than the verb does.
+ */
+export const phraseForRunning = (call: ToolEntryDto): string | undefined => {
+  const dids = gathered(didsFor([call]))
+  if (dids.every((did) => did.phrase === PHRASE.Bash)) return undefined
+  return `${sentence(dids, (words) => PROGRESSIVE[words] ?? words)}…`
 }
 
 /**

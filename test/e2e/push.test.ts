@@ -11,7 +11,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Effect, Fiber, Logger, Queue, Ref, TestClock, TestContext } from "effect"
-import webpush from "web-push"
+import { WebPushError, generateVAPIDKeys } from "web-push"
 import { describe, expect, it } from "vitest"
 import * as Router from "@effect/platform/HttpRouter"
 import * as ServerRequest from "@effect/platform/HttpServerRequest"
@@ -391,7 +391,7 @@ describe("the SQLite store", () => {
   it("takes the push.json an older engine wrote, mints nothing, and leaves the file", async () => {
     const dir = newRepo()
     const older = {
-      ...webpush.generateVAPIDKeys(),
+      ...generateVAPIDKeys(),
       subscriptions: [subscription("https://push.example/phone")],
     }
     mkdirSync(join(dir, ".orkestra", ".database"), { recursive: true })
@@ -434,9 +434,7 @@ const fakeService: PushTransport = (target) => {
   if (last === "ok") return Promise.resolve({ statusCode: 201, body: "", headers: {} })
   if (last === "slow") return new Promise(() => undefined)
   const status = last === "gone" ? 410 : 400
-  return Promise.reject(
-    new webpush.WebPushError("unexpected", status, {}, '{"reason":"BadJwtToken"}', "x"),
-  )
+  return Promise.reject(new WebPushError("unexpected", status, {}, '{"reason":"BadJwtToken"}', "x"))
 }
 
 /** Every line the effect logs, as `LEVEL message`. */
@@ -536,5 +534,31 @@ describe("the sender", () => {
     expect(tried).toEqual([
       { service: "push.example", accepted: false, said: "failed (no answer in 15s), kept" },
     ])
+  })
+})
+
+describe("the sender and another copy of web-push", () => {
+  it("drops a gone subscription whose refusal is not this copy's class", async () => {
+    // What a transport from another major of `web-push` throws: the same shape, and an
+    // object this copy's `WebPushError` did not make.
+    const refusal = Object.assign(new Error("Received unexpected response code"), {
+      name: "WebPushError",
+      statusCode: 410,
+      body: "",
+    })
+    const elsewhere: PushTransport = () => Promise.reject(refusal)
+    const dir = newRepo()
+    const tried = await Effect.runPromise(
+      Effect.flatMap(Push, (push) =>
+        Effect.gen(function* () {
+          yield* push.subscribe(subscription("https://push.example/phone"))
+          return yield* push.sendTest
+        }),
+      ).pipe(Effect.provide(StoredPushLayer(dir, elsewhere))),
+    )
+    expect(tried).toEqual([
+      { service: "push.example", accepted: false, said: "gone (410), dropped" },
+    ])
+    expect(await kept(dir)).toMatchObject({ subscriptions: [] })
   })
 })

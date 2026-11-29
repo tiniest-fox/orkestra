@@ -37,7 +37,7 @@ const server = setupServer(
 
 beforeAll(() => {
   vi.stubGlobal("scrollTo", () => {})
-  server.listen({ onUnhandledRequest: "error" })
+  server.listen({ onUnhandledFrame: "error" })
 })
 afterEach(() => {
   cleanup()

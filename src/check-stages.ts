@@ -580,14 +580,14 @@ const isVitestNode = (loaded: unknown): loaded is VitestNode =>
  * with, turns them on for any stream whose `TERM` is not `dumb`, a pipe included, and
  * vitest's own command line turns them off only under an agent — so through the Node API
  * the report a check prints carried `\x1b[2m` in every failing test's name. Turned off
- * where vitest turns them, its own `tinyrainbow` resolved beside it, so a person at a
- * terminal keeps them.
+ * where vitest turns them, so a person at a terminal keeps them.
+ *
+ * **Two ways, because the project's vitest may be either.** vitest 5 bundles `tinyrainbow`
+ * and exports its switch from `vitest/node`, so it is turned off once that has loaded.
+ * vitest 4 and earlier resolve `tinyrainbow` beside themselves, where a module colors a
+ * separator once as it is evaluated, so there it is turned off before vitest loads.
  */
-const colorless = async (entry: string): Promise<void> => {
-  if (process.stdout.isTTY) return
-  const colors: unknown = await import(
-    pathToFileURL(createRequire(entry).resolve("tinyrainbow")).href
-  )
+const switchOff = (colors: unknown): void => {
   const disable: unknown =
     typeof colors === "object" && colors !== null
       ? Reflect.get(colors, "disableDefaultColors")
@@ -595,13 +595,23 @@ const colorless = async (entry: string): Promise<void> => {
   if (typeof disable === "function") Reflect.apply(disable, undefined, [])
 }
 
+/** vitest 4's `tinyrainbow`, beside it; none beside vitest 5, which bundles its own. */
+const besideColors = (entry: string): string | undefined => {
+  try {
+    return createRequire(entry).resolve("tinyrainbow")
+  } catch {
+    return undefined
+  }
+}
+
 /** The project's own `vitest/node`, resolved from the package as its scripts would. */
 const vitestOf = async (dir: string): Promise<VitestNode> => {
   const entry = createRequire(join(dir, "package.json")).resolve("vitest/node")
-  // Before vitest loads: a module of its colors a separator once, as it is evaluated.
-  await colorless(entry)
+  const beside = process.stdout.isTTY ? undefined : besideColors(entry)
+  if (beside !== undefined) switchOff(await import(pathToFileURL(beside).href))
   const loaded: unknown = await import(pathToFileURL(entry).href)
   if (!isVitestNode(loaded)) throw new Refused(`${entry}: not a vitest this can run`)
+  if (!process.stdout.isTTY) switchOff(loaded)
   return loaded
 }
 

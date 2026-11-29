@@ -786,7 +786,7 @@ describe("a trak that has already ended", () => {
 
   /**
    * **No `previews` handler, and that is the assertion.** Nothing asks where a merge that
-   * already happened would go — `onUnhandledRequest: "error"` fails this test if anything
+   * already happened would go — `onUnhandledFrame: "error"` fails this test if anything
    * does — so the card has to answer off the state, and the commit is what it has. Drawn
    * from the preview instead, this is the load where the destination reads `…` under a note
    * saying *asking where this would go*, forever.

@@ -52,7 +52,7 @@ const server = setupServer(
 
 beforeAll(() => {
   vi.stubGlobal("scrollTo", () => {})
-  server.listen({ onUnhandledRequest: "error" })
+  server.listen({ onUnhandledFrame: "error" })
 })
 afterEach(() => {
   cleanup()
@@ -562,6 +562,23 @@ describe("the side panel behind a page domain", () => {
     meta.content = "example.com"
     added.push(base, meta)
     document.head.append(base, meta)
+    // The base puts the API on another origin than happy-dom's page, so happy-dom asks a
+    // CORS preflight before each request, and msw 3 intercepts it like any other. A
+    // real host serves the page and the API from one origin and is never asked one.
+    server.use(
+      http.options(
+        "https://orkestra.example.com/*",
+        () =>
+          new HttpResponse(null, {
+            status: 204,
+            headers: {
+              "access-control-allow-origin": "*",
+              "access-control-allow-methods": "*",
+              "access-control-allow-headers": "*",
+            },
+          }),
+      ),
+    )
   })
   afterEach(() => {
     for (const element of added.splice(0)) element.remove()

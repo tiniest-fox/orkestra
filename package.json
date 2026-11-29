@@ -57,7 +57,7 @@
     "mermaid": "^11.16.1",
     "mustache": "^4.2.0",
     "unique-names-generator": "^4.7.1",
-    "web-push": "^3.6.7",
+    "web-push": "^4.0.0",
     "yaml": "^2.9.0"
   },
   "devDependencies": {
@@ -71,6 +71,6 @@
     "oxlint-tsgolint": "^7.0.2001",
     "tsx": "^4.23.1",
     "typescript": "^7.0.2",
-    "vitest": "^4.1.10"
+    "vitest": "^5.1.2"
   }
 }

@@ -119,10 +119,10 @@ const DETAIL: TrakDetailDto = {
 const server = setupServer()
 
 beforeAll(() => {
-  // `onUnhandledRequest: "error"` is not optional. Without it a typo'd path leaves
+  // `onUnhandledFrame: "error"` is not optional. Without it a typo'd path leaves
   // the process and fails as a timeout somewhere unrelated.
   vi.stubGlobal("document", { baseURI: `${ORIGIN}/` })
-  server.listen({ onUnhandledRequest: "error" })
+  server.listen({ onUnhandledFrame: "error" })
 })
 afterEach(() => {
   server.resetHandlers()

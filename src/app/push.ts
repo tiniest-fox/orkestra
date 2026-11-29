@@ -32,9 +32,8 @@ import {
   SynchronizedRef,
   type Scope,
 } from "effect"
-// The default import, not named ones: `web-push` is CommonJS whose exports Node's ESM
-// loader cannot enumerate, so a named import boots vitest and crashes `tsx src/serve.ts`.
-import webpush from "web-push"
+// Named imports: `web-push` 4 is an ES module with no default export.
+import { generateVAPIDKeys, sendNotification } from "web-push"
 import { KeptPushSubscriptionDto, type PushSubscriptionDto } from "@orkestra/shared/dto/host-engine"
 import { orkestraDir } from "../library/adapters/library-fs.js"
 import {
@@ -126,7 +125,7 @@ export const TEST_PAYLOAD: PushPayload = {
 const SEND_TIMEOUT = Duration.seconds(15)
 
 /** The one call into `web-push` that reaches the network — a parameter so a test can fake it. */
-export type PushTransport = typeof webpush.sendNotification
+export type PushTransport = typeof sendNotification
 
 export class Push extends Context.Tag("app/Push")<Push, PushShape>() {}
 
@@ -139,6 +138,21 @@ const VAPID_SUBJECT = "mailto:orkestra@example.com"
 
 /** The push services' two ways of saying a subscription is dead: gone, or never here. */
 const GONE = new Set([404, 410])
+
+/**
+ * A push service's answer that was not a success, as `web-push` throws it.
+ *
+ * **Read by shape, not by `instanceof`.** A transport handed to `StoredPushLayer` may come
+ * from another copy of `web-push`, or another major of it, and each copy's `WebPushError`
+ * is a class of its own: an `instanceof` against this copy's says a dead endpoint from any
+ * other is a plain failure, so it is never dropped and is sent to on every notification.
+ */
+const Refused = Schema.Struct({
+  name: Schema.Literal("WebPushError"),
+  statusCode: Schema.Number,
+  body: Schema.String,
+})
+const isRefused = Schema.is(Refused)
 
 /**
  * What the store's `push` value and `push.json` hold. The private key never leaves the record
@@ -250,7 +264,7 @@ export const pushLayerOver = (
       const orkestra = yield* orkestraDir(root).pipe(Effect.mapError((e) => new Error(String(e))))
       const records = recordsOf(orkestra)
       const found = yield* records.read
-      const keys = found ?? { ...webpush.generateVAPIDKeys(), subscriptions: [] }
+      const keys = found ?? { ...generateVAPIDKeys(), subscriptions: [] }
       if (found === undefined) yield* records.write(keys)
       // One `SynchronizedRef`, so two requests changing the list serialize the
       // read-modify-write and the file always matches the last update.
@@ -352,7 +366,7 @@ export const pushLayerOver = (
  */
 export const StoredPushLayer = (
   root: string,
-  transport: PushTransport = webpush.sendNotification,
+  transport: PushTransport = sendNotification,
 ): Layer.Layer<Push, Error> => pushLayerOver(root, ownRecords, transport)
 
 /**
@@ -387,7 +401,7 @@ const refusal = (
   error: unknown,
   drop: Effect.Effect<void, Error>,
 ): Effect.Effect<{ readonly accepted: boolean; readonly said: string }> =>
-  error instanceof webpush.WebPushError && GONE.has(error.statusCode)
+  isRefused(error) && GONE.has(error.statusCode)
     ? drop.pipe(
         Effect.as({ accepted: false, said: `gone (${error.statusCode}), dropped` }),
         Effect.catchAll((e) =>
@@ -399,10 +413,9 @@ const refusal = (
       )
     : Effect.succeed({
         accepted: false,
-        said:
-          error instanceof webpush.WebPushError
-            ? `refused (${error.statusCode}${clippedBody(error.body)}), kept`
-            : `failed (${error instanceof Error ? error.message : String(error)}), kept`,
+        said: isRefused(error)
+          ? `refused (${error.statusCode}${clippedBody(error.body)}), kept`
+          : `failed (${error instanceof Error ? error.message : String(error)}), kept`,
       })
 
 /** The push service's host, or a placeholder for an endpoint that is not a URL. */

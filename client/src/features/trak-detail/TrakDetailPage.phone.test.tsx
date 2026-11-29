@@ -31,6 +31,7 @@ import {
   makeHostGit,
   makeCliUsage,
   makeModels,
+  makeChanges,
   makeSession,
   makeSpawned,
 } from "../../fixtures"
@@ -54,6 +55,15 @@ const server = setupServer(
   // The header asks which hosted processes the project declares on every mount, and a
   // project with none is the default — the side panel's own cases are `SidePanel.test.tsx`.
   http.get("*/api/traks/:id/processes", () => HttpResponse.json({ processes: [] })),
+  // The git bar's process cell asks the project checkout's processes on every mount.
+  http.get("*/api/processes", () => HttpResponse.json({ processes: [] })),
+  // The page asks the models its plan gate offers, and the list behind it its traks.
+  http.get("*/api/models", () => HttpResponse.json(makeModels())),
+  http.get("*/api/traks", () => HttpResponse.json({ traks: [], archived: 0 })),
+  // A phone's header asks the engine's name.
+  http.get("*/api/health", () => HttpResponse.json({ cwd: "/repo", version: "0.0.0" })),
+  // The Changes tab asks the branch's changes; a case about them answers its own.
+  http.get("*/api/traks/:id/changes", () => HttpResponse.json(makeChanges({ files: [] }))),
 )
 
 beforeAll(() => {

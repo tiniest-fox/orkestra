@@ -33,6 +33,14 @@ const server = setupServer(
   http.get("*/api/usage", () => HttpResponse.json({ clis: [makeCliUsage()] })),
   http.get("*/api/agents", () => HttpResponse.json([])),
   http.get("*/api/traks", () => HttpResponse.json(listing)),
+  // The git bar's process cell asks the project checkout's processes on every mount.
+  http.get("*/api/processes", () => HttpResponse.json({ processes: [] })),
+  // The header asks which terminals and editors the machine has; none is the default.
+  http.get("*/api/openers", () => new HttpResponse(null, { status: 204 })),
+  // A landed trak's row asks the forge, which could not be asked by default.
+  http.get("*/api/pull-requests", () =>
+    HttpResponse.json({ _tag: "ForgeUnavailable", why: "gh: not authenticated" }),
+  ),
 )
 
 beforeAll(() => {

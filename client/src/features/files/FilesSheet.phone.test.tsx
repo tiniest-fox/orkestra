@@ -34,6 +34,8 @@ const server = setupServer(
   ),
   http.get("*/api/files", () => HttpResponse.json(FILES)),
   http.get("*/api/files/content", () => HttpResponse.json(README)),
+  // A phone's header asks the engine's name, and the new-build band its build.
+  http.get("*/api/health", () => HttpResponse.json({ cwd: "/repo", version: "0.0.0" })),
 )
 
 beforeAll(() => {

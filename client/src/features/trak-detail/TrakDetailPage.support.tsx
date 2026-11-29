@@ -28,6 +28,8 @@ import {
   makeWorkCommitted,
   makeHostGit,
   makeCliUsage,
+  makeModels,
+  makeChanges,
 } from "../../fixtures"
 import { routeTree } from "../../routes"
 
@@ -59,6 +61,20 @@ export const server = setupServer(
   // The header asks which hosted processes the project declares on every mount, and a
   // project with none is the default — the side panel's own cases are `SidePanel.test.tsx`.
   http.get("*/api/traks/:id/processes", () => HttpResponse.json({ processes: [] })),
+  // The git bar's process cell asks the project checkout's processes on every mount.
+  http.get("*/api/processes", () => HttpResponse.json({ processes: [] })),
+  // The page asks the library for each position's agent mark and the plan gate's model swap.
+  http.get("*/api/agents", () => HttpResponse.json([])),
+  http.get("*/api/models", () => HttpResponse.json(makeModels())),
+  // The list behind the drawer, empty — `emptyList` below says why a case needs it answered.
+  http.get("*/api/traks", () => HttpResponse.json({ traks: [], archived: 0 })),
+  // A phone's header asks the engine's name, and the new-build band its build.
+  http.get("*/api/health", () => HttpResponse.json({ cwd: "/repo", version: "0.0.0" })),
+  // A piece asks for its parent, and a case that names a parent it never draws has none.
+  // Registered after every `:id/…` route above, which this pattern does not reach anyway.
+  http.get("*/api/traks/:id", () => new HttpResponse(null, { status: 404 })),
+  // The map and the Changes tab ask the branch's changes; a case about them answers its own.
+  http.get("*/api/traks/:id/changes", () => HttpResponse.json(makeChanges({ files: [] }))),
 )
 
 beforeAll(() => {
@@ -246,8 +262,9 @@ export const acts = (respond: (body: unknown) => Response | Promise<Response>) =
   http.post(`*/api/traks/${ID}/act`, async ({ request }) => respond(await request.json()))
 
 /**
- * The list behind the drawer. Answered for these cases and not the ones above, because
- * this group asserts on a *disabled* attribute: an unhandled list request throws, React
+ * The list behind the drawer, empty — the server's default answer too, so a case naming it
+ * says only that it depends on it. It has to be answered because a case asserting on a
+ * *disabled* attribute would otherwise race: an unhandled list request throws, React
  * re-renders around the failure, and a press read mid-throw is read at the wrong moment.
  */
 export const emptyList = http.get("*/api/traks", () =>

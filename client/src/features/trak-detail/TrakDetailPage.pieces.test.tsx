@@ -1033,8 +1033,11 @@ describe("the piece band's openers", () => {
 
     // The pick is the machine's, not a band's: while the band's pick is in flight, the
     // header's row for the same setting is the same mutation and refuses a second write.
-    fireEvent.click(inHeader("Choose a terminal"))
+    // The trak's header, not the top bar above it: the bar's pick is a mutation of its own.
+    fireEvent.click(within(topBand()).getByRole("button", { name: "Choose a terminal" }))
     fireEvent.click(screen.getByRole("menuitem", { name: /Terminal/ }))
+    // A write sent here reaches the handler a tick later, so the count is read after one.
+    await new Promise((resolve) => setTimeout(resolve, 50))
     expect(chosen).toEqual([{ kind: "terminal", id: "com.apple.Terminal" }])
 
     flight.release()

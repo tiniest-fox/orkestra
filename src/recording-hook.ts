@@ -1410,11 +1410,34 @@ const sourcesOf = (path: string, text: string | undefined): string[] | undefined
  */
 const evaluated = new Set<string>()
 
+/**
+ * What `inspector.url()` answers in the runner where no inspector is open.
+ */
+const INSPECTING = "ws://127.0.0.1:0/orkestra-recording"
+
+/**
+ * vitest's workers handed every module with its source map inline, which is how a test's
+ * coverage is followed back to the source. **vitest 5 inlines the map only while an
+ * inspector is open**, which it asks once of the runner's `inspector.url()` and tells every
+ * worker — so without this, every source a test ran is kept whole and any edit to it reruns
+ * the test. Only the runner is told, so a test's own `inspector.url()` stays true; the map is
+ * all vitest 5 does with the answer, and vitest 4 does not ask it in the runner at all. If a
+ * later vitest stops asking, the maps go and prints fall back to whole files, which skips
+ * less and never wrongly.
+ */
+const inlineMaps = (): void => {
+  const inspector = process.getBuiltinModule("node:inspector")
+  const url = inspector.url.bind(inspector)
+  inspector.url = () => url() ?? INSPECTING
+  syncBuiltinESMExports()
+}
+
 const recordRunner = (): void => {
   // Its own, in a child too: the family's temp directories hold the checkout it runs on.
   recorder = { unsure: undefined, assumes: new Set(), temps: [], listening: new Set() }
   onParsed.push((path) => evaluated.add(path))
   debug()
+  inlineMaps()
   registerHooks({
     load(url, context, next) {
       const result = next(url, context)

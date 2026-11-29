@@ -58,7 +58,7 @@ beforeAll(() => {
     removeEventListener: () => {},
     dispatchEvent: () => false,
   }))
-  server.listen({ onUnhandledRequest: "error" })
+  server.listen({ onUnhandledFrame: "error" })
 })
 afterEach(() => {
   cleanup()

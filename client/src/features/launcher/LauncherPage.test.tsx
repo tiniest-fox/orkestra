@@ -59,7 +59,7 @@ const server = setupServer(
   http.get("*/host/projects", () => new HttpResponse(null, { status: 404 })),
 )
 
-beforeAll(() => server.listen({ onUnhandledRequest: "error" }))
+beforeAll(() => server.listen({ onUnhandledFrame: "error" }))
 beforeEach(() => {
   delete window.orkestra
 })

@@ -62,7 +62,7 @@ const server = setupServer(
 )
 
 beforeAll(() => {
-  server.listen({ onUnhandledRequest: "error" })
+  server.listen({ onUnhandledFrame: "error" })
 })
 afterEach(() => {
   cleanup()
@@ -178,7 +178,7 @@ const answers = (body: readonly TrakSummaryDto[], archived = 0) =>
  * the engine does — an entry per branch asked about, carrying a pull request only where
  * `byBranch` names one, so a branch it does not name reads *the forge has none on it*
  * rather than *nobody asked*. The route is registered unconditionally so that
- * `onUnhandledRequest: "error"` still catches a request nobody meant to make.
+ * `onUnhandledFrame: "error"` still catches a request nobody meant to make.
  */
 const forge = (byBranch: Readonly<Record<string, Partial<PullRequestSummaryDto>>> = {}) =>
   http.get("*/api/pull-requests", ({ request }) => {

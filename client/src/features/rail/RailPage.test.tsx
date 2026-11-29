@@ -88,7 +88,7 @@ const host = setupServer(
 host.events.on("request:start", ({ request }) => {
   asked.push(request.url)
 })
-beforeAll(() => host.listen({ onUnhandledRequest: "error" }))
+beforeAll(() => host.listen({ onUnhandledFrame: "error" }))
 afterAll(() => host.close())
 
 describe("RailPage", () => {

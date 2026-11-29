@@ -13,7 +13,8 @@
  * in `format/activity`, because `ToolCall` reads it too.
  *
  * **Two surfaces phrase a run with it**: the drawer's group row, and the trak row's
- * activity line through `latestActivity`.
+ * activity line through `latestActivity`. A third phrases one shell call still running:
+ * `RunningCall`, through `phraseForRunning`.
  */
 
 import type { ToolEntryDto } from "../api/types"

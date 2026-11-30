@@ -20,3 +20,9 @@ allowBuilds:
   esbuild: false
   msgpackr-extract: false
   msw: false
+
+# oxfmt pins tinypool exactly; this lifts it past two prototype-pollution advisories
+# without the formatter upgrade that would reformat the tree. Drop it once oxfmt is
+# bumped to 0.67 or later, which ships the patched tinypool (2.1.2) itself.
+overrides:
+  "oxfmt>tinypool": 2.2.0

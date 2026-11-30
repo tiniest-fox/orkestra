@@ -137,7 +137,6 @@ src/
   agent/      run a coding-agent CLI, get schema-valid output
   library/    load + resolve .orkestra definitions
   prompts/    every word we send an agent, as .md templates
-  recording/  what a test file depended on, and whether a later checkout still agrees
   vcs/        git worktrees, the commit that keeps the work, and the forge
   workflow/   the coupled core: domain · ports · adapters · runtime
   app/        Layer wiring and the HTTP API behind the UI
@@ -164,12 +163,7 @@ through the engine's `run_check` tool during its turn; one that says
 `linguist-generated` as no change. A check that says `units: <label>` is handed a file to
 append each unit it proved to and a file of the units already proven under that label on
 the same files, so a later check sharing the label can skip them — kept however the run
-ends, and never read by the engine. One that also says `fingerprint: [<tool>, …]` runs with
-a hook loaded into every Node process, which records each test file's executed functions,
-file reads and spawns of the listed tools; a later run on another tree skips a test file
-whose every recorded input still holds, and runs it on anything the hook could not
-account for, or on a doubt it filed under an assumption where `CI` is set, since only a
-machine without it trusts one. The diff view draws `linguist-generated` files
+ends, and never read by the engine. The diff view draws `linguist-generated` files
 folded, with their `+/−`, and reads a file's lines only when it is opened.
 
 A **goal** sits above traks: a finished state a person approves, kept only on the goal's own log,

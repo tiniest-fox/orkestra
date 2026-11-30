@@ -1,6 +1,5 @@
 import { Context, type Effect } from "effect"
 import type { Check } from "../../library/types/check.js"
-import type { ProofPrint } from "../../vcs/ports/vcs.js"
 import type { StoreFailed } from "./store-errors.js"
 
 /**
@@ -49,50 +48,6 @@ export interface PassesShape {
   /** Every unit proven under `key`, each once. */
   readonly proven: (key: string) => Effect.Effect<readonly string[], StoreFailed>
   readonly prove: (key: string, units: readonly string[]) => Effect.Effect<void, StoreFailed>
-  /**
-   * What a check with `fingerprint:` keeps its prints under: its label, its sealed tools,
-   * the recording format, and the OS and architecture whatever `cache_across:` says — and
-   * no tree, since a print is checked against whatever checkout asks, and not whether the
-   * machine trusts, since each print names what it leaned on. `undefined` for a check
-   * that declares none, or keeps no pass.
-   *
-   * **A store of its own, which `proven` never reads.** A unit skipped on its print has not
-   * run on this tree, so it is no proof of the tree: `ork proofs publish` carries the
-   * prints beside the units proven on the tree, and CI skips on them under what its own
-   * check accepts.
-   */
-  readonly printKeyOf: (check: Check) => Effect.Effect<string | undefined>
-  /**
-   * The units under `key` whose print leans on no assumption this machine does not accept,
-   * and that every file in the checkout at `cwd` still agrees with. A trusting machine
-   * accepts every assumption and a skeptical one only the floor — see `trustsOn`. Each
-   * print that holds counts as used, so it outlives the unit's prints nobody skips on.
-   */
-  readonly printed: (key: string, cwd: string) => Effect.Effect<readonly string[], StoreFailed>
-  /**
-   * Every file of the prints under `key` — of `units` alone, where given — and the texts
-   * they name, by the name each has inside the prints directory, so a copy laid out by
-   * those names is a prints directory `adopt` takes.
-   */
-  readonly packed: (
-    key: string,
-    units?: readonly string[],
-  ) => Effect.Effect<readonly ProofPrint[], StoreFailed>
-  /**
-   * Copy the prints under `key` in the prints directory `from` over this store's own, with
-   * the texts they name, and answer the units they are of.
-   */
-  readonly adopt: (key: string, from: string) => Effect.Effect<readonly string[], StoreFailed>
-  /**
-   * Keep a print, from the hook's `recording` of a run in `cwd`, for each of `units` it
-   * recorded with nothing it was unsure of — beside the prints the unit has on other content.
-   */
-  readonly print: (
-    key: string,
-    cwd: string,
-    recording: string,
-    units: readonly string[],
-  ) => Effect.Effect<void, StoreFailed>
 }
 
 export class Passes extends Context.Tag("workflow/Passes")<Passes, PassesShape>() {}

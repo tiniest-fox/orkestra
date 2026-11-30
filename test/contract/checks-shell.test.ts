@@ -1,7 +1,14 @@
 // The shell adapter against the real `bash`. Slower than the rest of the suite
 // and worth it: everything above this file takes an outcome as given.
 
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import {
+  chmodSync,
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Effect, Fiber, Layer } from "effect"
@@ -24,7 +31,7 @@ checksContract({
   // it cannot fail, and a run nobody subscribes to publishes into a ring and stops there.
   // The environment is real too, over a library with no env script — what every
   // project had before one existed.
-  layer: ShellChecksLayer().pipe(
+  layer: ShellChecksLayer.pipe(
     Layer.provide(
       Layer.mergeAll(
         NodeProcessLayer,
@@ -43,11 +50,7 @@ checksContract({
  * that sources the project's env script before the spawn, and that is what a check
  * finding the repository's toolchain rests on.
  */
-const withEnv = (
-  env: Check | undefined,
-  sandboxes?: SandboxesShape,
-  stages?: string,
-): Layer.Layer<Checks> => {
+const withEnv = (env: Check | undefined, sandboxes?: SandboxesShape): Layer.Layer<Checks> => {
   const environment = ShellEnvironmentLayer().pipe(
     Layer.provide(Layer.merge(NodeProcessLayer, Layer.succeed(Lib, library({ env })))),
   )
@@ -60,7 +63,7 @@ const withEnv = (
           environment,
           Layer.succeed(Sandboxes, sandboxes),
         )
-  return ShellChecksLayer(undefined, stages).pipe(Layer.provide(held))
+  return ShellChecksLayer.pipe(Layer.provide(held))
 }
 
 const unused = Effect.die("not called in this test")
@@ -122,20 +125,41 @@ const script = (name: string, body: string): Check => {
   }
 }
 
-const run = (env: Check | undefined, check: Check, stages?: string): Promise<CheckOutcome> =>
+const run = (env: Check | undefined, check: Check): Promise<CheckOutcome> =>
   Effect.runPromise(
     Effect.scoped(
       Effect.flatMap(Checks, (checks) => checks.run(check, scratch)).pipe(
         Effect.timeout("15 seconds"),
-        Effect.provide(withEnv(env, undefined, stages)),
+        Effect.provide(withEnv(env)),
       ),
     ),
   )
 
-describe("the stage runner", () => {
-  it("is handed to a check that declares no units, by the path the layer was given", async () => {
-    const check = script("stages", `test "$ORKESTRA_STAGES" = /engine/check-stages.js || exit 1`)
-    expect(await run(undefined, check, "/engine/check-stages.js")).toMatchObject({ passed: true })
+/**
+ * The engine ships no test runner and no recording hook: a project that skips test files
+ * installs its own. A check handed units is the case that used to load both.
+ */
+describe("the engine's own test tooling", () => {
+  it("is handed to no check, units or none: no runner, no recording variables, no hook", async () => {
+    const probe = script(
+      "no-tooling",
+      'env | grep -E "^ORKESTRA_(STAGES|RECORDING_)" ; echo "options:${NODE_OPTIONS-}"',
+    )
+    // Whatever ran this suite may have loaded its own hook, which a check inherits as any
+    // variable it would: the engine adds nothing to it.
+    const inherited = `options:${process.env["NODE_OPTIONS"] ?? ""}`
+    expect((await run(undefined, probe)).output).toBe(inherited)
+    const outcome = await Effect.runPromise(
+      Effect.scoped(
+        Effect.flatMap(Checks, (checks) =>
+          checks.run(probe, scratch, undefined, [], {
+            proven: [],
+            finished: () => Effect.void,
+          }),
+        ).pipe(Effect.timeout("15 seconds"), Effect.provide(withEnv(undefined))),
+      ),
+    )
+    expect(outcome.output).toBe(inherited)
   })
 })
 
@@ -322,18 +346,19 @@ describe("a check handed units", () => {
 })
 
 /**
- * The project's own `verify.sh`'s full tier, over a stage runner that prints the arguments
- * it was handed, one a line: which part and slice hand the runner which commands. What the
- * runner does with them is `test/check-stages.test.ts`'s.
+ * The project's own `verify.sh`'s full tier, over a `skore` that prints the arguments it was
+ * handed, one a line: which part and slice hand it which commands. What skore does with them
+ * is skore's.
  */
 describe("verify.sh's full tier", () => {
   const handedBy = async (part: string, shard = "", durations = ""): Promise<string[]> => {
     const dir = join(scratch, "verify-full")
-    mkdirSync(dir, { recursive: true })
+    mkdirSync(join(dir, "node_modules", ".bin"), { recursive: true })
     copyFileSync(join(process.cwd(), ".orkestra", "checks", "verify.sh"), join(dir, "verify.sh"))
-    const stages = join(dir, "stages.cjs")
-    writeFileSync(stages, `console.log(process.argv.slice(2).join("\\n"))\n`)
-    const env = `ORKESTRA_STAGES=${JSON.stringify(stages)} VERIFY_PART=${part} VERIFY_SHARD=${shard} TEST_DURATIONS_OUT=${durations}`
+    const skore = join(dir, "node_modules", ".bin", "skore")
+    writeFileSync(skore, `#!/bin/bash\nprintf '%s\\n' "$@"\n`)
+    chmodSync(skore, 0o755)
+    const env = `VERIFY_PART=${part} VERIFY_SHARD=${shard} TEST_DURATIONS_OUT=${durations}`
     const check = script(
       `verify-${part}-${shard.replace("/", "-")}`,
       `cd ${JSON.stringify(dir)} && ${env} bash verify.sh`,
@@ -343,30 +368,43 @@ describe("verify.sh's full tier", () => {
     return outcome.output.trim().split("\n")
   }
 
-  it("hands the runner the whole chain where no part is named", async () => {
-    expect(await handedBy("all")).toEqual(["--parallel", "pnpm verify"])
+  /** What every call passes ahead of its commands, as `verify-light.sh`'s header declares. */
+  const flags = [
+    "--label",
+    "vitest",
+    "--across",
+    "os",
+    "--ignore-generated",
+    ...["git", "sh", "sleep", "bash", "cat", "tar", "pwd"].flatMap((tool) => ["--seal", tool]),
+  ]
+
+  it("hands skore the whole chain where no part is named", async () => {
+    expect(await handedBy("all")).toEqual([...flags, "--parallel", "pnpm verify"])
   })
 
   it("runs the static stages in the first slice of the engine's suite and not the others", async () => {
     const statics = ["pnpm fmt:check", "pnpm check", "pnpm lint", "pnpm knip", "pnpm docs:check"]
-    expect(await handedBy("engine")).toEqual(["--parallel", ...statics, "pnpm test"])
+    expect(await handedBy("engine")).toEqual([...flags, "--parallel", ...statics, "pnpm test"])
     expect(await handedBy("engine", "1/2")).toEqual([
+      ...flags,
       "--parallel",
       ...statics,
       "pnpm test --shard=1/2",
     ])
-    expect(await handedBy("engine", "2/2")).toEqual(["pnpm test --shard=2/2"])
+    expect(await handedBy("engine", "2/2")).toEqual([...flags, "pnpm test --shard=2/2"])
   })
 
   it("adds the durations reporter to the engine's suite where CI asks for durations", async () => {
     const handed = await handedBy("engine", "2/2", "/tmp/durations.jsonl")
     expect(handed).toEqual([
+      ...flags,
       `pnpm test --shard=2/2 --reporter=${join(scratch, "verify-full")}/test/support/durations-reporter.ts`,
     ])
   })
 
   it("hands the apps part each app's own chain", async () => {
     expect(await handedBy("apps")).toEqual([
+      ...flags,
       "pnpm --filter @orkestra/client verify",
       "pnpm --filter @orkestra/desktop verify",
     ])

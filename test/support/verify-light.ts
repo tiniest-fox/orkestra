@@ -28,7 +28,7 @@ import { addOrigin, git } from "./git.js"
 
 export const CHECKS = fileURLToPath(new URL("../../.orkestra/checks/", import.meta.url))
 const MODULES = fileURLToPath(new URL("../../node_modules", import.meta.url))
-const STAGES = fileURLToPath(new URL("../../src/check-stages.ts", import.meta.url))
+const SKORE = join(MODULES, "@tiniestfox", "skore", "skore.mjs")
 
 export const json = (value: unknown): string => `${JSON.stringify(value, undefined, 2)}\n`
 
@@ -122,8 +122,8 @@ const workspace = (dir: string): void => {
 
 /**
  * This repository's packages, as a checkout has its own — the check lists through vitest's
- * API — beside a `.bin` whose `tsc` and `oxlint` only append the directory they ran in and
- * their arguments to `ran`, which `ranStatic` reads.
+ * API — beside a `.bin` holding this checkout's `skore`, and a `tsc` and an `oxlint` that only
+ * append the directory they ran in and their arguments to `ran`, which `ranStatic` reads.
  */
 const modules = (dir: string): void => {
   mkdirSync(join(dir, "node_modules", ".bin"), { recursive: true })
@@ -132,6 +132,7 @@ const modules = (dir: string): void => {
     if (name !== ".bin" && name !== ".pnpm-task-run-state-v1")
       symlinkSync(join(MODULES, name), join(dir, "node_modules", name))
   }
+  symlinkSync(SKORE, join(dir, "node_modules", ".bin", "skore"))
   for (const tool of ["tsc", "oxlint"]) {
     const bin = join(dir, "node_modules", ".bin", tool)
     writeFileSync(
@@ -150,8 +151,8 @@ export const ranStatic = (dir: string): string[] =>
 
 /**
  * What the check prints and how it exits, run as the engine runs it: no arguments, from the
- * checkout, handed the stage runner, and handed the tree it last passed on and the file of
- * units already proven where there are. The engine's other variables, and vitest's from the run this test is in, are left
+ * checkout, and handed the tree it last passed on and the file of units already proven
+ * where there are. The engine's other variables, and vitest's from the run this test is in, are left
  * out, so the check writes no units into the engine's files and its vitest is not a worker
  * of ours.
  */
@@ -164,6 +165,7 @@ export const lightRun = (
     Object.entries(process.env).filter(
       ([name]) =>
         !name.startsWith("ORKESTRA_") &&
+        !name.startsWith("SKORE_") &&
         !name.startsWith("VITEST") &&
         name !== "VERIFY_PART" &&
         name !== "NODE_OPTIONS",
@@ -171,10 +173,9 @@ export const lightRun = (
   )
   // The copy's node_modules links this checkout's, so pnpm checking it against the copy's
   // lockfile is meaningless, and pnpm 12 answers a mismatch by installing over the links. A
-  // `pnpm` parent sets these for its children; the engine's stage runner starts vitest bare.
+  // `pnpm` parent sets these for its children; skore starts vitest bare.
   const handed = {
     ...stripped,
-    ORKESTRA_STAGES: STAGES,
     pnpm_config_verify_deps_before_run: "false",
     npm_config_verify_deps_before_run: "false",
   }

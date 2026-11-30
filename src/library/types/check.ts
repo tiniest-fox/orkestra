@@ -129,27 +129,11 @@ export interface Check {
    * provided they agree on `ignoresLinguistGenerated` and `cacheAcross`, which set the
    * tree and the platform part.
    *
-   * **The engine never reads a unit**, unless the check also declares `fingerprint:`. A line
-   * is an opaque string one script wrote and a later script reads back; what it names is
-   * the project's. Read only where `cache` is `true`, and refused on a script named under
+   * **The engine never reads a unit.** A line is an opaque string one script wrote and a
+   * later script reads back; what it names is the project's. Read only where `cache` is `true`, and refused on a script named under
    * `conditions:` or `effects:`.
    */
   readonly units: string | undefined
-  /**
-   * The tools a test may spawn and still be skipped, for a check that opts in to skipping a
-   * unit whose recorded inputs are unchanged although the tree has changed. `undefined` for
-   * a check that keeps its units by tree alone, and empty for one that opts in and trusts
-   * no tool. Only on a check with `units:`.
-   *
-   * **Under it a unit is a test file's path from the checkout root**, because the engine
-   * matches each unit to the recording of the file that ran. The check runs with the
-   * recording hook loaded into every Node process it starts, and its test runner has to
-   * list the hook's setup file — see `src/recording-hook.ts`.
-   *
-   * A listed tool is a promise the engine cannot check: that the tool, run in a directory
-   * the test made, depends on nothing but its binary, its arguments and its environment.
-   */
-  readonly fingerprint?: readonly string[]
   /**
    * How much of the machine a kept pass and a unit proof are tied to: `platform` is the
    * OS and the architecture, `os` the OS alone. A check whose answer does not change
@@ -174,7 +158,7 @@ export interface Check {
    * `local` work a setup usually does. Both are logged where the key would have
    * changed what happened. With no runner file nothing reads this at all.
    *
-   * Optional rather than `Reaches | undefined`, as `fingerprint` is: a fixture that
+   * Optional rather than `Reaches | undefined`: a fixture that
    * declares no key is every script written before the key existed.
    */
   readonly reaches?: Reaches

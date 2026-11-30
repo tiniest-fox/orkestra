@@ -291,13 +291,12 @@ copy that goes stale.
 | `exclusive`                  | optional, defaults `false`                                         | `true` runs it one at a time across every trak the engine drives, queued behind another exclusive check; `timeout_seconds` counts from its turn                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `cache`                      | optional, defaults `true`                                          | a step's check that already passed on exactly these files — the checkout's tree, the script's text, its name, and the platform part `cache_across` sets — is not run again, and `ChecksPassed` names it under `reused`. `false` for a check whose answer depends on anything outside the checkout. The tree leaves out ignored files, and only the named script's text is in the key, so an edit to an ignored file or to a script it runs does not run it again on its own. Failures, effects and conditions are never reused. **An agent runs any `cache: true` check during its turn through the engine's `run_check` MCP tool** — its own first, then every other one no agent lists as an effect or a condition. The tool reads and records through the same `passKey` and `Passes` as `RunChecks` — so a pass it keeps is reused after the turn. It keeps one only when the tree after the run is the tree the key was built from, and none for a run the turn's end interrupted. Anything else that runs a check keys and records it the same way, never in a store of its own |
 | `ignores_linguist_generated` | optional, defaults `false`                                         | `true` leaves every file `.gitattributes` marks `linguist-generated` out of the tree `cache` keys on, so an edit to those alone reuses the pass. A promise the script never reads them, which the engine cannot check                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `units`                      | optional, a label                                                  | the check is handed `ORKESTRA_UNITS_OUT`, a file it appends each unit it proved to, a line each, and `ORKESTRA_UNITS_PROVEN`, the units already proven under this label on this tree and platform part, to skip. Every check with the same label shares them, provided they also agree on `ignores_linguist_generated` and `cache_across`, which set the tree and the platform part. Units are kept from a run however it ends, and a last line with no newline is dropped. The engine never reads a unit, unless the check also declares `fingerprint:`. Ignored where `cache` is `false`; refused on a script named under `conditions:` or `effects:`.                                                                                                                                                             |
-| `fingerprint`                | optional, a list of tool names, and only beside `units`            | the check runs with the recording hook loaded into every Node process through `NODE_OPTIONS`, and its test runner lists the setup file `ORKESTRA_RECORDING_VITEST` names. A unit is then a test file's path from the checkout root. A unit whose print — its executed functions, file reads and spawns of the listed tools — still agrees with the checkout is added to `ORKESTRA_UNITS_PROVEN` on any tree, and is not proven on this one. Prints are kept by the OS and architecture whatever `cache_across` says, and by the recording format, so a stricter hook never reads a looser one's prints. `[]` opts in and trusts no tool                                                                                                                                                                                                                                                                                                      |
+| `units`                      | optional, a label                                                  | the check is handed `ORKESTRA_UNITS_OUT`, a file it appends each unit it proved to, a line each, and `ORKESTRA_UNITS_PROVEN`, the units already proven under this label on this tree and platform part, to skip. Every check with the same label shares them, provided they also agree on `ignores_linguist_generated` and `cache_across`, which set the tree and the platform part. Units are kept from a run however it ends, and a last line with no newline is dropped. The engine never reads a unit. Ignored where `cache` is `false`; refused on a script named under `conditions:` or `effects:`.                                                                                                                                                             |
+| `fingerprint`                | rejected                                                           | the engine keeps no record of what a test read; a test runner that skips on one takes its own settings, as skore's `--seal` does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `cache_across`               | optional, `platform` or `os`, defaults `platform`                  | how much of the machine a kept pass and a unit proof are tied to: `platform` is the OS and architecture, `os` the OS alone                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `reaches`                    | optional, `local` or `external`, on the two worktree scripts alone | how far outside the checkout the script's work goes, and read only where a host provides a runner. `local` is this machine and nothing else; `external` is anything another machine holds. A `local` teardown is not run, because releasing the sandbox takes everything it would have undone, and an `external` one runs in the checkout before the release. A `local` setup runs again on each sandbox the trak is given, and an `external` one is not repeated — running it twice makes a second resource rather than finding the first. No key runs the teardown, with one line saying what declaring one would change, and repeats the setup. Refused on every other script in `assembleLibrary`, where `asked_every_seconds:` and `units:` are refused for the same reason                                                                                                                                                                                                                                                                                                                      |
 | `model`, `disallowed_tools`  | rejected                                                           | a check is a script, not a turn                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `expect_failure`             | rejected                                                           | the contract is always `exit 0 = pass`; invert in the script's own exit logic, where a reader can see it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `assumes`                    | rejected                                                           | which assumptions a print may lean on is the machine's to say: an engine accepts every one, and one with `CI` set only the floor — `trustsOn`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 
 Written as a `# ` comment block rather than `---`, because the first line of a shell
 script belongs to the kernel.
@@ -316,14 +315,10 @@ began, since every earlier step is already committed — `verify.sh`'s light tie
 A script that measures the branch's own changes takes its merge base with that commit, not
 with the default branch: a trak cut from a goal branch or a parent's branch began there.
 
-**Every check is handed `ORKESTRA_STAGES`**, the path of the engine's stage runner,
-`src/check-stages.ts`. `node "$ORKESTRA_STAGES" [--parallel] [--keep-going] <command>…` runs
-the commands in order, stopping at the first that fails. It resolves `pnpm [--filter <pkg> |
--r] <script> [words…]` through that package's `package.json`: a chain joined by ` && ` part
-by part, a script starting with `vitest` as a test stage, and anything else as a static
-stage, run as written, which prints its own output only when it fails. `--parallel` starts
-consecutive static stages together and reports them in chain order; `--keep-going` runs
-every test stage after a failure.
+**The engine hands a check no test runner.** This repository's checks call skore from
+`node_modules/.bin/skore`, as `.orkestra/checks/verify.sh` shows. A test that spawns a tool
+skore's recording hook cannot see vouches for it with `SKORE_RECORDING_VOUCHED=<tool>` in
+the child's environment, as `test/e2e/build.test.ts` does for esbuild.
 
 A hosted process is the same file kind with the opposite contract: it is expected never
 to exit. Its filename is kebab, because `processes:` names it and it becomes
@@ -332,71 +327,6 @@ the trak's checkout with `env.sh` laid over it, and lives until a press, a turn'
 `stop_process`, the trak's archive or the engine's exit. It is given no
 `HOSTED_*_URL` and no credentials: a script that has to find another process names it
 under `needs:` and reads the registry below.
-
-**A project opts its tests in to `fingerprint:` with four things**, and vitest is the only
-runner the hook knows:
-
-1. the check file declares `units: <label>` and `fingerprint: [<tool>, …]`;
-2. the script runs only the test files `ORKESTRA_UNITS_PROVEN` does not name;
-3. a reporter appends each test file that passed to `ORKESTRA_UNITS_OUT`, as its path from
-   the checkout root;
-4. every vitest project lists `ORKESTRA_RECORDING_VITEST` first in `setupFiles`, and
-   nothing when it is unset. A project under a DOM environment also names the file in
-   `server.fs.allow`, beside its workspace root, or Vite refuses a file outside the project
-   and every test file fails.
-
-Without the setup file no test file is claimed, so nothing is printed and nothing is ever
-skipped by fingerprint, and no error says so.
-
-A test stage run through `ORKESTRA_STAGES` does the second to the fourth itself, with no
-reporter and no config lines: it leaves out the proven files, appends each passing one, and
-lists the setup file first in each resolved project's `setupFiles` and in its
-`server.fs.allow`. This repository's `verify.sh` runs every test stage that way, so its
-configs list nothing.
-
-**A test file runs every time when its recording is unsure**: it spawned a tool
-`fingerprint:` does not list — `sh` for `shell: true` — or a listed one outside a
-directory it made with `mkdtemp`, or with an argument that climbs out of that directory;
-it read a device, a socket or a pipe; it connected anywhere but a listener its family
-opened, opened a UDP socket or started a worker thread; it wrote outside its temp
-directory, linked a directory, or called an `fs` function the hook does not know; or V8
-ran code it could not map back to a file. Anything unsure in the runner's own process
-makes every file unsure. **A Node child records itself** — `node`, `fork`, a package's
-`.bin` shim, a script whose `#!` line runs `node`, and every process that child starts in
-turn — appending what it reads and
-doubts to a log the test file folds in, and is unsure only if it never says it loaded the
-hook. A directory copied with `cp` is every file under it. What `tsx` reads and writes in
-its cache under the temp directory is neither an input nor a write, since an entry is named
-for the source it compiled; a cold compile runs `esbuild`, which is unsure. A tool named in
-`ORKESTRA_RECORDING_VOUCHED` in a process's environment is accepted wherever it runs, with its
-binary as the only input, because the test that set it reads what the tool read. A write under the temp
-directory, `ps`, a `git config --global` read, and a native addon or a dependency's
-directory taken whole, make it lean on `tmpdir`, `ps`, `gitconfig` or `lockfile` instead,
-and it runs every time on an engine with `CI` set. A change that
-makes `src/recording-hook.ts` doubt or assume something it used to let pass raises
-`RECORDING_FORMAT`, or a check still skips on the prints the looser hook made.
-
-A recorded input that changed also reruns the file, unless the edit sits wholly inside the
-body of a function the file never called and the file still compiles. **A barrel** — a file
-whose top level is only `export { … } from` and `export type { … } from` blocks, with no
-`export *` and nothing declared — also holds when the edit only adds names: to an `export
-type` block or one with a bare source, always; to any other block, or as a new block, only
-where the source is a file the test ran, or a relative path inside the barrel's package
-whose nearest `package.json` declares `"sideEffects": false`. A new block from a bare
-source misses even under that declaration. A change to anything
-the runner loaded itself — the vitest config, a plugin, a `globalSetup`, `tsconfig.json` —
-reruns every file.
-Every module loaded or run is recorded with every `package.json` from its directory up to
-the nearest, whose `type` and `exports` decide what an import resolves to, and a workspace
-package with its `node_modules/<name>` link — so an edit to a package's `exports` reruns
-the files that import it. A module inside an entry of pnpm's store that the lockfile pins
-is recorded as that entry and the lockfile alone.
-
-**`process.env`, the clock and randomness are not recorded**, so a test whose result turns
-on one of them can be skipped wrongly. Pin what a test reads in vitest's `env`, which the
-config file carries as an input. Listing a tool is the same promise: that it depends on
-nothing but its binary, its arguments and its environment. `git` keeps it only with its
-global config, identity and dates pinned, as `vitest.config.ts` does.
 
 **A declaration is read from the checkout it runs in.** At a trak, a script under that
 checkout's `.orkestra/processes/` is listed, started and resolved under `needs:` at that

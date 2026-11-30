@@ -78,7 +78,7 @@ import {
 import { Sandboxes, type SandboxesShape } from "../ports/sandboxes.js"
 import { type During, duringWith, Preparation } from "../ports/preparation.js"
 import { PreparingPhase } from "../types/preparing.js"
-import { type ProofPrint, Vcs, type VcsShape } from "../ports/vcs.js"
+import { Vcs, type VcsShape } from "../ports/vcs.js"
 
 interface GitExit {
   readonly code: number | undefined
@@ -1893,151 +1893,6 @@ const gitRemote = (
         }),
     }),
   )
-
-/** Where one tree's unit proofs are kept, here and on `origin`. */
-const proofsRef = (tree: string): string => `refs/passes/${tree}`
-/** The units a proofs commit holds, as one file at its root. */
-const PROOFS_FILE = "proofs"
-/** Where a proofs commit holds the prints beside them: a copy of a store's prints directory. */
-const PRINTS_DIR = "prints"
-
-/** `git` with `stdin` written to it. */
-const gitFed = (
-  proc: ProcessShape,
-  cwd: string,
-  op: string,
-  args: readonly string[],
-  stdin: string,
-  env: Readonly<Record<string, string>> = {},
-): Effect.Effect<string, GitFailed> =>
-  runGit(proc, cwd, op, args, env, stdin).pipe(
-    Effect.flatMap((exit) =>
-      exit.code === 0 ? Effect.succeed(exit.out.trim()) : Effect.fail(gitFailed(op, args, exit)),
-    ),
-  )
-
-/**
- * Run `use` with an index file of its own, which no checkout reads: the tree a proofs
- * commit holds is built in it and read out of it without touching the checkout's index.
- */
-const withScratchIndex = <A>(
-  use: (env: Readonly<Record<string, string>>) => Effect.Effect<A, GitFailed>,
-): Effect.Effect<A, GitFailed> => {
-  const index = join(tmpdir(), `orkestra-proofs-${randomUUID()}.index`)
-  return use({ GIT_INDEX_FILE: index }).pipe(
-    Effect.ensuring(Effect.sync(() => rmSync(index, { force: true }))),
-  )
-}
-
-/** The tree of a proofs commit: the units as `PROOFS_FILE`, and each print file under `PRINTS_DIR`. */
-const proofsTree = (
-  proc: ProcessShape,
-  repoRoot: string,
-  text: string,
-  prints: readonly ProofPrint[],
-): Effect.Effect<string, GitFailed> =>
-  withScratchIndex((env) =>
-    Effect.gen(function* () {
-      const op = "publish proofs"
-      const blob = yield* gitFed(proc, repoRoot, op, ["hash-object", "-w", "--stdin"], text)
-      const blobs =
-        prints.length === 0
-          ? []
-          : (yield* gitFed(
-              proc,
-              repoRoot,
-              op,
-              ["hash-object", "-w", "--stdin-paths"],
-              prints.map((p) => `${p.path}\n`).join(""),
-            )).split("\n")
-      const listing = [
-        `100644 ${blob}\t${PROOFS_FILE}`,
-        ...prints.map((p, i) => `100644 ${blobs[i] ?? ""}\t${PRINTS_DIR}/${p.name}`),
-      ]
-      yield* gitFed(
-        proc,
-        repoRoot,
-        op,
-        ["update-index", "--add", "--index-info"],
-        listing.map((l) => `${l}\n`).join(""),
-        env,
-      )
-      return yield* git(proc, repoRoot, op, ["write-tree"], env)
-    }),
-  )
-
-const publishProofs = (
-  proc: ProcessShape,
-  repoRoot: string,
-  tree: string,
-  text: string,
-  prints: readonly ProofPrint[],
-): Effect.Effect<void, GitFailed> =>
-  Effect.gen(function* () {
-    const op = "publish proofs"
-    const holding = yield* proofsTree(proc, repoRoot, text, prints)
-    const commit = yield* git(proc, repoRoot, op, [
-      "commit-tree",
-      holding,
-      "-m",
-      `unit proofs for ${tree}`,
-    ])
-    const ref = proofsRef(tree)
-    yield* git(proc, repoRoot, op, ["update-ref", ref, commit])
-    // Forced: a later publish of the same tree holds every unit the earlier one did.
-    yield* gitRemote(proc, repoRoot, op, ["push", "--force", "origin", `${ref}:${ref}`])
-  })
-
-/** The prints a fetched proofs commit at `ref` holds, written out under `into`. */
-const extractPrints = (
-  proc: ProcessShape,
-  repoRoot: string,
-  ref: string,
-  into: string,
-): Effect.Effect<void, GitFailed> =>
-  Effect.gen(function* () {
-    const held = yield* runGit(proc, repoRoot, "find prints", [
-      "cat-file",
-      "-e",
-      `${ref}:${PRINTS_DIR}`,
-    ])
-    // A commit published before prints were, or with none to carry.
-    if (held.code !== 0) return
-    mkdirSync(into, { recursive: true })
-    yield* withScratchIndex((env) =>
-      Effect.gen(function* () {
-        yield* git(proc, repoRoot, "read prints", ["read-tree", `${ref}:${PRINTS_DIR}`], env)
-        yield* git(
-          proc,
-          repoRoot,
-          "read prints",
-          ["checkout-index", "--all", "--force", `--prefix=${resolve(into)}/`],
-          env,
-        )
-      }),
-    )
-  })
-
-const readProofs = (
-  proc: ProcessShape,
-  repoRoot: string,
-  tree: string,
-  prints: string | undefined,
-): Effect.Effect<string | undefined, GitFailed> =>
-  Effect.gen(function* () {
-    if (!(yield* hasOrigin(proc, repoRoot))) return undefined
-    const ref = proofsRef(tree)
-    const held = yield* gitRemote(proc, repoRoot, "find proofs", ["ls-remote", "origin", ref])
-    if (held === "") return undefined
-    yield* gitRemote(proc, repoRoot, "fetch proofs", [
-      "fetch",
-      "--no-tags",
-      "origin",
-      `+${ref}:${ref}`,
-    ])
-    if (prints !== undefined) yield* extractPrints(proc, repoRoot, ref, prints)
-    return yield* git(proc, repoRoot, "read proofs", ["cat-file", "blob", `${ref}:${PROOFS_FILE}`])
-  })
 
 const hostStatus = (proc: ProcessShape, repoRoot: string): Effect.Effect<HostStatus, GitFailed> =>
   Effect.gen(function* () {
@@ -4480,10 +4335,6 @@ export const GitCliLayer = (
           refTip(proc, repoRoot, "read origin branch tip", `refs/remotes/origin/${branch}`),
         dirty: (checkout) => dirtyLines(proc, checkout?.path ?? repoRoot),
         workingTree: workingTreeWith(where, proc, repoRoot),
-        headTree: () => git(proc, repoRoot, "read head tree", ["rev-parse", "HEAD^{tree}"]),
-        publishProofs: (tree, text, prints = []) =>
-          publishProofs(proc, repoRoot, tree, text, prints),
-        readProofs: (tree, prints) => readProofs(proc, repoRoot, tree, prints),
         ensureIgnored: () => ensureIgnored(proc, repoRoot),
         changes: (range, only) =>
           ChangeRange.$match(range, {

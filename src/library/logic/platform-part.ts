@@ -1,8 +1,7 @@
 // logic: the part of a kept pass's key, and of a unit proof's, that names the machine.
 //
-// One function for both keys and for `ork proofs`, because a proof published on one
-// machine is read back on another by recomputing this string there: two spellings of it
-// would be two keys that never meet.
+// One function for both keys, because a unit proof is read back by recomputing this string:
+// two spellings of it would be two keys that never meet.
 
 import type { Check } from "../types/check.js"
 

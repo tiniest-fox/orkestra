@@ -39,11 +39,10 @@ field behind `# `, and a closing `# ---`. The script follows it and must not be 
 | `ignores_linguist_generated:` | boolean | `false` | Leaves the files `.gitattributes` marks `linguist-generated` out of the tree a pass is kept against, so a change to only those reuses the pass. A promise the engine cannot check: the script must not read those files |
 | `units:` | string | none | A label for the units this check proves, such as test files, so a run skips the ones already proven on this tree. Refused on a script named under `conditions:` or `effects:` |
 | `cache_across:` | `platform` or `os` | `platform` | How much of the machine a kept pass is tied to: `platform` is the OS and the architecture, `os` the OS alone |
-| `fingerprint:` | list of tool names | none | Opts in to skipping a test file whose recorded inputs are unchanged although the tree changed. Each tool listed is one a test may spawn and still be skipped. Requires `units:`, and the test runner must be vitest |
-
-[check-caching.md](check-caching.md) says how the five keys above decide what is skipped,
-how to write a script with `units:`, and how to carry the records to CI.
 | `reaches:` | `local` or `external` | none | Read only on `worktrees/setup.sh` and `worktrees/teardown.sh` — see [worktrees.md](worktrees.md). Refused here |
+
+[check-caching.md](check-caching.md) says how `cache:`, `ignores_linguist_generated:`,
+`units:` and `cache_across:` decide what is skipped, and how to write a script with `units:`.
 
 **An unknown key fails the load.** These fail with a message saying why:
 
@@ -52,7 +51,7 @@ how to write a script with `units:`, and how to carry the records to CI.
 | `model:` | a check is a script, not an agent turn |
 | `disallowed_tools:` | a check runs whatever it likes; restrict an agent with `permission:` |
 | `expect_failure:` | `exit 0` always means pass; invert the result inside the script |
-| `assumes:` | which assumptions a pass may rely on is the engine's to say |
+| `fingerprint:` | the engine keeps no record of what a test read; a test runner that skips on one takes its own settings |
 
 ## Names
 
@@ -74,7 +73,6 @@ whatever `worktrees/env.sh` exports. The engine adds:
 
 | Variable | What it holds |
 |---|---|
-| `ORKESTRA_STAGES` | the path of the stage runner, below |
 | `ORKESTRA_BASE_COMMIT` | the commit the trak's checkout was cut from |
 | `ORKESTRA_PASSED_TREE` | the tree this check last passed on in this checkout, where it has passed |
 | `ORKESTRA_UNITS_OUT`, `ORKESTRA_UNITS_PROVEN` | the two unit files, on a check with `units:` — see [check-caching.md](check-caching.md#units) |
@@ -84,45 +82,15 @@ An agent can run any check that has `cache: true` during its own turn, through t
 `run_check` tool the engine gives it. A pass recorded that way is reused when the step
 finishes, so the check does not run twice on the same files.
 
-## The stage runner and `*.select.yaml`
+## Skipping test files
 
-`ORKESTRA_STAGES` is a Node script for projects that use `pnpm` and `vitest`. A check calls
-it with the commands to run:
+The engine skips a whole check on a pass, and a unit only on the tree that proved it. A
+project that wants a test file skipped on a new tree when nothing it depends on changed
+installs a test runner that does that itself, such as the npm package
+[`@tiniestfox/skore`](https://github.com/tiniest-fox/skore), and calls it from the check.
 
-```bash
-node "$ORKESTRA_STAGES" --related --select .orkestra/checks/test.select.yaml 'pnpm test'
-```
-
-It resolves each `pnpm <script>` through `package.json`, runs a script starting with
-`vitest` as a test stage and anything else as written, stops at the first failure, and
-prints a short report the agent can act on. With `units:` it skips proven test files and
-records passing ones.
-
-| Flag | What it does |
-|---|---|
-| `--parallel` | starts consecutive non-test stages together |
-| `--keep-going` | after a failure, runs every remaining test stage and names every failure |
-| `--related` | runs only the test files related to what changed since the last pass, or since the branch began |
-| `--select <file>` | with `--related`, reads a project's selection tables from a YAML file |
-| `--list-changed` | prints what `--related` counts as changed, and runs nothing |
-
-**A `*.select.yaml` file in `checks/` is not a check.** The engine reads only `*.sh` there;
-the file is read by the stage runner, through `--select`, and the name beside a check is a
-convention. It holds two tables. A pattern is a path from the repository root where `*` is
-any run of characters, `/` included.
-
-| Key | Type | What it does |
-|---|---|---|
-| `reads:` | mapping of pattern to list of files | Files that read a matching file off disk rather than importing it, so a change to a match counts as a change to them. A `run:<entry>` pattern is a `.ts` file a test starts as a child process: its readers count when the entry or anything it imports changed |
-| `held_back:` | list of `when:` and `tests:` lists | A selected test in `tests:` is left out unless a changed file matches one of the entry's `when:` patterns, or is that test itself |
-
-```yaml
-reads:
-  "templates/*": [lib/render.test.ts]
-held_back:
-  - when: ["docker/*"]
-    tests: [e2e/container.test.ts]
-```
+A file in `checks/` other than a `*.sh` is not a check: the engine reads only `*.sh` there,
+so a script may keep its own configuration beside it.
 
 ## `deploy.sh`
 

@@ -720,7 +720,7 @@ await Effect.runPromise(
         // every step's list is empty and `RunChecks` reports that none failed.
         // The feed under it would carry a run's output if there were one to carry.
         LabEnvironment,
-        ShellChecksLayer().pipe(
+        ShellChecksLayer.pipe(
           Layer.provide(Layer.mergeAll(NodeProcessLayer, PubSubFeedLayer, LabEnvironment)),
         ),
         // Real, so an agent listing a process gets it: no record, since nothing here

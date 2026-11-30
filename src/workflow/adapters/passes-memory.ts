@@ -3,9 +3,6 @@
 // The key reads the script off disk as the file adapter's does, so a flow can show an
 // edit to a script running its check again; it is the parts joined rather than hashed,
 // because nothing here is kept long enough for its size to matter.
-//
-// It keeps no prints: a print is made from the recording a real test runner writes, which
-// no flow here runs, so a check with `fingerprint:` keeps its units by tree alone.
 
 import { readFileSync } from "node:fs"
 import { Effect, Layer, Ref } from "effect"
@@ -42,11 +39,6 @@ export const MemoryPassesLayer: Layer.Layer<Passes> = Layer.effect(
         Ref.update(units, (held) =>
           new Map(held).set(key, [...new Set([...(held.get(key) ?? []), ...proved])]),
         ),
-      printKeyOf: () => Effect.succeed(undefined),
-      printed: () => Effect.succeed([]),
-      print: () => Effect.void,
-      packed: () => Effect.succeed([]),
-      adopt: () => Effect.succeed([]),
     }
     return shape
   }),

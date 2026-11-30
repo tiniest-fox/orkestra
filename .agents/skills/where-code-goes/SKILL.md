@@ -14,7 +14,6 @@ agent/      run a coding-agent CLI, get schema-valid output   ← trak-agnostic
 library/    load + resolve .orkestra definitions              ← trak-agnostic
 prompts/    every word we send an agent, as .md templates     ← trak-agnostic
 vcs/        git worktrees, the commit that keeps the work, and the forge
-recording/  what a test file depended on, and whether it still holds  ← trak-agnostic
 workflow/   the coupled core: domain · ports · adapters · runtime
 app/        Layer wiring and the HTTP API — domain→DTO mapping, routes, drive
 supervisor/ start, attach to, stop and follow engines from outside, and restore a snapshot of
@@ -24,10 +23,7 @@ supervisor/ start, attach to, stop and follow engines from outside, and restore 
 Entry points are loose `.ts` files at `src/` root (`ork.ts`, `serve.ts`,
 `main.ts`, `smoke.ts`, `docs-check.ts`, the `real*.ts` scripts), each named in the
 `no-console` override, as is `app/serve-engine.ts`, the boot `serve.ts`
-runs. There is no `cli/` directory. `recording-hook.ts`, `recording-vitest.ts` and
-`check-stages.ts` sit there too, but run inside a project's own check rather than the
-engine: they may import nothing of Orkestra's own, only Node's built-ins and a type, which
-lint enforces. `check-stages.ts` also imports `yaml`, which the bundle carries.
+runs. There is no `cli/` directory.
 
 **A behavior a host adds reaches the engine as an `EngineSeams` field, never as a `process.env`
 read** — or, for what the boot settles before any layer is built, the store's cache checkout

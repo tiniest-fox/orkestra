@@ -97,12 +97,6 @@ export const NoVcsLayer = Layer.succeed(Vcs, {
   // ever runs on. Refused, so a check here always runs.
   workingTree: () =>
     Effect.fail(new GitFailed({ op: "hash working tree", reason: "no git in this world" })),
-  // No commit and no remote, so nothing to publish proofs from or read them back off.
-  headTree: () =>
-    Effect.fail(new GitFailed({ op: "read head tree", reason: "no git in this world" })),
-  publishProofs: () =>
-    Effect.fail(new GitFailed({ op: "publish proofs", reason: "no git in this world" })),
-  readProofs: () => Effect.succeed(undefined),
   ensureIgnored: () => Effect.void,
   // Nothing branched and nothing committed, so there is no slice of work to
   // read. A demo that drew a diff here would be drawing the reader's own

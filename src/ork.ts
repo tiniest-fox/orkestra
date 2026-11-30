@@ -18,15 +18,6 @@
 //                                   each call to the engine
 //   orkestra trak-tools           ← the same for a step's turn: its checks, its hosted
 //                                   processes and the engine tools
-//   pnpm ork proofs publish       ← this clean checkout's unit proofs and the project's
-//                                   prints, pushed to origin
-//   pnpm ork proofs read --check <name>
-//                                 ← the units origin holds for that check on this commit,
-//                                   one per line
-//   pnpm ork proofs run --check <name> --skipped <dir> [--prints-from <tree>]
-//                                 ← that check run as the engine runs it, skipping what
-//                                   origin proved and what a print holds for; CI's. No
-//                                   proofs command needs an engine
 //
 // Any of them takes `--dir <path>`: the repository to talk about, defaulting to the one
 // you are standing in. It has to name the same project the daemon was started with —
@@ -56,7 +47,6 @@ import type { EngineFrameDto } from "@orkestra/shared/dto/stream"
 import type { TrakDetailDto, TrakSummaryDto } from "@orkestra/shared/dto/trak"
 import { projectDir } from "./app/discovery.js"
 import { version } from "./app/packaged.js"
-import { proofsCommand } from "./app/proofs.js"
 import { Engine, type EngineError } from "./cli/engine.js"
 import {
   EngineHttpLayer,
@@ -108,15 +98,6 @@ const usage = (): never => {
   console.error(`       pnpm ork reenter <id> "<what came back>"  (a trak at rest, picked up)`)
   console.error(`       pnpm ork wipe [<id>]`)
   console.error(`       pnpm ork revoke-sessions (log every browser out, on every device)`)
-  console.error(
-    `       pnpm ork proofs publish  (this clean checkout's unit proofs, pushed to origin)`,
-  )
-  console.error(
-    `       pnpm ork proofs read --check <name>  (the units origin holds on this commit)`,
-  )
-  console.error(
-    `       pnpm ork proofs run --check <name> --skipped <dir> [--prints-from <tree>]  (the check, skipping on proofs and prints)`,
-  )
   console.error(``)
   console.error(`       --dir <path>             (the repository, default: this one)`)
   return process.exit(1)
@@ -138,18 +119,6 @@ if (firstArg === "--version") {
   process.exit(0)
 }
 const cmdArg = requireArg(firstArg)
-
-// Before anything looks for a daemon: CI runs `proofs run` where none is running.
-if (cmdArg === "proofs") {
-  const answer = await Effect.runPromise(Effect.either(proofsCommand(PROJECT, cmdRest)))
-  if (answer._tag === "Left") {
-    console.error(answer.left.reason)
-    process.exit(1)
-  }
-  for (const line of answer.right.out) console.log(line)
-  if (answer.right.note !== undefined) console.error(answer.right.note)
-  process.exit(answer.right.failed === true ? 1 : 0)
-}
 
 const isList = cmdArg === "list"
 const isWipe = cmdArg === "wipe"

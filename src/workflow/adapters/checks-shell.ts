@@ -22,15 +22,13 @@
 // thing the capture backstop below exists to refuse. So this holds the run in memory,
 // answers `live` off it, and puts the deltas on the `Feed` itself. See `Frame`.
 
-import { mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises"
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { pathToFileURL } from "node:url"
 import { Clock, Duration, Effect, HashMap, Layer, Option, Ref, Schedule, Stream } from "effect"
 import { type Place, Places } from "../../agent/types/place.js"
 import { Process, type ProcessShape, type ProcessSpec } from "../../agent/ports/process.js"
 import type { Check } from "../../library/types/check.js"
-import { loadedHook } from "../../recording/index.js"
 import { Sandboxes, type SandboxesShape } from "../../vcs/ports/sandboxes.js"
 import type { TrakId } from "../domain/trak.js"
 import {
@@ -275,58 +273,6 @@ const ranAground = (check: Check, args: readonly string[], said: string): CheckO
 const UNITS_OUT = "ORKESTRA_UNITS_OUT"
 const UNITS_PROVEN = "ORKESTRA_UNITS_PROVEN"
 
-/** The stage runner a check script runs its stages through, by path. */
-const STAGES = "ORKESTRA_STAGES"
-
-/**
- * The two files that record a run of a check with `fingerprint:`: `hook`, loaded into every
- * Node process the check starts, and `vitest`, the setup file the project's runner lists.
- * Both are Orkestra's, so the layer is handed where this build keeps them.
- */
-export interface RecordingHook {
-  readonly hook: string
-  readonly vitest: string
-}
-
-/**
- * What the hook reads: where to write, which tools are sealed, and — for the project's
- * runner config — where the setup file is. `NODE_OPTIONS` is laid over the captured
- * environment's own rather than replacing it, and names `loaded`, the file Node imports.
- */
-const recordingEnv = (
-  hook: RecordingHook,
-  loaded: string,
-  dir: string,
-  sealed: readonly string[],
-): Readonly<Record<string, string>> => ({
-  ORKESTRA_RECORDING_DIR: join(dir, "recording"),
-  ORKESTRA_RECORDING_SEALED: sealed.join(","),
-  ORKESTRA_RECORDING_VITEST: hook.vitest,
-  ORKESTRA_RECORDING_SOURCE: hook.hook,
-  NODE_OPTIONS: `--import=${pathToFileURL(loaded).href}`,
-})
-
-/**
- * The hook as Node is to import it: the checkout's `.ts` stripped of its types, and the
- * bundle's `.js` as it is. A `.ts` imported ahead of `tsx` makes every module `tsx` then
- * loads cost several times the messages between threads — a `node --import tsx` child of a
- * test took 1.3s rather than 0.6s — and a test file starting eight of them timed out.
- *
- * The copy is named for its bytes and kept, not made per run: a check a recorded test runs
- * hands its children the same hook again, and two paths would load it into one process
- * twice, each patching what the other patched.
- */
-const loadedHookAt = async (hook: RecordingHook, dir: string): Promise<string> => {
-  if (!hook.hook.endsWith(".ts")) return hook.hook
-  const { text, file } = loadedHook(await readFile(hook.hook, "utf8"))
-  const at = join(tmpdir(), file)
-  // Written in the run's own directory and moved into place, so a run reads it whole.
-  const part = join(dir, file)
-  await writeFile(part, text)
-  await rename(part, at)
-  return at
-}
-
 /**
  * Every line a script finished writing. The text after the last newline is a line it was
  * still writing when it ended, and a half-written unit is not one it proved.
@@ -355,7 +301,7 @@ const startingFiles = (units: CheckUnits): ReadonlyMap<string, string> =>
 
 /**
  * What the check left in its directory in the sandbox, written into the same directory
- * here — `out` and the recording — and the sandbox's copy removed. A sandbox that stopped
+ * here — `out` — and the sandbox's copy removed. A sandbox that stopped
  * under the check has lost its `/tmp`, so there is nothing to copy and the units are none.
  */
 const copiedBack = (run: SandboxedRun, dir: string): Effect.Effect<void, unknown> =>
@@ -366,8 +312,7 @@ const copiedBack = (run: SandboxedRun, dir: string): Effect.Effect<void, unknown
  * however the run ends — the release runs on a failure and on an interruption as well.
  *
  * Files the engine cannot make are a run with neither variable set: the check runs whole,
- * which is the direction to be wrong in. A check with `fingerprint:` is recorded where
- * the layer was handed the hook, and runs unrecorded where it was not.
+ * which is the direction to be wrong in.
  *
  * **In a sandbox the directory is on both machines at one path**, so the variables name
  * the same file on either side: made here, placed there before the check, and copied back
@@ -375,7 +320,6 @@ const copiedBack = (run: SandboxedRun, dir: string): Effect.Effect<void, unknown
  */
 const withUnitFiles = (
   units: CheckUnits,
-  hook: RecordingHook | undefined,
   sandboxed: SandboxedRun | undefined,
   use: (env: Readonly<Record<string, string>>) => Effect.Effect<CheckOutcome>,
 ): Effect.Effect<CheckOutcome> =>
@@ -387,11 +331,7 @@ const withUnitFiles = (
           // oxlint-disable-next-line no-await-in-loop -- two files
           await writeFile(join(dir, name), text)
         }
-        const recording =
-          hook === undefined || units.sealed === undefined
-            ? {}
-            : recordingEnv(hook, await loadedHookAt(hook, dir), dir, units.sealed)
-        return { dir, recording }
+        return { dir }
       })
       if (sandboxed !== undefined) {
         yield* sandboxed.sandboxes.place(
@@ -409,7 +349,6 @@ const withUnitFiles = (
           : {
               [UNITS_OUT]: join(made.dir, "out"),
               [UNITS_PROVEN]: join(made.dir, "proven"),
-              ...made.recording,
             },
       ),
     (made) =>
@@ -417,14 +356,7 @@ const withUnitFiles = (
         ? Effect.void
         : (sandboxed === undefined ? Effect.void : copiedBack(sandboxed, made.dir)).pipe(
             Effect.zipRight(Effect.tryPromise(() => readFile(join(made.dir, "out"), "utf8"))),
-            Effect.flatMap((text) =>
-              units.finished(
-                completeLines(text),
-                hook === undefined || units.sealed === undefined
-                  ? undefined
-                  : join(made.dir, "recording"),
-              ),
-            ),
+            Effect.flatMap((text) => units.finished(completeLines(text))),
             Effect.ignore,
             Effect.ensuring(
               Effect.promise(() =>
@@ -433,17 +365,6 @@ const withUnitFiles = (
             ),
           ),
   )
-
-/** The captured `NODE_OPTIONS` with the recording hook's import after it, where there is one. */
-const nodeOptions = (
-  captured: Readonly<Record<string, string>>,
-  unitFiles: Readonly<Record<string, string>>,
-): Readonly<Record<string, string>> => {
-  const added = unitFiles["NODE_OPTIONS"]
-  if (added === undefined) return {}
-  const before = captured["NODE_OPTIONS"]
-  return { NODE_OPTIONS: before === undefined || before === "" ? added : `${before} ${added}` }
-}
 
 /** What a run's spawns are handed beyond the script: what is laid over the capture, and where. */
 interface Spawning {
@@ -478,7 +399,7 @@ const runCheck = (
       // derives its own ports and its own project instead of the daemon's. The unit
       // files and the caller's `env` are laid over the capture, so neither strip
       // reaches them.
-      env: { ...captured, ...unitFiles, ...nodeOptions(captured, unitFiles) },
+      env: { ...captured, ...unitFiles },
       stdin: undefined,
       holdStdin: false,
       ...placed,
@@ -535,16 +456,7 @@ const runCheck = (
     Effect.onInterrupt(() => watch.cancelled),
   )
 
-/**
- * `hook` is where this build keeps the recording hook; without it nothing is recorded.
- * `stages` is where it keeps the stage runner, handed to every check as `ORKESTRA_STAGES`
- * whether or not it declares `units:`, since a script may call the runner for a test stage
- * whatever it declares.
- */
-export const ShellChecksLayer = (
-  hook?: RecordingHook,
-  stages?: string,
-): Layer.Layer<Checks, never, Process | Environment | Feed> =>
+export const ShellChecksLayer: Layer.Layer<Checks, never, Process | Environment | Feed> =
   Layer.effect(
     Checks,
     Effect.gen(function* () {
@@ -580,9 +492,8 @@ export const ShellChecksLayer = (
       const exclusive = yield* Effect.makeSemaphore(1)
 
       const shape: ChecksShape = {
-        run: (check, cwd, at, args = [], units, given = {}, inProject) =>
+        run: (check, cwd, at, args = [], units, env = {}, inProject) =>
           Effect.gen(function* () {
-            const env = stages === undefined ? given : { [STAGES]: stages, ...given }
             // Per run rather than per adapter: checks are sequential within a trak but not
             // across them, and one buffer shared between two would interleave their lines.
             const pending = yield* Ref.make("")
@@ -610,7 +521,7 @@ export const ShellChecksLayer = (
               watch.started(false),
               units === undefined
                 ? runCheck(proc, environment, script, dir, args, watch, { unitFiles: env, placed })
-                : withUnitFiles(units, hook, sandboxed, (unitFiles) =>
+                : withUnitFiles(units, sandboxed, (unitFiles) =>
                     runCheck(proc, environment, script, dir, args, watch, {
                       unitFiles: { ...env, ...unitFiles },
                       placed,

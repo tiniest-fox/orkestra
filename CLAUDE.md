@@ -108,7 +108,7 @@ reads, is a committed symlink to that directory, and `AGENTS.md` is one to this 
 | `house-style` | writing any `.ts` — the rules that block a change, naming, `_tag` vs `type` |
 | `effect-idiom` | writing Effect, and before any `catchAll`, `catchTag` or `try` |
 | `domain-model` | touching `workflow/domain/`, or adding an Event, Trigger, Command or state |
-| `testing-tiers` | writing a test, adding a fake, or when a test seems to need a `Layer` |
+| `testing-tiers` | writing a test, adding a fake, when a test seems to need a `Layer`, or when a check runs or skips the wrong test files |
 | `prompts-are-files` | editing anything under `src/prompts/`, or adding a Trigger or an engine tool |
 | `provider-hazards` | touching `agent/providers/`, `process-node.ts`, `runs-file.ts` or `cli-provider.ts`, adding an engine action that crosses into a sandbox, or writing code that needs a GitHub token |
 | `code-review-lens` | reviewing a diff here — the failure modes this repo has shipped |

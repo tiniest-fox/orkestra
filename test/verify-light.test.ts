@@ -140,7 +140,7 @@ const spawnedEntries = (): Map<string, string> => {
   return found
 }
 
-/** `verify.select.yaml`, as the stage runner reads it. */
+/** `verify.select.yaml`, as skore reads it. */
 const SELECT: unknown = parse(readFileSync(join(CHECKS, "verify.select.yaml"), "utf8"))
 
 const fieldOf = (value: unknown, name: string): unknown =>

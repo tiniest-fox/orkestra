@@ -717,9 +717,6 @@ const shape = (repo: Repo): VcsShape => ({
   dirty: (checkout) => whole("read status", () => dirty(repo, checkout)),
   workingTree: (checkout) =>
     whole("hash working tree", () => workingTree(checkout?.path ?? repo.root)),
-  headTree: () => Effect.fail(failed("read head tree", "no tree ids in this world")),
-  publishProofs: () => Effect.fail(failed("publish proofs", "no remote in this world")),
-  readProofs: () => Effect.succeed(undefined),
   ensureIgnored: () =>
     // Where git keeps a main checkout's common directory. `snapshot` skips `.git`, so
     // writing it leaves the tree as clean as git reports it.

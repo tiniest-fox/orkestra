@@ -29,8 +29,7 @@
 // and a second reader of the repository would be a second idea of how git is
 // invoked. The git bar's four — `hostStatus`, `fetch`, `pull` and `push` — are
 // here on the same terms, and so are the file browser's two, `projectFiles` and
-// `grepProject`. So are `ork proofs`'s three — `headTree`, `publishProofs` and
-// `readProofs`.
+// `grepProject`.
 
 import { Context, type Effect } from "effect"
 import type { Changes } from "../types/changes.js"
@@ -465,33 +464,6 @@ export interface VcsShape {
     checkout: Worktree | undefined,
     leaveOutGenerated: boolean,
   ) => Effect.Effect<string, GitFailed>
-  /** The tree `HEAD` names in this layer's checkout — what a published proof is named by. */
-  readonly headTree: () => Effect.Effect<string, GitFailed>
-  /**
-   * Publish `text` as the unit proofs for `tree`: one commit holding it, and each of
-   * `prints` beside it by its name, under `refs/passes/<tree>` here and on `origin`,
-   * replacing whatever was there.
-   *
-   * One ref per tree rather than one shared ref, so two checkouts publishing at once never
-   * race on the same ref unless they hold the same files. A commit rather than a bare
-   * blob, because a forge may refuse a ref that names anything else. The prints ride the
-   * same commit because they hold for any tree: a reader who knows a tree the host
-   * published finds them there after every other tree has moved on.
-   */
-  readonly publishProofs: (
-    tree: string,
-    text: string,
-    prints?: readonly ProofPrint[],
-  ) => Effect.Effect<void, GitFailed>
-  /**
-   * The proofs `origin` holds for `tree`, fetched, or `undefined` where it holds none or
-   * there is no `origin`. With `prints`, the prints published beside them are written
-   * out under that directory, laid out by their names.
-   */
-  readonly readProofs: (
-    tree: string,
-    prints?: string,
-  ) => Effect.Effect<string | undefined, GitFailed>
   /**
    * Add whatever is missing from the repository's `info/exclude` so the
    * directories Orkestra keeps in it stay out of git. Idempotent.
@@ -624,9 +596,3 @@ export interface VcsShape {
 }
 
 export class Vcs extends Context.Tag("vcs/Vcs")<Vcs, VcsShape>() {}
-
-/** A file a proofs commit carries beside the units: its name there, and where it is now. */
-export interface ProofPrint {
-  readonly name: string
-  readonly path: string
-}

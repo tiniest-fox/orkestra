@@ -86,7 +86,7 @@ import { leaseCopies } from "./other-copies.js"
 import { Events } from "../workflow/domain/event.js"
 import { replayHistory } from "../workflow/domain/replay.js"
 import { holdsCheckout, TrakId, waitsOnPerson } from "../workflow/domain/trak.js"
-import { CHECK_STAGES, RECORDING, SHIPPED_AGENTS, TEMPLATES, version } from "./packaged.js"
+import { SHIPPED_AGENTS, TEMPLATES, version } from "./packaged.js"
 import { type Push, StoredPushLayer } from "./push.js"
 import { NoReportsLayer, type Reports } from "./reports.js"
 import { goalDrivesLayer } from "./goal-drives.js"
@@ -430,9 +430,7 @@ export const engineLayers = (cwd: string, options: EngineOptions = {}) => {
     Layer.provide(Layer.mergeAll(proc, sandboxes, preparation, lib)),
   )
   const environment = seams.environment.pipe(Layer.provide(Layer.merge(proc, lib)))
-  const checks = ShellChecksLayer(RECORDING, CHECK_STAGES).pipe(
-    Layer.provide(Layer.mergeAll(proc, environment, sandboxes)),
-  )
+  const checks = ShellChecksLayer.pipe(Layer.provide(Layer.mergeAll(proc, environment, sandboxes)))
 
   const engine = Layer.mergeAll(
     // Read once, at boot: an upgrade takes effect on the next boot. A reload re-reads the
@@ -448,8 +446,7 @@ export const engineLayers = (cwd: string, options: EngineOptions = {}) => {
     // Wrapped as the store is, and for the same reason: a turn's spend before it ends
     // is on no log, so the record is the only thing a frame can be read out of.
     publishingRuns(stores),
-    // Over the sandboxes, so a print is held against a sandboxed checkout where it is.
-    FilePassesLayer(cwd).pipe(Layer.provide(sandboxes)),
+    FilePassesLayer(cwd),
     PhraseIdsLayer.pipe(Layer.provide(Layer.merge(store, vcs))),
     SilentObserver,
     lib,

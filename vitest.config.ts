@@ -4,7 +4,7 @@ import { DurationsSequencer } from "./test/support/durations-sequencer.js"
 // src/smoke.ts spawns a real agent and costs tokens — `pnpm smoke` only.
 const exclude = ["**/node_modules/**", "test/fixtures/**"]
 
-// What lets `git` be sealed under `fingerprint:`: no configuration but a repository's own,
+// What lets `git` be sealed under skore's `--seal`: no configuration but a repository's own,
 // no templates copied into a new one, and an identity and dates of its own, so a fixture's
 // commits do not depend on the machine the tests run on. The binary and the helpers in
 // `git --exec-path` are what the hook records in their place.

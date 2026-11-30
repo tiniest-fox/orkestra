@@ -1,6 +1,6 @@
 ---
 name: testing-tiers
-description: Which tier a test belongs to in orkestra and what it must assert. Read before writing any test here, before adding a fake or helper, when a test needs a Layer, when adding a provider, and before touching anything under test/.
+description: Which tier a test belongs to in orkestra and what it must assert. Read before writing any test here, before adding a fake or helper, when a test needs a Layer, when adding a provider, before touching anything under test/, and when a check runs or skips the wrong test files.
 ---
 
 # Testing
@@ -329,3 +329,29 @@ suite `verify.sh` runs any other way neither skips nor records a file, and a vit
 here names no recording setup file, because skore lists it. So a test's result has to follow from the tracked files and the
 OS: one that reads an ignored or `linguist-generated` file, the network, or the
 architecture passes once and is then skipped until the tree changes.
+
+## When a check runs or skips the wrong test files
+
+`@tiniestfox/skore` is the npm package `verify.sh` runs every stage through, at the version
+the lockfile pins, and `node_modules/@tiniestfox/skore/README.md` documents every flag. The
+engine hands it `ORKESTRA_PASSED_TREE`, `ORKESTRA_BASE_COMMIT` and the two unit files, and
+every choice about a test file is skore's. It leaves a test file out for one of three
+reasons:
+
+| Left out because | Decided by | Look at |
+| --- | --- | --- |
+| not selected — the light tier only | `--related`: the files that import what changed, plus `reads:` and `run:` readers, less `held_back:` | `skore changed --select .orkestra/checks/verify.select.yaml`; a test that should have run is a missing row |
+| a unit proof — it passed on this exact tree | the label `vitest`, the tree less `linguist-generated` files, and the OS | a test that depends on more than the tracked files |
+| a print — nothing it depended on changed | what skore's recording hook saw the file read, load, call and spawn | `--explain`; a wrong skip read an input the hook cannot see |
+
+**Change is measured from `ORKESTRA_PASSED_TREE`, the tree this check last passed on here,
+and from the branch base where the engine sets none.** Run by hand, `verify-light.sh` has no
+`ORKESTRA_PASSED_TREE`: the test selection falls back to skore's own last pass of the same
+commands, but `skore changed`, which narrows the static stages, falls back to the branch
+base. So a run by hand can select differently from the engine's run on the same tree. The
+branch base is `ORKESTRA_BASE_COMMIT`, else the merge base with `origin/HEAD` — or `origin/main`
+where that is unset — then with `main`; a checkout that has none of these takes `HEAD`, and counts only uncommitted changes.
+
+skore keeps its records in `<git common dir>/skore`, which every worktree of this repository
+shares. To run without them, add `--no-units`, `--no-prints` or `--no-pass-cache` to the
+call; deleting the store makes every other trak's next check run whole.

@@ -1,5 +1,6 @@
-# The light tier's selection tables, read by `verify.sh` through skore's `--select`. Not a check: the loader reads only `*.sh` here. A pattern is a path from the
-# checkout root where `*` is any run of characters, `/` included.
+# The light tier's selection tables, read by `verify.sh` through skore's `--select`. Not a
+# check: the loader reads only `*.sh` here. A pattern is a path from the checkout root where
+# `*` is any run of characters, `/` included.
 
 # Files a test reads off disk, runs, or spawns rather than imports, which vitest's import
 # graph never holds, each pattern beside the files that read it: a change to one is taken

@@ -37,9 +37,10 @@
 # `pnpm verify` chains every stage and only the one that failed is worth reading. This
 # hands the chain to skore, the stage runner this repository installs as a dev dependency:
 # it reads each script from package.json at each run, so the stages cannot drift from the
-# chain, and prints of what the tools themselves say ONLY the failing stage's output — what a human at the gate and the agent both read, because the engine
-# cuts only at a backstop far above it. Each stage is named as it passes, and each test
-# stage as it starts too, which is the only thing in a gate's console while this runs.
+# chain, and prints of what the tools themselves say ONLY the failing stage's output —
+# what a human at the gate and the agent both read, because the engine cuts only at a
+# backstop far above it. Each stage is named as it passes, and each test stage as it starts
+# too, which is the only thing in a gate's console while this runs.
 set -uo pipefail
 
 # Which stages run: `full`, unless `verify-light.sh` says `light`. A variable rather

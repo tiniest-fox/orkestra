@@ -77,7 +77,7 @@ suite() {
   passed "$*"
 }
 
-# Where the branch began — the same base `check-stages.ts` measures from: its merge
+# Where the branch began — the same base skore measures from: its merge
 # base with the commit the checkout was cut from, `ORKESTRA_BASE_COMMIT`, where this
 # checkout holds it, and otherwise where it left the default branch.
 base() {

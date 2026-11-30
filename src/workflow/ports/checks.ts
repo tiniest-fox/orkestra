@@ -103,24 +103,15 @@ export type CheckVerdict = "passed" | "failed" | "cancelled"
  * script's environment, and reads the other back once the run has ended.
  */
 export interface CheckUnits {
-  /**
-   * For the script to skip: proven under the check's label on this tree, or, for a check
-   * with `fingerprint:`, on a tree whose files every input of the unit agrees with.
-   */
+  /** For the script to skip: proven under the check's label on this tree. */
   readonly proven: readonly string[]
-  /**
-   * The tools a recorded test may spawn, for a check with `fingerprint:`: the adapter runs
-   * it with the recording hook loaded and hands `finished` the directory it recorded into.
-   */
-  readonly sealed?: readonly string[]
   /**
    * Handed every complete line the script appended, once the run has ended however it
    * ended — a pass, a failure, a timeout, or an interruption, which is why it is a
    * callback rather than part of the outcome. A last line with no newline is one the
-   * script was still writing, and is left out. `recording` is the directory the hook wrote
-   * into, removed once this returns.
+   * script was still writing, and is left out.
    */
-  readonly finished: (units: readonly string[], recording?: string) => Effect.Effect<void>
+  readonly finished: (units: readonly string[]) => Effect.Effect<void>
 }
 
 /**

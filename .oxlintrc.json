@@ -135,7 +135,6 @@
         "src/agent/**/*.ts",
         "src/library/**/*.ts",
         "src/prompts/**/*.ts",
-        "src/recording/**/*.ts",
         "src/vcs/**/*.ts"
       ],
       "rules": {
@@ -492,131 +491,6 @@
     },
     {
       "files": [
-        "src/recording/types/**/*.ts",
-        "src/recording/logic/**/*.ts"
-      ],
-      "rules": {
-        "eslint/no-restricted-imports": [
-          "error",
-          {
-            "paths": [
-              {
-                "name": "effect",
-                "importNames": [
-                  "Effect",
-                  "Layer",
-                  "Stream",
-                  "Ref",
-                  "Context",
-                  "Scope",
-                  "Fiber"
-                ],
-                "message": "recording/types and recording/logic are pure: what a print is and whether it still holds are functions of file text. The filesystem belongs in the adapter that reads it."
-              },
-              {
-                "name": "node:child_process",
-                "message": "Spawn through the Process tag, not node:child_process. A file that spawns only the engine's own work carries a disable comment on this import saying so - see .claude/skills/where-code-goes/SKILL.md."
-              },
-              {
-                "name": "child_process",
-                "message": "Spawn through the Process tag, not node:child_process. A file that spawns only the engine's own work carries a disable comment on this import saying so - see .claude/skills/where-code-goes/SKILL.md."
-              },
-              {
-                "name": "postgres",
-                "message": "No database client goes into src/, shared/ or client/ The engine reaches a store only through its Store port."
-              },
-              {
-                "name": "aws4fetch",
-                "message": "No database client goes into src/, shared/ or client/ The engine reaches a store only through its Store port."
-              }
-            ],
-            "patterns": [
-              {
-                "group": [
-                  "**/workflow/**",
-                  "**/workflow"
-                ],
-                "message": "Capability modules must stay trak-agnostic. If this needs a TrakId, the boundary was fake \u2014 see .claude/skills/where-code-goes/SKILL.md."
-              },
-              {
-                "group": [
-                  "**/ports/**",
-                  "**/adapters/**"
-                ],
-                "message": "recording/types and recording/logic are pure: no ports, no adapters. Take the value as an argument instead."
-              },
-              {
-                "group": [
-                  "node:fs",
-                  "node:fs/promises",
-                  "node:path"
-                ],
-                "message": "Only an adapter touches the filesystem. Take the file's text, or a function that names a path, as an argument."
-              },
-              {
-                "group": [
-                  "**/plugins/**"
-                ],
-                "message": "No database client goes into src/, shared/ or client/ The engine reaches a store only through its Store port."
-              }
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "files": [
-        "src/recording-hook.ts",
-        "src/recording-vitest.ts",
-        "src/check-stages.ts"
-      ],
-      "rules": {
-        "eslint/no-restricted-imports": [
-          "error",
-          {
-            "patterns": [
-              {
-                "group": [
-                  "./*",
-                  "../*",
-                  "effect",
-                  "effect/*",
-                  "@effect/*"
-                ],
-                "allowTypeImports": true,
-                "message": "The recording hook and the stage runner run inside the project's own processes, where Node runs this file with its types stripped and nothing else of Orkestra is loaded. Import only Node's built-ins; a type-only import is erased and is fine."
-              },
-              {
-                "group": [
-                  "**/plugins/**"
-                ],
-                "message": "No database client goes into src/, shared/ or client/ The engine reaches a store only through its Store port."
-              }
-            ],
-            "paths": [
-              {
-                "name": "node:child_process",
-                "message": "Spawn through the Process tag, not node:child_process. A file that spawns only the engine's own work carries a disable comment on this import saying so - see .claude/skills/where-code-goes/SKILL.md."
-              },
-              {
-                "name": "child_process",
-                "message": "Spawn through the Process tag, not node:child_process. A file that spawns only the engine's own work carries a disable comment on this import saying so - see .claude/skills/where-code-goes/SKILL.md."
-              },
-              {
-                "name": "postgres",
-                "message": "No database client goes into src/, shared/ or client/ The engine reaches a store only through its Store port."
-              },
-              {
-                "name": "aws4fetch",
-                "message": "No database client goes into src/, shared/ or client/ The engine reaches a store only through its Store port."
-              }
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "files": [
         "src/vcs/types/**/*.ts",
         "src/vcs/logic/**/*.ts"
       ],
@@ -957,7 +831,6 @@
     {
       "files": [
         "src/build.ts",
-        "src/check-stages.ts",
         "src/compose-lab.ts",
         "src/main.ts",
         "src/ork.ts",

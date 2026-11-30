@@ -1,7 +1,6 @@
 // `pnpm build` — the engine as one file that runs without this checkout.
 //
-// `esbuild` bundles `src/serve.ts`, `src/ork.ts`, the two recording files and
-// `src/check-stages.ts` to `dist/`, dependencies included,
+// `esbuild` bundles `src/serve.ts` and `src/ork.ts` to `dist/`, dependencies included,
 // and the assets `app/packaged.ts` names are copied beside them **at the path each has
 // in the checkout** — that file's walk-up finds `dist/package.json` and reads every
 // asset under it by the same relative path it uses from `src/`. So `dist/` is a
@@ -63,9 +62,7 @@ const engineEntry = (name: string): BuildEntry => ({
   out: name,
 })
 
-const ENTRY_POINTS = ["serve", "ork", "recording-hook", "recording-vitest", "check-stages"].map(
-  engineEntry,
-)
+const ENTRY_POINTS = ["serve", "ork"].map(engineEntry)
 
 const engineAsset = (source: string): BuildAsset => ({
   source,
@@ -124,7 +121,7 @@ export const buildEngine = async (options: BuildOptions = {}): Promise<void> => 
     console.log(line)
   }
   console.log(
-    `built serve.js, ork.js, the recording hook and check-stages.js in ${relative(process.cwd(), dist) || "."}, version ${version()}`,
+    `built serve.js and ork.js in ${relative(process.cwd(), dist) || "."}, version ${version()}`,
   )
 }
 

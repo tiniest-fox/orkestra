@@ -189,18 +189,14 @@ describe("`units:` and `cache_across:` — what a check proves and how far a pro
   })
 })
 
-describe("`fingerprint:` — skipping a unit whose recorded inputs are unchanged", () => {
-  it("is absent unless declared, and reads the sealed tools, none included", () => {
-    expect(ok("description: d\nunits: vitest")).not.toHaveProperty("fingerprint")
-    expect(ok("description: d\nunits: vitest\nfingerprint: [git, sh]")).toMatchObject({
-      fingerprint: ["git", "sh"],
+describe("`fingerprint:` — the engine records no prints", () => {
+  it("refuses the field, naming the file and the field", () => {
+    const text = file("description: d\nunits: vitest\nfingerprint: [git]")
+    const refused = Either.match(parseCheck("checks/verify.sh", "verify", "/r/verify.sh", text), {
+      onLeft: (e) => e.message,
+      onRight: () => "loaded",
     })
-    expect(ok("description: d\nunits: vitest\nfingerprint: []")).toMatchObject({ fingerprint: [] })
-  })
-
-  it("refuses one with no `units:`, and one that is not a list of names", () => {
-    expect(ok("description: d\nfingerprint: [git]")).toContain("`fingerprint:` without `units:`")
-    expect(ok("description: d\nunits: vitest\nfingerprint: git")).toContain("a list of tool names")
+    expect(refused).toMatch(/^checks\/verify\.sh: `fingerprint:` — the engine records no prints/)
   })
 })
 
@@ -223,16 +219,5 @@ describe("`reaches:` — how far a worktree script's work goes", () => {
     )
     expect(refused).toContain("worktrees/setup.sh:")
     expect(refused).toContain("`reaches:` `local` or `external`")
-  })
-})
-
-describe("`assumes:` — trust is the machine's, not a check's", () => {
-  it("refuses the field, naming the file and the field", () => {
-    const text = file("description: d\nunits: vitest\nfingerprint: [git]\nassumes: [tmpdir]")
-    const refused = Either.match(parseCheck("checks/verify.sh", "verify", "/r/verify.sh", text), {
-      onLeft: (e) => e.message,
-      onRight: () => "loaded",
-    })
-    expect(refused).toMatch(/^checks\/verify\.sh: `assumes:` — which assumptions a print/)
   })
 })

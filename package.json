@@ -18,7 +18,7 @@
     }
   },
   "engines": {
-    "node": ">=22.16"
+    "node": ">=24"
   },
   "scripts": {
     "spike": "tsx src/main.ts",
@@ -61,6 +61,7 @@
     "yaml": "^2.9.0"
   },
   "devDependencies": {
+    "@tiniestfox/skore": "^0.1.1",
     "@types/node": "^26.1.1",
     "@types/web-push": "^3.6.4",
     "concurrently": "^10.0.4",

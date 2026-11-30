@@ -17,7 +17,6 @@
 # ignores_linguist_generated: true
 # units: vitest
 # cache_across: os
-# fingerprint: [git, sh, sleep, bash, cat, tar, pwd]
 # ---
 
 # One script with two tiers rather than two copies of the stage list: `verify.sh` reads

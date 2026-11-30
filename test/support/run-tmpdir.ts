@@ -12,8 +12,8 @@
 // - the sweep at the start of every run, for a run that was SIGKILLed, or whose `exit`
 //   handler was still removing when the grace ran out.
 //
-// **The owner's process id is in the folder's name, never in a file.** Under
-// `fingerprint:` the recording hook records every file the runner reads as an input of
+// **The owner's process id is in the folder's name, never in a file.** Under skore's
+// prints, its recording hook records every file the runner reads as an input of
 // every test file, and a marker read back from a folder gone by the next run would fail
 // every print. It records no listing, removal or `kill` in the runner, which is all the
 // sweep does.
@@ -92,7 +92,7 @@ export const setup = (): (() => void) => {
   process.env["TMPDIR"] = dir
   process.env[OWNED] = dir
   return () => {
-    // The stage runner runs one suite after another in one process, so the next one's
+    // A process may run one suite after another through vitest's API, so the next one's
     // setup has to find the temp directory as this one did.
     restore("TMPDIR", before.tmp)
     restore(OWNED, before.owned)

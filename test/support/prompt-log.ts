@@ -9,7 +9,7 @@
 // Not assertions. Nothing fails because a log changed; they are for humans.
 //
 // WRITTEN ONLY WHEN `ORKESTRA_PROMPT_LOGS` IS SET. A write into the checkout is a file a
-// later run reads and a later checkout lacks, so the recording hook behind `fingerprint:`
+// later run reads and a later checkout lacks, so skore's recording hook
 // marks every flow test that writes one unsure and runs it every time. The transcript is
 // still built on every run, so a fault in this file fails a test either way.
 //

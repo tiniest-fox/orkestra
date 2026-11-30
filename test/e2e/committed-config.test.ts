@@ -461,7 +461,7 @@ describe("the `deployed` condition under an external store", () => {
     // moves it before each spawn there.
     const sandbox = join(mkdtempSync(join(tmpdir(), "orkestra-sandbox-")), "project")
     git(tmpdir(), "clone", "--quiet", git(p.elsewhere, "remote", "get-url", "origin"), sandbox)
-    const checks = ShellChecksLayer().pipe(
+    const checks = ShellChecksLayer.pipe(
       Layer.provide(
         Layer.mergeAll(
           projectSandbox(p.cache, sandbox),

@@ -1,5 +1,4 @@
-# The light tier's selection tables, read by `verify.sh` through the stage runner's
-# `--select`. Not a check: the loader reads only `*.sh` here. A pattern is a path from the
+# The light tier's selection tables, read by `verify.sh` through skore's `--select`. Not a check: the loader reads only `*.sh` here. A pattern is a path from the
 # checkout root where `*` is any run of characters, `/` included.
 
 # Files a test reads off disk, runs, or spawns rather than imports, which vitest's import
@@ -11,7 +10,7 @@
 #
 # **A `.ts` file a test starts as a child process is a `run:` row**, and its readers run
 # when the entry changes or when anything it imports does: what the child imports is
-# outside vitest's graph too, so the stage runner lists it with esbuild. A test that starts
+# outside vitest's graph too, so skore lists it with esbuild. A test that starts
 # one with no `run:` row fails `verify-light.test.ts`, which finds them by how they are named.
 reads:
   # Every template: read by name through `loadTemplates`, rendered off disk by two tests,
@@ -24,8 +23,8 @@ reads:
   # The shipped fleet: the modules that load it, the tests that load or run its files,
   # and the client's glyph test, which reads every agent's `icon:`.
   "src/library/shipped/*": [
-    src/app/layers.ts, src/app/proofs.ts, src/workflow/domain/prompt.test.ts, test/e2e/open-pr.test.ts, test/e2e/proofs.test.ts,
-    test/support/fingerprints.ts, test/e2e/library-from-disk.test.ts,
+    src/app/layers.ts, src/workflow/domain/prompt.test.ts, test/e2e/open-pr.test.ts,
+    test/e2e/library-from-disk.test.ts,
     test/e2e/committed-config.test.ts, test/e2e/build.test.ts, client/src/format/glyph.test.ts
   ]
   ".orkestra/agents/*": [client/src/format/glyph.test.ts]
@@ -36,11 +35,6 @@ reads:
   ".orkestra/checks/verify-light.sh": [test/support/verify-light.ts]
   ".orkestra/checks/verify.select.yaml": [test/verify-light.test.ts, test/support/verify-light.ts]
   ".agents/skills/jev/jev.mjs": [test/jev.test.ts]
-  # Copied into a fixture project, or run nested under the recording hook.
-  "client/vitest.config.ts": [test/e2e/fingerprints-carry.test.ts]
-  "client/test-setup.ts": [test/e2e/fingerprints-carry.test.ts]
-  "test/support/run-tmpdir.ts": [test/e2e/fingerprints-carry.test.ts]
-  "test/e2e/library-from-disk.test.ts": [test/e2e/fingerprints-carry.test.ts]
   # Read as text, never imported.
   "src/ork.ts": [src/ork.test.ts]
   # A package's `exports`, resolved by every import through its name.
@@ -52,11 +46,7 @@ reads:
   "run:src/serve.ts": [test/e2e/boot-refusal.test.ts]
   "run:src/build.ts": [test/e2e/build.test.ts]
   "run:src/docs-check.ts": [test/docs-check.test.ts]
-  "run:src/check-stages.ts": [
-    test/check-stages.test.ts, test/check-stages-related.test.ts, test/check-stages-reads.test.ts
-  ]
   "run:test/support/fake-engine.ts": [test/support/host.ts]
-  "run:test/support/prints-heap.ts": [test/contract/passes-heap.test.ts]
   "run:test/support/run-tmpdir.ts": [test/run-tmpdir.test.ts]
   "run:test/fixtures/fake-engine/extra-route.ts": [test/package-exports.test.ts]
   # Fixtures, by directory.

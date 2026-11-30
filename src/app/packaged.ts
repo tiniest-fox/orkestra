@@ -70,28 +70,3 @@ export const version = (): string => {
   if (typeof parsed !== "object" || parsed === null || !("version" in parsed)) return "unknown"
   return typeof parsed.version === "string" ? parsed.version : "unknown"
 }
-
-/**
- * The recording hook a check with `fingerprint:` loads into every Node process it starts,
- * and the setup file its test runner lists: `src/recording-*.ts` in the checkout — the
- * hook run as a copy `checks-shell.ts` strips of its types, the setup file by the project's
- * runner — and `recording-*.js` in the bundle. Told apart as `ORK_ENTRY` is.
- */
-export const RECORDING = existsSync(join(PACKAGE_ROOT, "src", "recording-hook.ts"))
-  ? {
-      hook: join(PACKAGE_ROOT, "src", "recording-hook.ts"),
-      vitest: join(PACKAGE_ROOT, "src", "recording-vitest.ts"),
-    }
-  : {
-      hook: join(PACKAGE_ROOT, "recording-hook.js"),
-      vitest: join(PACKAGE_ROOT, "recording-vitest.js"),
-    }
-
-/**
- * The stage runner every check is handed as `ORKESTRA_STAGES`: `src/check-stages.ts` in the
- * checkout, which Node runs with its types stripped, and `check-stages.js` in the bundle.
- * Told apart as `ORK_ENTRY` is.
- */
-export const CHECK_STAGES = existsSync(join(PACKAGE_ROOT, "src", "check-stages.ts"))
-  ? join(PACKAGE_ROOT, "src", "check-stages.ts")
-  : join(PACKAGE_ROOT, "check-stages.js")

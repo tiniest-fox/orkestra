@@ -46,8 +46,7 @@ checkout against two repositories is fine; two against one is what is refused.
 
 ## Building
 
-`pnpm build` is free: it bundles the engine to `dist/serve.js`, `dist/ork.js`,
-the two `dist/recording-*.js` and `dist/check-stages.js` with the templates, the shipped fleet and scripts and
+`pnpm build` is free: it bundles the engine to `dist/serve.js` and `dist/ork.js`, with the templates, the shipped fleet and scripts and
 `client/dist` copied beside them, so `node dist/serve.js --dir <repo>` runs without this
 checkout. `src/app/packaged.ts` is where the two layouts meet — an asset the engine reads is
 named there or the bundle loses it.

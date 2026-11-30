@@ -6,11 +6,11 @@
         "src/**/*.ts",
         "test/**/*.ts"
       ],
+      "ignoreDependencies": [
+        "@tiniestfox/skore"
+      ],
       "entry": [
-        "test/support/durations-reporter.ts",
-        "src/recording-hook.ts",
-        "src/recording-vitest.ts",
-        "src/check-stages.ts"
+        "test/support/durations-reporter.ts"
       ]
     },
     "shared": {

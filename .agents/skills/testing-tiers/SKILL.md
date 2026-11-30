@@ -45,7 +45,7 @@ this row nobody writes it. Beyond what every flow test asserts, it owes:
   rather than the whole API, one wire slice rather than a union — see below.
 - **A file read off disk, or a `.ts` started as a child, gets a `reads:` row**, in `.orkestra/checks/verify.select.yaml` — see below.
 - **Start a child only where the recorder follows it**: in a `mkdtempSync` directory of the
-  test's own, with `NODE_OPTIONS` handed on, as Node or a `fingerprint:` tool — see below.
+  test's own, with `NODE_OPTIONS` handed on, as Node or a tool `verify.sh` seals — see below.
 - **No fixed port and no assumed order**: listen on port 0 and read the port back, and wait for a state rather than an exact count of
   restarts or events.
 - **Make every temp folder under `os.tmpdir()`, and remove none of them** — see below.
@@ -62,8 +62,7 @@ leaks. A new vitest config takes the same `globalSetup`. The run's directory is 
 bytes, so a test that opens a socket in its own folder keeps its prefix to 24 bytes, as
 `orkestra-2e-wake-` does. On GitHub, the `verify` job fails on any
 top-level entry the checks add to the real temp directory, except `tsx-*`, tsx's compile
-cache, and `orkestra-recording-hook-<16 hex>.mjs`, which a recorded check keeps on purpose. A
-new file kept there on purpose is added to that exemption in `.github/workflows/checks.yml`.
+cache, and `node-compile-cache`, Node's own. A new file kept there on purpose is added to that exemption in `.github/workflows/checks.yml`.
 
 `pnpm vitest run <file> --reporter=verbose` prints each test's time and the file's
 `Duration` — for a client file, run it from `client/`. Hold both to the test-time
@@ -174,8 +173,7 @@ of each slice a frame carries.
 
 | Files                                                                                                 | Why                                                                                                                                                                                                                                                                              |
 | ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `test/e2e/fingerprints.test.ts`, `fingerprints-reaching`, `fingerprints-runner`, `fingerprints-carry` | each case is real nested vitest runs under the recording hook                                                                                                                                                                                                                    |
-| `test/verify-light*.test.ts`                                                                          | each case runs `verify-light.sh` whole: real git, the stage runner started twice, to list what changed and to run, and vitest for each suite. A case takes 1.5–3 s alone, so a file of five or six cases passes 10 s under load                                                  |
+| `test/verify-light*.test.ts`                                                                          | each case runs `verify-light.sh` whole: real git, skore started twice, to list what changed and to run, and vitest for each suite. A case takes 1.5–3 s alone, so a file of five or six cases passes 10 s under load                                                  |
 | `test/e2e/http-api.test.ts`                                                                           | over 10 s only under load. Each flow boots its own `scenario`, about 10 ms of CPU, and cannot share one: every flow uses the id `scenario-trak` and many read the whole list. the deferred entry *a flow test pays about ten milliseconds of boot before its body runs* holds the cut |
 
 **A test that reads a committed file off disk with `readFile` adds that file as a `reads:`
@@ -184,7 +182,7 @@ alone, so without the row a change to the file runs none of its tests.
 
 **A test that starts a `.ts` file as a child process adds a `run:<entry>` row to the same
 table**, naming the files that start it. What the child imports is outside vitest's graph
-too, so the stage runner lists the entry's imports with esbuild, `@orkestra/shared` included,
+too, so skore lists the entry's imports with esbuild, `@orkestra/shared` included,
 and a change to any of them runs those readers. Name the entry as `new URL("….ts",
 import.meta.url)`, or as a `src/…` or `test/…` path in a file that runs `tsx`:
 `verify-light.test.ts` finds entries named those two ways and fails on one with no row. An
@@ -199,29 +197,30 @@ a test whose subject spans the API takes `serving(apiRouter)`, as `http-api.test
 or helper goes in `test/support/`**, never copied between themes.
 
 **A test reads no `process.env`, clock or randomness that `vitest.config.ts`'s `env` does
-not pin.** Both test checks declare `fingerprint:`, and none of the three is recorded, so a
-test whose answer depends on one is skipped on its print when it should have run.
+not pin.** Both test checks run their suites through skore, whose recording hook records
+none of the three, so a test whose answer depends on one is skipped on its print when it
+should have run.
 
-**A test file is skipped on its print only when the hook saw every input.** Anything it
+**A test file is skipped on its print only when skore's hook saw every input.** Anything it
 cannot see makes the file unsure, and an unsure file runs every time:
 
 - **Write only under a directory the test made** with `mkdtempSync` under `os.tmpdir()`, and
   name no fixed path such as `/srv/repo`. A write elsewhere under the temp directory is the
   `tmpdir` assumption, and a write anywhere else is unsure.
-- **Spawn only Node, or a tool both checks list in `fingerprint:`.** A Node child records
+- **Spawn only Node, or a tool `verify.sh` seals with `--seal`.** A Node child records
   itself, and so does a script whose `#!` line runs `node` — write a fake CLI that way. A
   script the test wrote into its own directory and runs by its path counts as its `#!`
   interpreter running it, where the hook is handed on — the environment inherited, or one
   that names `NODE_OPTIONS`. A shell script's own reads, a native binary such as `esbuild`, a
   worker thread other than the one esbuild's `transformSync` starts under `tsx`, and a tool
   neither list names are unsure. A script the repository ships runs from a copy in the test's directory, so the
-  tool is handed no path outside it. `verify.sh` and `verify-light.sh` keep one identical
-  list, because the list is part of the print's key and the two share one store.
+  tool is handed no path outside it. `verify-light.sh` runs `verify.sh`, so both tiers seal
+  one list, which is part of the print's key, and share one store.
 - **Run `git` only in a repository the test made.** `git` in the checkout answers from the
   index, which no print holds; `module-names.test.ts` reads the tree from disk for that reason.
 
 **A native tool's reads are declared by vouching for it.** Hand the process that runs it
-`ORKESTRA_RECORDING_VOUCHED=<tool>`, and its spawn is accepted with only its binary as an
+`SKORE_RECORDING_VOUCHED=<tool>`, and its spawn is accepted with only its binary as an
 input — then the test reads every file the tool read, from the tool's own account of it,
 as `build.test.ts` reads esbuild's metafile. A file the test does not read is a wrong skip.
 Any other input the hook cannot see is pinned in `vitest.config.ts`, which every print
@@ -234,7 +233,7 @@ holds, or the file is left unsure. A doubt the hook files as an assumption
 With `ORKESTRA_PROMPT_LOGS=1` set, every flow test writes
 `test/e2e/logs/<file>/<test>.xml` — the exact text each agent saw, per turn, with prompts
 and replies as CDATA. Unset, nothing is written, because a write into the checkout makes
-the test unsure under `fingerprint:`. Nothing asserts on them. They exist so
+the test unsure under skore's hook. Nothing asserts on them. They exist so
 a prompt change is **reviewable**: assertions check a handful of substrings while a
 reader sees the whole thing. They are deterministic, so a file that changed between two
 runs is a real change in what an agent is told. The directory is git-ignored: read them
@@ -324,9 +323,9 @@ otherwise. If the port does not report it, widen the port or drop the field; nev
 synthesise it at the boundary.
 
 **A test file that passed on a tree is not run again on that tree by the next tier.**
-`verify.sh` runs every test stage through the engine's stage runner, which
+`verify.sh` runs every stage through skore, which
 reports each passing file as a unit under `units: vitest`, keyed with `cache_across: os`. A
 suite `verify.sh` runs any other way neither skips nor records a file, and a vitest config
-here names no recording setup file, because the runner lists it. So a test's result has to follow from the tracked files and the
+here names no recording setup file, because skore lists it. So a test's result has to follow from the tracked files and the
 OS: one that reads an ignored or `linguist-generated` file, the network, or the
 architecture passes once and is then skipped until the tree changes.

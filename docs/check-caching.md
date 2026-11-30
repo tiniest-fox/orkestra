@@ -4,17 +4,17 @@ How the engine avoids running a check, or part of one, that has already answered
 applies only to scripts named under an agent's `checks:`; an effect or a condition runs
 every time. Every header key named here is listed in [checks.md](checks.md).
 
-Three records do the skipping, each finer than the one before:
+Two records do the skipping, the second finer than the first:
 
 | Record | Kept under | Skips | Set up with |
 |---|---|---|---|
 | a **pass** | the tree, the script's text, the check's name, the platform part | the whole check | nothing: `cache:` is `true` by default |
 | a **unit proof** | the tree, the `units:` label, the platform part | each unit the check already proved on this tree | `units:`, and a script that reads and writes the unit files |
-| a **print** | the `units:` label, the `fingerprint:` tools, the OS and the architecture | each test file whose recorded inputs are unchanged, on any tree | `fingerprint:`, with vitest run through the stage runner |
 
-The engine keeps all three in the project's `.orkestra/.database/passes/`, on the machine
-that ran the check. A record made in one trak's checkout counts in every other checkout
-of the project on that machine that holds the same files.
+The engine keeps both in the project's `.orkestra/.database/passes/`, on the machine that
+ran the check. A record made in one trak's checkout counts in every other checkout of the
+project on that machine that holds the same files. CI sees none of them, so a CI job that
+runs the check's script runs everything.
 
 ## What "the same files" means
 
@@ -43,7 +43,7 @@ reused. A reused `exclusive:` check never waits in the queue.
   Renaming the check does too.
 - **The key is taken before the run.** A check that writes files changes the tree, and
   its pass is kept under the tree it started on.
-- **`cache: false` turns all of it off** for one check: no pass, no units, no prints. Use
+- **`cache: false` turns all of it off** for one check: no pass and no units. Use
   it for a check whose answer depends on the network, the clock or a tool's version.
 
 An agent that runs a check during its own turn, through the `run_check` tool, records a
@@ -53,7 +53,7 @@ those files, the check is reused rather than run a second time.
 
 `ORKESTRA_PASSED_TREE` is the tree this check last passed on in this checkout. It is
 kept by the check's name, whatever the script said then. A script can use it to run only
-what changed since that pass; the stage runner's `--related` flag does exactly this.
+what changed since that pass.
 
 ## Units
 
@@ -97,95 +97,4 @@ exit "$status"
   `cache_across:`. A slow check and a light one over the same tests can share a label.
 - **Editing the script keeps its unit proofs.** To discard them, change the label.
 - **A proof is tied to one tree.** Once a file changes, every unit runs again unless the
-  script narrows the run itself, as `--related` does, or the check keeps prints.
-
-The stage runner does all of this for a vitest stage: it leaves proven test files out of
-the run and records each test file that passes.
-
-## Prints
-
-`fingerprint:` lets a test file be skipped on a tree it has never run on, because nothing
-it depends on changed. It needs `units:`, and the check must run its tests with vitest
-through the stage runner, which adds the recording setup to each vitest project with no
-configuration of yours. Under it a unit is a test file's path from the checkout root.
-
-```bash
-#!/bin/bash
-# ---
-# description: Runs the unit tests. Fails when any test fails.
-# timeout_seconds: 600
-# units: vitest
-# fingerprint: [git]
-# ---
-exec node "$ORKESTRA_STAGES" 'pnpm test'
-```
-
-While the check runs, the engine loads a recording hook into every Node process it
-starts. For each test file, the hook records every file the test read, every module it
-loaded and which of its functions ran, and every process it started, and so does every
-process those start. For each test file that passes, the engine keeps a print of that
-record. On a later run, a test file is skipped when every input its print names still
-matches the checkout.
-
-- **A test file the hook cannot account for always runs.** That includes one that starts
-  a tool not listed under `fingerprint:`, or a listed tool outside a directory the test
-  made, or on a path outside it.
-- **Listing a tool is a promise** the engine cannot check: run in a directory the test
-  made, the tool depends only on its binary, its arguments and its environment.
-- **Not recorded at all:** environment variables, the clock and randomness. A test whose
-  result depends on one can be skipped wrongly.
-- **Changing the list of tools discards every print**, because the list is in the key.
-- **A test file skipped on its print is not proven on the tree.** Only units that ran are
-  written as unit proofs.
-
-Some inputs the hook can only assume, and a print names each assumption it leaned on:
-
-| Assumption | What it takes on trust |
-|---|---|
-| `gitconfig` | a read of the global git configuration answers what it answered before |
-| `lockfile` | what the package manager installed is exactly what its lockfile says |
-| `ps` | `ps` reports processes, never files |
-| `tmpdir` | a write anywhere under the temp directory belongs to the test |
-
-A machine where the environment variable `CI` is set to anything accepts none of these,
-so a print that names one is not used there. Every other machine accepts all of them. A
-check cannot choose: `assumes:` in its header fails the load.
-
-## Alongside CI
-
-The engine keeps every record on its own machine, so CI sees none of them. A CI job that
-runs the check's script directly runs everything, which is the safe default. To let CI
-skip what the engine already proved, publish the records with the commit and read them
-back on CI. All three commands below need no engine running, and each takes `--dir
-<path>` for a checkout other than the current directory.
-
-| Command | Where | What it does |
-|---|---|---|
-| `ork proofs publish` | a checkout with nothing uncommitted | pushes the unit proofs of every check with `units:`, and the prints of every check with `fingerprint:`, to `origin` under `refs/passes/<tree>`, where `<tree>` is the tree of `HEAD` |
-| `ork proofs read --check <name>` | CI | prints the units `origin` holds for that check's label on `HEAD`'s tree and this machine's platform part, one per line |
-| `ork proofs run --check <name> --skipped <dir> [--prints-from <tree>]` | CI | runs a check with `fingerprint:` as the engine runs it, and exits non-zero when it fails |
-
-Nothing publishes on its own: run `ork proofs publish` after the commit, before CI reads
-it. It finds the records in the nearest `.orkestra/.database/` at or above the checkout,
-so it works from a trak's checkout too.
-
-`ork proofs run` skips the units proven on `HEAD`'s tree, and every test file whose print
-holds and names no assumption. It writes what it skipped to `<dir>`: `units`, one per
-line, and the prints each was skipped on under `prints/`. It keeps the prints its own run
-makes in the checkout's `.orkestra/.database/`, so a later run on a CI machine that keeps
-that directory between jobs skips on them too.
-
-**A pull request's CI usually builds a merge commit**, whose tree matches the head's only
-when the base has not moved. Unit proofs are found only on a matching tree. Prints hold on
-any tree, so pass the head commit's tree as `--prints-from` to read the prints published
-for it. Here `HEAD_SHA` is the pull request's head commit:
-
-```bash
-ork proofs run --check test --skipped "$RUNNER_TEMP/skipped" \
-  --prints-from "$(git rev-parse "$HEAD_SHA^{tree}")"
-```
-
-**A record crosses machines only when the machines match.** A unit proof is read only on
-its platform part, and a print only on its OS and architecture. Records published from a
-macOS laptop skip nothing on a Linux runner. `cache_across: os` lets unit proofs cross
-architectures; prints never do.
+  script narrows the run itself, from `ORKESTRA_PASSED_TREE` or a record of its own.

@@ -3,7 +3,7 @@
 // `buildEngine` gets its own bundles and assets beside the engine's.
 //
 // **esbuild's reads are this file's to name.** Its binary reads every source the bundle
-// holds where no recording hook sees it, so the build is handed `ORKESTRA_RECORDING_VOUCHED`
+// holds where no recording hook sees it, so the build is handed skore's `SKORE_RECORDING_VOUCHED`
 // and this file reads each input esbuild's metafile lists, with every `package.json` that
 // decided how one resolved. Without those reads the file would be skipped after an edit to
 // a source only the bundle holds.
@@ -61,7 +61,7 @@ const hostScript = (dir: string): string => {
 await buildEngine({
   out: ${JSON.stringify(join(dir, "dist"))},
   metafile: ${JSON.stringify(join(dir, "meta.json"))},
-  entryPoints: [{ in: ${JSON.stringify(join(root, "src", "check-stages.ts"))}, out: "host/stages" }],
+  entryPoints: [{ in: ${JSON.stringify(join(root, "src", "docs-check.ts"))}, out: "host/docs-check" }],
   assets: [{ source: ${JSON.stringify(join(dir, "build.mts"))}, at: "host/build.mts" }],
 })
 `
@@ -71,7 +71,7 @@ const buildAsScript = async (): Promise<void> => {
   out = await mkdtemp(join(tmpdir(), "orkestra-build-"))
   const metafile = join(out, "meta.json")
   await promisify(execFile)(TSX, ["src/build.ts", "--out", out, "--metafile", metafile], {
-    env: { ...process.env, ORKESTRA_RECORDING_VOUCHED: "esbuild" },
+    env: { ...process.env, SKORE_RECORDING_VOUCHED: "esbuild" },
   })
   readInputs(metafile)
 }
@@ -81,7 +81,7 @@ const buildAsHost = async (): Promise<void> => {
   const script = join(host, "build.mts")
   await writeFile(script, hostScript(host))
   await promisify(execFile)(TSX, [script], {
-    env: { ...process.env, ORKESTRA_RECORDING_VOUCHED: "esbuild" },
+    env: { ...process.env, SKORE_RECORDING_VOUCHED: "esbuild" },
   })
   readInputs(join(host, "meta.json"))
 }
@@ -97,13 +97,18 @@ afterAll(async () => {
 
 describe("pnpm build", () => {
   it("bundles each entry point beside the engine", () => {
-    for (const entry of ["serve.js", "ork.js", "recording-hook.js", "check-stages.js"]) {
+    for (const entry of ["serve.js", "ork.js"]) {
       expect(existsSync(join(out, entry))).toBe(true)
     }
   })
 
   it("builds a host's entry points and assets beside the engine's", () => {
-    for (const file of ["serve.js", "host/stages.js", "host/build.mts", "src/prompts/templates"]) {
+    for (const file of [
+      "serve.js",
+      "host/docs-check.js",
+      "host/build.mts",
+      "src/prompts/templates",
+    ]) {
       expect(existsSync(join(host, "dist", file))).toBe(true)
     }
   })

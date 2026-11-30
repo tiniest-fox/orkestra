@@ -282,7 +282,7 @@ await Effect.runPromise(
         // that nothing failed. The feed under it is the same story — a run would
         // publish into a ring nothing here subscribes to.
         RealEnvironment,
-        ShellChecksLayer().pipe(
+        ShellChecksLayer.pipe(
           Layer.provide(Layer.mergeAll(NodeProcessLayer, PubSubFeedLayer, RealEnvironment)),
         ),
         // Real, so an agent listing a process gets it: no record, since nothing here

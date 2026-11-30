@@ -15,7 +15,6 @@
 # ignores_linguist_generated: true
 # units: vitest
 # cache_across: os
-# fingerprint: [git, sh, sleep, bash, cat, tar, pwd]
 # ---
 
 # **The budget is set against a busy machine, not an idle one.** It was 300s, and the
@@ -36,10 +35,9 @@
 # timeout here is actually for.
 #
 # `pnpm verify` chains every stage and only the one that failed is worth reading. This
-# hands the chain to the engine's stage runner, which the engine passes every check as
-# `ORKESTRA_STAGES`: it reads each script from package.json at each run, so the stages
-# cannot drift from the chain, and prints of what the tools themselves say ONLY the failing
-# stage's output — what a human at the gate and the agent both read, because the engine
+# hands the chain to skore, the stage runner this repository installs as a dev dependency:
+# it reads each script from package.json at each run, so the stages cannot drift from the
+# chain, and prints of what the tools themselves say ONLY the failing stage's output — what a human at the gate and the agent both read, because the engine
 # cuts only at a backstop far above it. Each stage is named as it passes, and each test
 # stage as it starts too, which is the only thing in a gate's console while this runs.
 set -uo pipefail
@@ -58,7 +56,7 @@ TIER="${ORKESTRA_VERIFY_TIER:-full}"
 # GitHub runs the two halves as parallel jobs, which is the only reason this exists;
 # the split lives here rather than in the workflow so the stage list stays in one file.
 # `all` runs both. Not an `ORKESTRA_` name: the engine strips its own from every script it
-# starts, and on GitHub `pnpm ork proofs run` is what starts this one.
+# starts.
 PART="${VERIFY_PART:-all}"
 case "$TIER/$PART" in
   full/all | full/engine | full/apps | light/all) ;;
@@ -83,23 +81,25 @@ case "$TIER/$PART/$SHARD" in
     ;;
 esac
 
-# **Every test stage runs through the engine's stage runner**, which the engine hands every
-# check as `ORKESTRA_STAGES`. It leaves out the files `ORKESTRA_UNITS_PROVEN` lists — those
-# any check labelled `vitest` already proved on exactly this tree, or whose print still
-# holds — appends each file that passes to `ORKESTRA_UNITS_OUT` as it finishes, lists the
-# recording setup file under `fingerprint:`, and prints the stage's pass line or its report
-# on each failing test. On GitHub `pnpm ork proofs run` in
-# `checks.yml` hands the list over, and a refused read fails that job rather than running
-# every file. A bare run, as GitHub's other `verify.sh` steps are, takes this checkout's own
-# runner; with neither unit variable set, every suite runs whole. The runner splits each
-# command on spaces, so no word passed it may hold one — a path from this checkout holds
-# none.
+# **Every stage runs through skore**, the version this checkout's lockfile pins. It leaves
+# out the test files `ORKESTRA_UNITS_PROVEN` lists, those its own store proved on exactly
+# this tree under the label, and those whose print still holds; it records each file that
+# passes, appends it to `ORKESTRA_UNITS_OUT` when the stage ends, and prints the stage's
+# pass line or its report on each failing test. It skips a static stage that passed on this
+# exact tree. A bare run, as GitHub's is, has neither unit variable and an empty store, so
+# every suite runs whole. skore splits each command on spaces, so no word passed it may hold
+# one — a path from this checkout holds none.
 #
-# `cache_across: os` because no test here depends on the architecture, so a proof made on
-# one is found on the other; a print is kept by the architecture whatever this says. A
-# proof made on macOS stays separate, because the process tests depend on the OS.
+# `--label vitest` on every call, so every stage shares one set of unit proofs, as the
+# header's `units: vitest` does for the engine's. `--across os` and `--ignore-generated`
+# match the header's `cache_across: os` and `ignores_linguist_generated: true`: no test here
+# depends on the architecture, so a proof made on one is found on the other; a print is kept
+# by the architecture whatever this says. `--seal` names each tool a test may run in a
+# directory it made and still be printed. skore keeps its records in `<git common
+# dir>/skore`, which every worktree of this repository shares.
 ROOT=$PWD
-STAGES="${ORKESTRA_STAGES:-$ROOT/src/check-stages.ts}"
+SKORE=("$ROOT/node_modules/.bin/skore" --label vitest --across os --ignore-generated)
+for tool in git sh sleep bash cat tar pwd; do SKORE+=(--seal "$tool"); done
 
 # A root script as a light-tier stage, where any changed file reaches a project.
 reaching_any() {
@@ -155,7 +155,7 @@ reached() {
 
 # Whether any changed file on the argument reaches a project. One that reaches none is
 # markdown outside every project, which no test imports; a test that reads one off disk
-# has a `reads:` row, whose readers the runner has already added to the list.
+# has a `reads:` row, whose readers skore has already added to the list.
 reaching() {
   [ -n "$(reached "$1")" ]
 }
@@ -183,7 +183,7 @@ command_projects() {
 
 # The root `check` or `lint` script as light-tier stages, added to `STATIC`: split into the
 # commands it chains with ` && `, keeping the ones that check a reached project, each a
-# stage the runner names by its own text. Read from package.json at each run, so the
+# stage skore names by its own text. Read from package.json at each run, so the
 # commands cannot drift from the script. Where every command is kept, or one names no
 # project, the script runs whole.
 narrowed() {
@@ -216,19 +216,17 @@ narrowed() {
   fi
 }
 
-# The light tier. **Its tests are the stage runner's `--related` selection**: each test file
-# that imports what changed since this check last passed here, or since the branch began
-# where it has not, or that `verify.select.yaml`'s `reads:` names as a reader of it, less
-# the real-container tests its `held_back:` holds back. The runner's `--list-changed` is the
-# same list, which narrows the static stages, all started together and read in chain order.
-# A step that changed only documents starts neither suite, and that is a pass. Prints do not
-# replace this selection, so `verify` and `verify-light` stay two checks: on the same edits,
-# every file run under prints was slower than this on all but one, because recording costs
-# time and the `fingerprints*.test.ts` files, which are never skipped on their print, run
-# every time.
+# The light tier. **Its tests are skore's `--related` selection**: each test file that
+# imports what changed since this check last passed here, or since the branch began where it
+# has not, or that `verify.select.yaml`'s `reads:` names as a reader of it, less the
+# real-container tests its `held_back:` holds back. `skore changed` is the same list, which
+# narrows the static stages, all started together and read in chain order. A step that
+# changed only documents starts neither suite, and that is a pass. Prints do not replace
+# this selection, so `verify` and `verify-light` stay two checks: on the same edits, every
+# file run under prints was slower than this on all but one, because recording costs time.
 if [ "$TIER" = light ]; then
   SELECT=.orkestra/checks/verify.select.yaml
-  if CHANGED=$(node "$STAGES" --list-changed --select "$SELECT"); then
+  if CHANGED=$("${SKORE[0]}" changed --select "$SELECT"); then
     REACHED=$(reached "$CHANGED")
   else
     CHANGED= REACHED=$(printf '%s\n' "${PROJECTS[@]}")
@@ -249,7 +247,7 @@ if [ "$TIER" = light ]; then
   SUITES=('pnpm test' 'pnpm --filter @orkestra/client test')
   TESTED=("${SUITES[@]}")
   if [ -n "$CHANGED" ] && [ -z "$REACHED" ]; then TESTED=(); fi
-  node "$STAGES" --parallel --related --select "$SELECT" "${STATIC[@]}" ${TESTED[@]+"${TESTED[@]}"} || exit 1
+  "${SKORE[@]}" --parallel --related --select "$SELECT" "${STATIC[@]}" ${TESTED[@]+"${TESTED[@]}"} || exit 1
   if [ ${#TESTED[@]} -eq 0 ]; then
     printf -- '– %s, not run: no changed file is code a test can import\n' "${SUITES[@]}"
   fi
@@ -257,7 +255,7 @@ if [ "$TIER" = light ]; then
   exit 0
 fi
 
-# The full tier, as the runner resolves each command through package.json. The engine part
+# The full tier, as skore resolves each command through package.json. The engine part
 # copies the head of the root chain, because only its first slice runs the static stages.
 # How long each of the engine's test files and tests took goes to the file
 # `TEST_DURATIONS_OUT` names, for the artifact CI uploads and the release's slices, and
@@ -265,11 +263,11 @@ fi
 # part of each `verify` chain, its build.
 TESTS="pnpm test${SHARD:+ --shard=$SHARD}${TEST_DURATIONS_OUT:+ --reporter=$ROOT/test/support/durations-reporter.ts}"
 case $PART in
-  all) exec node "$STAGES" --parallel 'pnpm verify' ;;
+  all) exec "${SKORE[@]}" --parallel 'pnpm verify' ;;
   engine)
-    if [ -n "${SHARD%%/*}" ] && [ "${SHARD%%/*}" != 1 ]; then exec node "$STAGES" "$TESTS"; fi
-    exec node "$STAGES" --parallel \
+    if [ -n "${SHARD%%/*}" ] && [ "${SHARD%%/*}" != 1 ]; then exec "${SKORE[@]}" "$TESTS"; fi
+    exec "${SKORE[@]}" --parallel \
       'pnpm fmt:check' 'pnpm check' 'pnpm lint' 'pnpm knip' 'pnpm docs:check' "$TESTS"
     ;;
-  apps) exec node "$STAGES" 'pnpm --filter @orkestra/client verify' 'pnpm --filter @orkestra/desktop verify' ;;
+  apps) exec "${SKORE[@]}" 'pnpm --filter @orkestra/client verify' 'pnpm --filter @orkestra/desktop verify' ;;
 esac

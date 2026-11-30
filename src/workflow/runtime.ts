@@ -2818,11 +2818,6 @@ const keepPassedTree = (
  * `agentAlive` is `run_check`'s case: an agent can edit files while the check runs, so
  * the units are kept only if the tree is still the one they were proven on. With no
  * agent, the key taken before the run is the one they are kept under, as a pass's is.
- *
- * A check with `fingerprint:` is also handed the units whose print leans on nothing this
- * machine does not trust and the checkout still agrees with, and keeps a print of each unit
- * it ran. Those skipped units are never proven on this tree: `finished` proves only what
- * the script wrote, which is what ran.
  */
 const nothing = () => Effect.succeed<readonly string[]>([])
 
@@ -2839,29 +2834,13 @@ const unitsFor = (
     if (key === undefined) return undefined
     // A store that will not answer has proven nothing, so every unit runs.
     const proven = yield* passes.proven(key).pipe(Effect.catchTag("StoreFailed", nothing))
-    const printKey = yield* passes.printKeyOf(check)
-    const printed =
-      printKey === undefined
-        ? []
-        : yield* passes
-            .printed(printKey, workdir(trak))
-            .pipe(Effect.catchTag("StoreFailed", nothing))
     const context = yield* Effect.context<Vcs | Passes>()
-    const finished = (units: readonly string[], recording?: string): Effect.Effect<void> =>
+    const finished = (units: readonly string[]): Effect.Effect<void> =>
       Effect.gen(function* () {
         if (agentAlive && (yield* checkoutTree(trak, check)) !== tree) return
         yield* passes.prove(key, units).pipe(Effect.catchTag("StoreFailed", () => Effect.void))
-        if (printKey === undefined || recording === undefined) return
-        // A print that could not be kept costs the next run that unit, and nothing else.
-        yield* passes
-          .print(printKey, workdir(trak), recording, units)
-          .pipe(Effect.catchTag("StoreFailed", () => Effect.void))
       }).pipe(Effect.provide(context))
-    return {
-      proven: [...new Set([...proven, ...printed])],
-      ...(check.fingerprint === undefined ? {} : { sealed: check.fingerprint }),
-      finished,
-    }
+    return { proven, finished }
   })
 
 /**

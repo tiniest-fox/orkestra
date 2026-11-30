@@ -230,8 +230,11 @@ export interface SandboxesShape {
     requested: string,
   ) => Effect.Effect<Uint8Array | undefined | Stopped, GitFailed>
   /**
-   * Every path `asked` names, read in one `exec` and answered in the same order — what a
-   * check's prints are held against, where the checkout is in the trak's sandbox.
+   * Every path `asked` names, read in one `exec` and answered in the same order.
+   *
+   * **Nothing in the engine asks this any more**: it was what the engine's prints were held
+   * against, and the engine keeps none. It stays on the port until the implementations
+   * outside this repository drop it — see `notes/todo/sandboxes-stats-unused.md`.
    */
   readonly stats: (
     trak: string,

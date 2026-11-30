@@ -39,7 +39,6 @@ const Frontmatter = Schema.Struct({
   ignores_linguist_generated: Schema.optional(Schema.Boolean),
   units: Schema.optional(Schema.NonEmptyTrimmedString),
   cache_across: Schema.optional(Schema.Literal(...CACHE_ACROSS)),
-  fingerprint: Schema.optional(Schema.Array(Schema.NonEmptyTrimmedString)),
   // Parsed on any script, and refused where it means nothing — see `Check.reaches`.
   reaches: Schema.optional(Schema.Literal(...REACHES)),
 })
@@ -53,7 +52,6 @@ const ALLOWED: readonly string[] = [
   "ignores_linguist_generated",
   "units",
   "cache_across",
-  "fingerprint",
   "reaches",
 ]
 
@@ -64,8 +62,8 @@ const REJECTED: Record<string, string> = {
     "a check is a shell script and runs whatever it likes. Tool restrictions are an agent's `permission:`, which narrows what an AGENT may do.",
   expect_failure:
     "the runtime contract is always `exit 0 = pass`. A check that means to assert a failure inverts it in its own exit logic, where the inversion is visible to whoever reads the script.",
-  assumes:
-    "which assumptions a print may lean on is the machine's to say, not a check's: an engine accepts every one a print names, and one with `CI` set accepts none. Drop `assumes:`.",
+  fingerprint:
+    "the engine records no prints and loads no recording hook. A test runner that keeps prints takes the tools it may seal itself, as skore's `--seal` does. Drop `fingerprint:`.",
 }
 
 /**
@@ -93,14 +91,8 @@ export const parseCheck = (
       shown,
       Frontmatter,
       split.fields,
-      `frontmatter needs \`description:\`; \`timeout_seconds:\` must be a positive number if present, \`asked_every_seconds:\` at least ${String(CONDITION_MIN_INTERVAL)}, \`exclusive:\`, \`cache:\` and \`ignores_linguist_generated:\` true or false, \`units:\` a label, \`cache_across:\` \`platform\` or \`os\`, \`fingerprint:\` a list of tool names, and \`reaches:\` \`${REACHES.join("` or `")}\`.`,
+      `frontmatter needs \`description:\`; \`timeout_seconds:\` must be a positive number if present, \`asked_every_seconds:\` at least ${String(CONDITION_MIN_INTERVAL)}, \`exclusive:\`, \`cache:\` and \`ignores_linguist_generated:\` true or false, \`units:\` a label, \`cache_across:\` \`platform\` or \`os\`, and \`reaches:\` \`${REACHES.join("` or `")}\`.`,
     )
-    if (fields.fingerprint !== undefined && fields.units === undefined) {
-      return yield* invalid<never>(
-        shown,
-        "`fingerprint:` without `units:` — a recording is kept per unit, and a check with no label reports none. Add `units:`, or drop `fingerprint:`.",
-      )
-    }
     if (split.body === "") {
       return yield* invalid<never>(
         shown,
@@ -120,7 +112,6 @@ export const parseCheck = (
       ignoresLinguistGenerated: fields.ignores_linguist_generated ?? false,
       units: fields.units,
       cacheAcross: fields.cache_across ?? "platform",
-      ...(fields.fingerprint === undefined ? {} : { fingerprint: fields.fingerprint }),
       ...(fields.reaches === undefined ? {} : { reaches: fields.reaches }),
       path,
     }

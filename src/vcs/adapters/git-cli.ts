@@ -2451,7 +2451,11 @@ const hostCopyOf = (
  * nothing. Its arguments are the steps in order, each a word and its fields, carrying what
  * this machine read for it.
  *
- * - `init` — `git init`, harmless over a repository.
+ * - `init <format>` — `git init` in this repository's object format, `sha1` or `sha256`,
+ *   because a sandbox repository in the other format refuses the seed push and every
+ *   fetch from `origin`. Harmless over a repository in the same format; over one in the
+ *   other, git refuses, and the step fails rather than seeding a checkout nothing can
+ *   push to. `--object-format` needs git 2.29 or later in the sandbox.
  * - `identity <key> <value>` — the commit identity this repository uses, where otherwise
  *   only the provider's image says who commits, and an image that says nobody refuses
  *   every commit.
@@ -2533,7 +2537,10 @@ while [ $# -gt 0 ]; do
   s=$1
   shift
   case $s in
-  init) run "start sandbox checkout" init --quiet ;;
+  init)
+    run "start sandbox checkout" init --quiet "--object-format=$1"
+    shift
+    ;;
   identity)
     run "set git identity" config "$1" "$2"
     shift 2
@@ -2809,6 +2816,7 @@ const seedSandbox = (
     yield* sandboxes.create(trakId, path)
     const steps = [
       "init",
+      yield* git(proc, repoRoot, "read object format", ["rev-parse", "--show-object-format"]),
       ...(yield* identitySteps(proc, repoRoot)),
       ...(yield* excludeStep(proc, repoRoot)),
       ...(yield* remoteSteps(proc, repoRoot)),

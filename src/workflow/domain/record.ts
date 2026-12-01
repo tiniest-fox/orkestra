@@ -512,7 +512,7 @@ const fileFor = (key: string): string =>
  * as a completed one.
  *
  * **The merge sha is not here**, though the state carries it: this line is the one a
- * cross-trak grep reads, and a 40-character hash in it is 40 characters of nothing.
+ * cross-trak grep reads, and a full hash in it is 40 or 64 characters of nothing.
  * It goes on a pointer, which is what a reader wanting it is looking for anyway.
  */
 const outcomeOf = (t: Trak): string => {

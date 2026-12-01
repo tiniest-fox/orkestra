@@ -116,7 +116,17 @@ export interface Origin {
 export const addOrigin = (repoDir: string): Origin => {
   const around = fs.mkdtempSync(path.join(os.tmpdir(), "orkestra-origin-"))
   const origin = path.join(around, "origin.git")
-  git(around, "init", "--quiet", "--bare", "--initial-branch=main", origin)
+  // In the test repo's own format, or the push below is refused.
+  const format = git(repoDir, "rev-parse", "--show-object-format")
+  git(
+    around,
+    "init",
+    "--quiet",
+    "--bare",
+    "--initial-branch=main",
+    `--object-format=${format}`,
+    origin,
+  )
   git(repoDir, "remote", "add", "origin", origin)
   git(repoDir, "push", "--quiet", "--set-upstream", "origin", "main")
   const elsewhere = path.join(around, "elsewhere")

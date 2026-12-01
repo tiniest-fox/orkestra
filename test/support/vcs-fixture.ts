@@ -45,10 +45,13 @@ const writeProject = (repoDir: string): void => {
   fs.writeFileSync(path.join(repoDir, ".gitignore"), `${IGNORED_PATHS.join("\n")}\n`)
 }
 
-const initRepo = (): string => {
+/** Git's two object formats. A repository is SHA-1 unless it is made otherwise. */
+type ObjectFormat = "sha1" | "sha256"
+
+const initRepo = (format: ObjectFormat): string => {
   const repoDir = fs.mkdtempSync(path.join(os.tmpdir(), "orkestra-test-repo-"))
 
-  git(repoDir, "init", "--initial-branch=main")
+  git(repoDir, "init", "--initial-branch=main", `--object-format=${format}`)
   git(repoDir, "config", "user.email", "test@example.com")
   git(repoDir, "config", "user.name", "Test")
   writeProject(repoDir)
@@ -75,7 +78,13 @@ const cleanupRepo = (repoDir: string): void => {
  * A fresh git repo with one commit on `main`, removed when the scope closes.
  */
 export const testRepo: Effect.Effect<string, never, Scope.Scope> = Effect.acquireRelease(
-  Effect.sync(initRepo),
+  Effect.sync(() => initRepo("sha1")),
+  (repoDir) => Effect.sync(() => cleanupRepo(repoDir)),
+)
+
+/** `testRepo` in SHA-256: every object id 64 hex characters rather than 40. */
+export const testRepoSha256: Effect.Effect<string, never, Scope.Scope> = Effect.acquireRelease(
+  Effect.sync(() => initRepo("sha256")),
   (repoDir) => Effect.sync(() => cleanupRepo(repoDir)),
 )
 

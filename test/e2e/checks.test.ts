@@ -490,6 +490,9 @@ const passedTree = (call: ChecksLog["calls"][number]) => call.env?.["ORKESTRA_PA
 const baseCommit = (call: ChecksLog["calls"][number]) => call.env?.["ORKESTRA_BASE_COMMIT"]
 const lastPass = (id: TrakId) => Effect.map(eventsOf(id), (log) => log.findLast(isChecksPassed))
 
+/** A tree id in either of git's object formats: SHA-1 or SHA-256. */
+const TREE_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
+
 describe("a check that already passed on these files", () => {
   it("is not run again, and the log names it as reused rather than run", async () => {
     const { lib } = onDisk("pnpm verify\n")
@@ -539,7 +542,7 @@ describe("a check that already passed on these files", () => {
           yield* act(id, 1, human.chat("tighten the summary"))
 
           const handed = (yield* checks).calls.map(passedTree)
-          expect(handed).toEqual([undefined, expect.stringMatching(/^[0-9a-f]{40}$/)])
+          expect(handed).toEqual([undefined, expect.stringMatching(TREE_ID)])
         }),
       lib,
       { verify: [pass] },

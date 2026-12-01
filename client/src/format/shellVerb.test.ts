@@ -493,6 +493,16 @@ const SUBJECTS: readonly (readonly [
   ["git diff --stat 657001a..HEAD", "reviewed changes", ["657001a..HEAD"]],
   ["git log --oneline origin/main...HEAD", "reviewed changes", ["origin/main...HEAD"]],
   ["git show abc1234", "reviewed changes", ["abc1234"]],
+  [
+    "git show a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+    "reviewed changes",
+    ["a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"],
+  ],
+  [
+    "git show b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+    "reviewed changes",
+    ["b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"],
+  ],
   ["git diff main", "reviewed changes", undefined],
   ["git status --short", "reviewed changes", undefined],
   // called endpoints: the address's path

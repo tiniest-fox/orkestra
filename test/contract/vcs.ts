@@ -45,6 +45,11 @@ export interface VcsUnderTest {
   readonly layer: (repoDir: string) => Layer.Layer<Vcs, GitFailed>
   /** Real subprocesses need a moment; a fake is instant. */
   readonly timeoutMs: number
+  /**
+   * False where the git under test cannot `stash push` in this repository — git 2.43
+   * refuses every one in SHA-256 — which skips the cases that set changes aside.
+   */
+  readonly stashes?: boolean
 }
 
 /** No runner here: every removal reaches in, and nothing judges a fetch that never runs. */
@@ -2594,7 +2599,9 @@ export const vcsGitRemoteContract = (c: VcsUnderTest): void => {
     hostStatusOnGit(inRepo)
     pullOnGit(inRepo)
     reconcileOnGit(inRepo)
-    stashOnGit(inRepo)
+    describe.skipIf(c.stashes === false)("around a stash", () => {
+      stashOnGit(inRepo)
+    })
   })
 }
 

@@ -617,15 +617,15 @@ const GIT_REVIEWS: ReadonlySet<string> = new Set([
 
 /**
  * The revisions a review names, where it spells them as a range or a commit: `a..HEAD`,
- * `abc1234`. A branch name or no revision at all leaves the subject unknown, because a
- * value of `-n 5` and a path look the same here.
+ * `abc1234`, or a whole SHA-1 or SHA-256 id. A branch name or no revision at all leaves the
+ * subject unknown, because a value of `-n 5` and a path look the same here.
  */
 const reviewed = (args: readonly string[]): readonly Act[] => {
   const dashes = args.indexOf("--")
   const revisions = (dashes < 0 ? args : args.slice(0, dashes)).filter(
     (arg) =>
       !isFlag(arg) &&
-      (/^[\w/~^@{}-]+\.\.\.?[\w/~^@{}-]*$/.test(arg) || /^[0-9a-f]{7,40}$/.test(arg)),
+      (/^[\w/~^@{}-]+\.\.\.?[\w/~^@{}-]*$/.test(arg) || /^[0-9a-f]{7,64}$/.test(arg)),
   )
   return about("reviewed changes", revisions.length === 0 ? [undefined] : revisions)
 }

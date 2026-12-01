@@ -1,0 +1,50 @@
+# Scans the TypeScript and the workflow files with CodeQL's default query suite.
+# Findings appear on the pull request and in the Security tab; they do not fail the run,
+# and no branch protection requires this check.
+#
+# No secret is referenced below, and the repository is public, so nothing here spends money.
+name: codeql
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  # New queries ship between pull requests; a weekly run reports what they find.
+  schedule:
+    - cron: "0 6 * * 1"
+
+# A superseded push buys nothing.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    name: analyze (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [javascript-typescript, actions]
+    steps:
+      - uses: actions/checkout@v7
+
+      # Neither language needs a build, so CodeQL reads the source as it is. Leaving
+      # `queries` unset runs the default suite: high-confidence findings only.
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+
+      - uses: github/codeql-action/analyze@v4
+        with:
+          category: /language:${{ matrix.language }}

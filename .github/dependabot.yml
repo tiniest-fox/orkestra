@@ -1,0 +1,23 @@
+# Weekly version updates for the pnpm workspace and the actions the workflows use.
+# Node and pnpm are pinned in mise.toml, which Dependabot cannot read, so they stay manual.
+version: 2
+updates:
+  # One entry covers the whole workspace: the root holds pnpm-workspace.yaml and the only
+  # lockfile, so Dependabot updates shared, client and desktop from here.
+  - package-ecosystem: npm
+    directory: "/"
+    schedule:
+      interval: weekly
+    # Routine bumps arrive as one pull request; each major stays on its own, so a breaking
+    # one cannot hold up the rest.
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]

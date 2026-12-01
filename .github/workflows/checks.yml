@@ -50,12 +50,13 @@ jobs:
       # Kept in the temp directory on purpose, and so not a leak: `tsx-<uid>`, tsx's compile
       # cache, which `pnpm ork` and `docs:check` keep; and `node-compile-cache`, Node's own, which
       # vite, vitest and knip turn on with `module.enableCompileCache()`, and which a fresh
-      # runner sees appear.
+      # runner sees appear. Not ours at all: `systemd-private-*`, which the runner's own systemd
+      # makes when it starts a service mid-run, such as `systemd-timedated.service`.
       - name: Fail on what the checks left in the temp directory
         run: |
           ls -A "${TMPDIR:-/tmp}" | sort > "$RUNNER_TEMP/tmp-after"
           left=$(comm -13 "$RUNNER_TEMP/tmp-before" "$RUNNER_TEMP/tmp-after" \
-            | grep -Ev '^(tsx-.*|node-compile-cache)$' || true)
+            | grep -Ev '^(tsx-.*|node-compile-cache|systemd-private-.*)$' || true)
           if [ -n "$left" ]; then
             echo "The checks left these in ${TMPDIR:-/tmp}, past the run's own temp directory:"
             echo "$left"

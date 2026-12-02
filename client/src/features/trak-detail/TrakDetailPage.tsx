@@ -126,6 +126,7 @@ import {
   workAwaitsAnswers,
   workAwaitsApproval,
   workAwaitsPermission,
+  serverRequestAsked,
 } from "./controls"
 import { lastFiledAt } from "./filed"
 import { engineWork } from "./engineWork"
@@ -143,6 +144,7 @@ import ChangeExcerpt from "./changes/ChangeExcerpt"
 import type { StepDiff } from "../../components/ChangeMap"
 import { type Answering, useAnswer } from "./useAnswer"
 import { type Permitting, usePermit } from "./usePermit"
+import { type AnsweringServer, useAnswerServer } from "./useAnswerServer"
 import { type Approval, useApprove } from "./useApprove"
 import type { PlanGate } from "./cards/plan/ProposalCard"
 import { proposalAtGate } from "./cards/plan/planEdits"
@@ -172,6 +174,7 @@ import DrawerPane from "./DrawerPane"
 import FinishedView from "./finished/FinishedView"
 import GatePresses from "./cards/gate/GatePresses"
 import PermitPresses from "./cards/gate/PermitPresses"
+import ServerRequestPresses from "./cards/gate/ServerRequestPresses"
 import LoadingDrawer from "./LoadingDrawer"
 import PieceBand from "./PieceBand"
 import DirectiveBlock from "./family/map/DirectiveBlock"
@@ -677,8 +680,11 @@ const footerFor = (
   // newest thing at the position; a prose reply below it makes the reply newest and takes
   // them here. So `docOnCard` is the one case the bar draws neither Approve nor Recompose.
   const docOnCard = workAwaitsApproval(trak.state) && artifactShown
+  // At a server request the engine takes the card's answers, a skip and a recompose, and
+  // refuses a chat or a filing: either would resume the session with the request open.
+  const asked = atGate && serverRequestAsked(trak) !== undefined
   return {
-    closed: chatClosed(trak.state, atGate, running),
+    closed: asked ? "Answer the request above" : chatClosed(trak.state, atGate, running),
     // Offered while a turn runs, and drawn taken once pressed until the trak parks.
     stopping: stopOffered(trak.state, running, trak.plan !== undefined)
       ? presses.stopping
@@ -701,7 +707,10 @@ const footerFor = (
     // File it beside the stop while a turn runs, and beside the bar at a gate with nothing
     // filed. `running || atGate` is the gate-subject guard `stopOffered` shares: mid-turn
     // the subject is the running turn, and no row is a gate at `AgentWorking`.
-    filing: fileOffered(trak.state, running) && (running || atGate) ? presses.filing : undefined,
+    filing:
+      fileOffered(trak.state, running) && (running || atGate) && !asked
+        ? presses.filing
+        : undefined,
     // Recompose beside the bar wherever it is offered and not welded into a card — every
     // gate with nothing filed, a document gate after a prose reply, and mid-turn. The same
     // gate-subject guard, so a reader on an earlier run does not get it.
@@ -765,12 +774,14 @@ const gatesFor = (
   answer: Answering,
   recomposing: Recomposing,
   permitting: Permitting,
+  answeringServer: AnsweringServer,
 ): {
   readonly actions: ReactNode
   readonly answering: Answering | undefined
   readonly planning: GateOfPlan | undefined
 } => {
   const { state } = trak
+  const asked = serverRequestAsked(trak)
   const approveOnCard = planAwaitsApproval(state) || (workAwaitsApproval(state) && artifactShown)
   const recomposeOnCard = workAwaitsApproval(state) && artifactShown
   // The plan gate's proposal takes the approval whole rather than as a built press: its
@@ -781,15 +792,24 @@ const gatesFor = (
     planning: atGate === undefined ? undefined : { approval, ...atGate },
     // A permission gate's Allow and Refuse sit on the card naming the command, the one
     // card at a gate with nothing filed that carries presses: they answer what it shows.
-    actions: workAwaitsPermission(state) ? (
-      <PermitPresses permitting={permitting} />
-    ) : approveOnCard || recomposeOnCard ? (
-      <GatePresses
-        approval={approveOnCard ? approval : undefined}
-        recomposing={recomposeOnCard ? recomposing : undefined}
-      />
-    ) : undefined,
-    answering: composerAwaitsAnswers(state) || workAwaitsAnswers(state) ? answer : undefined,
+    // A server request's are the same, on the card quoting the agent's reason.
+    actions:
+      asked !== undefined ? (
+        <ServerRequestPresses trak={trak} server={asked.server} answering={answeringServer} />
+      ) : workAwaitsPermission(state) ? (
+        <PermitPresses permitting={permitting} />
+      ) : approveOnCard || recomposeOnCard ? (
+        <GatePresses
+          approval={approveOnCard ? approval : undefined}
+          recomposing={recomposeOnCard ? recomposing : undefined}
+        />
+      ) : undefined,
+    // A server request reaches the owner as an `answers` wait with no questions on it, and
+    // the engine refuses an answer to questions there.
+    answering:
+      composerAwaitsAnswers(state) || (workAwaitsAnswers(state) && asked === undefined)
+        ? answer
+        : undefined,
   }
 }
 
@@ -807,11 +827,12 @@ const chatSlots = (
   here: TrakDetailDto,
   spot: Spot | undefined,
   driving: boolean,
-  /** The three presses that answer a gate: approving, answering and permitting. */
+  /** The presses that answer a gate: approving, answering, permitting and a server's. */
   gate: {
     readonly approval: Approval
     readonly answer: Answering
     readonly permitting: Permitting
+    readonly answeringServer: AnsweringServer
   },
   presses: BreakOutPresses,
   stoppingJob: StoppingJob,
@@ -833,6 +854,7 @@ const chatSlots = (
     gate.answer,
     presses.recomposing,
     gate.permitting,
+    gate.answeringServer,
   )
   const atGate = spot?.row.status === "gate"
   const footer = footerFor(here, atGate, driving, shown, presses, gate.approval, stoppingJob)
@@ -1269,11 +1291,13 @@ const TrakDetailPage = (): ReactNode => {
   // that trak instead. The two are the same at every position but a piece's.
   const running = data?.custody.holder !== undefined
 
-  const [approval, answer, permitting] = [
-    useApprove(at, driving),
-    useAnswer(at, driving),
-    usePermit(at, driving),
-  ]
+  // The presses that answer a gate, which `chatSlots` places.
+  const gate = {
+    approval: useApprove(at, driving),
+    answer: useAnswer(at, driving),
+    permitting: usePermit(at, driving),
+    answeringServer: useAnswerServer(at, driving),
+  }
   // Custody shuts the send only where the engine would refuse it; a turn or a check
   // running keeps what is said. The hand-back is the owner's, like the draft.
   const chat = useSendChat(at, sendBlocked(owner?.state, driving), owner?.returned ?? NONE)
@@ -1361,7 +1385,6 @@ const TrakDetailPage = (): ReactNode => {
   const endings = endingsFor(data, here, ends, archiving, finishing, report.open)
 
   // The gate's presses, the gate's form, and the footer band — `chatSlots` places them.
-  const gate = { approval, answer, permitting }
   const slots = chatSlots(here, spot, driving, gate, presses, stoppingJob)
 
   /** Where the trak that owns the position on screen is standing. Asked once, because both

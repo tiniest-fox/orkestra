@@ -28,7 +28,14 @@
  */
 
 import type { ComponentProps, ReactNode } from "react"
-import type { AgentDto, CheckRunDto, EventDto, StepOutputDto } from "../../../api/types"
+import type {
+  AgentDto,
+  CheckRunDto,
+  ComposerOutputDto,
+  EventDto,
+  ServerRequestDto,
+  StepOutputDto,
+} from "../../../api/types"
 import type { Answering } from "../useAnswer"
 import { runOf } from "../checks/check"
 import ComposerOutputView from "./output/ComposerOutputView"
@@ -36,6 +43,7 @@ import type { PlanGate } from "../cards/plan/ProposalCard"
 import { type HandOffBase, openedOn } from "../cards/plan/handOff"
 import EffectsCard from "./output/EffectsCard"
 import {
+  askedByTurn,
   composerAnswersIn,
   composerEndedIn,
   composerEnvelopesIn,
@@ -45,6 +53,7 @@ import {
   envelopesAt,
   filedAt,
   filedByTurn,
+  type Filed,
   settledByTurn,
   whyRan,
 } from "../filed"
@@ -81,9 +90,36 @@ const footForm = (
   ) : undefined
 }
 
-/** The index of the last section that filed something, or `fallback` where none did. */
-const newestFiled = (outputs: readonly unknown[], fallback: number): number =>
-  outputs.reduce<number>((newest, filed, i) => (filed === undefined ? newest : i), fallback)
+/**
+ * The index of the last section that filed something or asked the owner for a server, or
+ * `fallback` where none did. An ask counts: a server request's answers go on its card, never
+ * on a document an earlier turn filed.
+ */
+const newestFiled = (
+  outputs: readonly unknown[],
+  asked: readonly unknown[],
+  fallback: number,
+): number =>
+  outputs.reduce<number>(
+    (newest, filed, i) => (filed === undefined && asked[i] === undefined ? newest : i),
+    fallback,
+  )
+
+/** How each turn at a row ended — by position at a step, by session at a run of the composer. */
+const endingsOf = (log: readonly EventDto[], { kind, at, turns }: MapRow) =>
+  kind === "step"
+    ? endedAt(log, at, turns.length)
+    : composerEndedIn(log, turns.at(-1)?.session, turns.length)
+
+/** The words the cards below a position's log say, so the log does not say them again. */
+const spokenIn = (
+  outputs: readonly (Filed | undefined)[],
+  composed: ComposerOutputDto | undefined,
+): ReadonlySet<string> =>
+  spokenBelow([
+    ...outputs.flatMap((f) => (f === undefined ? [] : [f.output])),
+    ...(composed === undefined ? [] : [composed]),
+  ])
 
 /**
  * The presses a section is handed, or the same four empty — see the comment at the call.
@@ -107,6 +143,7 @@ const pressesAt = (here: boolean, presses: Presses): Presses => (here ? presses 
 const TurnsView = ({
   row,
   log,
+  serverRequests,
   worktree,
   running,
   check,
@@ -138,6 +175,12 @@ const TurnsView = ({
   readonly row: MapRow
   /** The trak's log — what a position filed and why it ran again are read off it. */
   readonly log: readonly EventDto[]
+  /**
+   * The servers this trak's steps asked its owner to connect — `TrakDetailDto.serverRequests`,
+   * sent to the owner alone. Required, `undefined` spelled out, for `handOffBase`'s reason:
+   * a hop that dropped it would draw an owner's request as an ordinary wait.
+   */
+  readonly serverRequests: readonly ServerRequestDto[] | undefined
   /**
    * The checkout these turns ran in, so a path a call names is drawn relative to it.
    *
@@ -276,6 +319,8 @@ const TurnsView = ({
    * mapped over rather than `turns` itself.
    */
   const outputs = isStep ? filedByTurn(log, at, turns.length) : []
+  /** What each turn asked the owner for, placed as `outputs` is — `askedByTurn`. */
+  const asked = isStep ? askedByTurn(log, at, turns.length, serverRequests) : []
   /**
    * How each turn ended, where a `TurnFailed` closed one — the fold for the two rows the
    * provider wrote, and the line that stands in their place.
@@ -289,15 +334,13 @@ const TurnsView = ({
    * Keyed by session for a run of the composer, which has no position — the same split
    * `composerFiledIn` takes and for the same reason.
    */
-  const endings = isStep
-    ? endedAt(log, at, turns.length)
-    : composerEndedIn(log, turns.at(-1)?.session, turns.length)
+  const endings = endingsOf(log, row)
   /**
    * What each turn spent and whether a person stopped it — the same list read a fourth
    * time, keyed exactly as `endings` is, so the stamp lands on the turn that earned it.
    */
   const spends = turnSpends(log, row)
-  const sections = indices(Math.max(turns.length, outputs.length, endings.length))
+  const sections = indices(Math.max(turns.length, outputs.length, asked.length, endings.length))
   const pending = isStep ? whyRan(log, at, sections.length) : undefined
   /**
    * The section a gate's press and an unresolved check belong to: the one holding the
@@ -314,7 +357,7 @@ const TurnsView = ({
    * Falls back to the last section where nothing was filed — a compose row, where the
    * press goes to `ComposerOutputView` below instead.
    */
-  const pressAt = newestFiled(outputs, sections.length - 1)
+  const pressAt = newestFiled(outputs, asked, sections.length - 1)
   /**
    * How each turn's check came out, off the log — the account that outlives every restart,
    * and the only thing that can say which document the daemon's one run judged.
@@ -333,10 +376,7 @@ const TurnsView = ({
   const live = isStep && check?.step === at && check.call === undefined ? check : undefined
   // What the cards below this log say in the agent's own words, so the log does not say it
   // again as a row. Built from everything drawn below, which is what keeps the two in step.
-  const spoken = spokenBelow([
-    ...outputs.flatMap((f) => (f === undefined ? [] : [f.output])),
-    ...(composed === undefined ? [] : [composed]),
-  ])
+  const spoken = spokenIn(outputs, composed)
   // And the JSON those same cards were filed as, which the log holds as a code block
   // above each one. Read off the log rather than found in the text: the engine reports
   // the slice it took, so what drops out here is exactly what it consumed.
@@ -371,6 +411,7 @@ const TurnsView = ({
               noticed={failure !== undefined && i === sections.length - 1}
               worktree={worktree}
               filed={outputs[i]}
+              asked={asked[i]}
               // **Each attempt's own, and it is a card's second face rather than a plate
               // above it.** The evidence belongs to the document it disagrees with, so a
               // position re-entered after a failure keeps the failed run on the attempt

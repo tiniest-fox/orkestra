@@ -238,6 +238,7 @@ const StepPane = ({
           handOffBase={handOffBase}
           row={spot.row}
           log={spot.trak.log}
+          serverRequests={spot.trak.serverRequests}
           // The piece's own checkout at a piece's step, for the reason `log` is the piece's: a
           // path in its transcript is under the directory *it* ran in, and the parent's root
           // would take nothing off.

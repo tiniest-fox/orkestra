@@ -4,7 +4,8 @@ import type { GoalDto, RailProjectDto, RailStateDto, TrakDetailDto } from "./api
 
 // Where a host may draw something of its own into a public screen. Each slot is a
 // component, or for the rail's host parts a hook whose answer draws nothing, and its public
-// default draws nothing. A host's client build may redirect every import of this file to
+// default draws nothing — or is `undefined`, where the screen around it reads differently
+// with no press there, as `ServerConnect` is. A host's client build may redirect every import of this file to
 // its own module, which exports the same names with the same props — so which file this
 // is, the build decides.
 // No registry and no lookup at runtime.
@@ -44,17 +45,15 @@ export type ServerConnectProps = {
 /**
  * The Connect press on a server request's card, beside Carry on without it. Only the trak's
  * owner is shown the card. A host draws it disabled while `disabled` is set, as the card
- * draws Carry on without it. The public build has no host to sign anybody in, so it draws
- * nothing and the card offers only Carry on without it.
+ * draws Carry on without it.
+ *
+ * **`undefined` rather than a component drawing nothing**, because the card has to know
+ * whether there is a press: with one it asks *Connect your Slack account?*, and without it
+ * *Carry on without Slack?*, the question its one remaining press answers. A component
+ * returning `null` cannot say so, and a flag beside it is one a host can forget to set. The
+ * public build has no host to sign anybody in, so there is no press.
  */
-export const ServerConnect = (_props: ServerConnectProps): ReactNode => null
-
-/**
- * Whether `ServerConnect` draws a press. A host that fills the slot sets it, and the card
- * asks *Connect your Slack account?* rather than *Carry on without Slack?*, the question its
- * one remaining press answers.
- */
-export const serverConnectOffered: boolean = false
+export const ServerConnect: ((props: ServerConnectProps) => ReactNode) | undefined = undefined
 
 /**
  * The rail's and the launcher's transport on a page with no Orkestra.app bridge: a host's

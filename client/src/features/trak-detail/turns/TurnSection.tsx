@@ -18,11 +18,12 @@
  */
 
 import type { ReactNode } from "react"
-import type { MarkDto, TranscriptEntryDto } from "../../../api/types"
+import type { MarkDto, ServerRequestDto, TranscriptEntryDto } from "../../../api/types"
 import { withoutWorktree } from "../../../format/paths"
 import type { CheckRun } from "../checks/check"
 import type { Ending, Filed, Why } from "../filed"
 import StepOutputView from "./output/StepOutputView"
+import ServerRequestCard from "../cards/ServerRequestCard"
 import type { Answering } from "../useAnswer"
 import type { Stopping } from "../useStop"
 import type { StoppingJob } from "../useStopJob"
@@ -41,6 +42,22 @@ import TurnSpent from "../tokens/TurnSpent"
 import type { TurnSpend } from "../tokens/usage"
 import WhyRan from "./output/WhyRan"
 
+/** The server this turn asked its owner for, with the gate's answers while it is open. */
+const AskedCard = ({
+  asked,
+  actions,
+}: {
+  readonly asked: ServerRequestDto | undefined
+  readonly actions: ReactNode
+}): ReactNode =>
+  asked === undefined ? undefined : (
+    <ServerRequestCard
+      request={asked}
+      actions={asked.connected === undefined ? actions : undefined}
+      connected={asked.connected}
+    />
+  )
+
 const TurnSection = ({
   turn,
   nth,
@@ -52,6 +69,7 @@ const TurnSection = ({
   noticed = false,
   worktree,
   filed,
+  asked,
   run,
   actions,
   answering,
@@ -107,6 +125,12 @@ const TurnSection = ({
   readonly worktree: string | undefined
   /** What it filed. Absent while it is still running, and where it died before filing. */
   readonly filed: Filed | undefined
+  /**
+   * The server it asked the trak's owner to connect, where it ended by asking — the owner's
+   * alone, so `undefined` for anyone else, who reads the ordinary wait. It takes `actions`
+   * as a document does: the card's answers, while the request is open.
+   */
+  readonly asked: ServerRequestDto | undefined
   /**
    * The check that judged what this turn filed, where one ran and there is anything left
    * of it. It goes into the card rather than above it — `ArtifactCard` carries why.
@@ -239,6 +263,8 @@ const TurnSection = ({
           superseded={filed.nth < filed.of}
         />
       )}
+
+      <AskedCard asked={asked} actions={actions} />
 
       {late.length === 0 ? undefined : (
         <ol className="flex min-w-0 flex-col gap-2">

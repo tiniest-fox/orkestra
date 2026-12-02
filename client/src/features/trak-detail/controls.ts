@@ -8,7 +8,9 @@
  * `AgentWorking` so a conversational reply can land where the conversation started. A
  * control guarded on that would be offered to a trak that had already moved on — which is
  * the failure the server's own `actRoute` docstring records paying for: `decide` rejected
- * the event as unexpected and a healthy trak went to `Failed{kind:"engine"}`.
+ * the event as unexpected and a healthy trak went to `Failed{kind:"engine"}`. **One
+ * exception, `serverRequestAsked`**: the engine draws a server gate as an `answers` wait on
+ * purpose, so the state cannot say which it is, and the owner's detail is what does.
  *
  * **A control per press, and one action still missing.** `decide` accepts a different
  * set at each gate, so one fixed pair drawn everywhere would offer, at the approval gate,
@@ -43,7 +45,7 @@
  * switch stays pure and the composition is one line above it.
  */
 
-import type { TrakStateDto } from "../../api/types"
+import type { ServerRequestDto, TrakDetailDto, TrakStateDto } from "../../api/types"
 
 /**
  * The six kinds `AwaitingHuman` carries. Narrowed out of the state rather than named on
@@ -294,6 +296,32 @@ const asksPermission = (gate: Gate): boolean => {
  */
 export const workAwaitsPermission = (state: TrakStateDto): boolean =>
   state._tag === "AwaitingHuman" && asksPermission(state.kind)
+
+/**
+ * The server request the trak's owner is standing at, or `undefined` — where Carry on
+ * without it and the host's Connect are offered, and nothing that resumes the session
+ * another way: the engine refuses a chat, an answer to questions and a filing there.
+ *
+ * **The one control here that reads past the state, because the wire hides the gate in
+ * it.** A server gate reaches everyone as an `answers` wait, so a person who is not the
+ * owner reads nothing about a sign-in; only the owner's detail carries `serverRequests`.
+ * The gate is the newest request at the gate's step with no answer yet, where the step's
+ * newest turn ended by asking the owner. **Both halves**, because a skip or a recompose
+ * leaves a request unanswered on the step: a later turn there that asked questions parks
+ * at an `answers` wait too, and only its `AgentReturned` says the wait is about those.
+ */
+export const serverRequestAsked = (
+  trak: Pick<TrakDetailDto, "state" | "serverRequests" | "log">,
+): ServerRequestDto | undefined => {
+  const { state } = trak
+  if (!workAwaitsAnswers(state) || state._tag !== "AwaitingHuman") return undefined
+  const ended = trak.log.findLast(
+    (e) => (e._tag === "AgentReturned" || e._tag === "OwnerAsked") && e.step === state.step,
+  )
+  if (ended?._tag !== "OwnerAsked") return undefined
+  const asked = trak.serverRequests?.findLast((r) => r.step === state.step)
+  return asked?.connected === undefined ? asked : undefined
+}
 
 /**
  * Why the chat bar is closed, in a sentence — or `undefined` when it is open.

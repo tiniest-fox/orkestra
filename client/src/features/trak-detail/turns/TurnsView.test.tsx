@@ -110,6 +110,7 @@ const composerRun = (
   render(
     <TurnsView
       handOffBase={undefined}
+      serverRequests={undefined}
       planning={undefined}
       agents={[]}
       row={rowOf(splitTurns(entries, log), 0, "compose")}
@@ -126,6 +127,7 @@ const view = (log: readonly EventDto[], entries = transcript): void => {
   render(
     <TurnsView
       handOffBase={undefined}
+      serverRequests={undefined}
       planning={undefined}
       agents={[]}
       row={rowOf(turns, 3, "step")}
@@ -166,6 +168,7 @@ const drawn = (
   return render(
     <TurnsView
       handOffBase={undefined}
+      serverRequests={undefined}
       planning={undefined}
       agents={[]}
       row={rowOf(stepTurns(splitTurns(entries, log), 3), 3, "step")}
@@ -307,6 +310,7 @@ describe("TurnsView", () => {
     render(
       <TurnsView
         handOffBase={undefined}
+        serverRequests={undefined}
         planning={undefined}
         agents={[]}
         row={rowOf(turns, 3, "step")}
@@ -338,6 +342,7 @@ describe("TurnsView", () => {
     render(
       <TurnsView
         handOffBase={undefined}
+        serverRequests={undefined}
         planning={undefined}
         agents={[]}
         row={rowOf(turns, 3, "step")}
@@ -475,6 +480,7 @@ describe("TurnsView, on the paths a call names", () => {
     render(
       <TurnsView
         handOffBase={undefined}
+        serverRequests={undefined}
         planning={undefined}
         agents={[]}
         row={rowOf(stepTurns(splitTurns(entries, log), 3), 3, "step")}
@@ -529,6 +535,7 @@ describe("TurnsView, on a position that ran more than once", () => {
     render(
       <TurnsView
         handOffBase={undefined}
+        serverRequests={undefined}
         planning={undefined}
         agents={[]}
         row={rowOf(turns, 3, "step")}
@@ -552,6 +559,7 @@ describe("TurnsView, on a position that ran more than once", () => {
     render(
       <TurnsView
         handOffBase={undefined}
+        serverRequests={undefined}
         planning={undefined}
         agents={[]}
         row={rowOf(turns, 3, "step")}
@@ -578,6 +586,7 @@ describe("TurnsView, on a position that ran more than once", () => {
     const { container } = render(
       <TurnsView
         handOffBase={undefined}
+        serverRequests={undefined}
         planning={undefined}
         agents={[]}
         row={rowOf(turns, 3, "step")}
@@ -611,6 +620,7 @@ describe("TurnsView, on a transcript the engine did not position", () => {
     render(
       <TurnsView
         handOffBase={undefined}
+        serverRequests={undefined}
         planning={undefined}
         agents={[]}
         row={rowOf(stepTurns(splitTurns(transcript, []), 3), 3, "step")}
@@ -640,6 +650,7 @@ describe("TurnsView, on a transcript the engine did not position", () => {
     render(
       <TurnsView
         handOffBase={undefined}
+        serverRequests={undefined}
         planning={undefined}
         agents={[]}
         row={rowOf(stepTurns(splitTurns(stale, log), 3), 3, "step")}
@@ -735,6 +746,7 @@ describe("TurnsView, on the outputs that are not a document", () => {
     render(
       <TurnsView
         handOffBase={undefined}
+        serverRequests={undefined}
         planning={undefined}
         agents={[]}
         row={rowOf(turns, 3, "step")}
@@ -938,6 +950,7 @@ describe("TurnsView, on the composer's runs and the checks over a step", () => {
     render(
       <TurnsView
         handOffBase={undefined}
+        serverRequests={undefined}
         planning={undefined}
         agents={[]}
         row={rowOf(turns, 3, "step")}
@@ -979,6 +992,7 @@ const withRun = (log: readonly EventDto[], run: CheckRunDto | undefined): void =
   render(
     <TurnsView
       handOffBase={undefined}
+      serverRequests={undefined}
       planning={undefined}
       row={rowOf(stepTurns(splitTurns(transcript, log), 3), 3, "step")}
       log={log}
@@ -1080,6 +1094,7 @@ describe("TurnsView, on a check that came back non-zero", () => {
     render(
       <TurnsView
         handOffBase={undefined}
+        serverRequests={undefined}
         planning={undefined}
         row={rowOf(stepTurns(splitTurns(transcript, log), 3), 3, "step")}
         log={log}
@@ -1243,6 +1258,7 @@ describe("TurnsView, on a position that dropped the same way twice", () => {
     render(
       <TurnsView
         handOffBase={undefined}
+        serverRequests={undefined}
         planning={undefined}
         agents={[]}
         row={rowOf(turns, 3, "step")}
@@ -1319,6 +1335,7 @@ const withCancel = (
   render(
     <TurnsView
       handOffBase={undefined}
+      serverRequests={undefined}
       planning={undefined}
       row={rowOf(stepTurns(splitTurns(transcript, log), 3), 3, "step")}
       log={log}
@@ -1363,6 +1380,7 @@ describe("TurnsView, on ending a check and on the record the two presses leave",
     render(
       <TurnsView
         handOffBase={undefined}
+        serverRequests={undefined}
         planning={undefined}
         row={rowOf(stepTurns(splitTurns(transcript, log), 3), 3, "step")}
         log={log}

@@ -477,15 +477,15 @@ and nowhere near the persister. Three rules, and that file follows them:
 the mutation, so `isPending` covers the refetch and the button below stays disabled
 across the gap instead of flickering enabled with stale data behind it.
 
-**An action hook starts a drive, and most of them spend real money.** Twenty-six exist —
-`useCreateTrak`, `useApprove`, `useAnswer`, `usePermit`, `useSendChat`, `useResume`, `useSkipWait`,
+**An action hook starts a drive, and most of them spend real money.** Twenty-seven exist —
+`useCreateTrak`, `useApprove`, `useAnswer`, `usePermit`, `useAnswerServer`, `useSendChat`, `useResume`, `useSkipWait`,
 `useMerge`, `useCommitAndMerge`, `useMergePullRequest`, `useArchive`, `useReenter`, `useArchiveUnfinished`,
 `useStop`, `useStopJob`, `useFile`, `useRecompose`, `useSetMode`, `useSetHold`,
 `useSkipChecks`, `useSetAutoMerge`, `useChooseOpener`, `useOpenCheckout`, `useOpenProjectCheckout`, `useProcessPress` and
 `useRebuildSandbox` —
 and a hook that POSTs to `/act`,
 `/resume`, `/run-now`, `/reenter` or `/file` spawns a `claude`, the same spend as `pnpm
-ork`, from a button. `useBreakOut` is not a twenty-fifth: it is `useStop`, `useFile` and `useRecompose`
+ork`, from a button. `useBreakOut` is not a twenty-eighth: it is `useStop`, `useFile` and `useRecompose`
 read from one place, so a caller cannot hand custody to a hook that must not have it —
 and `usePickerSettings` is the same shape over `useSetMode`, `useSetHold`,
 `useSkipChecks` and `useSetAutoMerge`, the four that take no custody at all.
@@ -1070,7 +1070,10 @@ Everything different about it, and each line is load-bearing:
 **Where a public screen draws something only a host fills, it calls a slot from
 `client/src/slots.tsx`**: a component whose default draws nothing — or, where one screen
 draws the host's part in several places, a hook whose default answer draws nothing, as the
-rail's `useHostRail` is. A host's build swaps the file for one that exports the same names
+rail's `useHostRail` is. Where the screen around a slot reads differently with nothing in
+it, the slot is `undefined` by default instead, as `ServerConnect` is: a component
+returning `null` cannot say it drew nothing, and a flag beside it is one a host can forget.
+A host's build swaps the file for one that exports the same names
 with the same props. No registry and no lookup at runtime.
 
 - **A new host part of the rail is a field of `HostRail`, not a new slot.** `NO_HOST` in

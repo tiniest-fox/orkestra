@@ -20,12 +20,14 @@ import {
   makeEffectsRan,
   makeFilingAsked,
   makeHumanActed,
+  makeOwnerAsked,
   makeRestarted,
   makeStopped,
   makeTurnFailed,
   makeWorkCommitted,
 } from "../../fixtures"
 import {
+  askedByTurn,
   composerAnswersIn,
   composerEndedIn,
   composerEnvelopesIn,
@@ -334,6 +336,26 @@ describe("the verdict a permission ask got", () => {
       [["8080"], undefined],
       [undefined, false],
     ])
+  })
+})
+
+describe("the server a turn asked its owner for", () => {
+  const slack = { step: 3, server: "slack", reason: "post the notes", connected: false }
+  const later = { step: 3, server: "slack", reason: "post again" }
+
+  it("ends the turn that asked, so the resumed turn's document lands on the turn after it", () => {
+    const log = [makeOwnerAsked({ step: 3 }), returned(3, "posted")]
+    expect(filedByTurn(log, 3, 2).map((f) => f?.output.type)).toEqual([undefined, "artifact"])
+  })
+
+  it("pairs each asking turn with the request it made, in order, at its own step", () => {
+    const log = [makeOwnerAsked({ step: 3 }), returned(3, "first"), makeOwnerAsked({ step: 3 })]
+    const requests = [{ step: 2, server: "linear", reason: "elsewhere" }, slack, later]
+    expect(askedByTurn(log, 3, 3, requests)).toEqual([slack, undefined, later])
+  })
+
+  it("places nothing for a reader with no requests on their detail", () => {
+    expect(askedByTurn([makeOwnerAsked({ step: 3 })], 3, 1, undefined)).toEqual([undefined])
   })
 })
 

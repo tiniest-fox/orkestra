@@ -19,6 +19,7 @@ import type {
   ComposerOutputDto,
   EventDto,
   PlaceDto,
+  ServerRequestDto,
   StepOutputDto,
 } from "../../api/types"
 
@@ -121,6 +122,8 @@ const permitsByAsk = (log: readonly EventDto[]): ReadonlyMap<number, boolean> =>
  *
  * - `AgentReturned`, or `ComposerReturned` for a run of the composer — it filed. The only
  *   ending with an output. Which of the two is a position's is `mine`'s answer, below.
+ * - `OwnerAsked` — it asked the trak's owner for something only they can answer, a server
+ *   to connect. It files nothing; `askedByTurn` pairs it with the request.
  * - `TurnFailed` — it launched and died, and the engine said so.
  * - `Restarted` — it launched and the *engine* died, so nothing said so at the time. The
  *   process that writes a `TurnFailed` is the process that was killed, so this is the
@@ -172,7 +175,10 @@ export const turnEndings = (
   let stated = false
 
   for (const [i, e] of log.entries()) {
-    if ((e._tag === "AgentReturned" || e._tag === "ComposerReturned") && mine(e)) {
+    if (
+      (e._tag === "AgentReturned" || e._tag === "ComposerReturned" || e._tag === "OwnerAsked") &&
+      mine(e)
+    ) {
       ends.push(i)
       stated = false
     } else if (e._tag === "TurnFailed" && mine(e)) {
@@ -310,6 +316,31 @@ export const filedByTurn = (
     return { output: filed.output, answered: filed.answered, permitted: filed.permitted, nth, of }
   })
   return Array.from({ length: Math.max(turns, placed.length) }, (_, i) => placed[i])
+}
+
+/**
+ * What each turn at a position asked its owner for, in turn order — `undefined` where a
+ * turn ended any other way, and on every turn for a reader who is not the owner, whose
+ * detail carries no `serverRequests`.
+ *
+ * **The k-th `OwnerAsked` at a step is the k-th request there**: the engine writes one
+ * request per asking turn, and the detail lists a step's requests oldest first. Placed by
+ * `turnEndings`, for `filedByTurn`'s reason.
+ */
+export const askedByTurn = (
+  log: readonly EventDto[],
+  step: number,
+  turns: number,
+  requests: readonly ServerRequestDto[] | undefined,
+): readonly (ServerRequestDto | undefined)[] => {
+  const mine = (requests ?? []).filter((r) => r.step === step)
+  let k = 0
+  const ended = turnEndings(log, atStep(step)).map((i) => {
+    if (log[i]?._tag !== "OwnerAsked") return undefined
+    k += 1
+    return mine[k - 1]
+  })
+  return Array.from({ length: Math.max(turns, ended.length) }, (_, i) => ended[i])
 }
 
 /**

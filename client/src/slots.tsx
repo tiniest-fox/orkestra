@@ -171,5 +171,9 @@ export interface StartBlock {
  * **A hook rather than a value**, because the answer may change while a page is open: a host
  * that asks again rerenders whatever called it, and every door turns back on without a
  * reload. The public build has no host and nothing to ask, so nothing is ever blocked.
+ *
+ * **`undefined` is a verdict, never "still asking".** A page reached with every choice
+ * blocked turns back once, on the first render its lists have answered; a host whose answer
+ * arrives after that leaves the page open with its message in the field's place instead.
  */
 export const useStartBlock = (_cli: Cli): StartBlock | undefined => undefined

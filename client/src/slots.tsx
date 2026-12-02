@@ -1,10 +1,11 @@
 import type { ReactNode } from "react"
 import type { HostTransport } from "./api/rail"
 import type { GoalDto, RailProjectDto, RailStateDto, TrakDetailDto } from "./api/types"
+import type { Cli } from "./format/modelName"
 
 // Where a host may draw something of its own into a public screen. Each slot is a
-// component, or for the rail's host parts a hook whose answer draws nothing, and its public
-// default draws nothing — or is `undefined`, where the screen around it reads differently
+// component, or for the rail's host parts and a start's block a hook whose answer draws
+// nothing, and its public default draws nothing — or is `undefined`, where the screen around it reads differently
 // with no press there, as `ServerConnect` is. A host's client build may redirect every import of this file to
 // its own module, which exports the same names with the same props — so which file this
 // is, the build decides.
@@ -149,3 +150,30 @@ const NO_HOST: HostRail = {
  * the teams, the role and the settings decide one another. Only a host has any of them.
  */
 export const useHostRail = (_args: HostRailArgs): HostRail => NO_HOST
+
+/**
+ * Why a start on one CLI would not run for this viewer in this project, in the host's own
+ * words: a sentence, and the one action that fixes it. Public draws the sentence as text and
+ * the action as a button opening `href` in a new tab, and adds no words of its own about why.
+ */
+export interface StartBlock {
+  readonly sentence: string
+  readonly action: { readonly label: string; readonly href: string }
+}
+
+/**
+ * Whether a trak started on `cli` would run for this viewer, asked before anything starts:
+ * `undefined` when it may go ahead, or the host's `StartBlock`. Public decides which CLI a
+ * choice runs on and asks once per CLI — the host is told only the CLI, never an agent or a
+ * model — and turns off every New Trak and New Chat door, and every choice on their pages,
+ * that would only run on a blocked one.
+ *
+ * **A hook rather than a value**, because the answer may change while a page is open: a host
+ * that asks again rerenders whatever called it, and every door turns back on without a
+ * reload. The public build has no host and nothing to ask, so nothing is ever blocked.
+ *
+ * **`undefined` is a verdict, never "still asking".** A page reached with every choice
+ * blocked turns back once, on the first render its lists have answered; a host whose answer
+ * arrives after that leaves the page open with its message in the field's place instead.
+ */
+export const useStartBlock = (_cli: Cli): StartBlock | undefined => undefined

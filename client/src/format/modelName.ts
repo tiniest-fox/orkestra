@@ -34,6 +34,20 @@ const split = (model: string): readonly [string, string] => {
   return at === -1 ? ["claude", model] : [model.slice(0, at), model.slice(at + 1)]
 }
 
+/** A CLI a start may be asked about — the two the engine spawns. */
+export type Cli = "claude" | "codex"
+
+/**
+ * The CLI this model runs on, as the slot that blocks a start is asked about it: `claude` for
+ * a bare name. **A qualifier this client does not know is `undefined`**, which no slot is
+ * asked about and so never blocks — a client that guessed would turn off a door it cannot
+ * name the reason for.
+ */
+export const cliOf = (model: string): Cli | undefined => {
+  const [cli] = split(model)
+  return cli === "claude" || cli === "codex" ? cli : undefined
+}
+
 /** The name without its qualifier — what is drawn in place of the whole string. */
 export const bareName = (model: string): string => split(model)[1]
 

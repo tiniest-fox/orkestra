@@ -13,7 +13,7 @@ import { RouterProvider, createMemoryHistory, createRouter } from "@tanstack/rea
 import { setupServer } from "msw/node"
 import { http, HttpResponse } from "msw"
 import type { FileContentDto, ProjectFilesDto } from "@orkestra/shared/dto/files"
-import { makeHostGit, makeTrak, makeCliUsage } from "../../fixtures"
+import { makeHostGit, makeTrak, makeCliUsage, makeModels } from "../../fixtures"
 import { setPaletteOpen } from "../../hooks/usePalette"
 import { routeTree } from "../../routes"
 
@@ -29,6 +29,8 @@ const server = setupServer(
   http.get("*/api/processes", () => HttpResponse.json({ processes: [] })),
   http.get("*/api/goals", () => HttpResponse.json({ goals: [] })),
   http.get("*/api/agents", () => HttpResponse.json([])),
+  // The doors to a new trak ask which models their pages offer.
+  http.get("*/api/models", () => HttpResponse.json(makeModels())),
   http.get("*/api/traks", () =>
     HttpResponse.json({ traks: [makeTrak({ title: "A trak" })], archived: 0 }),
   ),

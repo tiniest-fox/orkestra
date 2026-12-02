@@ -18,7 +18,7 @@ import { HttpResponse, http } from "msw"
 import { setupServer } from "msw/node"
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import App from "./App"
-import { makeHostGit, makeOpener, makeOpeners, makeCliUsage } from "./fixtures"
+import { makeHostGit, makeOpener, makeOpeners, makeCliUsage, makeModels } from "./fixtures"
 
 const server = setupServer(
   // The gate asks first, and an engine with no passphrase says come in.
@@ -38,6 +38,8 @@ const server = setupServer(
   ),
   // The page asks the library for each agent's mark.
   http.get("*/api/agents", () => HttpResponse.json([])),
+  // The doors to a new trak ask which models their pages offer.
+  http.get("*/api/models", () => HttpResponse.json(makeModels())),
   // The git bar's process cell asks the project checkout's processes on every mount.
   http.get("*/api/processes", () => HttpResponse.json({ processes: [] })),
 )

@@ -3,7 +3,7 @@
 
 import { Asterisk, SquareTerminal, Terminal } from "lucide-react"
 import { describe, expect, it } from "vitest"
-import { bareName, cliGlyph } from "./modelName"
+import { bareName, cliGlyph, cliOf } from "./modelName"
 
 describe("a model name on screen", () => {
   it("draws a bare name whole, behind the claude mark", () => {
@@ -24,5 +24,20 @@ describe("a model name on screen", () => {
   it("marks a CLI it has no glyph for as one it cannot name, never as claude", () => {
     expect(cliGlyph("gemini/pro")).toBe(Terminal)
     expect(bareName("gemini/pro")).toBe("pro")
+  })
+})
+
+describe("the CLI a start runs on", () => {
+  it("is claude for a bare name", () => {
+    expect(cliOf("opus")).toBe("claude")
+  })
+
+  it("is the qualifier for a qualified name", () => {
+    expect(cliOf("codex/gpt-5.6-sol")).toBe("codex")
+    expect(cliOf("claude/opus")).toBe("claude")
+  })
+
+  it("is nothing for a qualifier no slot is asked about, so nothing blocks it", () => {
+    expect(cliOf("gemini/pro")).toBeUndefined()
   })
 })

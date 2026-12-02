@@ -1,7 +1,9 @@
 import type { ReactNode } from "react"
 import { Archive } from "lucide-react"
+import BlockedDoor, { MUTED } from "../../components/BlockedDoor"
 import Button from "../../components/Button"
 import EmptyState from "../../components/EmptyState"
+import type { StartBlock } from "../../slots"
 
 /**
  * What the list says when everything on it is put away: `EmptyState`, drawn where the
@@ -16,16 +18,29 @@ import EmptyState from "../../components/EmptyState"
  * it never sees.
  *
  * The button is a link to the same place the app bar's goes and spends nothing by
- * itself — the form it opens is where a trak is started.
+ * itself — the form it opens is where a trak is started. Where a host has turned that door
+ * off, it is muted the way the app bar's is, and opens the host's answer under it.
  */
-const NothingOpen = (): ReactNode => (
+const NothingOpen = ({ trakOff }: { readonly trakOff: StartBlock | undefined }): ReactNode => (
   <EmptyState
     icon={Archive}
     title="Nothing in hand"
     action={
-      <Button to="/traks/new" size="sm">
-        New Trak
-      </Button>
+      trakOff === undefined ? (
+        <Button to="/traks/new" size="sm">
+          New Trak
+        </Button>
+      ) : (
+        <BlockedDoor block={trakOff} at="below-center">
+          {(press) => (
+            <span className={MUTED}>
+              <Button size="sm" {...press}>
+                New Trak
+              </Button>
+            </span>
+          )}
+        </BlockedDoor>
+      )
     }
   >
     Everything here is put away — the archive below counts them. A new trak is what would put

@@ -21,6 +21,7 @@ import {
   makeText,
   makeTool,
   makeTrak,
+  makeModels,
 } from "../../fixtures"
 import { routeTree } from "../../routes"
 
@@ -32,6 +33,8 @@ const server = setupServer(
   // The git bar's usage cell: never read.
   http.get("*/api/usage", () => HttpResponse.json({ clis: [makeCliUsage()] })),
   http.get("*/api/agents", () => HttpResponse.json([])),
+  // The doors to a new trak ask which models their pages offer.
+  http.get("*/api/models", () => HttpResponse.json(makeModels())),
   http.get("*/api/traks", () => HttpResponse.json(listing)),
   // The git bar's process cell asks the project checkout's processes on every mount.
   http.get("*/api/processes", () => HttpResponse.json({ processes: [] })),

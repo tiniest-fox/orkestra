@@ -83,7 +83,7 @@ no prefix and breaks behind one, and no lint or test catches a new one.
 | `mount` | `EngineStream.tsx` | one hook, and nothing else | rendering anything — its body is a hook and its return is `undefined` |
 | `shell` | `App.tsx` | `routes.ts` + `styles.css` | anything else — it is one line, and everything that needs router context is the chrome's |
 | `gate` | `features/login/SessionGate.tsx` | one feature's hooks and views, and `components/AppBar`, around `children` | anything about a trak — it draws the bar and decides what its slot holds and whether the app is drawn under it, not what the app draws |
-| `chrome` | `AppChrome.tsx` | `components/` + `Outlet`, the `gate`, the `mount` and `NewBuildBand`, and in the slot only, `OpenerControl` with the opener hooks, `usePhone`, and the ⌘K door with `hooks/usePalette`; for a phone's bar, `hooks/useHostFrame` and `hooks/useEngineName`; and `hooks/useNotificationOpens`, which needs the router on every screen | any other data hook, `api/`, anything about a trak — it is the root route's component, and the gate and the stream sit in it because the bar holds a `Link` and the stream must not open before the login. The project's openers mount inside `action`, so the listing is not asked for before the login either |
+| `chrome` | `AppChrome.tsx` | `components/` + `Outlet`, the `gate`, the `mount` and `NewBuildBand`, and in the slot only, `OpenerControl` with the opener hooks, `usePhone`, and the ⌘K door with `hooks/usePalette`; for a phone's bar, `hooks/useHostFrame` and `hooks/useEngineName`; `hooks/useNotificationOpens`, which needs the router on every screen; and in the slot only, `hooks/useStartDoors`, for the New Chat and New Trak doors a host may turn off | any other data hook, `api/`, anything about a trak — it is the root route's component, and the gate and the stream sit in it because the bar holds a `Link` and the stream must not open before the login. The project's openers mount inside `action`, so the listing is not asked for before the login either |
 
 `main.tsx` owns *mounting* (`#root`, the `QueryClientProvider`); `App.tsx` owns *what the
 app is* and is one line — `<RouterProvider router={router} />`. Splitting them is what
@@ -1080,7 +1080,7 @@ Everything different about it, and each line is load-bearing:
 **Where a public screen draws something only a host fills, it calls a slot from
 `client/src/slots.tsx`**: a component whose default draws nothing — or, where one screen
 draws the host's part in several places, a hook whose default answer draws nothing, as the
-rail's `useHostRail` is. Where the screen around a slot reads differently with nothing in
+rail's `useHostRail` and a start's `useStartBlock` are. Where the screen around a slot reads differently with nothing in
 it, the slot is `undefined` by default instead, as `ServerConnect` is: a component
 returning `null` cannot say it drew nothing, and a flag beside it is one a host can forget.
 A host's build swaps the file for one that exports the same names
@@ -1088,6 +1088,19 @@ with the same props. No registry and no lookup at runtime.
 
 - **A new host part of the rail is a field of `HostRail`, not a new slot.** `NO_HOST` in
   `slots.tsx` answers the field with nothing.
+- **`useStartBlock` is told a CLI and nothing else.** A host's fill takes `"claude"` or
+  `"codex"` and answers `undefined`, meaning a start may go ahead, or a `StartBlock`: the
+  host's sentence and one action, a label and an `href`. Public draws the sentence as text
+  and the action as a button opening `href` in a new tab, and adds no words about why. It
+  turns off every choice on a blocked CLI, and a New Trak or New Chat door only when every
+  choice its page offers is blocked.
+- **`undefined` from `useStartBlock` is a verdict, never "still asking".** A host has to
+  answer before the page's agents and models do; a later answer leaves a fully blocked page
+  reached by its URL open, with the message in the field's place, instead of turning back.
+- **A new door to a new trak reads `useStartDoors`, never the slot.** Which CLI a choice
+  runs on is decided there, from the model's `<provider>/` prefix, so a door that asks the
+  slot itself disagrees with the page it opens — on while the page offers nothing, or off
+  while a Codex choice is still there.
 - **A slot's gates stay public.** `TrakBand` and `GoalBand` draw exactly where `ownership`
   is set, and every press that gives way to them reads `ownership` itself.
 

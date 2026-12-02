@@ -19,6 +19,9 @@
  * **Chosen is an edge and nothing else**, for `AgentGrid`'s reason — a tile is a surface,
  * and moving its ground to say it was picked reads as a different level rather than a
  * different state.
+ *
+ * **A tile whose CLI a host has blocked is turned off**, as `AgentGrid`'s are, and the default
+ * stays chosen when it is one of them.
  */
 
 import type { ReactNode } from "react"
@@ -28,11 +31,15 @@ import { bareName, cliGlyph } from "../../format/modelName"
 const edge = (chosen: boolean): string =>
   chosen ? "border-accent" : "border-border hover:bg-hover-row"
 
+/** `AgentGrid`'s blocked tile. */
+const OFF = "disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-surface"
+
 const ModelGrid = ({
   models,
   chosen,
   onPick,
   said,
+  blocked,
   children,
 }: {
   /** `allowed`, verbatim and in file order. Empty while the query is out. */
@@ -42,6 +49,8 @@ const ModelGrid = ({
   readonly onPick: (model: string) => void
   /** Why there are no models to show, when that is a failure rather than a wait. */
   readonly said?: string
+  /** Whether a model runs on a CLI a host has blocked. */
+  readonly blocked: (model: string) => boolean
   /** The door's own sentence, drawn above the list. */
   readonly children: ReactNode
 }): ReactNode => (
@@ -61,10 +70,11 @@ const ModelGrid = ({
               key={model}
               type="button"
               aria-pressed={model === chosen}
+              disabled={blocked(model)}
               onClick={() => {
                 onPick(model)
               }}
-              className={`flex min-w-0 flex-col items-start gap-1 rounded-surface border bg-surface p-3 text-left transition-colors max-sm:min-h-11 ${edge(model === chosen)}`}
+              className={`flex min-w-0 flex-col items-start gap-1 rounded-surface border bg-surface p-3 text-left transition-colors max-sm:min-h-11 ${edge(model === chosen)} ${OFF}`}
             >
               <span className="inline-flex min-w-0 items-center gap-1 font-mono text-sm font-medium text-fg">
                 <Glyph size={12} aria-hidden className="shrink-0 opacity-70" />

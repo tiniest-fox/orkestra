@@ -16,7 +16,7 @@ import { setupServer } from "msw/node"
 import { http, HttpResponse } from "msw"
 import type { FileContentDto, FileSearchDto, ProjectFilesDto } from "@orkestra/shared/dto/files"
 import type { ArchivedTrakListDto } from "@orkestra/shared/dto/trak"
-import { makeHostGit, makeListing, makeTrak, makeCliUsage } from "../../fixtures"
+import { makeHostGit, makeListing, makeTrak, makeCliUsage, makeModels } from "../../fixtures"
 import { setPaletteOpen } from "../../hooks/usePalette"
 import { routeTree } from "../../routes"
 
@@ -51,6 +51,8 @@ const server = setupServer(
   http.get("*/api/goals", () => HttpResponse.json({ goals: [] })),
   http.get("*/api/openers", () => new HttpResponse(null, { status: 204 })),
   http.get("*/api/agents", () => HttpResponse.json([])),
+  // The doors to a new trak ask which models their pages offer.
+  http.get("*/api/models", () => HttpResponse.json(makeModels())),
   http.get("*/api/traks", () => HttpResponse.json({ traks: [LIVE], archived: 1 })),
   http.get("*/api/files", () => HttpResponse.json(FILES)),
   http.get("*/api/files/search", ({ request }) =>

@@ -13,7 +13,14 @@ import { RouterProvider, createMemoryHistory, createRouter } from "@tanstack/rea
 import { setupServer } from "msw/node"
 import { http, HttpResponse } from "msw"
 import type { TrakSummaryDto } from "@orkestra/shared/dto/trak"
-import { makeParent, makeTrak, makeHostGit, makeHostedProcess, makeCliUsage } from "../../fixtures"
+import {
+  makeParent,
+  makeTrak,
+  makeHostGit,
+  makeHostedProcess,
+  makeCliUsage,
+  makeModels,
+} from "../../fixtures"
 import { routeTree } from "../../routes"
 
 const SPAWN_ID = "cccccccc-2222-4333-8444-555555555555"
@@ -79,6 +86,8 @@ const server = setupServer(
   http.get("*/api/traks", () => HttpResponse.json({ traks, archived: 0 })),
   // The page asks the library for each agent's mark.
   http.get("*/api/agents", () => HttpResponse.json([])),
+  // The doors to a new trak ask which models their pages offer.
+  http.get("*/api/models", () => HttpResponse.json(makeModels())),
   // A phone's header asks the engine's name, and the new-build band its build.
   http.get("*/api/health", () => HttpResponse.json({ cwd: "/repo", version: "0.0.0" })),
 )

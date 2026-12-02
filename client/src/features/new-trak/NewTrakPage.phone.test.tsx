@@ -12,7 +12,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { RouterProvider, createMemoryHistory, createRouter } from "@tanstack/react-router"
 import { setupServer } from "msw/node"
 import { http, HttpResponse } from "msw"
-import { makeAgent, makeHostGit, makeCliUsage } from "../../fixtures"
+import { makeAgent, makeHostGit, makeCliUsage, makeModels } from "../../fixtures"
 import { routeTree } from "../../routes"
 
 const server = setupServer(
@@ -24,6 +24,8 @@ const server = setupServer(
   // The goal banner over the list, which every screen under it draws.
   http.get("*/api/goals", () => HttpResponse.json({ goals: [] })),
   http.get("*/api/agents", () => HttpResponse.json([makeAgent()])),
+  // The doors to a new trak ask which models their pages offer.
+  http.get("*/api/models", () => HttpResponse.json(makeModels())),
   // A phone's header asks the engine's name, and the new-build band its build.
   http.get("*/api/health", () => HttpResponse.json({ cwd: "/repo", version: "0.0.0" })),
   // The git bar's process cell asks the project checkout's processes on every mount.

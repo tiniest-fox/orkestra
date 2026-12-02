@@ -43,6 +43,7 @@ import ProcessList from "../processes/ProcessList"
 import ProcessesTab from "../processes/ProcessesTab"
 import type { ProjectProcesses } from "../processes/useProjectProcesses"
 import type { CliUsageDto } from "../../../api/types"
+import type { DoorsOff } from "../../../hooks/useStartDoors"
 import UsageSheet from "./UsageSheet"
 import UsageTab from "./UsageTab"
 
@@ -87,6 +88,7 @@ const GitDock = ({
   processes: project,
   usage,
   onFiles,
+  off,
 }: {
   readonly bar: GitBar
   readonly processes: ProjectProcesses
@@ -94,6 +96,8 @@ const GitDock = ({
   readonly usage: readonly CliUsageDto[] | undefined
   /** Open the project's file tree. */
   readonly onFiles: () => void
+  /** The pill's halves a host turned off; New Trak's turns off Resolve in a Trak too. */
+  readonly off: DoorsOff
 }): ReactNode => {
   const [sheet, setSheet] = useState<Open | undefined>(undefined)
   const [log, setLog] = useState<string | undefined>(undefined)
@@ -101,23 +105,26 @@ const GitDock = ({
   const { processes, presses, origins } = project
   const risen =
     view?.problem !== undefined && view.risen && sheet === undefined ? view.problem : undefined
-  const close = (): void => {
-    setSheet(undefined)
+  const show = (to: Open | undefined) => (): void => {
+    setSheet(to)
   }
-  const openGit = (): void => {
-    setSheet("git")
-  }
-  const openUsage = (): void => {
-    setSheet("usage")
-  }
+  const close = show(undefined)
 
   return (
     <>
       <Dock
+        off={off}
         above={
           view !== undefined &&
           risen !== undefined && (
-            <GitNotice problem={risen} idle={view.idle} tap fix={bar.fix} dismiss={bar.dismiss} />
+            <GitNotice
+              problem={risen}
+              idle={view.idle}
+              tap
+              fix={bar.fix}
+              dismiss={bar.dismiss}
+              resolveOff={off.trak}
+            />
           )
         }
         left={
@@ -143,8 +150,8 @@ const GitDock = ({
         }
         right={
           <>
-            {usage === undefined ? <Held /> : <UsageTab usage={usage} onClick={openUsage} />}
-            {view === undefined ? <Held /> : <ActionTab view={view} onClick={openGit} />}
+            {usage === undefined ? <Held /> : <UsageTab usage={usage} onClick={show("usage")} />}
+            {view === undefined ? <Held /> : <ActionTab view={view} onClick={show("git")} />}
           </>
         }
       />

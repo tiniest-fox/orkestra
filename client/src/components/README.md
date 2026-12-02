@@ -777,6 +777,8 @@ rest is not written; each reads tokens that now exist, so they can be taken in a
 | ✅ `Progress`                  | a goal's marks, landed of planned — a goal at rest; the list's banner draws its own rail |
 | ✅ `PlacePill` · `PlaceDetail` | where remote work ran — step, turn, check band, process row; local work draws nothing    |
 | ✅ `CloudDisc`                 | the 16px sandbox disc — a traks-list square's top-right, and a phone's step head         |
+| ✅ `BlockedDoor`               | a door to a new trak a host turned off — muted, its press opening the host's answer      |
+| ✅ `StartBlockNote`            | the host's answer — in that popover, and in New Trak's and New Chat's foot               |
 | `Region` · `Recess` · `Raised` | the panels in `trak-detail`                                                              |
 | `Kbd` · `Meta` · `KV` · `Icon` | `TrakIcon`, `TrakDetailsView`                                                            |
 

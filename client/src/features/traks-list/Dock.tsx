@@ -32,9 +32,44 @@
 import type { ReactNode } from "react"
 import { Link } from "@tanstack/react-router"
 import { MessageSquare, Plus } from "lucide-react"
+import type { StartBlock } from "../../slots"
+import type { DoorsOff } from "../../hooks/useStartDoors"
+import BlockedDoor, { MUTED } from "../../components/BlockedDoor"
 
 const HALF =
-  "inline-flex flex-1 items-center justify-center bg-accent text-accent-ink transition-colors hover:bg-accent-hover"
+  "inline-flex flex-1 items-center justify-center bg-accent text-accent-ink transition-colors"
+
+/**
+ * One half of the pill: a link, or — where a host has turned the door off — the same half
+ * muted, whose press opens the host's answer over the pill. Each half rounds its own outer
+ * end, because the popover must not be clipped by an `overflow-hidden` on the pill.
+ */
+const Half = ({
+  to,
+  label,
+  off,
+  end,
+  children,
+}: {
+  readonly to: "/traks/chat" | "/traks/new"
+  readonly label: string
+  readonly off: StartBlock | undefined
+  readonly end: string
+  readonly children: ReactNode
+}): ReactNode =>
+  off === undefined ? (
+    <Link to={to} aria-label={label} className={`${HALF} ${end} hover:bg-accent-hover`}>
+      {children}
+    </Link>
+  ) : (
+    <BlockedDoor block={off} at="above-center" grow>
+      {(press) => (
+        <button type="button" aria-label={label} {...press} className={`${HALF} ${end} ${MUTED}`}>
+          {children}
+        </button>
+      )}
+    </BlockedDoor>
+  )
 
 /** A slot the caller filled — `false` is what a guarded expression leaves in one. */
 const present = (slot: ReactNode): boolean => slot !== undefined && slot !== false
@@ -43,10 +78,13 @@ const Dock = ({
   left,
   right,
   above,
+  off,
 }: {
   readonly left?: ReactNode
   readonly right?: ReactNode
   readonly above?: ReactNode
+  /** The host's answer on each half whose page offers only blocked choices — that half is off. */
+  readonly off: DoorsOff
 }): ReactNode => (
   <nav
     aria-label="Start a trak"
@@ -57,16 +95,16 @@ const Dock = ({
       <span className="flex min-w-0 flex-1">{left}</span>
       <span aria-hidden className="w-27.5 shrink-0" />
       <span className="flex min-w-0 flex-1">{right}</span>
-      <span className="absolute -top-4 left-1/2 inline-flex h-14 w-25.5 -translate-x-1/2 overflow-hidden rounded-pill shadow-menu">
-        <Link to="/traks/chat" aria-label="New Chat" className={HALF}>
+      <span className="absolute -top-4 left-1/2 inline-flex h-14 w-25.5 -translate-x-1/2 rounded-pill shadow-menu">
+        <Half to="/traks/chat" label="New Chat" off={off.chat} end="rounded-l-pill">
           <MessageSquare size={20} aria-hidden />
-        </Link>
+        </Half>
         {/* Inset top and bottom rather than full height, so it reads as a seam in one
             object and not as the edge between two. */}
         <span aria-hidden className="my-3 w-px shrink-0 bg-accent-ink/45" />
-        <Link to="/traks/new" aria-label="New Trak" className={HALF}>
+        <Half to="/traks/new" label="New Trak" off={off.trak} end="rounded-r-pill">
           <Plus size={20} aria-hidden />
-        </Link>
+        </Half>
       </span>
     </div>
   </nav>

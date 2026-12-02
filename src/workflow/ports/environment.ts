@@ -105,39 +105,56 @@ export class ConnectionUnavailable extends Data.TaggedError("ConnectionUnavailab
  * The servers the host lists for a session, and the two ways a `Connection` among them is
  * reached: by the stdio server a session's CLI starts on this machine, and by the engine's
  * own route, which forwards each request from a session in a sandbox.
+ *
+ * Every ask names the user who owns the turn, or `undefined` for a turn nobody owns, as
+ * `credential` does: which servers a user has connected, and the token for one, are that
+ * user's answer.
  */
 export interface Connections {
   /**
-   * The servers one session dials, as the host lists them, `${NAME}` unfilled; or why the
-   * host could not be asked. Asked at every session start, so a server added in Settings
-   * reaches the next turn. The only source of a session's declared servers.
+   * The servers one session of `owner`'s turn dials, as the host lists them, `${NAME}`
+   * unfilled; or why the host could not be asked. Asked at every session start, so a server
+   * added in Settings reaches the next turn. The only source of a session's declared servers.
    */
-  readonly servers: Effect.Effect<Either.Either<readonly DeclaredServer[], string>>
+  readonly servers: (
+    owner: UserId | undefined,
+  ) => Effect.Effect<Either.Either<readonly DeclaredServer[], string>>
   /**
-   * The server a session starts for the sign-in stored as `name`, or why it has none: the
-   * engine holds no key from a host, or the host will not hand it a token for `name`.
+   * The server a session starts for `owner`'s sign-in stored as `name`, or why it has none:
+   * the engine holds no key from a host, or the host will not hand it a token for `name`.
    */
-  readonly server: (name: string, url: string) => Effect.Effect<Either.Either<McpServer, string>>
-  /** A token to send to `url` for one request, fetched at each ask. */
-  readonly token: (name: string, url: string) => Effect.Effect<string, ConnectionUnavailable>
+  readonly server: (
+    owner: UserId | undefined,
+    name: string,
+    url: string,
+  ) => Effect.Effect<Either.Either<McpServer, string>>
+  /** A token to send to `url` for one request of `owner`'s turn, fetched at each ask. */
+  readonly token: (
+    owner: UserId | undefined,
+    name: string,
+    url: string,
+  ) => Effect.Effect<string, ConnectionUnavailable>
 }
 
 /**
- * What one session dials of the servers the host lists: each `Connection` asked of the
- * host, then every server resolved against the engine's environment, with the backup
- * file's `secrets:` withheld from it. A host that cannot be asked costs its servers and
- * one line, never the turn.
+ * What one session of `owner`'s turn dials of the servers the host lists: each `Connection`
+ * asked of the host, then every server resolved against the engine's environment, with the
+ * backup file's `secrets:` withheld from it. A host that cannot be asked costs its servers
+ * and one line, never the turn.
  */
-export const declaredServers = (environment: EnvironmentShape): Effect.Effect<ResolvedServers> =>
+export const declaredServers = (
+  environment: EnvironmentShape,
+  owner: UserId | undefined,
+): Effect.Effect<ResolvedServers> =>
   Effect.gen(function* () {
-    const listed = yield* environment.connection.servers
+    const listed = yield* environment.connection.servers(owner)
     if (Either.isLeft(listed)) return hostUnasked(listed.left)
     const { backup } = yield* runnerFilesNow
     const dialed = yield* Effect.forEach(
       connectionsOf(listed.right),
       (server) =>
         Effect.map(
-          environment.connection.server(server.name, server.url),
+          environment.connection.server(owner, server.name, server.url),
           (answer): [string, Either.Either<McpServer, string>] => [server.name, answer],
         ),
       { concurrency: "unbounded" },

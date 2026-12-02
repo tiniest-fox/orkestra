@@ -115,9 +115,9 @@ const unhosted = (connection: string) =>
  * session dials the engine's own servers and whatever its CLI reads from the checkout.
  */
 export const NO_CONNECTIONS: Connections = {
-  servers: Effect.succeed(Either.right([])),
-  server: (connection) => Effect.succeed(Either.left(unhosted(connection))),
-  token: (connection) =>
+  servers: () => Effect.succeed(Either.right([])),
+  server: (_owner, connection) => Effect.succeed(Either.left(unhosted(connection))),
+  token: (_owner, connection) =>
     Effect.fail(new ConnectionUnavailable({ reason: unhosted(connection), asked: false })),
 }
 

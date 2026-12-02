@@ -18,12 +18,13 @@
  */
 
 import type { ReactNode } from "react"
-import type { MarkDto, ServerRequestDto, TranscriptEntryDto } from "../../../api/types"
+import type { MarkDto, TranscriptEntryDto } from "../../../api/types"
 import { withoutWorktree } from "../../../format/paths"
 import type { CheckRun } from "../checks/check"
-import type { Ending, Filed, Why } from "../filed"
+import type { Asked, Ending, Filed, Why } from "../filed"
 import StepOutputView from "./output/StepOutputView"
 import ServerRequestCard from "../cards/ServerRequestCard"
+import OwnerWaitCard from "../cards/OwnerWaitCard"
 import type { Answering } from "../useAnswer"
 import type { Stopping } from "../useStop"
 import type { StoppingJob } from "../useStopJob"
@@ -42,19 +43,21 @@ import TurnSpent from "../tokens/TurnSpent"
 import type { TurnSpend } from "../tokens/usage"
 import WhyRan from "./output/WhyRan"
 
-/** The server this turn asked its owner for, with the gate's answers while it is open. */
+/** What this turn asked its owner: the request with its answers, or a wait on the owner. */
 const AskedCard = ({
   asked,
   actions,
 }: {
-  readonly asked: ServerRequestDto | undefined
+  readonly asked: Asked | undefined
   readonly actions: ReactNode
 }): ReactNode =>
-  asked === undefined ? undefined : (
+  asked === undefined ? undefined : asked._tag === "Owner" ? (
+    <OwnerWaitCard owner={asked.owner} />
+  ) : (
     <ServerRequestCard
-      request={asked}
-      actions={asked.connected === undefined ? actions : undefined}
-      connected={asked.connected}
+      request={asked.request}
+      actions={asked.request.connected === undefined ? actions : undefined}
+      connected={asked.request.connected}
     />
   )
 
@@ -126,11 +129,11 @@ const TurnSection = ({
   /** What it filed. Absent while it is still running, and where it died before filing. */
   readonly filed: Filed | undefined
   /**
-   * The server it asked the trak's owner to connect, where it ended by asking — the owner's
-   * alone, so `undefined` for anyone else, who reads the ordinary wait. It takes `actions`
-   * as a document does: the card's answers, while the request is open.
+   * What it asked the trak's owner, where it ended by asking. The owner gets the request,
+   * which takes `actions` as a document does while it is open; anyone else gets only a wait
+   * on the owner, and only while the trak is parked there.
    */
-  readonly asked: ServerRequestDto | undefined
+  readonly asked: Asked | undefined
   /**
    * The check that judged what this turn filed, where one ran and there is anything left
    * of it. It goes into the card rather than above it — `ArtifactCard` carries why.

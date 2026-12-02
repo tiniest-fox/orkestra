@@ -33,7 +33,7 @@ import type {
   CheckRunDto,
   ComposerOutputDto,
   EventDto,
-  ServerRequestDto,
+  TrakDetailDto,
   StepOutputDto,
 } from "../../../api/types"
 import type { Answering } from "../useAnswer"
@@ -143,7 +143,7 @@ const pressesAt = (here: boolean, presses: Presses): Presses => (here ? presses 
 const TurnsView = ({
   row,
   log,
-  serverRequests,
+  viewer,
   worktree,
   running,
   check,
@@ -176,11 +176,11 @@ const TurnsView = ({
   /** The trak's log — what a position filed and why it ran again are read off it. */
   readonly log: readonly EventDto[]
   /**
-   * The servers this trak's steps asked its owner to connect — `TrakDetailDto.serverRequests`,
-   * sent to the owner alone. Required, `undefined` spelled out, for `handOffBase`'s reason:
-   * a hop that dropped it would draw an owner's request as an ordinary wait.
+   * Who is looking, as the trak whose turns these are says it: `serverRequests`, sent to
+   * its owner alone, and `ownership`, sent to anyone else. Required, for `handOffBase`'s
+   * reason: a hop that dropped it would draw a step asking its owner as no wait at all.
    */
-  readonly serverRequests: readonly ServerRequestDto[] | undefined
+  readonly viewer: Pick<TrakDetailDto, "serverRequests" | "ownership">
   /**
    * The checkout these turns ran in, so a path a call names is drawn relative to it.
    *
@@ -320,7 +320,7 @@ const TurnsView = ({
    */
   const outputs = isStep ? filedByTurn(log, at, turns.length) : []
   /** What each turn asked the owner for, placed as `outputs` is — `askedByTurn`. */
-  const asked = isStep ? askedByTurn(log, at, turns.length, serverRequests) : []
+  const asked = isStep ? askedByTurn(log, at, turns.length, viewer, row.status === "gate") : []
   /**
    * How each turn ended, where a `TurnFailed` closed one — the fold for the two rows the
    * provider wrote, and the line that stands in their place.

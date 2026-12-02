@@ -350,12 +350,28 @@ describe("the server a turn asked its owner for", () => {
 
   it("pairs each asking turn with the request it made, in order, at its own step", () => {
     const log = [makeOwnerAsked({ step: 3 }), returned(3, "first"), makeOwnerAsked({ step: 3 })]
-    const requests = [{ step: 2, server: "linear", reason: "elsewhere" }, slack, later]
-    expect(askedByTurn(log, 3, 3, requests)).toEqual([slack, undefined, later])
+    const serverRequests = [{ step: 2, server: "linear", reason: "elsewhere" }, slack, later]
+    expect(askedByTurn(log, 3, 3, { serverRequests }, true)).toEqual([
+      { _tag: "Request", request: slack },
+      undefined,
+      { _tag: "Request", request: later },
+    ])
   })
 
-  it("places nothing for a reader with no requests on their detail", () => {
-    expect(askedByTurn([makeOwnerAsked({ step: 3 })], 3, 1, undefined)).toEqual([undefined])
+  it("shows anyone else only whose answer the parked ask waits on, and no earlier ask", () => {
+    const log = [makeOwnerAsked({ step: 3 }), returned(3, "first"), makeOwnerAsked({ step: 3 })]
+    const theirs = { ownership: { owner: "ann" } }
+    expect(askedByTurn(log, 3, 3, theirs, true)).toEqual([
+      undefined,
+      undefined,
+      { _tag: "Owner", owner: "ann" },
+    ])
+    // Once the trak has moved off the ask, there is nothing to wait on.
+    expect(askedByTurn(log, 3, 3, theirs, false)).toEqual([undefined, undefined, undefined])
+  })
+
+  it("places nothing where the detail names neither a request nor an owner", () => {
+    expect(askedByTurn([makeOwnerAsked({ step: 3 })], 3, 1, {}, true)).toEqual([undefined])
   })
 })
 

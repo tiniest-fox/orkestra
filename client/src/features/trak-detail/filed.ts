@@ -21,6 +21,7 @@ import type {
   PlaceDto,
   ServerRequestDto,
   StepOutputDto,
+  TrakDetailDto,
 } from "../../api/types"
 
 type HumanAction = Extract<EventDto, { _tag: "HumanActed" }>["action"]
@@ -319,26 +320,46 @@ export const filedByTurn = (
 }
 
 /**
- * What each turn at a position asked its owner for, in turn order — `undefined` where a
- * turn ended any other way, and on every turn for a reader who is not the owner, whose
- * detail carries no `serverRequests`.
+ * A turn that ended by asking the trak's owner: the request itself, to the owner, or —
+ * to anyone else, while the trak is parked on it — only whose answer it waits on.
+ */
+export type Asked =
+  | { readonly _tag: "Request"; readonly request: ServerRequestDto }
+  | { readonly _tag: "Owner"; readonly owner: string }
+
+/**
+ * What each turn at a position asked its owner, in turn order — `undefined` where a turn
+ * ended any other way.
  *
  * **The k-th `OwnerAsked` at a step is the k-th request there**: the engine writes one
- * request per asking turn, and the detail lists a step's requests oldest first. Placed by
- * `turnEndings`, for `filedByTurn`'s reason.
+ * request per asking turn, and the owner's detail lists a step's requests oldest first.
+ * Placed by `turnEndings`, for `filedByTurn`'s reason.
+ *
+ * **Anyone else's detail carries no requests**, and `ownership` names the owner instead.
+ * The log's `OwnerAsked` names no server and quotes no reason, so the newest ask, while
+ * the position is `parked` on it, is drawn as a wait on the owner and says nothing more.
+ * An earlier ask was answered, and a reader with no request to draw it from has no record
+ * to show.
  */
 export const askedByTurn = (
   log: readonly EventDto[],
   step: number,
   turns: number,
-  requests: readonly ServerRequestDto[] | undefined,
-): readonly (ServerRequestDto | undefined)[] => {
-  const mine = (requests ?? []).filter((r) => r.step === step)
+  viewer: Pick<TrakDetailDto, "serverRequests" | "ownership">,
+  parked: boolean,
+): readonly (Asked | undefined)[] => {
+  const mine = (viewer.serverRequests ?? []).filter((r) => r.step === step)
+  const ends = turnEndings(log, atStep(step))
   let k = 0
-  const ended = turnEndings(log, atStep(step)).map((i) => {
+  const ended = ends.map((i, n): Asked | undefined => {
     if (log[i]?._tag !== "OwnerAsked") return undefined
     k += 1
-    return mine[k - 1]
+    const request = mine[k - 1]
+    if (request !== undefined) return { _tag: "Request", request }
+    const owner = viewer.ownership?.owner
+    return parked && n === ends.length - 1 && owner !== undefined
+      ? { _tag: "Owner", owner }
+      : undefined
   })
   return Array.from({ length: Math.max(turns, ended.length) }, (_, i) => ended[i])
 }

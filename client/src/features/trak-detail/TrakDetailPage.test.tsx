@@ -1331,7 +1331,21 @@ describe("a step asking its owner to connect a server", () => {
     flight.release()
   })
 
-  it("draws no card for a reader whose detail carries no request", async () => {
+  it("shows anyone else a wait on the owner, naming no server and quoting no reason", async () => {
+    server.use(
+      emptyList,
+      answers(requested({ serverRequests: undefined, ownership: { owner: "ann" } })),
+    )
+    renderDetail()
+
+    expect(await screen.findByText("Waiting on ann")).toBeDefined()
+    expect(screen.getByText(/asked ann something only they can answer/)).toBeDefined()
+    expect(screen.queryByText(/slack/i)).toBeNull()
+    expect(screen.queryByText(REASON)).toBeNull()
+    expect(screen.queryByRole("button", { name: "Carry on without it" })).toBeNull()
+  })
+
+  it("draws no card for a reader whose detail names neither a request nor an owner", async () => {
     server.use(emptyList, answers(requested({ serverRequests: undefined })))
     renderDetail()
 

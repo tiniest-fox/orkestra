@@ -154,7 +154,8 @@ const ownedHere = Effect.gen(function* () {
  * The list: a row per live trak the viewer sees — store.list → `summaryFor` each, minus
  * the ones left out — and beside them how many traks are put away. The count is of the
  * parentless ones, because a header's count is of groups: an archived child is not a row
- * anywhere. A trak the viewer does not see is left out before its row is built.
+ * anywhere. A trak the viewer does not see is left out before its row is built, and out
+ * of the count too, so the header agrees with what a search of the archive finds.
  */
 const summaries = Effect.gen(function* () {
   const store = yield* Store
@@ -166,10 +167,13 @@ const summaries = Effect.gen(function* () {
   return Effect.gen(function* () {
     // The lambda is load-bearing: `forEach` passes `(item, index)`.
     const rows = yield* Effect.forEach(ids, (id) => summaryFor(id))
+    // Read after the rows, so a trak the rows' own reads classified is in it.
+    const archived = yield* Effect.filter(yield* archive.parentless, (id) =>
+      Effect.map(levelOf({ trak: id }), (level) => level !== undefined),
+    )
     const list: TrakListDto = {
       traks: rows.flatMap((row) => (row === undefined ? [] : [row])),
-      // Read after the rows, so a trak the rows' own reads classified is in it.
-      archived: yield* archive.count,
+      archived: archived.length,
     }
     return list
   })

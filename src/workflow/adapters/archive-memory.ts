@@ -12,7 +12,7 @@ import { Archive, type ArchivedTrak } from "../ports/archive.js"
 
 /** What is kept of one put-away trak. */
 interface Held {
-  /** Whether it has no parent — the ones the count is of. */
+  /** Whether it has no parent — the ones a list's count is of. */
   readonly parentless: boolean
   readonly title: string
 }
@@ -25,9 +25,11 @@ export const MemoryArchiveLayer = Layer.effect(
     const holds = (id: TrakId): Effect.Effect<boolean> =>
       Effect.map(Ref.get(held), (all) => HashMap.has(all, id))
 
-    const count: Effect.Effect<number> = Effect.map(Ref.get(held), (all) =>
-      HashMap.reduce(all, 0, (n, trak) => (trak.parentless ? n + 1 : n)),
-    )
+    const parentless: Effect.Effect<readonly TrakId[]> = Effect.map(Ref.get(held), (all) => {
+      const ids: TrakId[] = []
+      for (const [id, trak] of all) if (trak.parentless) ids.push(id)
+      return ids
+    })
 
     const matching = (text: string, limit: number): Effect.Effect<readonly ArchivedTrak[]> =>
       Effect.map(Ref.get(held), (all) => {
@@ -54,6 +56,6 @@ export const MemoryArchiveLayer = Layer.effect(
     const forget = (id: TrakId): Effect.Effect<void> =>
       Ref.update(held, (all) => HashMap.remove(all, id))
 
-    return { holds, count, matching, classify, forget }
+    return { holds, parentless, matching, classify, forget }
   }),
 )

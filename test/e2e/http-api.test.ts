@@ -121,6 +121,8 @@ import { GoalId, slotAt, TrakId, UserId } from "../../src/workflow/domain/trak.j
 import { GoalEvents } from "../../src/workflow/domain/goal.js"
 import { replayHistory } from "../../src/workflow/domain/replay.js"
 import { apiRouter } from "../../src/app/server.js"
+import { People, type PeopleShape } from "../../src/app/people.js"
+import { USER_HEADER } from "../../src/app/access.js"
 import { projectDir } from "../../src/app/discovery.js"
 import { advance, intend } from "../../src/workflow/runtime.js"
 import { serving } from "../support/http.js"
@@ -2637,6 +2639,23 @@ describe("closing a finished trak", () => {
   })
 })
 
+const ALICE = UserId.make("gh:1")
+const BOB = UserId.make("gh:2")
+
+/** A host's `People.levels` where Alice owns every trak and nobody else sees one. */
+const aliceSeesAll: PeopleShape["levels"] = (viewer) =>
+  Effect.succeed(() => Effect.succeed(viewer === ALICE ? "owner" : undefined))
+
+/** The list's archived count as `viewer` asks for it — a host names them in `USER_HEADER`. */
+const archivedFor = (viewer: UserId) =>
+  Effect.map(
+    Effect.flatMap(
+      call(new Request("http://localhost/api/traks", { headers: { [USER_HEADER]: viewer } })),
+      listOf,
+    ),
+    (list) => list.archived,
+  )
+
 describe("the list — the archive", () => {
   it("sends no row for a trak that is put away, and counts it instead", async () => {
     await runFlow([composer("plan"), step(1, "plan", reply.artifact("the work"))], (id) =>
@@ -2655,6 +2674,28 @@ describe("the list — the archive", () => {
         expect(listed.traks).toStrictEqual([])
         expect(listed.archived).toBe(1)
         expect((yield* detailOf(yield* get(`/${id}`))).state).toStrictEqual({ _tag: "Closed" })
+      }),
+    )
+  })
+
+  it("counts only the put-away traks the viewer holds a level on", async () => {
+    await runFlow([composer("plan"), step(1, "plan", reply.artifact("the work"))], (id) =>
+      Effect.gen(function* () {
+        yield* create(id, "d")
+        yield* act(id, 0, human.approve())
+        yield* act(id, 1, human.approve())
+        yield* drove(id, "close", {})
+        // A request naming nobody counts every put-away trak, as it sees every row.
+        expect((yield* listOf(yield* get(""))).archived).toBe(1)
+
+        // Alice holds a level on the one put-away trak; Bob holds none on anything.
+        const hosted: PeopleShape = { ...(yield* People), levels: aliceSeesAll }
+        const counts = yield* Effect.provideService(
+          Effect.all([archivedFor(ALICE), archivedFor(BOB)]),
+          People,
+          hosted,
+        )
+        expect(counts).toStrictEqual([1, 0])
       }),
     )
   })

@@ -193,7 +193,7 @@ describe("publishing store — the archive", () => {
         const live = yield* archive.holds(ID)
         yield* seedLog(store, ID, [Events.abandoned("not worth it")])
         const abandoning = yield* archive.holds(ID)
-        const counted = yield* archive.count
+        const counted = (yield* archive.parentless).length
         yield* seedLog(store, ID, [Events.worktreeFailed("git refused")])
         const failed = yield* archive.holds(ID)
         yield* seedLog(store, ID, [Events.abandoned("not worth it")])

@@ -23,6 +23,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import { Clock, Effect, Either, Option, Schema } from "effect"
 import { TranscriptEntry } from "../agent/types/transcript-entry.js"
+import { concealed } from "../agent/logic/transcript-entry.js"
 import { Sandboxes } from "../vcs/ports/sandboxes.js"
 import { Event } from "../workflow/domain/event.js"
 import { GoalEvent, goalName, replayGoal } from "../workflow/domain/goal.js"
@@ -134,7 +135,7 @@ const goalEventLines = (events: readonly GoalEvent[]) =>
   events.map((e) => encoded(Schema.encodeEither(GoalEvent)(e), e._tag))
 
 const transcriptLines = (entries: readonly TranscriptEntry[]) =>
-  entries.map((e) => encoded(Schema.encodeEither(TranscriptEntry)(e), e._tag))
+  entries.map(concealed).map((e) => encoded(Schema.encodeEither(TranscriptEntry)(e), e._tag))
 
 const times = (events: readonly { readonly at?: number | undefined }[]) =>
   events.flatMap((e) => (e.at === undefined ? [] : [e.at]))

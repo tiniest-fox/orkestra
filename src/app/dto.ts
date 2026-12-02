@@ -319,6 +319,7 @@ import { noEstimate, type Usage } from "../agent/types/usage.js"
 import type { Place } from "../agent/types/place.js"
 import type { SessionId } from "../agent/types/session.js"
 import type { TranscriptEntry, TurnPosition } from "../agent/types/transcript-entry.js"
+import { concealed } from "../agent/logic/transcript-entry.js"
 import { type CliUsage, PlanUsage } from "../agent/types/plan-usage.js"
 import { SpawnStage } from "../agent/types/spawn-stage.js"
 import { viewDocument } from "./view-policy.js"
@@ -1393,7 +1394,15 @@ const toDeniedEntryDto = (entry: Extract<TranscriptEntry, { _tag: "Denied" }>): 
 const toSpawnedEntryDto = (entry: Extract<TranscriptEntry, { _tag: "Spawned" }>) =>
   SpawnedEntryDto.make({ pid: entry.pid, ...placeField(entry.place), ...carriedDto(entry) })
 
-export const toTranscriptEntryDto = (entry: TranscriptEntry): TranscriptEntryDto => {
+/**
+ * One transcript line as anyone but its owner reads it — every frame, every summary, and a
+ * detail read by anyone else. An owner-only line arrives as `concealed`'s stand-in.
+ */
+export const toTranscriptEntryDto = (entry: TranscriptEntry): TranscriptEntryDto =>
+  toOwnersEntryDto(concealed(entry))
+
+/** One transcript line as its owner reads it, owner-only lines included. */
+export const toOwnersEntryDto = (entry: TranscriptEntry): TranscriptEntryDto => {
   switch (entry._tag) {
     case "Spawned":
       return toSpawnedEntryDto(entry)
@@ -2167,7 +2176,7 @@ export const toDetailDto = ({
   ...(asked.handOffBase === undefined ? {} : { handOffBase: asked.handOffBase }),
   ...(asked.handOffGoal === undefined ? {} : { handOffGoal: asked.handOffGoal }),
   log: events.map(toEventDto),
-  transcript: transcript.map(toTranscriptEntryDto),
+  transcript: transcript.map(owns === true ? toOwnersEntryDto : toTranscriptEntryDto),
   custody: toCustodyDto(holder),
   ...(check === undefined ? {} : { check: toCheckRunDto(check) }),
   ...inFlightDto(

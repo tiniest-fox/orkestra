@@ -10,6 +10,7 @@
 
 import { Effect, Either, Schema } from "effect"
 import { TranscriptEntry } from "../agent/types/transcript-entry.js"
+import { concealed } from "../agent/logic/transcript-entry.js"
 import { Event } from "../workflow/domain/event.js"
 import { type Goal, GoalEvent, goalOffers, replayGoal } from "../workflow/domain/goal.js"
 import { artifactKey } from "../workflow/domain/outputs/proposal.js"
@@ -325,6 +326,7 @@ const goalEventRows = (events: readonly GoalEvent[], newest: number, hide: Hide)
 const transcriptRows = (entries: readonly TranscriptEntry[], newest: number, hide: Hide) =>
   entries
     .slice(-newest)
+    .map(concealed)
     .map((e) => entryRow(hide, e.at, Schema.encodeEither(TranscriptEntry)(e), e._tag))
 
 /** One goal: where it stands, its traks, and its newest events. */

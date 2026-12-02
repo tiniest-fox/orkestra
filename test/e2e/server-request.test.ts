@@ -129,6 +129,18 @@ const requestsFor = (log: AgentLog, pattern: RegExp): readonly SessionRequest[] 
 
 const tagOf = (e: { readonly _tag: string }): string => e._tag
 
+/** The line the host's `Offered` Slack leaves on every step turn of an owned trak. */
+const LEFT_OUT = /MCP server `slack` was left out of this turn: it is not connected/
+
+/** What anyone but the owner reads in its place. */
+const STAND_IN = "An MCP server was left out of this turn."
+
+const notesOf = (d: TrakDetailDto): readonly string[] =>
+  d.transcript.flatMap((e) => (e._tag === "Note" ? [e.text] : []))
+
+/** Whether `d`'s transcript holds the left-out line whole. */
+const readsLeftOut = (d: TrakDetailDto): boolean => notesOf(d).some((text) => LEFT_OUT.test(text))
+
 /**
  * What anyone but the owner reads at the gate: an ordinary question wait, with neither the
  * server nor the reason anywhere on the log, and an answer of theirs refused with nothing
@@ -140,8 +152,12 @@ const seenByAnyoneElse = (id: TrakId) =>
     expect(theirs.state).toEqual({ _tag: "AwaitingHuman", step: 1, kind: "answers" })
     expect(theirs.serverRequests).toBeUndefined()
     expect(theirs.log.map(tagOf)).toContain("OwnerAsked")
-    expect(JSON.stringify(theirs.log)).not.toContain("slack")
+    expect(JSON.stringify(theirs)).not.toContain("slack")
     expect(JSON.stringify(theirs)).not.toContain(REASON)
+    // The line saying Slack was left out reaches them as a stand-in, so their count of
+    // lines still meets the next `Activity` frame's `seq`.
+    expect(theirs.transcript).toHaveLength((yield* detail(id, ANN)).transcript.length)
+    expect(notesOf(theirs)).toContain(STAND_IN)
     const before = (yield* tagsOf(id)).length
     expect((yield* answer(id, BOB, true)).status).toBe(403)
     expect(yield* tagsOf(id)).toHaveLength(before)
@@ -259,6 +275,7 @@ describe("a step asking its owner for a server the host offers", () => {
           const mine = yield* detail(id, ANN)
           expect(mine.state).toEqual({ _tag: "AwaitingHuman", step: 1, kind: "answers" })
           expect(mine.serverRequests).toEqual([{ step: 1, server: "slack", reason: REASON }])
+          expect(readsLeftOut(mine)).toBe(true)
 
           yield* seenByAnyoneElse(id)
 
@@ -324,6 +341,8 @@ describe("a turn that cannot ask", () => {
           yield* createAuto(id)
           yield* turnOpenAt(id, 1)
           expect(yield* toolNames(id)).not.toContain("request_server")
+          // With no owner the sign-in is nobody's, so anyone reads the line whole.
+          expect(readsLeftOut(yield* detail(id, BOB))).toBe(true)
           yield* Deferred.succeed(release, undefined)
           yield* idle(id)
           expect(yield* tagsOf(id)).not.toContain("ServerRequested")

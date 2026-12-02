@@ -25,6 +25,7 @@ import {
   toDetailDto,
   toEventDto,
   toFrameDto,
+  toOwnersEntryDto,
   toGoalDto,
   toGoalLogDto,
   toStateDto,
@@ -1232,6 +1233,44 @@ describe("toTranscriptEntryDto — the position its turn ran for", () => {
       _tag: "ApiRetry",
       attempt: 1,
       of: 5,
+    })
+  })
+})
+
+describe("an owner-only transcript line", () => {
+  const line =
+    "MCP server `slack` was left out of this turn: it is not connected for this trak's owner."
+  const unsigned: TranscriptEntry = {
+    _tag: "Note",
+    text: line,
+    forOwner: true,
+    position: 1,
+    at: 1000,
+  }
+  const standIn = {
+    _tag: "Note",
+    text: "An MCP server was left out of this turn.",
+    position: 1,
+    at: 1000,
+  }
+
+  it("reaches the owner whole, and anyone else as a stand-in naming nothing", () => {
+    expect(toOwnersEntryDto(unsigned)).toStrictEqual({
+      _tag: "Note",
+      text: line,
+      position: 1,
+      at: 1000,
+    })
+    expect(toTranscriptEntryDto(unsigned)).toStrictEqual(standIn)
+  })
+
+  it("is a stand-in on every frame, whoever is watching", () => {
+    const id = TrakId.make("t1")
+    expect(toFrameDto(Frame.Activity({ id, seq: 3, entry: unsigned }), LIB)).toStrictEqual({
+      _tag: "Activity",
+      trak: id,
+      seq: 3,
+      entry: standIn,
     })
   })
 })

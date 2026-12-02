@@ -30,6 +30,10 @@
  * agent, which is exactly what the create request omits — so the value is
  * `string | undefined` rather than a union with a `"compose"` member that the seam would
  * then have to translate away.
+ *
+ * **A tile whose CLI a host has blocked is turned off**, in `Button`'s disabled look — and a
+ * blocked tile that is already chosen stays chosen, because the page never changes what a
+ * trak runs on by itself.
  */
 
 import type { ReactNode } from "react"
@@ -47,12 +51,16 @@ const COMPOSE_BLURB = "Proposes the steps; you approve the plan before anything 
 const edge = (chosen: boolean): string =>
   chosen ? "border-accent" : "border-border hover:bg-hover-row"
 
+/** A tile a host has blocked: `Button`'s disabled look, and no hover tint. */
+const OFF = "disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-surface"
+
 const AgentGrid = ({
   agents,
   picked,
   onPick,
   said,
   phone = false,
+  blocked,
 }: {
   /** The startable ones — `NewTrakPage` filters, since the route sends the whole
    *  library. Empty while the query is out. */
@@ -65,17 +73,20 @@ const AgentGrid = ({
   /** Below the breakpoint compose joins the grid as its first tile — the docstring
    *  carries the two shapes. A prop rather than the hook, so the grid stays a view. */
   readonly phone?: boolean
+  /** Whether a choice runs on a CLI a host has blocked — `undefined` is Compose a plan. */
+  readonly blocked: (agent: AgentDto | undefined) => boolean
 }): ReactNode => {
   const compose = (
     <button
       type="button"
       aria-pressed={picked === undefined}
+      disabled={blocked(undefined)}
       onClick={() => {
         onPick(undefined)
       }}
       className={`flex w-full items-start gap-3 rounded-surface border bg-surface p-3 text-left transition-colors ${
         phone ? "col-span-2" : ""
-      } ${edge(picked === undefined)}`}
+      } ${edge(picked === undefined)} ${OFF}`}
     >
       <Plate tone="neutral">
         <ListTree size={14} aria-hidden />
@@ -98,10 +109,11 @@ const AgentGrid = ({
         key={agent.name}
         type="button"
         aria-pressed={chosen}
+        disabled={blocked(agent)}
         onClick={() => {
           onPick(agent.name)
         }}
-        className={`flex flex-col gap-1 rounded-surface border bg-surface p-3 text-left transition-colors ${edge(chosen)}`}
+        className={`flex flex-col gap-1 rounded-surface border bg-surface p-3 text-left transition-colors ${edge(chosen)} ${OFF}`}
       >
         <span className="flex min-w-0 items-center gap-1.5">
           <Glyph size={13} className="shrink-0 text-fg-subtle" aria-hidden />

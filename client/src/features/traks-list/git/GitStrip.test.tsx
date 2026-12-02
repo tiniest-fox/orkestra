@@ -14,6 +14,7 @@ afterEach(cleanup)
 
 const Strip = () => (
   <GitStrip
+    trakOff={undefined}
     bar={{
       // Ahead of its upstream, so the action is Push and Fetch waits behind the chevron.
       view: gitView(

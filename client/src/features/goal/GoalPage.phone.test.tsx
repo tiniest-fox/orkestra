@@ -12,7 +12,7 @@ import userEvent from "@testing-library/user-event"
 import { HttpResponse, http } from "msw"
 import { setupServer } from "msw/node"
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest"
-import { makeGoal, makeGoalDetail, makeHostGit, makeCliUsage } from "../../fixtures"
+import { makeGoal, makeGoalDetail, makeHostGit, makeCliUsage, makeModels } from "../../fixtures"
 import { routeTree } from "../../routes"
 
 const detail = makeGoalDetail({ goal: makeGoal({ id: "g1" }) })
@@ -42,6 +42,8 @@ const server = setupServer(
   // The git bar's usage cell: never read.
   http.get("*/api/usage", () => HttpResponse.json({ clis: [makeCliUsage()] })),
   http.get("*/api/agents", () => HttpResponse.json([])),
+  // The doors to a new trak ask which models their pages offer.
+  http.get("*/api/models", () => HttpResponse.json(makeModels())),
   http.get("*/api/traks", () => HttpResponse.json({ traks: [], archived: 0 })),
   http.get("*/api/goals", () => HttpResponse.json({ goals: [detail.goal] })),
   http.get("*/api/goals/g1", () => HttpResponse.json(detail)),

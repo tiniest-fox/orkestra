@@ -40,6 +40,7 @@ import ProcessCell from "../processes/ProcessCell"
 import FilesCell from "../../files/FilesCell"
 import type { ProjectProcesses } from "../processes/useProjectProcesses"
 import type { CliUsageDto } from "../../../api/types"
+import type { StartBlock } from "../../../slots"
 import UsageCells from "./UsageCells"
 
 /** A hairline the bar's whole height — what divides its cells, in place of a box each. */
@@ -50,6 +51,7 @@ const GitStrip = ({
   processes,
   files,
   usage,
+  trakOff,
 }: {
   readonly bar: GitBar
   readonly processes: ProjectProcesses
@@ -57,6 +59,8 @@ const GitStrip = ({
   readonly usage: readonly CliUsageDto[] | undefined
   /** Whether the Files panel is open, and the press that opens or shuts it. */
   readonly files: { readonly open: boolean; readonly toggle: () => void }
+  /** The host's answer where New Trak's every choice is blocked — Resolve in a Trak is off. */
+  readonly trakOff: StartBlock | undefined
 }): ReactNode => {
   const [menu, setMenu] = useState(false)
   const [listOpen, setListOpen] = useState(false)
@@ -132,6 +136,7 @@ const GitStrip = ({
                   tap={false}
                   fix={bar.fix}
                   dismiss={bar.dismiss}
+                  resolveOff={trakOff}
                 />
               </div>
             )}

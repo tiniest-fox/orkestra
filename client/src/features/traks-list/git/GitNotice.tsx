@@ -17,6 +17,8 @@
 import type { ReactNode } from "react"
 import { Archive, Bot, TriangleAlert, X } from "lucide-react"
 import { toneFill, toneInk } from "../../../format/tone"
+import BlockedDoor, { MUTED } from "../../../components/BlockedDoor"
+import type { StartBlock } from "../../../slots"
 import type { GitFix, GitProblem } from "./gitView"
 
 const FIX_GLYPH = { Stash: Archive, Resolve: Bot } as const
@@ -27,6 +29,7 @@ const GitNotice = ({
   tap,
   fix,
   dismiss,
+  resolveOff,
 }: {
   readonly problem: GitProblem
   /** Nothing is running, so the fix may be pressed. */
@@ -35,9 +38,19 @@ const GitNotice = ({
   readonly tap: boolean
   readonly fix: (fix: GitFix) => void
   readonly dismiss: () => void
+  /**
+   * The host's answer where every choice New Trak offers is blocked. *Resolve in a Trak* is
+   * then muted and opens the answer rather than a page that would send the person back —
+   * and with it the description it carries.
+   */
+  readonly resolveOff: StartBlock | undefined
 }): ReactNode => {
   const way = problem.fix
   const Glyph = way === undefined ? undefined : FIX_GLYPH[way._tag]
+  const look = `inline-flex shrink-0 items-center gap-1.5 rounded-control border border-border bg-surface font-medium whitespace-nowrap transition-colors ${
+    tap ? "h-11 px-4 text-base" : "h-7 px-2.5 text-sm"
+  } ${toneInk[problem.tone]}`
+  const off = way?._tag === "Resolve" ? resolveOff : undefined
   return (
     <div role="alert" className="flex flex-col gap-2">
       <div className={`flex items-start gap-2 ${toneInk[problem.tone]}`}>
@@ -66,7 +79,19 @@ const GitNotice = ({
           ))}
         </ul>
       )}
-      {way !== undefined && Glyph !== undefined && (
+      {way !== undefined && Glyph !== undefined && off !== undefined && (
+        <span className="flex">
+          <BlockedDoor block={off} at="above-start">
+            {(press) => (
+              <button type="button" {...press} className={`${look} ${MUTED}`}>
+                <Glyph size={tap ? 16 : 13} aria-hidden />
+                {way.label}
+              </button>
+            )}
+          </BlockedDoor>
+        </span>
+      )}
+      {way !== undefined && Glyph !== undefined && off === undefined && (
         <span className="flex">
           <button
             type="button"
@@ -74,9 +99,7 @@ const GitNotice = ({
             onClick={() => {
               fix(way)
             }}
-            className={`inline-flex shrink-0 items-center gap-1.5 rounded-control border border-border bg-surface font-medium whitespace-nowrap transition-colors hover:border-accent/60 disabled:cursor-not-allowed disabled:opacity-45 ${
-              tap ? "h-11 px-4 text-base" : "h-7 px-2.5 text-sm"
-            } ${toneInk[problem.tone]}`}
+            className={`${look} hover:border-accent/60 disabled:cursor-not-allowed disabled:opacity-45`}
           >
             <Glyph size={tap ? 16 : 13} aria-hidden />
             {way.label}

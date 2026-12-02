@@ -39,6 +39,11 @@
  * breakpoint, and `traks-list/Dock` carries both doors as one split pill — New Chat is
  * its left half.
  *
+ * **A host may block the CLI a model runs on**, and this page obeys it as New Trak's does:
+ * blocked tiles are off, a blocked chosen model — the default included — puts the host's
+ * answer in the chat bar's place and keeps what was typed, and arriving with every model
+ * blocked sends the person back to the list.
+ *
  * Submitting spends money — `useCreateTrak` carries the rules that come with that. On
  * `202` the id arrives and this navigates to the real drawer, which the stream fills in.
  */
@@ -47,6 +52,7 @@ import type { ReactNode } from "react"
 import { useState } from "react"
 import { useNavigate } from "@tanstack/react-router"
 import ChatBar from "../../components/ChatBar"
+import StartBlockNote from "../../components/StartBlockNote"
 import Drawer from "../../components/Drawer"
 import ScreenHeader from "../../components/ScreenHeader"
 import Rail from "../../components/Rail"
@@ -54,6 +60,7 @@ import StepBar from "../../components/StepBar"
 import { RefusedError } from "../../api/http"
 import { GENERIC_AGENT } from "../../format/engineAgent"
 import { usePhone } from "../../hooks/usePhone"
+import { useStartDoors, useTurnBack } from "../../hooks/useStartDoors"
 import ModelGrid from "./ModelGrid"
 import RefusalNotice from "./RefusalNotice"
 import { forChat } from "./runMode"
@@ -77,6 +84,10 @@ const NewChatPage = (): ReactNode => {
   /** `undefined` until a tile is pressed — the engine's default, which is what is sent: nothing. */
   const [model, setModel] = useState<string | undefined>(undefined)
   const models = useModels()
+  const doors = useStartDoors()
+  useTurnBack(doors.chat)
+  const chosen = model ?? models.data?.default
+  const block = chosen === undefined ? undefined : doors.blockOf(chosen)
   const mode = forChat(useRunMode().mode)
   const started = useCreateTrak((id) => {
     void navigate({ to: "/traks/$id", params: { id } })
@@ -84,7 +95,7 @@ const NewChatPage = (): ReactNode => {
 
   // Blank is refused here rather than by the engine, for New Trak's reason: a round
   // trip to be told there is nothing to say is a round trip that spends nothing.
-  const ready = !started.disabled && description.trim() !== ""
+  const ready = block === undefined && !started.disabled && description.trim() !== ""
   const send = (): void => {
     if (ready)
       started.start({
@@ -115,9 +126,10 @@ const NewChatPage = (): ReactNode => {
                 promise something the screen does not need in order to work. */}
             <ModelGrid
               models={models.data?.allowed ?? []}
-              chosen={model ?? models.data?.default}
+              chosen={chosen}
               onPick={setModel}
               said={models.data === undefined && models.isError ? NO_MODELS : undefined}
+              blocked={(m) => doors.blockOf(m) !== undefined}
             >
               The first thing you send starts a trak, on its own branch, with {GENERIC_AGENT}{" "}
               answering. Ask it to build something and it can raise that as work.
@@ -134,18 +146,24 @@ const NewChatPage = (): ReactNode => {
             </p>
           )}
 
-          <ChatBar
-            id="new-chat-description"
-            label="What do you want to know?"
-            value={description}
-            onChange={setDescription}
-            onSend={send}
-            placeholder={PLACEHOLDER}
-            busy={started.isPending}
-            disabled={started.disabled}
-            autoFocus
-            sendLabel="Start chat"
-          />
+          {block !== undefined ? (
+            <div role="status" className="shrink-0 bg-canvas px-4 pt-3 pb-foot">
+              <StartBlockNote block={block} />
+            </div>
+          ) : (
+            <ChatBar
+              id="new-chat-description"
+              label="What do you want to know?"
+              value={description}
+              onChange={setDescription}
+              onSend={send}
+              placeholder={PLACEHOLDER}
+              busy={started.isPending}
+              disabled={started.disabled}
+              autoFocus
+              sendLabel="Start chat"
+            />
+          )}
         </div>
       </div>
     </Drawer>

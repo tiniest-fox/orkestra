@@ -57,6 +57,7 @@ import { idleOf } from "./idle"
 import IdleRows from "./IdleRows"
 import IdleShelf from "./IdleShelf"
 import NothingOpen from "./NothingOpen"
+import type { StartBlock } from "../../slots"
 import type { Rungs } from "./pullRung"
 import SectionHeader from "./SectionHeader"
 import TrakRow from "./TrakRow"
@@ -70,6 +71,7 @@ const TrakSections = ({
   phone,
   stacked,
   rail,
+  trakOff,
 }: {
   /** The live traks — every row the page has. */
   readonly traks: readonly TrakSummaryDto[]
@@ -87,6 +89,8 @@ const TrakSections = ({
   readonly stacked: boolean
   /** A wide drawer leaves the list its first 48px, so every header draws as a count. */
   readonly rail: boolean
+  /** Passed through to `NothingOpen`: the host's answer where New Trak's door is off. */
+  readonly trakOff: StartBlock | undefined
 }): ReactNode => {
   // Keyed by section rather than by position, so the lid follows its section as an empty
   // one is dropped and the list re-flows under it.
@@ -170,7 +174,7 @@ const TrakSections = ({
       {/* Nothing is filed, so without this the page opens as the archived header over
           nothing. Not while the hold stands: the held groups are live work the forge has
           yet to file, and the block below already says so. */}
-      {held === 0 && drawn.sections.length === 0 ? <NothingOpen /> : null}
+      {held === 0 && drawn.sections.length === 0 ? <NothingOpen trakOff={trakOff} /> : null}
       {draw(0, cut)}
       {held > 0 ? <ForgeHold count={held} rail={rail} /> : null}
       {draw(cut, sections.length)}

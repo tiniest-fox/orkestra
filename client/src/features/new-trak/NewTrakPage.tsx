@@ -34,12 +34,19 @@
  * the fact that the composer is one option among nine. What is *typed* is unchanged
  * either way: the description is the request, and picking an agent never makes it
  * optional.
+ *
+ * **A host may block the CLI a choice runs on** (`useStartDoors`). Its tiles are turned off;
+ * where the chosen one is blocked — Compose a plan on a blocked default included, since the
+ * page never moves the choice by itself — the host's answer stands in the chat bar's place
+ * and nothing can be started, and what was typed comes back when the block lifts. Arriving
+ * with every choice blocked sends the person back to the list.
  */
 
 import type { ReactNode } from "react"
 import { useState } from "react"
 import { useNavigate, useRouterState } from "@tanstack/react-router"
 import ChatBar from "../../components/ChatBar"
+import StartBlockNote from "../../components/StartBlockNote"
 import Drawer from "../../components/Drawer"
 import ScreenHeader from "../../components/ScreenHeader"
 import Rail from "../../components/Rail"
@@ -52,6 +59,7 @@ import RefusalNotice from "./RefusalNotice"
 import { useAgents } from "../../hooks/useAgents"
 import { useAttachments } from "../../hooks/useAttachments"
 import { usePhone } from "../../hooks/usePhone"
+import { useStartDoors, useTurnBack } from "../../hooks/useStartDoors"
 import { useCreateTrak } from "./useCreateTrak"
 import { useAutoMerge } from "./useAutoMerge"
 import { useRunMode } from "./useRunMode"
@@ -85,6 +93,16 @@ const NewTrakPage = (): ReactNode => {
   const { mode, pick } = useRunMode()
   const { on: autoMerge, pick: pickAutoMerge } = useAutoMerge()
   const agents = useAgents()
+  const doors = useStartDoors()
+  useTurnBack(doors.trak)
+  // The model the chosen tile runs on: Compose a plan's is the project default.
+  const modelOf = (name: string | undefined): string | undefined =>
+    name === undefined ? doors.fallback : agents.data?.find((a) => a.name === name)?.model
+  const blockOf = (name: string | undefined): ReturnType<typeof doors.blockOf> => {
+    const model = modelOf(name)
+    return model === undefined ? undefined : doors.blockOf(model)
+  }
+  const block = blockOf(agent)
   const started = useCreateTrak((id) => {
     void navigate({ to: "/traks/$id", params: { id } })
   })
@@ -95,7 +113,8 @@ const NewTrakPage = (): ReactNode => {
   // and a round trip to be told so is a round trip that spends nothing and says nothing.
   // Picking an agent is never enough on its own — an agent with no request is a turn
   // with nothing in it.
-  const ready = !started.disabled && description.trim() !== "" && !attached.uploading
+  const ready =
+    block === undefined && !started.disabled && description.trim() !== "" && !attached.uploading
   const send = (): void => {
     // No model: New Chat is the one door with a pick, so a tile here — the engine's own
     // agent included — runs on its file's `model:`.
@@ -140,6 +159,7 @@ const NewTrakPage = (): ReactNode => {
               onPick={setAgent}
               said={agents.data === undefined && agents.isError ? NO_AGENTS : undefined}
               phone={phone}
+              blocked={(a) => blockOf(a?.name) !== undefined}
             />
           </div>
 
@@ -167,21 +187,27 @@ const NewTrakPage = (): ReactNode => {
             </p>
           )}
 
-          <ChatBar
-            id="new-trak-description"
-            label="What do you want done?"
-            value={description}
-            onChange={setDescription}
-            onSend={send}
-            placeholder={PLACEHOLDER}
-            busy={started.isPending}
-            disabled={started.disabled}
-            attach={attached}
-            /* The send is icon-only, so this reaches an `aria-label` and no pixels —
+          {block !== undefined ? (
+            <div role="status" className="shrink-0 bg-canvas px-4 pt-3 pb-foot">
+              <StartBlockNote block={block} />
+            </div>
+          ) : (
+            <ChatBar
+              id="new-trak-description"
+              label="What do you want done?"
+              value={description}
+              onChange={setDescription}
+              onSend={send}
+              placeholder={PLACEHOLDER}
+              busy={started.isPending}
+              disabled={started.disabled}
+              attach={attached}
+              /* The send is icon-only, so this reaches an `aria-label` and no pixels —
                and it is the only place the choice is spoken. What names the chosen
                agent on screen is its edge. */
-            sendLabel={agent === undefined ? "Start trak" : `Start ${agent}`}
-          />
+              sendLabel={agent === undefined ? "Start trak" : `Start ${agent}`}
+            />
+          )}
         </div>
       </div>
     </Drawer>

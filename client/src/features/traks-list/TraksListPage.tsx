@@ -49,7 +49,7 @@
 import type { ReactNode } from "react"
 import type { AgentDto, CliUsageDto, TrakListDto } from "../../api/types"
 import { Outlet, useNavigate, useRouterState } from "@tanstack/react-router"
-import { Inbox, Unplug } from "lucide-react"
+import { Unplug } from "lucide-react"
 import GitDock from "./git/GitDock"
 import GitStrip from "./git/GitStrip"
 import { useUsage } from "./git/useUsage"
@@ -66,9 +66,12 @@ import { askedBranches, useForgeListing } from "./useForgeListing"
 import { useTraks } from "./useTraks"
 import { useGoals } from "./useGoals"
 import GoalStack from "./GoalStack"
+import NoTraks from "./NoTraks"
 import { useDismissGoal } from "./useDismissGoal"
 import { useAgents } from "../../hooks/useAgents"
 import { useForgeMemory } from "../../hooks/useForgeMemory"
+import type { DoorsOff } from "../../hooks/useStartDoors"
+import { useStartDoors } from "../../hooks/useStartDoors"
 import { usePhone } from "../../hooks/usePhone"
 import { useWideDrawer } from "../../hooks/useWideDrawer"
 import Button from "../../components/Button"
@@ -112,6 +115,7 @@ const Page = ({
   list,
   agents,
   goals,
+  off,
   children,
 }: {
   readonly phone: boolean
@@ -126,6 +130,8 @@ const Page = ({
   readonly agents: readonly AgentDto[]
   /** The goal stack, or nothing while the goals have not answered. */
   readonly goals: ReactNode
+  /** Which doors to a new trak a host has turned off — the dock's halves and Resolve in a Trak. */
+  readonly off: DoorsOff
   readonly children: ReactNode
 }): ReactNode => (
   <>
@@ -139,10 +145,24 @@ const Page = ({
       {children}
     </main>
     {phone && (
-      <GitDock bar={git} processes={processes} usage={usage} onFiles={tools.browser.toggle} />
+      <GitDock
+        bar={git}
+        processes={processes}
+        usage={usage}
+        onFiles={tools.browser.toggle}
+        off={off}
+      />
     )}
     <Outlet />
-    {!phone && <GitStrip bar={git} processes={processes} usage={usage} files={tools.browser} />}
+    {!phone && (
+      <GitStrip
+        bar={git}
+        processes={processes}
+        usage={usage}
+        files={tools.browser}
+        trakOff={off.trak}
+      />
+    )}
     <ProjectTools
       tools={tools}
       phone={phone}
@@ -215,7 +235,13 @@ const TraksListPage = (): ReactNode => {
       />
     )
 
-  const chrome = { phone, git, processes, usage, tools, list: data, agents: agents.data ?? [] }
+  // Which doors to a new trak a host has turned off. The dock, the git bar's Resolve in a
+  // Trak, `NothingOpen` and the empty list below all read the one answer the app bar does.
+  const doors = useStartDoors()
+  const off = { chat: doors.chat.off, trak: doors.trak.off }
+
+  const library = agents.data ?? []
+  const chrome = { phone, git, processes, usage, tools, list: data, agents: library, off }
 
   if (data === undefined) {
     if (!isError)
@@ -244,10 +270,7 @@ const TraksListPage = (): ReactNode => {
   if (data.traks.length === 0 && data.archived === 0) {
     return (
       <Page {...chrome} goals={stack}>
-        <EmptyState icon={Inbox} title="No traks yet">
-          A trak is one piece of work, driven from a description to a commit. Press New Trak to
-          start one.
-        </EmptyState>
+        <NoTraks off={off.trak ?? off.chat} />
       </Page>
     )
   }
@@ -278,10 +301,11 @@ const TraksListPage = (): ReactNode => {
         traks={data.traks}
         archived={data.archived}
         rungs={rungsOf(data.traks, forge.data, asked, memory)}
-        agents={agents.data ?? []}
+        agents={library}
         phone={phone}
         stacked={stacked}
         rail={rail}
+        trakOff={off.trak}
       />
     </Page>
   )

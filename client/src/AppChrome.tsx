@@ -44,6 +44,7 @@ import type { ReactNode } from "react"
 import { Outlet } from "@tanstack/react-router"
 import { MessageSquare, Plus, Search } from "lucide-react"
 import type { OpenerKindDto } from "./api/types"
+import BlockedDoor, { MUTED } from "./components/BlockedDoor"
 import Button from "./components/Button"
 import OpenerControl from "./components/OpenerControl"
 import PhoneSearch from "./components/PhoneSearch"
@@ -58,6 +59,7 @@ import { useEngineName } from "./hooks/useEngineName"
 import { useHostFrame } from "./hooks/useHostFrame"
 import { useNotificationOpens } from "./hooks/useNotificationOpens"
 import { usePhone } from "./hooks/usePhone"
+import { useStartDoors } from "./hooks/useStartDoors"
 
 /** One kind's plate at the project checkout, or nothing where the listing offers none. */
 const projectOpener = (
@@ -107,6 +109,50 @@ const ProjectOpeners = (): ReactNode => {
   )
 }
 
+/**
+ * New Chat and New Trak. **A door whose every choice a host has blocked stays in place,
+ * muted**, and its press opens the host's answer under it (`BlockedDoor`) rather than a page
+ * that would send the person back. In the slot for `ProjectOpeners`' reason: the doors ask
+ * the agents and the models, which must not be asked before the login.
+ */
+const StartDoorButtons = (): ReactNode => {
+  const { chat, trak } = useStartDoors()
+  return (
+    <>
+      {chat.off === undefined ? (
+        <Button to="/traks/chat" size="sm" variant="quiet" icon={MessageSquare}>
+          New Chat
+        </Button>
+      ) : (
+        <BlockedDoor block={chat.off} at="below-end">
+          {(press) => (
+            <span className={MUTED}>
+              <Button size="sm" variant="quiet" icon={MessageSquare} {...press}>
+                New Chat
+              </Button>
+            </span>
+          )}
+        </BlockedDoor>
+      )}
+      {trak.off === undefined ? (
+        <Button to="/traks/new" size="sm" icon={Plus}>
+          New Trak
+        </Button>
+      ) : (
+        <BlockedDoor block={trak.off} at="below-end">
+          {(press) => (
+            <span className={MUTED}>
+              <Button size="sm" icon={Plus} {...press}>
+                New Trak
+              </Button>
+            </span>
+          )}
+        </BlockedDoor>
+      )}
+    </>
+  )
+}
+
 const openPalette = (): void => {
   setPaletteOpen(true)
 }
@@ -151,12 +197,7 @@ const AppChrome = (): ReactNode => {
           <SearchDoor />
           <span className="flex items-center gap-2 max-sm:hidden">
             <ProjectOpeners />
-            <Button to="/traks/chat" size="sm" variant="quiet" icon={MessageSquare}>
-              New Chat
-            </Button>
-            <Button to="/traks/new" size="sm" icon={Plus}>
-              New Trak
-            </Button>
+            <StartDoorButtons />
           </span>
         </span>
       }

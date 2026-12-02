@@ -57,7 +57,7 @@ const hostListing = (listed: Ref.Ref<readonly DeclaredServer[]>): Layer.Layer<En
     capture: () => Effect.succeed({}),
     engine: Effect.succeed({}),
     secretNames: Effect.succeed([]),
-    connection: { ...NO_CONNECTIONS, servers: Effect.map(Ref.get(listed), Either.right) },
+    connection: { ...NO_CONNECTIONS, servers: () => Effect.map(Ref.get(listed), Either.right) },
     credential: () => Effect.succeed(Either.right({})),
     credentialRefused: () => Effect.void,
   })
@@ -137,7 +137,8 @@ const requestsFor = (log: AgentLog, pattern: RegExp): readonly SessionRequest[] 
 const tagOf = (e: { readonly _tag: string }): string => e._tag
 
 /** The line the host's `Offered` Slack leaves on every step turn of an owned trak. */
-const LEFT_OUT = /MCP server `slack` was left out of this turn: it is not connected/
+const LEFT_OUT =
+  /MCP server `slack` was left out of this turn: this turn.s owner has not connected it/
 
 /** What anyone but the owner reads in its place. */
 const STAND_IN = "An MCP server was left out of this turn."

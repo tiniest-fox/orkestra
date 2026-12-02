@@ -25,6 +25,37 @@ export const TrakBand = (_props: TrakBandProps): ReactNode => null
 /** The goal screen's foot, for a viewer who is not the goal's owner. */
 export const GoalBand = (_props: GoalBandProps): ReactNode => null
 
+export type ServerConnectProps = {
+  readonly trak: TrakDetailDto
+  /** The server the step asked for, as the host's list named it. */
+  readonly server: string
+  /**
+   * An answer is in flight, or something drives the trak. **The host must not start a
+   * sign-in while this is set**: `onConnected` does nothing then, so a sign-in finished
+   * under it connects the account and leaves the request answered as it already was.
+   */
+  readonly disabled: boolean
+  /** Connected is the answer in flight: the press draws its spinner. */
+  readonly busy: boolean
+  /** Called once the owner's sign-in completes; it answers the request as connected. */
+  readonly onConnected: () => void
+}
+
+/**
+ * The Connect press on a server request's card, beside Carry on without it. Only the trak's
+ * owner is shown the card. A host draws it disabled while `disabled` is set, as the card
+ * draws Carry on without it. The public build has no host to sign anybody in, so it draws
+ * nothing and the card offers only Carry on without it.
+ */
+export const ServerConnect = (_props: ServerConnectProps): ReactNode => null
+
+/**
+ * Whether `ServerConnect` draws a press. A host that fills the slot sets it, and the card
+ * asks *Connect your Slack account?* rather than *Carry on without Slack?*, the question its
+ * one remaining press answers.
+ */
+export const serverConnectOffered: boolean = false
+
 /**
  * The rail's and the launcher's transport on a page with no Orkestra.app bridge: a host's
  * HTTP API. Not a component or a hook but the transport itself, which `useRail`, `useRecents`

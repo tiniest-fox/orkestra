@@ -56,8 +56,10 @@ import {
 import { render } from "../prompts/index.js"
 import { Prompts } from "../prompts/ports/prompts.js"
 import { connectionsOf } from "../workflow/domain/mcp-servers.js"
+import { replayHistory } from "../workflow/domain/replay.js"
 import { GoalId, TrakId } from "../workflow/domain/trak.js"
 import { Environment } from "../workflow/ports/environment.js"
+import { Store } from "../workflow/ports/store.js"
 import { TurnTools } from "../workflow/ports/turn-tools.js"
 import { RUN_CHECK, TRAK_TOOLS } from "./drive.js"
 import { goalGate, goalToolCall, goalToolList } from "./goals.js"
@@ -258,18 +260,22 @@ const picked = (
  * One exchange with a `Connection` server: the host's token fetched for it, then the
  * request forwarded and the answer streamed back — a JSON body or a server-sent stream
  * alike, unread. The host's list is asked per request, so a server removed in Settings is
- * gone at the next one. A name the list holds as no `Connection` is 404; a host that cannot
- * be asked for its list, or an engine with no key to ask a host with, answers 503 and says
- * so, and a host that hands no token, 502.
+ * gone at the next one. Both asks name the trak's owner, read off its log at each request,
+ * so the list and the token are that user's. A name the list holds as no `Connection` is
+ * 404; a log that cannot be read, a host that cannot be asked for its list, or an engine with
+ * no key to ask a host with, answers 503 and says so, and a host that hands no token, 502.
  */
 const connectionRoute = Router.all(
   "/api/traks/:id/mcp/:server",
   closing(
     Effect.gen(function* () {
-      yield* pathTrak
+      const id = yield* pathTrak
       const name = (yield* Router.params)["server"] ?? ""
       const environment = yield* Environment
-      const listed = yield* environment.connection.servers
+      const history = yield* Effect.either((yield* Store).events(id))
+      if (Either.isLeft(history)) return ServerResponse.text(history.left.reason, { status: 503 })
+      const { owner } = replayHistory(id, history.right)
+      const listed = yield* environment.connection.servers(owner)
       if (Either.isLeft(listed)) return ServerResponse.text(listed.left, { status: 503 })
       const declared = connectionsOf(listed.right).find((s) => s.name === name)
       if (declared === undefined) return ServerResponse.empty({ status: 404 })
@@ -284,7 +290,9 @@ const connectionRoute = Router.all(
                 Effect.fail(ServerResponse.empty({ status: 400 })),
               ),
             )
-      const token = yield* Effect.either(environment.connection.token(declared.name, declared.url))
+      const token = yield* Effect.either(
+        environment.connection.token(owner, declared.name, declared.url),
+      )
       if (Either.isLeft(token)) {
         const { reason, asked } = token.left
         return ServerResponse.text(reason, { status: asked ? 502 : 503 })

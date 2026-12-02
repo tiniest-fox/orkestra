@@ -120,7 +120,7 @@ describe("an `Offered` server", () => {
     expect(resolved.servers).toEqual({})
     expect(resolved.offered).toEqual(["slack"])
     expect(resolved.lines).toEqual([
-      "MCP server `slack` was left out of this turn: it is not connected for this trak's owner.",
+      "MCP server `slack` was left out of this turn: this turn's owner has not connected it.",
     ])
   })
 })
@@ -152,5 +152,23 @@ describe("a `Connection` server", () => {
       "MCP server `linear` was left out of this turn: the host has no linear sign-in.",
     ])
     expect([...resolved.skipped.keys()]).toEqual(["linear"])
+  })
+})
+
+describe("an `Offered` server", () => {
+  const slack = DeclaredServer.Offered({ name: "slack" })
+
+  it("is left out with its line and named in `offered`, beside the servers that resolve", () => {
+    const resolved = resolveServers([slack, linear], { LINEAR_API_KEY: "lin_123" })
+    const line =
+      "MCP server `slack` was left out of this turn: this turn's owner has not connected it."
+    expect(Object.keys(resolved.servers)).toEqual(["linear"])
+    expect(resolved.lines).toEqual([line])
+    expect(resolved.skipped).toEqual(new Map([["slack", line]]))
+    expect(resolved.offered).toEqual(["slack"])
+  })
+
+  it("is never a server the host is asked to sign in to", () => {
+    expect(connectionsOf([slack, linear])).toEqual([])
   })
 })

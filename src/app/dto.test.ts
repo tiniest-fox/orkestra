@@ -1239,7 +1239,7 @@ describe("toTranscriptEntryDto — the position its turn ran for", () => {
 
 describe("an owner-only transcript line", () => {
   const line =
-    "MCP server `slack` was left out of this turn: it is not connected for this trak's owner."
+    "MCP server `slack` was left out of this turn: this turn's owner has not connected it."
   const unsigned: TranscriptEntry = {
     _tag: "Note",
     text: line,

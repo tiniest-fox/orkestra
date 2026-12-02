@@ -47,10 +47,9 @@ import {
   waitingAt,
 } from "../../workflow/domain/trak.js"
 import { type Event, Events } from "../../workflow/domain/event.js"
-import type { HumanAction } from "../../workflow/domain/human-action.js"
 import { isCompose, isSpawn, openingPlan } from "../../workflow/domain/outputs/proposal.js"
 import { replayHistory } from "../../workflow/domain/replay.js"
-import { chatWith } from "../../workflow/domain/decide.js"
+import { chatWith, pressRefused } from "../../workflow/domain/decide.js"
 import { Ids } from "../../workflow/ports/ids.js"
 import { Runs } from "../../workflow/ports/runs.js"
 import { Store } from "../../workflow/ports/store.js"
@@ -330,7 +329,7 @@ const actRoute = Router.post(
       }
       return yield* refuse(409, NotParkedDto.make({}))
     }
-    if (state._tag === "AwaitingHuman" && state.kind === "server" && !atServerGate(action)) {
+    if (pressRefused(state, action._tag)) {
       return yield* refuse(409, NotParkedDto.make({}))
     }
     const step = gate._tag === "AwaitingHuman" ? gate.step : 0
@@ -359,16 +358,6 @@ const actRoute = Router.post(
     return answer
   }),
 )
-
-/**
- * What a `server` gate takes: the owner's answer, or a person moving past the step
- * altogether. **A `Chat` or an answer to questions would resume the step with the request
- * still open**, by anyone the host lets press — and the wire calls this gate `answers`,
- * which invites exactly those. Refused before anything is appended, like every press a
- * gate has nowhere to put.
- */
-const atServerGate = (action: HumanAction): boolean =>
-  action._tag === "AnswerServer" || action._tag === "Skip" || action._tag === "Replan"
 
 /**
  * A chat's files, written into the trak's checkout — or held for the one `SetupWorktree`

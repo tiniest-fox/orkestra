@@ -2136,3 +2136,21 @@ export const skippable = (gate: HumanGate): boolean =>
   gate === "stuck" ||
   gate === "permission" ||
   gate === "server"
+
+/**
+ * Whether a press is refused where the trak stands: at a `server` gate, anything but the
+ * owner's `AnswerServer`, a `Skip` or a `Replan` — `"File"` is the file-now press, which
+ * appends no `HumanAction` of its own.
+ *
+ * **Not `skippable`'s business, though `skippable` includes the gate**: a skip moves past
+ * the step, which ends the request with it. A `Chat`, an answer to questions or a filing
+ * would resume the owner's session with the request still open, and the session would
+ * never read whether it has the server. Every route that appends at a parked step gate
+ * asks this, before it appends, so no route can be a way around another.
+ */
+export const pressRefused = (state: TrakState, press: HumanAction["_tag"] | "File"): boolean =>
+  state._tag === "AwaitingHuman" &&
+  state.kind === "server" &&
+  press !== "AnswerServer" &&
+  press !== "Skip" &&
+  press !== "Replan"

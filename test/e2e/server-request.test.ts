@@ -17,6 +17,7 @@ import { Deferred, Effect, Either, Layer, Ref, Schedule, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { McpServer, type SessionRequest } from "../../src/agent/types/session.js"
 import { actionRoutes } from "../../src/app/routes/actions.js"
+import { stopRoutes } from "../../src/app/routes/stop.js"
 import { trakRoutes } from "../../src/app/routes/trak.js"
 import { trakToolRoutes } from "../../src/app/trak-tools.js"
 import { People } from "../../src/app/people.js"
@@ -38,7 +39,7 @@ import { mount } from "../support/http.js"
 import { idle } from "../support/scenario.js"
 import { type AgentLog, onPromptAfter, reply, type Turn } from "../support/scripted-agent.js"
 
-const { call } = mount(actionRoutes, trakRoutes, trakToolRoutes)
+const { call } = mount(actionRoutes, stopRoutes, trakRoutes, trakToolRoutes)
 
 const ANN = UserId.make("ann")
 const BOB = UserId.make("bob")
@@ -169,20 +170,24 @@ const seenByAnyoneElse = (id: TrakId) =>
     expect(yield* tagsOf(id)).toHaveLength(before)
   })
 
+/** Each press at the gate that would resume the step without the owner's answer. */
+const RESUMING_PRESSES: readonly { readonly path: string; readonly body: unknown }[] = [
+  { path: "act", body: { action: "chat", message: "just post it" } },
+  { path: "act", body: { action: "answer", answers: ["use email"] } },
+  { path: "file", body: {} },
+]
+
 /** Every press but the owner's answer at the `server` gate, refused before anything lands. */
 const othersRefusedAtGate = (id: TrakId) =>
   Effect.gen(function* () {
     const before = (yield* tagsOf(id)).length
     for (const who of [ANN, BOB]) {
-      for (const body of [
-        { action: "chat", message: "just post it" },
-        { action: "answer", answers: ["use email"] },
-      ]) {
+      for (const press of RESUMING_PRESSES) {
         const response = yield* call(
-          new Request(`http://localhost/api/traks/${id}/act`, {
+          new Request(`http://localhost/api/traks/${id}/${press.path}`, {
             method: "POST",
             headers: { "content-type": "application/json", ...viewer(who) },
-            body: JSON.stringify(body),
+            body: JSON.stringify(press.body),
           }),
         )
         expect(response.status).toBe(409)

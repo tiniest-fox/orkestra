@@ -47,6 +47,7 @@ import {
   waitingAt,
 } from "../../workflow/domain/trak.js"
 import { type Event, Events } from "../../workflow/domain/event.js"
+import type { HumanAction } from "../../workflow/domain/human-action.js"
 import { isCompose, isSpawn, openingPlan } from "../../workflow/domain/outputs/proposal.js"
 import { replayHistory } from "../../workflow/domain/replay.js"
 import { chatWith } from "../../workflow/domain/decide.js"
@@ -271,6 +272,7 @@ const planEditsRefused = (
  *
  * 404 unknown id · 403 not the owner, on a host with more than one user, where the host provides `People`
  * · 409 not parked and not a chat, or no turn is recorded yet · 409 held by another process
+ * · 409 a press other than the owner's answer, a skip or a recompose at a `server` gate
  * · 409 the edits are over a proposal no longer at the gate · 422 the edited plan is refused.
  */
 const actRoute = Router.post(
@@ -328,6 +330,9 @@ const actRoute = Router.post(
       }
       return yield* refuse(409, NotParkedDto.make({}))
     }
+    if (state._tag === "AwaitingHuman" && state.kind === "server" && !atServerGate(action)) {
+      return yield* refuse(409, NotParkedDto.make({}))
+    }
     const step = gate._tag === "AwaitingHuman" ? gate.step : 0
     const edits = action._tag === "Approve" ? action.edits : undefined
     if (req.action === "approve" && req.edits !== undefined && edits !== undefined) {
@@ -354,6 +359,16 @@ const actRoute = Router.post(
     return answer
   }),
 )
+
+/**
+ * What a `server` gate takes: the owner's answer, or a person moving past the step
+ * altogether. **A `Chat` or an answer to questions would resume the step with the request
+ * still open**, by anyone the host lets press — and the wire calls this gate `answers`,
+ * which invites exactly those. Refused before anything is appended, like every press a
+ * gate has nowhere to put.
+ */
+const atServerGate = (action: HumanAction): boolean =>
+  action._tag === "AnswerServer" || action._tag === "Skip" || action._tag === "Replan"
 
 /**
  * A chat's files, written into the trak's checkout — or held for the one `SetupWorktree`

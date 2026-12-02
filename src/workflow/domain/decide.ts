@@ -692,8 +692,10 @@ const movesNothing = (e: Event): e is Inert =>
 
 export const decide = (t: Trak, e: Event): Decision => {
   if (movesNothing(e)) return reparked(t)
-  if (e._tag === "ServerRequested") return onServerRequested(t, e)
+  // After `Stopping`: a turn that ended by asking while a stop raced it still opens the
+  // `server` gate, decided against the step the stop was ending.
   if (t.state._tag === "Stopping" && endsTurn(e)) return decide(stoppedTurn(t, t.state), e)
+  if (e._tag === "ServerRequested") return onServerRequested(t, e)
   switch (e._tag) {
     case "TrakCreated":
       // Nothing to compose against yet: the composer reads the repository, so it

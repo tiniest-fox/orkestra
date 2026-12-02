@@ -943,6 +943,25 @@ describe("a stop's own failures and races", () => {
     expect(trak.holding).toBe(true)
   })
 
+  it("opens the server gate when the turn's request raced the kill, rather than failing", () => {
+    const asked = Events.serverRequested(1, sid2, { server: "slack", reason: "post" })
+    expect(decide(stopping(1), asked).next).toStrictEqual(
+      TrakState.AwaitingHuman({ step: 1, kind: "server" }),
+    )
+    const trak = replayHistory(id, [
+      Events.trakCreated("d", undefined, "auto"),
+      ready,
+      accept(proposal(2)),
+      mayStart(1),
+      Events.stopRequested(sid2, 1),
+      asked,
+    ])
+    expect(trak.state).toStrictEqual(TrakState.AwaitingHuman({ step: 1, kind: "server" }))
+    expect(slotAt(trak, 1).serverRequests).toStrictEqual([
+      { server: "slack", reason: "post", connected: undefined },
+    ])
+  })
+
   it("stands still when a refused step raced the press, leaving the kill to open the gate", () => {
     expect(decide(stopping(0), Events.stepRefused(0, "merged")).next).toStrictEqual(
       TrakState.Stopping({ step: 0 }),

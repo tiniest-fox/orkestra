@@ -11,7 +11,7 @@
 // is `encodeEvent`'s output). Branded ids (`TrakId`, `SessionId`, `CommitSha`,
 // `BranchName`, `WorktreePath`) are subtypes of `string` and erase on assignment.
 
-import { Array as Arr } from "effect"
+import { Array as Arr, type Either, type ParseResult, Schema } from "effect"
 
 import {
   GoalActedDto,
@@ -146,7 +146,7 @@ import {
   TurnInFlightDto,
   EffectFailedDto,
   EffectsRanDto,
-  type EventDto,
+  EventDto,
   FailedDto,
   FinishedDto,
   HumanActedDto,
@@ -345,7 +345,7 @@ import type { HostGitView, Pressed } from "./host-git.js"
 import { ProjectFile } from "./project-tree.js"
 import type { ProjectFiles, ProjectGrep } from "../vcs/types/project-files.js"
 import { render, type Templates } from "../prompts/index.js"
-import { type Event, isSetupEvent, type SetupEvent } from "../workflow/domain/event.js"
+import { Event, isSetupEvent, type SetupEvent } from "../workflow/domain/event.js"
 import {
   type ActionRequest,
   type Goal,
@@ -888,6 +888,22 @@ const toChildRefiledDto = (event: Extract<Event, { _tag: "ChildRefiled" }>) =>
  * timestamp on the wire without anyone remembering to add it.
  */
 export const toEventDto = (event: Event): EventDto => ({ ...eventBody(event), ...stamp(event) })
+
+/**
+ * A server request and its answer, which name a server the trak's owner has not connected
+ * and the agent's reason. Only the owner's detail read shows them whole.
+ */
+const ownersAlone = (e: Event): boolean =>
+  e._tag === "ServerRequested" || (e._tag === "HumanActed" && e.action._tag === "AnswerServer")
+
+/**
+ * `e` encoded for anyone but the trak's owner — a read tool's turn, a snapshot, a report
+ * that leaves this engine: as the store writes it, except a server request and its answer,
+ * which go as the wire shows them to anyone else, an ordinary ask and answer. **Every
+ * reader that writes out a trak's raw log calls this**, so a new one cannot forget it.
+ */
+export const encodedForAnyone = (e: Event): Either.Either<unknown, ParseResult.ParseError> =>
+  ownersAlone(e) ? Schema.encodeEither(EventDto)(toEventDto(e)) : Schema.encodeEither(Event)(e)
 
 /** Absent means unmeasured, which is a different fact from free. */
 const toUsageDto = (usage: Usage): UsageDto =>

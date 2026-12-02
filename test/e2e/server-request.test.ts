@@ -8,6 +8,8 @@
 // connecting their account moves the host's answer. The agent is scripted too, and its
 // `request_server` turns hang until the test has made the call.
 
+import { readdirSync, readFileSync } from "node:fs"
+import { join } from "node:path"
 import { toWeb } from "@effect/platform/HttpServerResponse"
 import { McpToolListDto, McpToolResultDto } from "@orkestra/shared/dto/goals"
 import { TrakDetailDto } from "@orkestra/shared/dto/trak"
@@ -17,6 +19,10 @@ import { McpServer, type SessionRequest } from "../../src/agent/types/session.js
 import { actionRoutes } from "../../src/app/routes/actions.js"
 import { trakRoutes } from "../../src/app/routes/trak.js"
 import { trakToolRoutes } from "../../src/app/trak-tools.js"
+import { People } from "../../src/app/people.js"
+import { readCall } from "../../src/app/read-tools.js"
+import { reportFor } from "../../src/app/report.js"
+import { SNAPSHOTS, snapshotLogs } from "../../src/app/snapshot-logs.js"
 import { USER_HEADER } from "../../src/app/access.js"
 import { NO_CONNECTIONS } from "../../src/workflow/adapters/environment-shell.js"
 import { Events } from "../../src/workflow/domain/event.js"
@@ -163,6 +169,64 @@ const seenByAnyoneElse = (id: TrakId) =>
     expect(yield* tagsOf(id)).toHaveLength(before)
   })
 
+/** Every press but the owner's answer at the `server` gate, refused before anything lands. */
+const othersRefusedAtGate = (id: TrakId) =>
+  Effect.gen(function* () {
+    const before = (yield* tagsOf(id)).length
+    for (const who of [ANN, BOB]) {
+      for (const body of [
+        { action: "chat", message: "just post it" },
+        { action: "answer", answers: ["use email"] },
+      ]) {
+        const response = yield* call(
+          new Request(`http://localhost/api/traks/${id}/act`, {
+            method: "POST",
+            headers: { "content-type": "application/json", ...viewer(who) },
+            body: JSON.stringify(body),
+          }),
+        )
+        expect(response.status).toBe(409)
+      }
+    }
+    expect(yield* tagsOf(id)).toHaveLength(before)
+  })
+
+/** Every file one `snapshot_logs` call wrote into the trak's checkout, joined. */
+const snapshotText = (id: TrakId) =>
+  Effect.gen(function* () {
+    const trak = yield* trakNow(id)
+    const readable = yield* (yield* People).readable({ trak: id })
+    yield* snapshotLogs(trak, {}, readable, (text) => text)
+    const root = join(trak.worktree?.path ?? "", SNAPSHOTS)
+    return readdirSync(root, { recursive: true, encoding: "utf8", withFileTypes: false })
+      .filter((p) => p.endsWith(".jsonl"))
+      .map((p) => readFileSync(join(root, p), "utf8"))
+      .join("\n")
+  })
+
+/**
+ * The three readers that write a trak's raw log for someone who is not its owner — a read
+ * tool, `snapshot_logs` and the report — each with the request and its answer on the log,
+ * and none of them naming the server or the reason.
+ */
+const logReadersConceal = (id: TrakId) =>
+  Effect.gen(function* () {
+    const read = yield* readCall(
+      { kind: "trak", trak: yield* trakNow(id) },
+      "read_events",
+      { trak: id },
+      (text) => text,
+    )
+    const report = yield* reportFor(id, { note: undefined, includeLog: true })
+    const snapshot = yield* snapshotText(id)
+    for (const out of [JSON.stringify(read), JSON.stringify(report), snapshot]) {
+      expect(out).toContain("OwnerAsked")
+      expect(out).toContain("OwnerAnswered")
+      expect(out).not.toContain("slack")
+      expect(out).not.toContain(REASON)
+    }
+  })
+
 /**
  * The session step 1 first ran on, and the request that resumed it on `resume` words —
  * which must exist, or a comparison of the two passes on two absences.
@@ -278,6 +342,7 @@ describe("a step asking its owner for a server the host offers", () => {
           expect(readsLeftOut(mine)).toBe(true)
 
           yield* seenByAnyoneElse(id)
+          yield* othersRefusedAtGate(id)
 
           yield* connected(id, agent, listed)
         }),
@@ -323,6 +388,7 @@ describe("a step asking its owner for a server the host offers", () => {
             { step: 1, server: "slack", reason: REASON, connected: false },
             { step: 2, server: "slack", reason: REASON },
           ])
+          yield* logReadersConceal(id)
         }),
     )
   })

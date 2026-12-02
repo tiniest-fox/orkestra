@@ -696,14 +696,16 @@ export const withSessionCopies =
  * **Every line is written before the turn, on every turn** — a server left out and why,
  * or a host that could not be asked — through `note`, into the transcript a person reads
  * the turn in. None of them fails the session: a missing tool is the whole cost.
+ * `owner` is the user who owns the turn, whose servers the host lists.
  */
 const sessionServers = <R>(
+  owner: UserId | undefined,
   own: Readonly<Record<string, McpServer>>,
   note: (text: string) => Effect.Effect<void, never, R>,
   reached?: ReachedTools,
 ) =>
   Effect.gen(function* () {
-    const resolved = yield* declaredServers(yield* Environment)
+    const resolved = yield* declaredServers(yield* Environment, owner)
     yield* Effect.forEach(resolved.lines, note, { discard: true })
     const servers = {
       ...resolved.servers,
@@ -758,6 +760,7 @@ const stepServers = (
   reached: ReachedTools | undefined,
 ) =>
   sessionServers(
+    trak.owner,
     checks === undefined ? {} : { [TRAK_TOOLS]: checks },
     trakNote(trak.id, step),
     reached,
@@ -2103,7 +2106,7 @@ export const Compose = Effect.fn("Compose")(function* (
   if (ready._tag === "Left") return ready.left
   const reached =
     trak.worktree === undefined ? undefined : yield* (yield* TurnTools).reached(trak.id)
-  const servers = yield* sessionServers({}, trakNote(trak.id, "composer"), reached)
+  const servers = yield* sessionServers(trak.owner, {}, trakNote(trak.id, "composer"), reached)
   const { rejoin, execId } = yield* spawnedAs(trak.id, undefined, cmd.trigger)
   const request: SessionRequest = {
     prompt: buildComposerPrompt(prompts, {
@@ -4686,7 +4689,8 @@ export const ComposeGoal = Effect.fn("ComposeGoal")(function* (
     })
   const own =
     tools === undefined ? undefined : inProject === undefined ? tools.here : tools.reached.tools
-  const servers = yield* sessionServers(own === undefined ? {} : { [GOAL_TOOLS]: own }, note)
+  const goalTools = own === undefined ? {} : { [GOAL_TOOLS]: own }
+  const servers = yield* sessionServers(goal.owner, goalTools, note)
   const request: SessionRequest = {
     prompt: buildGoalPrompt(prompts, goal, traks, yield* everyGoal(goals), lib.goals),
     ...(images.length === 0 ? {} : { images }),

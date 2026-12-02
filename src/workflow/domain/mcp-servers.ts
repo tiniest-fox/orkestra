@@ -14,6 +14,10 @@
 // A `Connection` is dialed through the host's sign-in, so what it becomes is the host's
 // answer rather than anything here: the caller asks before resolving, and hands in the
 // server the session starts for it or the reason there is none.
+//
+// An `Offered` server is one the host has for this turn's owner to connect and they have
+// not: nothing to dial, so it is left out with its line, and its name is kept so the turn
+// can learn it may ask for it.
 
 import { Data, Either } from "effect"
 import { reservedVariable } from "@orkestra/shared/variables"
@@ -28,11 +32,15 @@ import { McpServer } from "../../agent/types/session.js"
  * `headers`: `name` is also the name the sign-in is stored by, and the session dials `url`
  * through the engine's proxy, which asks the host for the token.
  *
+ * An `Offered` server is one the host signs in to but has no sign-in for from the turn's
+ * owner: it has no `url`, because a server nobody has connected has nothing to dial.
+ *
  * The tags and fields are the wire shape of the host's answer, which a host decodes into
  * this type directly — renaming one breaks every host.
  */
 export type DeclaredServer = Data.TaggedEnum<{
   Connection: { readonly name: string; readonly url: string }
+  Offered: { readonly name: string }
   Stdio: {
     readonly name: string
     readonly command: string
@@ -62,6 +70,8 @@ export interface ResolvedServers {
   readonly skipped: ReadonlyMap<string, string>
   /** The `Connection` servers the list held, dialed or not. */
   readonly connections: readonly ConnectionServer[]
+  /** The names of the `Offered` servers the list held, none of which is in `servers`. */
+  readonly offered: readonly string[]
 }
 
 /** The names a server needed and could not be given, by why. */
@@ -116,9 +126,13 @@ export type Dialed = ReadonlyMap<string, Either.Either<McpServer, string>>
 export const connectionsOf = (servers: readonly DeclaredServer[]): readonly ConnectionServer[] =>
   servers.flatMap((s) => (s._tag === "Connection" ? [s] : []))
 
+/** The names of the `Offered` servers a list holds. */
+const offeredOf = (servers: readonly DeclaredServer[]): readonly string[] =>
+  servers.flatMap((s) => (s._tag === "Offered" ? [s.name] : []))
+
 /** One server filled from `env`, or why it is left out. */
 const resolved = (
-  server: DeclaredServer,
+  server: Exclude<DeclaredServer, { _tag: "Offered" }>,
   env: Readonly<Record<string, string | undefined>>,
   dialed: Dialed,
   withheld: readonly string[],
@@ -165,7 +179,11 @@ export const resolveServers = (
   const servers: Record<string, McpServer> = {}
   const skipped = new Map<string, string>()
   for (const server of list) {
-    Either.match(resolved(server, env, dialed, withheld), {
+    const answer =
+      server._tag === "Offered"
+        ? Either.left("this turn's owner has not connected it")
+        : resolved(server, env, dialed, withheld)
+    Either.match(answer, {
       onLeft: (reason) =>
         skipped.set(
           server.name,
@@ -176,7 +194,13 @@ export const resolveServers = (
       },
     })
   }
-  return { servers, lines: [...skipped.values()], skipped, connections: connectionsOf(list) }
+  return {
+    servers,
+    lines: [...skipped.values()],
+    skipped,
+    connections: connectionsOf(list),
+    offered: offeredOf(list),
+  }
 }
 
 /** What a session dials when the host could not be asked: none of its servers, and why. */
@@ -185,4 +209,5 @@ export const hostUnasked = (reason: string): ResolvedServers => ({
   lines: [`The host's MCP servers were left out of this turn: ${reason}.`],
   skipped: new Map(),
   connections: [],
+  offered: [],
 })

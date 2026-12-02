@@ -7,27 +7,45 @@
  * build asking a question its one press cannot answer.
  */
 
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { cleanup, render, screen } from "@testing-library/react"
 import { makeDetail } from "../../../fixtures"
+import type * as Slots from "../../../slots"
+import { ServerConnect } from "../../../slots"
 import ServerRequestCard from "./ServerRequestCard"
 import ServerRequestPresses, { type AnsweringServer } from "./gate/ServerRequestPresses"
 
-afterEach(cleanup)
+/* The slot still draws nothing, as the public default does; the spy reads what a host's
+   Connect would be handed. */
+vi.mock("../../../slots", async (real) => ({
+  ...(await real<typeof Slots>()),
+  ServerConnect: vi.fn<typeof ServerConnect>(() => null),
+}))
+
+const connect = vi.mocked(ServerConnect)
+
+afterEach(() => {
+  cleanup()
+  connect.mockClear()
+})
 
 const ASK = { server: "Slack", reason: "The release notes go to #launches." }
 
 /* Inert: either press spends money, and nothing here presses one. */
-const answering = (said?: string): AnsweringServer => ({
+const answering = (said?: string, over: Partial<AnsweringServer> = {}): AnsweringServer => ({
   send: () => undefined,
-  isPending: false,
+  pending: undefined,
   disabled: false,
   said,
+  ...over,
 })
 
-const presses = (said?: string) => (
-  <ServerRequestPresses trak={makeDetail()} server="Slack" answering={answering(said)} />
+const presses = (said?: string, over: Partial<AnsweringServer> = {}) => (
+  <ServerRequestPresses trak={makeDetail()} server="Slack" answering={answering(said, over)} />
 )
+
+/** The props the host's Connect was last handed. */
+const connectProps = () => connect.mock.lastCall?.[0]
 
 describe("a request the owner is standing at, with no host", () => {
   it("quotes the reason and offers only Carry on without it", () => {
@@ -48,6 +66,41 @@ describe("a request the owner is standing at, with no host", () => {
     )
     expect(screen.getByRole("alert").textContent).toBe("Something is already driving this trak.")
     expect(screen.queryByText("Carry on without Slack?")).toBeNull()
+  })
+})
+
+describe("an answer in flight", () => {
+  it("disables both presses and spins Carry on without it, when that was the answer", () => {
+    render(
+      <ServerRequestCard
+        request={ASK}
+        actions={presses(undefined, { pending: false, disabled: true })}
+        connected={undefined}
+      />,
+    )
+    const carryOn = screen.getByRole("button", { name: "Carry on without it" })
+    expect(carryOn.hasAttribute("disabled")).toBe(true)
+    expect(carryOn.querySelector(".animate-spin")).not.toBeNull()
+    expect(connectProps()).toMatchObject({ disabled: true, busy: false })
+  })
+
+  it("spins the host's Connect and not Carry on without it, when Connect was the answer", () => {
+    render(
+      <ServerRequestCard
+        request={ASK}
+        actions={presses(undefined, { pending: true, disabled: true })}
+        connected={undefined}
+      />,
+    )
+    const carryOn = screen.getByRole("button", { name: "Carry on without it" })
+    expect(carryOn.hasAttribute("disabled")).toBe(true)
+    expect(carryOn.querySelector(".animate-spin")).toBeNull()
+    expect(connectProps()).toMatchObject({ disabled: true, busy: true })
+  })
+
+  it("leaves the host's Connect pressable while nothing is in flight", () => {
+    render(<ServerRequestCard request={ASK} actions={presses()} connected={undefined} />)
+    expect(connectProps()).toMatchObject({ server: "Slack", disabled: false, busy: false })
   })
 })
 

@@ -20,7 +20,13 @@ import { ServerConnect, serverConnectOffered } from "../../../../slots"
 export interface AnsweringServer {
   /** Connected, or carry on without it. Silently does nothing while disabled. */
   readonly send: (connected: boolean) => void
-  readonly isPending: boolean
+  /**
+   * The answer in flight — `true` connected, `false` carry on without it — or `undefined`
+   * when none is. Which one, rather than whether, so the spinner sits on the press that sent
+   * it: a Connect finishing would otherwise spin Carry on without it.
+   */
+  readonly pending: boolean | undefined
+  /** Set while an answer is in flight and while something drives the trak. */
   readonly disabled: boolean
   /** Why the last press did not land, in a sentence. `undefined` when none has failed. */
   readonly said: string | undefined
@@ -49,7 +55,7 @@ const ServerRequestPresses = ({
       <Button
         variant="quiet"
         icon={ArrowRight}
-        busy={answering.isPending}
+        busy={answering.pending === false}
         disabled={answering.disabled}
         onClick={() => {
           answering.send(false)
@@ -60,6 +66,8 @@ const ServerRequestPresses = ({
       <ServerConnect
         trak={trak}
         server={server}
+        disabled={answering.disabled}
+        busy={answering.pending === true}
         onConnected={() => {
           answering.send(true)
         }}

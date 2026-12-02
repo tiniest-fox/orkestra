@@ -91,6 +91,7 @@ import {
 } from "./domain/outputs/composer-output.js"
 import { type Failed, failed } from "./domain/outputs/failed.js"
 import { amended, type Document } from "./domain/outputs/artifact.js"
+import type { Usage } from "../agent/types/usage.js"
 import { message } from "./domain/outputs/message.js"
 import {
   type AgentStep,
@@ -156,6 +157,7 @@ import {
   modelAt,
   type Slot,
   slotAt,
+  declinedServers,
   standingArtifact,
   type StoppedTask,
   stoppedOn,
@@ -202,6 +204,7 @@ import {
   type ReachedTools,
   type LiveHeard,
   TurnTools,
+  type ServerAsk,
 } from "./ports/turn-tools.js"
 import { Workspace, type WorkspaceFailed } from "./ports/workspace.js"
 
@@ -695,24 +698,41 @@ export const withSessionCopies =
  *
  * **Every line is written before the turn, on every turn** — a server left out and why,
  * or a host that could not be asked — through `note`, into the transcript a person reads
- * the turn in. None of them fails the session: a missing tool is the whole cost.
+ * the turn in. None of them fails the session: a missing tool is the whole cost. An
+ * `Offered` server's line is noted `forOwner`, since it says the owner has not signed in.
  * `owner` is the user who owns the turn, whose servers the host lists.
  */
 const sessionServers = <R>(
   owner: UserId | undefined,
   own: Readonly<Record<string, McpServer>>,
-  note: (text: string) => Effect.Effect<void, never, R>,
+  note: ServersNote<R>,
+  reached?: ReachedTools,
+) => Effect.map(listedServers(owner, own, note, reached), (listed) => listed.field)
+
+/**
+ * `sessionServers`, with the names of the host's `Offered` servers beside it — what a
+ * step's `request_server` may ask its owner for.
+ */
+const listedServers = <R>(
+  owner: UserId | undefined,
+  own: Readonly<Record<string, McpServer>>,
+  note: ServersNote<R>,
   reached?: ReachedTools,
 ) =>
   Effect.gen(function* () {
     const resolved = yield* declaredServers(yield* Environment, owner)
-    yield* Effect.forEach(resolved.lines, note, { discard: true })
+    const unsigned = new Set(resolved.offered.map((name) => resolved.skipped.get(name)))
+    yield* Effect.forEach(resolved.lines, (line) => note(line, unsigned.has(line)), {
+      discard: true,
+    })
     const servers = {
       ...resolved.servers,
       ...reachedConnections(resolved, reached),
       ...own,
     }
-    return Object.keys(servers).length === 0 ? {} : { mcpServers: servers }
+    const field: { mcpServers?: Readonly<Record<string, McpServer>> } =
+      Object.keys(servers).length === 0 ? {} : { mcpServers: servers }
+    return { field, names: Object.keys(servers), offered: resolved.offered }
   })
 
 /**
@@ -733,20 +753,32 @@ const reachedConnections = (
         ),
       )
 
+/** Writes one of `sessionServers`' lines; `unsigned` is a line about the owner's sign-in. */
+type ServersNote<R> = (text: string, unsigned: boolean) => Effect.Effect<void, never, R>
+
+/**
+ * A server line as the transcript keeps it: one about a sign-in is the owner's alone —
+ * where there is an owner. With none, nobody's sign-in is missing and everyone reads it.
+ */
+const serversLine = (text: string, unsigned: boolean, owner: UserId | undefined) =>
+  NoteEntry.make({ text, ...(unsigned && owner !== undefined ? { forOwner: true } : {}) })
+
 /** A `sessionServers` note on a trak's transcript; one that could not be written is logged. */
 const trakNote =
-  (id: TrakId, position: TurnPosition) =>
-  (text: string): Effect.Effect<void, never, Store> =>
+  (trak: Trak, position: TurnPosition): ServersNote<Store> =>
+  (text, unsigned) =>
     Effect.gen(function* () {
-      const line = carried(NoteEntry.make({ text }), position, yield* Clock.currentTimeMillis)
-      yield* (yield* Store).appendTranscript(id, line)
+      const entry = serversLine(text, unsigned, trak.owner)
+      const line = carried(entry, position, yield* Clock.currentTimeMillis)
+      yield* (yield* Store).appendTranscript(trak.id, line)
     }).pipe(Effect.catchTag("StoreFailed", (e) => Effect.logDebug(`mcp note: ${e.reason}`)))
 
 /** `trakNote` with the store already in hand, for a callback that runs outside this context. */
-const noteOn = (id: TrakId, position: TurnPosition) =>
+const noteOn = (trak: Trak, position: TurnPosition) =>
   Effect.map(
     Store,
-    (store) => (text: string) => Effect.provideService(trakNote(id, position)(text), Store, store),
+    (store) => (text: string) =>
+      Effect.provideService(trakNote(trak, position)(text, false), Store, store),
   )
 
 /**
@@ -759,10 +791,10 @@ const stepServers = (
   checks: McpServer | undefined,
   reached: ReachedTools | undefined,
 ) =>
-  sessionServers(
+  listedServers(
     trak.owner,
     checks === undefined ? {} : { [TRAK_TOOLS]: checks },
-    trakNote(trak.id, step),
+    trakNote(trak, step),
     reached,
   )
 
@@ -2106,7 +2138,7 @@ export const Compose = Effect.fn("Compose")(function* (
   if (ready._tag === "Left") return ready.left
   const reached =
     trak.worktree === undefined ? undefined : yield* (yield* TurnTools).reached(trak.id)
-  const servers = yield* sessionServers(trak.owner, {}, trakNote(trak.id, "composer"), reached)
+  const servers = yield* sessionServers(trak.owner, {}, trakNote(trak, "composer"), reached)
   const { rejoin, execId } = yield* spawnedAs(trak.id, undefined, cmd.trigger)
   const request: SessionRequest = {
     prompt: buildComposerPrompt(prompts, {
@@ -2174,7 +2206,7 @@ export const Compose = Effect.fn("Compose")(function* (
   // has already durably committed to.
   return yield* Effect.scoped(
     Effect.gen(function* () {
-      if (reached !== undefined) yield* reached.reach(yield* noteOn(trak.id, "composer"))
+      if (reached !== undefined) yield* reached.reach(yield* noteOn(trak, "composer"))
       yield* inFlight(trak.id, undefined, sessionId, rejoin, execId)
       const returned = yield* orGiveUp(
         withTranscript(
@@ -2204,7 +2236,7 @@ export const Compose = Effect.fn("Compose")(function* (
     // The composer has no step index — `undefined` is what says so, here and in
     // `run.json`.
   ).pipe(
-    withSessionCopies(request, announced, yield* noteOn(trak.id, "composer")),
+    withSessionCopies(request, announced, yield* noteOn(trak, "composer")),
     reportRefused(ready.right.credential.given),
     orRecordFailure(undefined, announced, usage),
   )
@@ -2291,6 +2323,8 @@ const resumedSession = (
     "Filing",
     "Permitted",
     "Refused",
+    "ServerConnected",
+    "ServerDeclined",
   ]
   if (slot.session === undefined) return inherited
   return attempt > 0 || resumes.includes(trigger._tag) ? slot.session : undefined
@@ -2418,6 +2452,7 @@ const SpawnStep = Effect.fn("SpawnStep")(function* (
   const reached = yield* (yield* TurnTools).reached(trak.id)
   const turnTools = yield* turnToolsFor(lib, trak, agent, reached)
   const { rejoin, execId } = yield* spawnedAs(trak.id, cmd.step, cmd.trigger)
+  const listed = yield* stepServers(trak, cmd.step, turnTools.server, reached)
   const request: SessionRequest = {
     prompt: buildStepPrompt(prompts, {
       trak,
@@ -2431,6 +2466,7 @@ const SpawnStep = Effect.fn("SpawnStep")(function* (
       processes: hosted.told,
       processTools: turnTools.server !== undefined,
       stopped: stoppedOn(trak, resumeFrom),
+      servers: listed.names,
     }),
     ...(yield* turnCwd(workdir(trak), turnAttachments(trak, trigger, resumeFrom))),
     // The entry carries a model only where a person picked it on New Chat, so a plan
@@ -2472,7 +2508,7 @@ const SpawnStep = Effect.fn("SpawnStep")(function* (
     // contract, so a CLI that carries the brief in the body says this one's again.
     inherited: slot.session === undefined && inherited !== undefined,
     env: yield* stepEnv(ready.right.env, trak, reached),
-    ...(yield* stepServers(trak, cmd.step, turnTools.server, reached)),
+    ...listed.field,
     ...signInOf(ready.right.credential),
     ...carriedOver(rejoin, setupGate, execId),
   }
@@ -2485,10 +2521,10 @@ const SpawnStep = Effect.fn("SpawnStep")(function* (
   // fail the turn itself.
   return yield* Effect.scoped(
     Effect.gen(function* () {
-      yield* (yield* TurnTools).open(trak.id, cmd.step)
-      if (reached !== undefined) yield* reached.reach(yield* noteOn(trak.id, cmd.step))
+      const asked = yield* openTurn(trak, cmd.step, turnTools.server, listed.offered)
+      if (reached !== undefined) yield* reached.reach(yield* noteOn(trak, cmd.step))
       yield* inFlight(trak.id, cmd.step, sessionId, rejoin, execId)
-      const returned = yield* orGiveUp(
+      const ended = yield* orGiveUp(
         withTranscript(
           trak.id,
           cmd.step,
@@ -2514,30 +2550,26 @@ const SpawnStep = Effect.fn("SpawnStep")(function* (
           // document — so the deadline lands here. It is also what bounds the
           // nudge: prose is not in the elicited union, so a step cannot answer
           // either the way it answered the turn before.
-          isConversation(trigger) ||
-            (isConversational(stepDef) && !overridesConversational(trigger))
-            ? converse(schema, MeantAsStepOutput, message, request)
-            : elicit(schema, request, diagramsParse(yield* Diagrams, prompts)),
+          orAsked(
+            isConversation(trigger) ||
+              (isConversational(stepDef) && !overridesConversational(trigger))
+              ? converse(schema, MeantAsStepOutput, message, request)
+              : elicit(schema, request, diagramsParse(yield* Diagrams, prompts)),
+            asked,
+          ),
         ),
-        wroteNothingUsable,
+        turnGaveUp,
       )
-      // The log carries the whole document, so nothing that replays it has to know
-      // a chat sent part of one. `envelope` is still what the agent wrote.
-      const value =
-        standing !== undefined && returned.value.type === "artifact"
-          ? amended(standing, returned.value)
-          : returned.value
-      return Events.agentReturned(
+      return turnEnded(
         cmd.step,
+        ended,
+        standing,
         yield* recordedSession(announced, sessionId),
-        value,
         (yield* Ref.get(usage)).usage,
-        returned.envelope,
-        returned.stopped.map(stoppedTask),
       )
     }),
   ).pipe(
-    withSessionCopies(request, announced, yield* noteOn(trak.id, cmd.step)),
+    withSessionCopies(request, announced, yield* noteOn(trak, cmd.step)),
     reportRefused(ready.right.credential.given),
     orRecordFailure(cmd.step, announced, usage),
     loggedTurn(
@@ -2547,6 +2579,38 @@ const SpawnStep = Effect.fn("SpawnStep")(function* (
     ),
   )
 })
+
+/** `wroteNothingUsable`, as the turn's own ending rather than an ask. */
+const turnGaveUp = (reason: string): Either.Either<Elicited<Failed>, ServerAsk> =>
+  Either.right(wroteNothingUsable(reason))
+
+/**
+ * The event a step's turn ends on: the server it asked its owner for, or what it returned.
+ * The log carries the whole document, so nothing that replays it has to know a chat sent
+ * part of one; `envelope` is still what the agent wrote.
+ */
+const turnEnded = (
+  step: number,
+  ended: Either.Either<Elicited<StepOutput>, ServerAsk>,
+  standing: Document | undefined,
+  session: SessionId,
+  usage: Usage | undefined,
+): Event => {
+  if (ended._tag === "Left") return Events.serverRequested(step, session, ended.left, usage)
+  const returned = ended.right
+  const value =
+    standing !== undefined && returned.value.type === "artifact"
+      ? amended(standing, returned.value)
+      : returned.value
+  return Events.agentReturned(
+    step,
+    session,
+    value,
+    usage,
+    returned.envelope,
+    returned.stopped.map(stoppedTask),
+  )
+}
 
 /**
  * Record the turn as in flight, with nothing of its process known yet — but the command it
@@ -2998,6 +3062,47 @@ const turnToolsFor = (lib: Library, trak: Trak, agent: Agent, reached: ReachedTo
     const server = reached?.tools ?? tools.server?.(trak.id)
     return { server, names: server === undefined ? [] : offered.map((c) => c.name) }
   })
+
+/**
+ * The turn's own ending, or the `request_server` ask that ended it first — once the CLI has
+ * read the call's answer, so the session the race interrupts holds the finished call both
+ * of the owner's answers resume.
+ */
+const orAsked = <A, E, R>(
+  turn: Effect.Effect<A, E, R>,
+  asked: Effect.Effect<ServerAsk>,
+): Effect.Effect<Either.Either<A, ServerAsk>, E, R> =>
+  Effect.raceFirst(
+    Effect.map(turn, (out) => Either.right(out)),
+    Effect.map(asked, (ask) => Either.left(ask)),
+  )
+
+/** Hold the step's turn open to the tools, with what its `request_server` may ask for. */
+const openTurn = (
+  trak: Trak,
+  step: number,
+  tools: McpServer | undefined,
+  offered: readonly string[],
+) =>
+  Effect.flatMap(TurnTools, (turns) =>
+    turns.open(trak.id, step, requestable(trak, step, tools, offered)),
+  )
+
+/**
+ * The servers this step's `request_server` may ask for: the host's offered ones the owner
+ * has not declined at this position. **None on a turn with no owner**, whom nobody could
+ * answer for, and none where the session was handed no engine tools to call it on.
+ */
+const requestable = (
+  trak: Trak,
+  step: number,
+  tools: McpServer | undefined,
+  offered: readonly string[],
+): readonly string[] => {
+  if (trak.owner === undefined || tools === undefined) return []
+  const declined = declinedServers(slotAt(trak, step))
+  return offered.filter((name) => !declined.includes(name))
+}
 
 /**
  * How a call on `run_check` came out. `NoTurn` and `NotOffered` ran nothing; `Ended` is
@@ -4682,9 +4787,10 @@ export const ComposeGoal = Effect.fn("ComposeGoal")(function* (
   const cwd = inProject?.path ?? lib.root
   const steering = yield* goalSteering(goals, goal, sessionId, cwd, inProject)
   const images = yield* promptImages(cwd, goalAttachments(goal), inProject)
-  const note = (text: string) =>
+  const note = (text: string, unsigned = false) =>
     Effect.gen(function* () {
-      const line = carried(NoteEntry.make({ text }), "composer", yield* Clock.currentTimeMillis)
+      const entry = serversLine(text, unsigned, goal.owner)
+      const line = carried(entry, "composer", yield* Clock.currentTimeMillis)
       yield* goals.appendTranscript(goal.id, line).pipe(Effect.ignore)
     })
   const own =

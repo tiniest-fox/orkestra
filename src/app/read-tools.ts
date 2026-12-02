@@ -10,7 +10,8 @@
 
 import { Effect, Either, Schema } from "effect"
 import { TranscriptEntry } from "../agent/types/transcript-entry.js"
-import { Event } from "../workflow/domain/event.js"
+import { concealed } from "../agent/logic/transcript-entry.js"
+import type { Event } from "../workflow/domain/event.js"
 import { type Goal, GoalEvent, goalOffers, replayGoal } from "../workflow/domain/goal.js"
 import { artifactKey } from "../workflow/domain/outputs/proposal.js"
 import { projection } from "../workflow/domain/projection.js"
@@ -29,6 +30,7 @@ import { GoalDrives } from "./goal-drives.js"
 import { type Item, People, type Readable } from "./people.js"
 import { SNAPSHOT_ARGS, snapshotLogs } from "./snapshot-logs.js"
 import { type Answer, did, refused, withArgs } from "./tool-answer.js"
+import { encodedForAnyone } from "./dto.js"
 
 /** How many entries a read answers with where the call names no `newest`, and at most. */
 const NEWEST_DEFAULT = 30
@@ -301,7 +303,7 @@ const entryRow = <A>(
 })
 
 const eventRows = (events: readonly Event[], newest: number, hide: Hide) =>
-  events.slice(-newest).map((e) => entryRow(hide, e.at, Schema.encodeEither(Event)(e), e._tag))
+  events.slice(-newest).map((e) => entryRow(hide, e.at, encodedForAnyone(e), e._tag))
 
 const goalEventRows = (events: readonly GoalEvent[], newest: number, hide: Hide) =>
   events.slice(-newest).map((e) => entryRow(hide, e.at, Schema.encodeEither(GoalEvent)(e), e._tag))
@@ -309,6 +311,7 @@ const goalEventRows = (events: readonly GoalEvent[], newest: number, hide: Hide)
 const transcriptRows = (entries: readonly TranscriptEntry[], newest: number, hide: Hide) =>
   entries
     .slice(-newest)
+    .map(concealed)
     .map((e) => entryRow(hide, e.at, Schema.encodeEither(TranscriptEntry)(e), e._tag))
 
 /** One goal: where it stands, its traks, and its newest events. */

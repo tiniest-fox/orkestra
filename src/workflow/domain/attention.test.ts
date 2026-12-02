@@ -64,6 +64,7 @@ const spent = (over: Partial<Slot>): Slot => ({
   checkFailures: undefined,
   filed: undefined,
   permission: undefined,
+  serverRequests: [],
   waiting: undefined,
   skippedWait: undefined,
   handOffs: [],

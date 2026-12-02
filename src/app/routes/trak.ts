@@ -43,7 +43,7 @@ import { handoffFor, sandboxRebuildOf } from "../handoff.js"
 import { Reports } from "../reports.js"
 import { trakImage } from "../images.js"
 import { trakRecord, writeCorpus } from "../records.js"
-import { levelHere, levelsHere, ownershipHere } from "../people.js"
+import { levelHere, levelsHere, ownershipHere, ownsHere } from "../people.js"
 import { heldNow, pathId, reasonPhrase, refuse } from "./common.js"
 import { runnerFilesNow } from "../../vcs/ports/runners.js"
 
@@ -250,6 +250,8 @@ const detailFor = (id: TrakId) =>
       seam: yield* seamOf(id),
       // Asked of who is looking, so a frame never carries it.
       ownership: yield* ownershipHere(trak.owner),
+      // The owner's alone: what a step asked them to connect, and why.
+      owns: yield* ownsHere(trak.owner),
       // The host's to say, asked on every read: a destination it adds is offered at once.
       // Absent from a test engine built without the seam, which offers none.
       report: yield* Effect.flatMap(Effect.serviceOption(Reports), (reports) =>

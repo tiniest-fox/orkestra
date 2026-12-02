@@ -140,3 +140,18 @@ export const entryOf = (event: ProviderEvent): TranscriptEntry =>
     ),
     Match.orElse((e) => NoteEntry.make({ text: eventLine(e) })),
   )
+
+/**
+ * `entry` as anyone but its owner reads it: a `forOwner` note becomes a line that says a
+ * server was left out and names neither the server nor why. Kept rather than dropped —
+ * see `NoteEntry`.
+ */
+export const concealed = (entry: TranscriptEntry): TranscriptEntry =>
+  entry._tag === "Note" && entry.forOwner === true
+    ? NoteEntry.make({
+        text: "An MCP server was left out of this turn.",
+        ...inside(entry.parent),
+        ...(entry.position === undefined ? {} : { position: entry.position }),
+        ...(entry.at === undefined ? {} : { at: entry.at }),
+      })
+    : entry

@@ -26,6 +26,7 @@ import {
   PlanRefusedDto,
   ProposalMovedDto,
   AttachmentRefusedDto,
+  NotOwnerDto,
 } from "@orkestra/shared/dto/common"
 import { SessionId } from "../../agent/types/session.js"
 import { agentNamed } from "../../library/logic/resolve.js"
@@ -48,7 +49,7 @@ import {
 import { type Event, Events } from "../../workflow/domain/event.js"
 import { isCompose, isSpawn, openingPlan } from "../../workflow/domain/outputs/proposal.js"
 import { replayHistory } from "../../workflow/domain/replay.js"
-import { chatWith } from "../../workflow/domain/decide.js"
+import { chatWith, pressRefused } from "../../workflow/domain/decide.js"
 import { Ids } from "../../workflow/ports/ids.js"
 import { Runs } from "../../workflow/ports/runs.js"
 import { Store } from "../../workflow/ports/store.js"
@@ -69,6 +70,7 @@ import {
   workdir,
 } from "../drive.js"
 import { pressedBy } from "../guard.js"
+import { ownsHere } from "../people.js"
 import { claimUploads, placeUploads } from "../attachments.js"
 import { heldNow, ownerOnly, pathId, refuse } from "./common.js"
 
@@ -269,6 +271,7 @@ const planEditsRefused = (
  *
  * 404 unknown id · 403 not the owner, on a host with more than one user, where the host provides `People`
  * · 409 not parked and not a chat, or no turn is recorded yet · 409 held by another process
+ * · 409 a press other than the owner's answer, a skip or a recompose at a `server` gate
  * · 409 the edits are over a proposal no longer at the gate · 422 the edited plan is refused.
  */
 const actRoute = Router.post(
@@ -285,6 +288,14 @@ const actRoute = Router.post(
     const trak = replayHistory(id, events)
     const notOwner = yield* ownerOnly(trak.owner)
     if (notOwner !== undefined) return notOwner
+    // A server request asks for the owner's own sign-in, so nobody else answers it, on a
+    // host whose rule lets them press everything else.
+    if (action._tag === "AnswerServer" && !(yield* ownsHere(trak.owner))) {
+      return yield* refuse(
+        403,
+        NotOwnerDto.make({ reason: "Only the trak's owner can answer what this step asked." }),
+      )
+    }
     // A chat's files are checked first and written last: a 422 for an id the engine does
     // not hold costs nothing, and every 409 below leaves the uploads where they wait, so
     // the person can send the same ids again. See `placedFor`.
@@ -316,6 +327,9 @@ const actRoute = Router.post(
         yield* files.release
         return held
       }
+      return yield* refuse(409, NotParkedDto.make({}))
+    }
+    if (pressRefused(state, action._tag)) {
       return yield* refuse(409, NotParkedDto.make({}))
     }
     const step = gate._tag === "AwaitingHuman" ? gate.step : 0

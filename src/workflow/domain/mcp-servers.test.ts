@@ -113,6 +113,18 @@ describe("resolving the host's servers against the engine's environment", () => 
   })
 })
 
+describe("an `Offered` server", () => {
+  it("is never in the session, keeps the left-out line, and is named among the offered", () => {
+    const slack = DeclaredServer.Offered({ name: "slack" })
+    const resolved = resolveWith([slack], {}, new Map(), [])
+    expect(resolved.servers).toEqual({})
+    expect(resolved.offered).toEqual(["slack"])
+    expect(resolved.lines).toEqual([
+      "MCP server `slack` was left out of this turn: this turn's owner has not connected it.",
+    ])
+  })
+})
+
 describe("a `Connection` server", () => {
   const work = DeclaredServer.Connection({ name: "linear", url: "https://mcp.linear.app/mcp" })
   const proxy = McpServer.Stdio({ command: "node", args: ["mcp-proxy.js"], env: {} })

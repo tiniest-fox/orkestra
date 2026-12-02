@@ -221,6 +221,8 @@ const failedAt = (log: readonly EventDto[], step: number): boolean => {
         failed = true
         break
       case "AgentReturned":
+      // A turn that ended by asking the owner something returned too.
+      case "OwnerAsked":
       case "ChildrenSpawned":
       case "ChecksPassed":
       case "EffectsRan":

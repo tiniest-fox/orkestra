@@ -2,8 +2,9 @@
 // forwards. `run_check`, for every step where the project has a check that keeps a pass,
 // whose work is `runCheckForTurn`'s; the process tools, for every turn, over the trak's
 // `HostedProcesses`; the read tools, for every turn, which `read-tools.ts` answers; and
-// `open_goal`, for the agent `offersEngineTools` names. This file reads the call and words
-// the answer.
+// `open_goal`, for the agent `offersEngineTools` names; and `request_server`, for a turn
+// whose owner has an offered server to connect. This file reads the call and words the
+// answer.
 //
 // **Every answer leaves with each secret value the engine holds taken out**, whichever
 // tool made it: a check's output, a process's log and a transcript can each quote one.
@@ -68,7 +69,12 @@ const turnNow = (id: TrakId) =>
     const trak = replayHistory(id, yield* (yield* Store).events(id))
     const lib = yield* Lib
     const agent = yield* turnAgent(lib, trak, turn.step)
-    return { trak, agent, offered: offeredChecks(lib, trak, agent).map((c) => c.name) }
+    return {
+      trak,
+      agent,
+      offered: offeredChecks(lib, trak, agent).map((c) => c.name),
+      requestable: turn.requestable,
+    }
   })
 
 /** The arguments, with `name` narrowed to what is offered where there is anything to offer. */
@@ -115,7 +121,20 @@ const isProcessTool = (name: string): name is ProcessTool => Object.hasOwn(PROCE
 const processToolNames = (): readonly ProcessTool[] =>
   Object.keys(PROCESS_TOOLS).filter(isProcessTool)
 
-type ToolName = EngineTool | ProcessTool | ReadTool | typeof RUN_CHECK
+/**
+ * `request_server`'s arguments, offered to any agent whose turn has a server it may ask
+ * its owner for — see `OpenTurn.requestable`. Outside `ENGINE_TOOLS`, which only `generic`
+ * is offered. `server` is narrowed to those names where there are any.
+ */
+const REQUEST_SERVER = "request_server"
+
+const requestArguments = (requestable: readonly string[]) =>
+  Schema.Struct({
+    server: requestable.length === 0 ? Schema.String : Schema.Literal(...requestable),
+    reason: Schema.NonEmptyTrimmedString,
+  })
+
+type ToolName = EngineTool | ProcessTool | ReadTool | typeof RUN_CHECK | typeof REQUEST_SERVER
 
 const descriptionOf = (name: ToolName): TemplateName => `trak/tool-${name}`
 
@@ -144,7 +163,13 @@ export const trakToolList = (id: TrakId) =>
       now === undefined ? [] : processToolNames().map((name) => tool(name, PROCESS_TOOLS[name]))
     const reads: McpToolListDto["tools"] =
       now === undefined ? [] : readToolNames().map((name) => tool(name, READ_TOOLS[name]))
-    const list: McpToolListDto = { tools: [...checks, ...processes, ...reads, ...engine] }
+    const asks: McpToolListDto["tools"] =
+      now === undefined || now.requestable.length === 0
+        ? []
+        : [tool(REQUEST_SERVER, requestArguments(now.requestable))]
+    const list: McpToolListDto = {
+      tools: [...checks, ...processes, ...reads, ...engine, ...asks],
+    }
     return list
   })
 
@@ -197,6 +222,36 @@ const openGoal = (caller: Trak, asked: string, call: string | undefined) =>
     )
     return did({ openedGoal: yield* startGoal("goal", first) })
   })
+
+/**
+ * A step asking its owner for a server: recorded on the turn, which then ends once the CLI
+ * has read this answer. Refused for a name the turn may not ask for, and for a second ask.
+ */
+const requestServer = (
+  id: TrakId,
+  requestable: readonly string[],
+  args: unknown,
+  call: string | undefined,
+) =>
+  withArgs(requestArguments([]), args, (a) =>
+    Effect.gen(function* () {
+      if (!requestable.includes(a.server)) {
+        return refused({
+          serverNotOffered: a.server,
+          offeredServers: requestable.map((n) => `\`${n}\``).join(", "),
+        })
+      }
+      const landed = yield* (yield* TurnTools).ask(id, { server: a.server, reason: a.reason }, call)
+      switch (landed) {
+        case "asked":
+          return did({ requestedServer: a.server })
+        case "again":
+          return refused({ alreadyRequested: a.server })
+        case "noTurn":
+          return refused({ noTurn: true })
+      }
+    }),
+  )
 
 /** Each acting tool's move, by its name: a call's arguments decoded, then made. */
 const ENGINE_MOVES = {
@@ -323,7 +378,13 @@ const processCall = (caller: Trak, name: ProcessTool, args: unknown) => {
  */
 export const trakToolCall = (id: TrakId, name: string, request: McpToolCallDto) =>
   Effect.gen(function* () {
-    if (name !== RUN_CHECK && !isEngineTool(name) && !isProcessTool(name) && !isReadTool(name))
+    if (
+      name !== RUN_CHECK &&
+      name !== REQUEST_SERVER &&
+      !isEngineTool(name) &&
+      !isProcessTool(name) &&
+      !isReadTool(name)
+    )
       return undefined
     const { hide, answer } = yield* hidingAnswers
     if (name === RUN_CHECK) {
@@ -340,6 +401,10 @@ export const trakToolCall = (id: TrakId, name: string, request: McpToolCallDto) 
       return answer(
         yield* readCall({ kind: "trak", trak: now.trak }, name, request.arguments, hide),
       )
+    if (name === REQUEST_SERVER) {
+      if (now.requestable.length === 0) return answer(refused({ toolNotOffered: name }))
+      return answer(yield* requestServer(id, now.requestable, request.arguments, request.call))
+    }
     if (!offersEngineTools(now.agent)) return answer(refused({ toolNotOffered: name }))
     return answer(yield* ENGINE_MOVES[name](now.trak, request.arguments, request.call))
   })

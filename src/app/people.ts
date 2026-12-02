@@ -112,6 +112,14 @@ export const ownershipHere = (owner: UserId | undefined) =>
   )
 
 /**
+ * Whether this request's viewer is `owner` — the one person a trak's server requests are
+ * shown to and answered by, since the sign-in they ask for is that person's own. Never
+ * true where either side names nobody.
+ */
+export const ownsHere = (owner: UserId | undefined) =>
+  Effect.map(pressedBy, (viewer) => owner !== undefined && viewer === owner)
+
+/**
  * Every route under `prefix` — whose `:id` `item` names — answers an empty 404 to a viewer who
  * does not see that item, and runs as before for one who does. Where an implementation hides
  * a missing id as well, a missing item and someone else's answer alike, whatever the method or

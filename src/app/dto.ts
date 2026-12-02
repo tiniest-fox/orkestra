@@ -11,7 +11,7 @@
 // is `encodeEvent`'s output). Branded ids (`TrakId`, `SessionId`, `CommitSha`,
 // `BranchName`, `WorktreePath`) are subtypes of `string` and erase on assignment.
 
-import { Array as Arr } from "effect"
+import { Array as Arr, type Either, type ParseResult, Schema } from "effect"
 
 import {
   GoalActedDto,
@@ -65,6 +65,7 @@ import {
   CopyingStageDto,
   LaunchingStageDto,
   ReadyingStageDto,
+  ServerRequestDto,
 } from "@orkestra/shared/dto/trak"
 import type {
   ActRequestDto,
@@ -145,7 +146,7 @@ import {
   TurnInFlightDto,
   EffectFailedDto,
   EffectsRanDto,
-  type EventDto,
+  EventDto,
   FailedDto,
   FinishedDto,
   HumanActedDto,
@@ -174,6 +175,8 @@ import {
   OwnerChangedDto,
   SkipActionDto,
   PermitActionDto,
+  OwnerAnsweredActionDto,
+  OwnerAskedDto,
   PermissionDto,
   SpawnStepDto,
   type StepDto,
@@ -316,6 +319,7 @@ import { noEstimate, type Usage } from "../agent/types/usage.js"
 import type { Place } from "../agent/types/place.js"
 import type { SessionId } from "../agent/types/session.js"
 import type { TranscriptEntry, TurnPosition } from "../agent/types/transcript-entry.js"
+import { concealed } from "../agent/logic/transcript-entry.js"
 import { type CliUsage, PlanUsage } from "../agent/types/plan-usage.js"
 import { SpawnStage } from "../agent/types/spawn-stage.js"
 import { viewDocument } from "./view-policy.js"
@@ -341,7 +345,7 @@ import type { HostGitView, Pressed } from "./host-git.js"
 import { ProjectFile } from "./project-tree.js"
 import type { ProjectFiles, ProjectGrep } from "../vcs/types/project-files.js"
 import { render, type Templates } from "../prompts/index.js"
-import { type Event, isSetupEvent, type SetupEvent } from "../workflow/domain/event.js"
+import { Event, isSetupEvent, type SetupEvent } from "../workflow/domain/event.js"
 import {
   type ActionRequest,
   type Goal,
@@ -367,6 +371,7 @@ import {
   effortAt,
   modelAt,
   type GoalId,
+  type HumanGate,
   type Trak,
   type TrakState,
   timeWaitOf,
@@ -445,6 +450,15 @@ const waitingDto = (m: {
   ...(m.attachments.length === 0 ? {} : { attachments: m.attachments }),
 })
 
+/**
+ * A gate's kind as the wire names it. A `server` gate reads as an `answers` wait to
+ * everyone, its owner included: the kind is on the list, the stream and every read,
+ * which reach people the request is not for, and the owner learns what was asked from
+ * `TrakDetailDto.serverRequests` alone.
+ */
+const wireGate = (kind: HumanGate): (typeof AwaitingHumanDto.Type)["kind"] =>
+  kind === "server" ? "answers" : kind
+
 export const toStateDto = (state: TrakState, failedFrom?: TrakState): TrakStateDto => {
   switch (state._tag) {
     case "Preparing":
@@ -464,7 +478,7 @@ export const toStateDto = (state: TrakState, failedFrom?: TrakState): TrakStateD
     case "ConditionRunning":
       return ConditionRunningDto.make({ step: state.step })
     case "AwaitingHuman":
-      return AwaitingHumanDto.make({ step: state.step, kind: state.kind })
+      return AwaitingHumanDto.make({ step: state.step, kind: wireGate(state.kind) })
     case "Spawning":
       return SpawningDto.make({ step: state.step })
     case "HandingOff":
@@ -818,6 +832,9 @@ const toHumanActionDto = (action: HumanAction) => {
       return SkipActionDto.make({ message: action.message })
     case "Permit":
       return PermitActionDto.make({ granted: action.granted })
+    // Names neither the server nor the answer — see `OwnerAnsweredActionDto`.
+    case "AnswerServer":
+      return OwnerAnsweredActionDto.make({})
   }
 }
 
@@ -871,6 +888,22 @@ const toChildRefiledDto = (event: Extract<Event, { _tag: "ChildRefiled" }>) =>
  * timestamp on the wire without anyone remembering to add it.
  */
 export const toEventDto = (event: Event): EventDto => ({ ...eventBody(event), ...stamp(event) })
+
+/**
+ * A server request and its answer, which name a server the trak's owner has not connected
+ * and the agent's reason. Only the owner's detail read shows them whole.
+ */
+const ownersAlone = (e: Event): boolean =>
+  e._tag === "ServerRequested" || (e._tag === "HumanActed" && e.action._tag === "AnswerServer")
+
+/**
+ * `e` encoded for anyone but the trak's owner — a read tool's turn, a snapshot, a report
+ * that leaves this engine: as the store writes it, except a server request and its answer,
+ * which go as the wire shows them to anyone else, an ordinary ask and answer. **Every
+ * reader that writes out a trak's raw log calls this**, so a new one cannot forget it.
+ */
+export const encodedForAnyone = (e: Event): Either.Either<unknown, ParseResult.ParseError> =>
+  ownersAlone(e) ? Schema.encodeEither(EventDto)(toEventDto(e)) : Schema.encodeEither(Event)(e)
 
 /** Absent means unmeasured, which is a different fact from free. */
 const toUsageDto = (usage: Usage): UsageDto =>
@@ -990,6 +1023,19 @@ const toSetupDto = (event: SetupEvent) => {
     ...toSpentDto(event.usage),
   })
 }
+
+const toAgentReturnedDto = (event: Extract<Event, { readonly _tag: "AgentReturned" }>) =>
+  AgentReturnedDto.make({
+    step: event.step,
+    sessionId: event.sessionId,
+    output: toStepOutputDto(event.output),
+    ...toSpentDto(event.usage),
+    ...toWroteDto(event.envelope),
+  })
+
+/** A server request, naming neither the server nor the reason — see `OwnerAskedDto`. */
+const toOwnerAskedDto = (event: Extract<Event, { readonly _tag: "ServerRequested" }>) =>
+  OwnerAskedDto.make({ step: event.step, sessionId: event.sessionId, ...toSpentDto(event.usage) })
 
 /** The press's shape, and the killed turn's session and spend on the one press that kills. */
 const toHumanActedDto = (event: Extract<Event, { readonly _tag: "HumanActed" }>) =>
@@ -1211,13 +1257,9 @@ const eventBody = (event: Event): EventDto => {
         ...toWroteDto(event.envelope),
       })
     case "AgentReturned":
-      return AgentReturnedDto.make({
-        step: event.step,
-        sessionId: event.sessionId,
-        output: toStepOutputDto(event.output),
-        ...toSpentDto(event.usage),
-        ...toWroteDto(event.envelope),
-      })
+      return toAgentReturnedDto(event)
+    case "ServerRequested":
+      return toOwnerAskedDto(event)
     case "HumanActed":
       return toHumanActedDto(event)
     case "ChecksPassed":
@@ -1368,7 +1410,15 @@ const toDeniedEntryDto = (entry: Extract<TranscriptEntry, { _tag: "Denied" }>): 
 const toSpawnedEntryDto = (entry: Extract<TranscriptEntry, { _tag: "Spawned" }>) =>
   SpawnedEntryDto.make({ pid: entry.pid, ...placeField(entry.place), ...carriedDto(entry) })
 
-export const toTranscriptEntryDto = (entry: TranscriptEntry): TranscriptEntryDto => {
+/**
+ * One transcript line as anyone but its owner reads it — every frame, every summary, and a
+ * detail read by anyone else. An owner-only line arrives as `concealed`'s stand-in.
+ */
+export const toTranscriptEntryDto = (entry: TranscriptEntry): TranscriptEntryDto =>
+  toOwnersEntryDto(concealed(entry))
+
+/** One transcript line as its owner reads it, owner-only lines included. */
+export const toOwnersEntryDto = (entry: TranscriptEntry): TranscriptEntryDto => {
   switch (entry._tag) {
     case "Spawned":
       return toSpawnedEntryDto(entry)
@@ -2086,6 +2136,7 @@ export const toDetailDto = ({
   preparing,
   seam,
   ownership,
+  owns,
   runner,
   report,
 }: {
@@ -2126,6 +2177,8 @@ export const toDetailDto = ({
   readonly seam?: SeamStatus | undefined
   /** Whose it is, for a viewer who is not its owner — asked of the request, never of the log. */
   readonly ownership?: OwnershipDto | undefined
+  /** Whether the viewer is the trak's owner, who alone is sent `serverRequests`. */
+  readonly owns?: boolean
   /** The description of the runner the project sends work through, which a preparation names. */
   readonly runner?: string | undefined
   /** The host's report destination, where it has one — asked of the host, never of the log. */
@@ -2139,7 +2192,7 @@ export const toDetailDto = ({
   ...(asked.handOffBase === undefined ? {} : { handOffBase: asked.handOffBase }),
   ...(asked.handOffGoal === undefined ? {} : { handOffGoal: asked.handOffGoal }),
   log: events.map(toEventDto),
-  transcript: transcript.map(toTranscriptEntryDto),
+  transcript: transcript.map(owns === true ? toOwnersEntryDto : toTranscriptEntryDto),
   custody: toCustodyDto(holder),
   ...(check === undefined ? {} : { check: toCheckRunDto(check) }),
   ...inFlightDto(
@@ -2152,10 +2205,31 @@ export const toDetailDto = ({
   ...preparingField(preparing, runner),
   ...seamField(seam),
   ...(ownership === undefined ? {} : { ownership }),
+  ...(owns === true ? serverRequestsOf(trak) : {}),
   ...(report === undefined
     ? {}
     : { report: report.name === undefined ? {} : { destination: report.name } }),
 })
+
+/**
+ * Every server request on the trak's slots, by position and then oldest first — the
+ * owner's alone, so only `toDetailDto` reaches it. Absent where none was asked.
+ */
+const serverRequestsOf = (trak: Trak): { serverRequests?: readonly ServerRequestDto[] } => {
+  const requests = [...trak.slots]
+    .toSorted(([a], [b]) => a - b)
+    .flatMap(([step, slot]) =>
+      slot.serverRequests.map((r) =>
+        ServerRequestDto.make({
+          step,
+          server: r.server,
+          reason: r.reason,
+          ...(r.connected === undefined ? {} : { connected: r.connected }),
+        }),
+      ),
+    )
+  return requests.length === 0 ? {} : { serverRequests: requests }
+}
 
 /** The frame's `turn`, as an exact optional. */
 const inFlightTurnField = (turn: TurnInFlightDto | undefined): { turn?: TurnInFlightDto } =>
@@ -2596,6 +2670,8 @@ export const actFromDto = (req: ActRequestDto): HumanAction => {
       return Actions.skip(req.message)
     case "permit":
       return Actions.permit(req.granted)
+    case "server":
+      return Actions.answerServer(req.connected)
   }
 }
 

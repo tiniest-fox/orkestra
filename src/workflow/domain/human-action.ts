@@ -97,6 +97,18 @@ const SkipAction = Schema.TaggedStruct("Skip", { message: Schema.optional(Schema
  */
 const PermitAction = Schema.TaggedStruct("Permit", { granted: Schema.Boolean })
 
+/**
+ * The trak's owner answering a step that asked for an MCP server they had not connected:
+ * `connected` once they signed in through the host, `false` to have the step carry on
+ * without it for the rest of the step.
+ *
+ * **Offered at a `server` gate and refused everywhere else**, and pressed by the owner
+ * alone — the sign-in is theirs. It names no server: the server is read off the slot, so
+ * the answer is about exactly what the step asked for. Either answer resumes the step's
+ * session.
+ */
+const AnswerServerAction = Schema.TaggedStruct("AnswerServer", { connected: Schema.Boolean })
+
 export const HumanAction = Schema.Union(
   ApproveAction,
   ChatAction,
@@ -104,6 +116,7 @@ export const HumanAction = Schema.Union(
   ReplanAction,
   SkipAction,
   PermitAction,
+  AnswerServerAction,
 )
 export type HumanAction = Schema.Schema.Type<typeof HumanAction>
 
@@ -117,4 +130,5 @@ export const Actions = {
   replan: (reason: string): HumanAction => ReplanAction.make({ reason }),
   skip: (message?: string): HumanAction => SkipAction.make({ message }),
   permit: (granted: boolean): HumanAction => PermitAction.make({ granted }),
+  answerServer: (connected: boolean): HumanAction => AnswerServerAction.make({ connected }),
 }

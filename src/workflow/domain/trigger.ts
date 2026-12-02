@@ -180,6 +180,20 @@ const PermittedTrigger = Schema.TaggedStruct("Permitted", { command: Schema.Stri
  */
 const RefusedTrigger = Schema.TaggedStruct("Refused", { command: Schema.String })
 
+/**
+ * The trak's owner connected the MCP server the step asked for. The session is
+ * **resumed** — the `request_server` call is in it — and it is not a conversation: the
+ * step owes what it owed before it asked. Whether the resumed session actually lists
+ * the server is the host's answer at the session's start, so the words are chosen there.
+ */
+const ServerConnectedTrigger = Schema.TaggedStruct("ServerConnected", { server: Schema.String })
+/**
+ * The trak's owner told the step to carry on without the server it asked for.
+ * `ServerConnected`'s twin, resuming the same session; the server stays out of
+ * `request_server` for the rest of the step.
+ */
+const ServerDeclinedTrigger = Schema.TaggedStruct("ServerDeclined", { server: Schema.String })
+
 export const Trigger = Schema.Union(
   InitialTrigger,
   MessageTrigger,
@@ -192,6 +206,8 @@ export const Trigger = Schema.Union(
   InterruptedTrigger,
   PermittedTrigger,
   RefusedTrigger,
+  ServerConnectedTrigger,
+  ServerDeclinedTrigger,
 )
 export type Trigger = Schema.Schema.Type<typeof Trigger>
 
@@ -252,4 +268,6 @@ export const Triggers = {
   interrupted: (): Trigger => InterruptedTrigger.make({}),
   permitted: (command: string): Trigger => PermittedTrigger.make({ command }),
   refused: (command: string): Trigger => RefusedTrigger.make({ command }),
+  serverConnected: (server: string): Trigger => ServerConnectedTrigger.make({ server }),
+  serverDeclined: (server: string): Trigger => ServerDeclinedTrigger.make({ server }),
 }

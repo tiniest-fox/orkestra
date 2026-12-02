@@ -37,6 +37,7 @@ describe("what a trak holds at a position nothing has reached", () => {
       checkFailures: undefined,
       filed: undefined,
       permission: undefined,
+      serverRequests: [],
       waiting: undefined,
       skippedWait: undefined,
       handOffs: [],

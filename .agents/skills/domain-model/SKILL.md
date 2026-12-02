@@ -112,6 +112,7 @@ that chat, for a route appending from a request's fiber. On `auto`:
 | `checks` | **parks.** Approving there is taking work a script already knows is wrong |
 | `stuck` | parks. Nothing is filed and the engine has nothing to say on the trak's behalf |
 | `permission` | parks, on every mode and before the mode is read. Consent to a command the CLI's classifier refused is not the engine's to give |
+| `server` | parks, on every mode and before the mode is read, with no timeout: the sign-in a step asked its owner for is the owner's to give |
 | a **child's** ending | taken — merged where something was committed on its branch, archived where not. `endsUnattended`, and only for a child: a trak at the top would be merging into the checkout a person is standing in. `decider` takes it as `auto` does; `smart` only where nothing was committed; `manual` never. A goal's trak with nothing committed is archived on every mode — there is nothing to merge |
 
 On `decider`, the plan and every artifact are taken as on `auto` and marked `Mode`, but
@@ -452,16 +453,17 @@ to be cleared; the entry is the whole of it.
 everywhere** — advance the plan. What differs between them is what a person is being
 told, not where taking it goes.
 
-`conversation`, `stuck` and `permission` are the kinds with **nothing to approve**: the step
-has filed nothing, so advancing would step past work that has not happened. `decide` refuses an
-`Approve` at all three — `AwaitReason` is what a gate advertises, not something `decide`
+`conversation`, `stuck`, `permission` and `server` are the kinds with **nothing to approve**:
+the step has filed nothing, so advancing would step past work that has not happened. `decide`
+refuses an `Approve` at all four — `AwaitReason` is what a gate advertises, not something `decide`
 re-reads, so a surface offering one is not the last line of defence. One predicate,
 `skippable`, answers *has this step filed?* for both questions, so the two cannot drift.
 
 **What a step gate offers is written once, in `stepGate`**, derived from the kind:
 `Replan` at every step gate, `Approve` only where something is filed and `Skip` only
 where nothing is — both off `skippable` — and `AnswerQuestions` where the step asked,
-`Permit` where it asked to run a refused command, `Chat` everywhere else. Every site that parks a step calls it, first park and re-entry
+`Permit` where it asked to run a refused command, `AnswerServer` where it asked its owner for
+a server, `Chat` everywhere else. Every site that parks a step calls it, first park and re-entry
 alike, and `test/domain.test.ts` asserts the two agree for every kind. The composer's two
 gates are the only offers written by hand.
 
@@ -586,6 +588,10 @@ therefore a change to every surface that offers the press, not only to `decide`.
   from `HumanAction.Permit`. Each carries the command, read off `Slot.permission` — the
   step's envelope — never off the press, so the yes `step-permitted.md` writes names
   exactly the command asked for. Both resume the session.
+- **`ServerConnected`** and **`ServerDeclined`** are the owner's two answers at a `server`
+  gate, from `HumanAction.AnswerServer`, each naming the server read off
+  `Slot.serverRequests`. Both resume the session; a decline keeps that server out of
+  `request_server` for the rest of the position.
 - **`Unread` and `Filing` are the two that override `conversational`**, named in
   `overridesConversational` — `SpawnStep` puts either turn through `elicit` rather than
   `converse`, which is where the artifact's deferred deadline lands and what bounds the

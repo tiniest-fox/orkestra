@@ -135,6 +135,12 @@ export interface ChildRun {
  *                  so like `stuck` it has nothing to approve; what is offered is
  *                  `Permit` — a yes or a no, each resuming the step — `Skip` and
  *                  `Replan`.
+ * - `server`     — a step asks its trak's owner for an MCP server the host offers
+ *                  and the owner has not connected. **It stops on every run mode**,
+ *                  for `permission`'s reason: the sign-in is the owner's to give.
+ *                  Nothing is filed; what is offered is `AnswerServer` — connected or
+ *                  not, each resuming the step — `Skip` and `Replan`. Only the owner's
+ *                  wire carries the kind: everyone else reads an `answers` wait.
  * - `conversation` — a step marked `conversational` replied in prose and has not
  *                  filed anything yet. **A gate with nothing to approve**, which is
  *                  what makes it a kind of its own rather than an `approval` with
@@ -165,7 +171,14 @@ export interface ChildRun {
  * Composer questions still park as `answers`, because being asked a question is
  * the same thing whoever asked it.
  */
-export type HumanGate = "approval" | "answers" | "checks" | "stuck" | "conversation" | "permission"
+export type HumanGate =
+  | "approval"
+  | "answers"
+  | "checks"
+  | "stuck"
+  | "conversation"
+  | "permission"
+  | "server"
 
 /**
  * Why a trak stopped. A classification a human reads, not something routing
@@ -1199,6 +1212,16 @@ export interface Slot {
    */
   readonly permission: string | undefined
   /**
+   * Every MCP server this position asked its owner for, oldest first, each with the
+   * answer once there is one. Derived, never stored.
+   *
+   * The last one unanswered is what a `server` gate is about, and what its answer
+   * names; a server answered `connected: false` is withheld from `request_server` for
+   * the rest of this position — `declinedServers` — so the owner is not asked twice in
+   * one step. A later position starts with none.
+   */
+  readonly serverRequests: readonly ServerRequest[]
+  /**
    * The condition this position is held behind, and `undefined` once it is met or
    * where none was ever asked. Derived, never stored.
    *
@@ -1264,6 +1287,23 @@ export interface HandedOff {
   readonly ids: readonly TrakId[]
 }
 
+/** One `ServerRequested`, and the owner's answer once `AnswerServer` gave one. */
+export interface ServerRequest {
+  readonly server: string
+  readonly reason: string
+  readonly connected: boolean | undefined
+}
+
+/** The server request a `server` gate at this position is about, or `undefined`. */
+export const pendingServerRequest = (slot: Slot): ServerRequest | undefined => {
+  const last = slot.serverRequests.at(-1)
+  return last?.connected === undefined ? last : undefined
+}
+
+/** The servers the owner declined at this position, which `request_server` no longer offers. */
+export const declinedServers = (slot: Slot): readonly string[] =>
+  slot.serverRequests.flatMap((r) => (r.connected === false ? [r.server] : []))
+
 /** What a position waits on: the condition by name, and whether it has given up. */
 export interface Waiting {
   readonly name: string
@@ -1293,6 +1333,7 @@ export const noSlot: Slot = {
   checkFailures: undefined,
   filed: undefined,
   permission: undefined,
+  serverRequests: [],
   waiting: undefined,
   skippedWait: undefined,
   handOffs: [],

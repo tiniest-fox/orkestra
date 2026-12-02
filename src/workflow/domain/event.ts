@@ -113,7 +113,7 @@ const wrote = { envelope: Schema.optional(Schema.String) }
 const halted = { stopped: Schema.optional(Schema.NonEmptyArray(StoppedTask)) }
 
 /**
- * The engine version the turn this event ends ran under, on the three events that end one.
+ * The engine version the turn this event ends ran under, on the four events that end one.
  *
  * **Per turn rather than once on `TrakCreated`**: the roles an agent runs under ship
  * with the engine and are read at boot, so an upgrade in the middle of a trak changes
@@ -244,6 +244,25 @@ const AgentReturned = Schema.TaggedStruct("AgentReturned", {
   step: Schema.Number,
   sessionId: SessionId,
   output: StepOutput,
+})
+/**
+ * The step's agent called `request_server`, asking the trak's owner for `server` — an MCP
+ * server the host offers and the owner has not connected — because of `reason`, which is
+ * the agent's own words. The call was answered and the turn then ended, so it ends a turn
+ * as `AgentReturned` does, with the session a resume picks back up and what the turn spent.
+ *
+ * **Not an `AgentReturned` with an output of its own**: nothing was filed, the agent never
+ * wrote an envelope, and the server name and reason reach the owner alone — see
+ * `AnswerServer`. It opens the `server` gate, on every run mode.
+ */
+const ServerRequested = Schema.TaggedStruct("ServerRequested", {
+  ...recorded,
+  ...spent,
+  ...ranUnder,
+  step: Schema.Number,
+  sessionId: SessionId,
+  server: Schema.String,
+  reason: Schema.String,
 })
 /**
  * `sessionId` is present on exactly one press: a `Replan` that landed off a gate, where
@@ -1259,6 +1278,7 @@ export const Event = Schema.Union(
   TrakCreated,
   ComposerReturned,
   AgentReturned,
+  ServerRequested,
   HumanActed,
   ChecksPassed,
   CheckFailed,
@@ -1559,6 +1579,19 @@ export const Events = {
       ...(envelope === undefined ? {} : { envelope }),
       ...(Arr.isNonEmptyReadonlyArray(stopped) ? { stopped } : {}),
     }),
+  serverRequested: (
+    step: number,
+    sessionId: SessionId,
+    ask: { readonly server: string; readonly reason: string },
+    usage?: Usage,
+  ): Event =>
+    ServerRequested.make({
+      step,
+      sessionId,
+      server: ask.server,
+      reason: ask.reason,
+      ...(usage === undefined ? {} : { usage }),
+    }),
   /** `sessionId` and `usage` only for a press that killed a turn — see `HumanActed`. */
   humanActed: (step: number, action: HumanAction, sessionId?: SessionId, usage?: Usage): Event =>
     HumanActed.make({
@@ -1842,7 +1875,10 @@ export const stamped = (e: Event, at: number): Event => (e.at === undefined ? { 
  * A spread for `stamped`'s reason, and first stamp wins for the same one.
  */
 export const versioned = (e: Event, engineVersion: string): Event =>
-  (e._tag === "ComposerReturned" || e._tag === "AgentReturned" || e._tag === "TurnFailed") &&
+  (e._tag === "ComposerReturned" ||
+    e._tag === "AgentReturned" ||
+    e._tag === "ServerRequested" ||
+    e._tag === "TurnFailed") &&
   e.engineVersion === undefined
     ? { ...e, engineVersion }
     : e

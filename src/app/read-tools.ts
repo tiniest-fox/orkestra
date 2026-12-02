@@ -29,6 +29,8 @@ import { GoalDrives } from "./goal-drives.js"
 import { type Item, People, type Readable } from "./people.js"
 import { SNAPSHOT_ARGS, snapshotLogs } from "./snapshot-logs.js"
 import { type Answer, did, refused, withArgs } from "./tool-answer.js"
+import { EventDto } from "@orkestra/shared/dto/log"
+import { toEventDto } from "./dto.js"
 
 /** How many entries a read answers with where the call names no `newest`, and at most. */
 const NEWEST_DEFAULT = 30
@@ -301,7 +303,21 @@ const entryRow = <A>(
 })
 
 const eventRows = (events: readonly Event[], newest: number, hide: Hide) =>
-  events.slice(-newest).map((e) => entryRow(hide, e.at, Schema.encodeEither(Event)(e), e._tag))
+  events
+    .slice(-newest)
+    .map((e) =>
+      ownersAlone(e)
+        ? entryRow(hide, e.at, Schema.encodeEither(EventDto)(toEventDto(e)), e._tag)
+        : entryRow(hide, e.at, Schema.encodeEither(Event)(e), e._tag),
+    )
+
+/**
+ * A server request and its answer, which name a server the trak's owner has not
+ * connected and the agent's reason: a read tool's caller is a turn, never that person, so
+ * it reads them as the wire reads them to anyone else — an ordinary ask and answer.
+ */
+const ownersAlone = (e: Event): boolean =>
+  e._tag === "ServerRequested" || (e._tag === "HumanActed" && e.action._tag === "AnswerServer")
 
 const goalEventRows = (events: readonly GoalEvent[], newest: number, hide: Hide) =>
   events.slice(-newest).map((e) => entryRow(hide, e.at, Schema.encodeEither(GoalEvent)(e), e._tag))

@@ -9,7 +9,21 @@ export interface OpenTurn {
   readonly step: number
   /** Closed when the turn ends however it ends — what a tool call's work is forked into. */
   readonly scope: Scope.Scope
+  /**
+   * The servers `request_server` may name this turn: the host's offered ones the owner
+   * has not declined in this step, and none on a turn with no owner. Empty is no tool.
+   */
+  readonly requestable: readonly string[]
 }
+
+/** What a step asked its trak's owner for through `request_server`. */
+export interface ServerAsk {
+  readonly server: string
+  readonly reason: string
+}
+
+/** How a `request_server` call landed on the turn in flight. */
+export type AskLanded = "asked" | "again" | "noTurn"
 
 /**
  * How a session whose CLI runs in the trak's sandbox reaches the engine, where neither
@@ -67,8 +81,23 @@ export interface TurnToolsShape {
    * turn, as the runner file is read.
    */
   readonly reached: (id: TrakId) => Effect.Effect<ReachedTools | undefined>
-  /** Hold this trak's turn open to the tools for the length of the caller's scope. */
-  readonly open: (id: TrakId, step: number) => Effect.Effect<void, never, Scope.Scope>
+  /**
+   * Hold this trak's turn open to the tools for the length of the caller's scope. Answers
+   * the wait for a `request_server` call, which the caller races against the CLI: it
+   * completes once the CLI has read the call's answer — its `ToolResult` for `call`, as
+   * the turn's live list hears it — or a bounded wait after the call, for a provider that
+   * reports none. Never before, so the session the turn ends on holds a finished call.
+   */
+  readonly open: (
+    id: TrakId,
+    step: number,
+    requestable: readonly string[],
+  ) => Effect.Effect<Effect.Effect<ServerAsk>, never, Scope.Scope>
+  /**
+   * Record a `request_server` call on the turn in flight: `again` where the turn already
+   * asked, which it does once, and `noTurn` where none is open. `call` is the CLI's id.
+   */
+  readonly ask: (id: TrakId, ask: ServerAsk, call: string | undefined) => Effect.Effect<AskLanded>
   /** The turn in flight at this trak, or `undefined` where none is. */
   readonly current: (id: TrakId) => Effect.Effect<OpenTurn | undefined>
   /**

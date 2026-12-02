@@ -47,6 +47,7 @@ describe("resolving the host's servers against the engine's environment", () => 
       lines: [],
       skipped: new Map(),
       connections: [],
+      offered: [],
     })
   })
 
@@ -107,7 +108,20 @@ describe("resolving the host's servers against the engine's environment", () => 
       lines: ["The host's MCP servers were left out of this turn: the host did not answer."],
       skipped: new Map(),
       connections: [],
+      offered: [],
     })
+  })
+})
+
+describe("an `Offered` server", () => {
+  it("is never in the session, keeps the left-out line, and is named among the offered", () => {
+    const slack = DeclaredServer.Offered({ name: "slack" })
+    const resolved = resolveWith([slack], {}, new Map(), [])
+    expect(resolved.servers).toEqual({})
+    expect(resolved.offered).toEqual(["slack"])
+    expect(resolved.lines).toEqual([
+      "MCP server `slack` was left out of this turn: it is not connected for this trak's owner.",
+    ])
   })
 })
 
@@ -126,6 +140,7 @@ describe("a `Connection` server", () => {
       lines: [],
       skipped: new Map(),
       connections: [work],
+      offered: [],
     })
   })
 

@@ -513,6 +513,15 @@ export type SkipActionDto = Schema.Schema.Type<typeof SkipActionDto>
 export const PermitActionDto = Schema.TaggedStruct("Permit", { granted: Schema.Boolean })
 export type PermitActionDto = Schema.Schema.Type<typeof PermitActionDto>
 
+/**
+ * The trak's owner answered a step that asked them something only they could answer.
+ * **Deliberately empty, and named for nobody's sign-in**: the log reaches everyone who
+ * sees the trak, and what was asked and how it was answered are the owner's alone —
+ * `TrakDetailDto.serverRequests` carries them to the owner.
+ */
+export const OwnerAnsweredActionDto = Schema.TaggedStruct("OwnerAnswered", {})
+export type OwnerAnsweredActionDto = Schema.Schema.Type<typeof OwnerAnsweredActionDto>
+
 export const HumanActionDto = Schema.Union(
   ApproveActionDto,
   ChatActionDto,
@@ -520,6 +529,7 @@ export const HumanActionDto = Schema.Union(
   ReplanActionDto,
   SkipActionDto,
   PermitActionDto,
+  OwnerAnsweredActionDto,
 )
 export type HumanActionDto = Schema.Schema.Type<typeof HumanActionDto>
 
@@ -742,6 +752,21 @@ export const AgentReturnedDto = Schema.TaggedStruct("AgentReturned", {
   output: StepOutputDto,
   ...spent,
   ...wrote,
+  ...recorded,
+})
+/**
+ * The step's turn ended by asking the trak's owner something only they can answer —
+ * today, to connect an MCP server the host offers. A turn's ending, so it carries the
+ * session and the spend as `AgentReturned` does.
+ *
+ * **It names no server and quotes no reason**, because the log reaches everyone who sees
+ * the trak and the request is the owner's alone: anyone else reads an ordinary wait on a
+ * question. `TrakDetailDto.serverRequests` carries what was asked, to the owner.
+ */
+export const OwnerAskedDto = Schema.TaggedStruct("OwnerAsked", {
+  step: Schema.Number,
+  sessionId: Schema.String,
+  ...spent,
   ...recorded,
 })
 /**
@@ -1313,6 +1338,7 @@ export const EventDto = Schema.Union(
   TrakCreatedDto,
   ComposerReturnedDto,
   AgentReturnedDto,
+  OwnerAskedDto,
   HumanActedDto,
   ChecksPassedDto,
   CheckFailedDto,

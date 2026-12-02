@@ -26,6 +26,7 @@ import {
   PlanRefusedDto,
   ProposalMovedDto,
   AttachmentRefusedDto,
+  NotOwnerDto,
 } from "@orkestra/shared/dto/common"
 import { SessionId } from "../../agent/types/session.js"
 import { agentNamed } from "../../library/logic/resolve.js"
@@ -69,6 +70,7 @@ import {
   workdir,
 } from "../drive.js"
 import { pressedBy } from "../guard.js"
+import { ownsHere } from "../people.js"
 import { claimUploads, placeUploads } from "../attachments.js"
 import { heldNow, ownerOnly, pathId, refuse } from "./common.js"
 
@@ -285,6 +287,14 @@ const actRoute = Router.post(
     const trak = replayHistory(id, events)
     const notOwner = yield* ownerOnly(trak.owner)
     if (notOwner !== undefined) return notOwner
+    // A server request asks for the owner's own sign-in, so nobody else answers it, on a
+    // host whose rule lets them press everything else.
+    if (action._tag === "AnswerServer" && !(yield* ownsHere(trak.owner))) {
+      return yield* refuse(
+        403,
+        NotOwnerDto.make({ reason: "Only the trak's owner can answer what this step asked." }),
+      )
+    }
     // A chat's files are checked first and written last: a 422 for an id the engine does
     // not hold costs nothing, and every 409 below leaves the uploads where they wait, so
     // the person can send the same ids again. See `placedFor`.

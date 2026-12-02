@@ -65,6 +65,7 @@ import {
   CopyingStageDto,
   LaunchingStageDto,
   ReadyingStageDto,
+  ServerRequestDto,
 } from "@orkestra/shared/dto/trak"
 import type {
   ActRequestDto,
@@ -174,6 +175,8 @@ import {
   OwnerChangedDto,
   SkipActionDto,
   PermitActionDto,
+  OwnerAnsweredActionDto,
+  OwnerAskedDto,
   PermissionDto,
   SpawnStepDto,
   type StepDto,
@@ -367,6 +370,7 @@ import {
   effortAt,
   modelAt,
   type GoalId,
+  type HumanGate,
   type Trak,
   type TrakState,
   timeWaitOf,
@@ -445,6 +449,15 @@ const waitingDto = (m: {
   ...(m.attachments.length === 0 ? {} : { attachments: m.attachments }),
 })
 
+/**
+ * A gate's kind as the wire names it. A `server` gate reads as an `answers` wait to
+ * everyone, its owner included: the kind is on the list, the stream and every read,
+ * which reach people the request is not for, and the owner learns what was asked from
+ * `TrakDetailDto.serverRequests` alone.
+ */
+const wireGate = (kind: HumanGate): (typeof AwaitingHumanDto.Type)["kind"] =>
+  kind === "server" ? "answers" : kind
+
 export const toStateDto = (state: TrakState, failedFrom?: TrakState): TrakStateDto => {
   switch (state._tag) {
     case "Preparing":
@@ -464,7 +477,7 @@ export const toStateDto = (state: TrakState, failedFrom?: TrakState): TrakStateD
     case "ConditionRunning":
       return ConditionRunningDto.make({ step: state.step })
     case "AwaitingHuman":
-      return AwaitingHumanDto.make({ step: state.step, kind: state.kind })
+      return AwaitingHumanDto.make({ step: state.step, kind: wireGate(state.kind) })
     case "Spawning":
       return SpawningDto.make({ step: state.step })
     case "HandingOff":
@@ -818,6 +831,9 @@ const toHumanActionDto = (action: HumanAction) => {
       return SkipActionDto.make({ message: action.message })
     case "Permit":
       return PermitActionDto.make({ granted: action.granted })
+    // Names neither the server nor the answer — see `OwnerAnsweredActionDto`.
+    case "AnswerServer":
+      return OwnerAnsweredActionDto.make({})
   }
 }
 
@@ -990,6 +1006,19 @@ const toSetupDto = (event: SetupEvent) => {
     ...toSpentDto(event.usage),
   })
 }
+
+const toAgentReturnedDto = (event: Extract<Event, { readonly _tag: "AgentReturned" }>) =>
+  AgentReturnedDto.make({
+    step: event.step,
+    sessionId: event.sessionId,
+    output: toStepOutputDto(event.output),
+    ...toSpentDto(event.usage),
+    ...toWroteDto(event.envelope),
+  })
+
+/** A server request, naming neither the server nor the reason — see `OwnerAskedDto`. */
+const toOwnerAskedDto = (event: Extract<Event, { readonly _tag: "ServerRequested" }>) =>
+  OwnerAskedDto.make({ step: event.step, sessionId: event.sessionId, ...toSpentDto(event.usage) })
 
 /** The press's shape, and the killed turn's session and spend on the one press that kills. */
 const toHumanActedDto = (event: Extract<Event, { readonly _tag: "HumanActed" }>) =>
@@ -1211,13 +1240,9 @@ const eventBody = (event: Event): EventDto => {
         ...toWroteDto(event.envelope),
       })
     case "AgentReturned":
-      return AgentReturnedDto.make({
-        step: event.step,
-        sessionId: event.sessionId,
-        output: toStepOutputDto(event.output),
-        ...toSpentDto(event.usage),
-        ...toWroteDto(event.envelope),
-      })
+      return toAgentReturnedDto(event)
+    case "ServerRequested":
+      return toOwnerAskedDto(event)
     case "HumanActed":
       return toHumanActedDto(event)
     case "ChecksPassed":
@@ -2086,6 +2111,7 @@ export const toDetailDto = ({
   preparing,
   seam,
   ownership,
+  owns,
   runner,
   report,
 }: {
@@ -2126,6 +2152,8 @@ export const toDetailDto = ({
   readonly seam?: SeamStatus | undefined
   /** Whose it is, for a viewer who is not its owner — asked of the request, never of the log. */
   readonly ownership?: OwnershipDto | undefined
+  /** Whether the viewer is the trak's owner, who alone is sent `serverRequests`. */
+  readonly owns?: boolean
   /** The description of the runner the project sends work through, which a preparation names. */
   readonly runner?: string | undefined
   /** The host's report destination, where it has one — asked of the host, never of the log. */
@@ -2152,10 +2180,31 @@ export const toDetailDto = ({
   ...preparingField(preparing, runner),
   ...seamField(seam),
   ...(ownership === undefined ? {} : { ownership }),
+  ...(owns === true ? serverRequestsOf(trak) : {}),
   ...(report === undefined
     ? {}
     : { report: report.name === undefined ? {} : { destination: report.name } }),
 })
+
+/**
+ * Every server request on the trak's slots, by position and then oldest first — the
+ * owner's alone, so only `toDetailDto` reaches it. Absent where none was asked.
+ */
+const serverRequestsOf = (trak: Trak): { serverRequests?: readonly ServerRequestDto[] } => {
+  const requests = [...trak.slots]
+    .toSorted(([a], [b]) => a - b)
+    .flatMap(([step, slot]) =>
+      slot.serverRequests.map((r) =>
+        ServerRequestDto.make({
+          step,
+          server: r.server,
+          reason: r.reason,
+          ...(r.connected === undefined ? {} : { connected: r.connected }),
+        }),
+      ),
+    )
+  return requests.length === 0 ? {} : { serverRequests: requests }
+}
 
 /** The frame's `turn`, as an exact optional. */
 const inFlightTurnField = (turn: TurnInFlightDto | undefined): { turn?: TurnInFlightDto } =>
@@ -2596,6 +2645,8 @@ export const actFromDto = (req: ActRequestDto): HumanAction => {
       return Actions.skip(req.message)
     case "permit":
       return Actions.permit(req.granted)
+    case "server":
+      return Actions.answerServer(req.connected)
   }
 }
 

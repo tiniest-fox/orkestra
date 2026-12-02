@@ -28,11 +28,15 @@ import { McpServer } from "../../agent/types/session.js"
  * `headers`: `name` is also the name the sign-in is stored by, and the session dials `url`
  * through the engine's proxy, which asks the host for the token.
  *
+ * An `Offered` server is one the host has and this turn's owner has not connected: it has
+ * no URL to dial, so it is never in a session, and a step may ask the owner for it.
+ *
  * The tags and fields are the wire shape of the host's answer, which a host decodes into
  * this type directly — renaming one breaks every host.
  */
 export type DeclaredServer = Data.TaggedEnum<{
   Connection: { readonly name: string; readonly url: string }
+  Offered: { readonly name: string }
   Stdio: {
     readonly name: string
     readonly command: string
@@ -62,6 +66,8 @@ export interface ResolvedServers {
   readonly skipped: ReadonlyMap<string, string>
   /** The `Connection` servers the list held, dialed or not. */
   readonly connections: readonly ConnectionServer[]
+  /** The names of the `Offered` servers the list held, none of which is in `servers`. */
+  readonly offered: readonly string[]
 }
 
 /** The names a server needed and could not be given, by why. */
@@ -126,6 +132,9 @@ const resolved = (
   if (server._tag === "Connection") {
     return dialed.get(server.name) ?? Either.left("the host was not asked for its sign-in")
   }
+  if (server._tag === "Offered") {
+    return Either.left("it is not connected for this trak's owner")
+  }
   const unfilled: Unfilled = { missing: new Set(), withheld: new Set(), reserved: new Set() }
   const filledServer =
     server._tag === "Stdio"
@@ -176,7 +185,13 @@ export const resolveServers = (
       },
     })
   }
-  return { servers, lines: [...skipped.values()], skipped, connections: connectionsOf(list) }
+  return {
+    servers,
+    lines: [...skipped.values()],
+    skipped,
+    connections: connectionsOf(list),
+    offered: list.flatMap((s) => (s._tag === "Offered" ? [s.name] : [])),
+  }
 }
 
 /** What a session dials when the host could not be asked: none of its servers, and why. */
@@ -185,4 +200,5 @@ export const hostUnasked = (reason: string): ResolvedServers => ({
   lines: [`The host's MCP servers were left out of this turn: ${reason}.`],
   skipped: new Map(),
   connections: [],
+  offered: [],
 })

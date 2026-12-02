@@ -200,6 +200,11 @@ project has a check that keeps a pass; the process tools; and the read tools —
 `offersEngineTools` in `src/workflow/runtime.ts` decides it by the engine's own name, so no
 project file is read.
 There is no per-agent `tools:` key: once a second role needs `open_goal`, every agent gets it.
+**`request_server` is offered by what the host lists, never by an agent file**: a step
+turn of a trak with an owner gets it where the host's list holds an `Offered` server the
+owner has not declined at that position — `requestable` in `src/workflow/runtime.ts` — and a
+composer turn never does. Its description is `trak/tool-request_server.md`, and the session
+it resumes reads `step-server-connected.md` or `step-server-declined.md`.
 
 **Every read tool asks `People.readable(caller)`** (`src/app/people.ts`) which traks and goals
 it may name, and refuses or leaves out the rest, saying why. `PublicPeopleLayer` reads

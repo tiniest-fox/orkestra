@@ -49,7 +49,10 @@ is fixed.
 
 **MCP servers are not an `.orkestra/` file.** A hosted engine asks its host which servers
 each session dials, at every session start; an engine no host started declares none, and
-`.orkestra/mcp.yaml` adds nothing. To give a local session a server, set it up in Claude
+`.orkestra/mcp.yaml` adds nothing. A server the host offers but the trak's owner has not
+connected is left out, and a step may stop to ask the owner for it: the trak waits on
+every run mode until the owner connects it or tells the step to carry on without it, and
+both answers resume the same session. To give a local session a server, set it up in Claude
 Code, which every session reads from the checkout and the user's own settings.
 
 **`.orkestra/.local/` is one person's overlay.** It mirrors the layout above, the engine

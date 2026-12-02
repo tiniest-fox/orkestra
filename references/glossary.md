@@ -136,7 +136,7 @@ Where a word is ordinary English used narrowly, the narrowing is the definition.
 | | |
 |---|---|
 | **gate** | a state a trak is parked at with a person owing it something |
-| **gate kind** | what the person is being shown: `approval`, `answers`, `checks`, `stuck`, `conversation`. The last two have **nothing to approve** |
+| **gate kind** | what the person is being shown: `approval`, `answers`, `checks`, `stuck`, `conversation`, `permission`, `server`. The last four have **nothing to approve**. `server` is the owner's alone: every other reader's wire carries it as `answers` |
 | **`Approve`** | advance the plan. It means the same thing at every gate that offers it |
 | **plan edit** | what a person changes about a proposed plan at the plan gate before taking it: `Remove`, `Reword`, `Continue`, `ClearWait`, `SwapAgent` or `PickModel`, each naming a position as proposed — and `RemovePieceStep`, `RewordPiece`, `SwapPieceAgent` or `PickPieceModel` on one step of one piece of a spawn, naming the piece and the step as proposed too. Carried as `edits` on that gate's `Approve`, never an event of its own, and laid over `Trak.plan` by `recordFacts`; the composer's `ComposerReturned` stays as it proposed. A removed entry is dropped and the unrun ones after it renumber — not a skip — and a swapped entry's key takes its new agent's name; every `continues` is re-pointed with both — `src/workflow/domain/plan-edit.ts` |
 | **`Chat`** | say something — another turn of the same conversation. Answered in prose it lands back at the gate it started from; answered with an envelope on a step whose artifact stands, the envelope carries only the sections that changed, laid over the filed document, and the step goes back through its checks |

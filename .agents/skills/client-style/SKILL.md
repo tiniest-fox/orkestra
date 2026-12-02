@@ -796,6 +796,16 @@ all the `Runs.holder` port reports, and a field the server would have to invent 
 left off instead. If the UI wants elapsed time, widen the port — do not compute it at the
 boundary.
 
+**What only a trak's owner may see goes on the detail read, and nowhere else.** A server
+request's server and reason ride `TrakDetailDto.serverRequests`, sent only where the viewer
+owns the trak, never on a frame, which every watcher receives. Everyone else reads the
+`server` gate as an `answers` wait, the request and its answer as `OwnerAsked` and
+`OwnerAnswered`, and an owner-only transcript line as `concealed`'s stand-in — kept rather
+than dropped, so the line count matches the frames' `seq`. A reader that writes out a
+trak's raw log — a read tool, a snapshot, a report — encodes each event with
+`encodedForAnyone` (`src/app/dto.ts`) and passes each transcript line through `concealed`
+(`src/agent/logic/transcript-entry.ts`).
+
 **But a value the engine can resolve, it resolves.** `AgentStepDto.waitUntil` and
 `WaitingDto.until` are an instant in epoch milliseconds, never the composer's
 `wait_until` spelling: the anchor a duration counts from is `Trak.planAt`, which only the

@@ -141,17 +141,38 @@ export const entryOf = (event: ProviderEvent): TranscriptEntry =>
     Match.orElse((e) => NoteEntry.make({ text: eventLine(e) })),
   )
 
+/** The engine's tool that asks a trak's owner for a server, as the tool part of a call's detail. */
+const REQUEST_SERVER = "/request_server"
+
 /**
  * `entry` as anyone but its owner reads it: a `forOwner` note becomes a line that says a
  * server was left out and names neither the server nor why. Kept rather than dropped —
  * see `NoteEntry`.
+ *
+ * **A `request_server` call is concealed the same way**, because its tool name alone says
+ * the step is waiting on its owner's sign-in. It stays an MCP call to the same server, with
+ * its `call` id, so its result still pairs and the count of lines is unchanged; only the
+ * tool is cut from the detail. Matched on the tool rather than the server, because the
+ * server's name is the session's to spell.
  */
-export const concealed = (entry: TranscriptEntry): TranscriptEntry =>
-  entry._tag === "Note" && entry.forOwner === true
-    ? NoteEntry.make({
-        text: "An MCP server was left out of this turn.",
-        ...inside(entry.parent),
-        ...(entry.position === undefined ? {} : { position: entry.position }),
-        ...(entry.at === undefined ? {} : { at: entry.at }),
-      })
-    : entry
+export const concealed = (entry: TranscriptEntry): TranscriptEntry => {
+  if (entry._tag === "Note" && entry.forOwner === true) {
+    return NoteEntry.make({
+      text: "An MCP server was left out of this turn.",
+      ...inside(entry.parent),
+      ...(entry.position === undefined ? {} : { position: entry.position }),
+      ...(entry.at === undefined ? {} : { at: entry.at }),
+    })
+  }
+  if (
+    entry._tag === "Tool" &&
+    entry.kind === "Mcp" &&
+    entry.detail?.endsWith(REQUEST_SERVER) === true
+  ) {
+    return ToolEntry.make({
+      ...entry,
+      detail: entry.detail.slice(0, -REQUEST_SERVER.length),
+    })
+  }
+  return entry
+}

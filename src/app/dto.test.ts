@@ -1275,6 +1275,38 @@ describe("an owner-only transcript line", () => {
   })
 })
 
+describe("a request_server call", () => {
+  // As both providers store an MCP call: `mcp_tool_call`, kind `Mcp`, `server/tool`.
+  const asked: TranscriptEntry = {
+    _tag: "Tool",
+    name: "mcp_tool_call",
+    kind: "Mcp",
+    detail: "orkestra-trak/request_server",
+    call: "toolu_1",
+    position: 1,
+    at: 1000,
+  }
+
+  it("reaches the owner whole, and anyone else as a call that names no tool", () => {
+    expect(toOwnersEntryDto(asked)).toMatchObject({ detail: "orkestra-trak/request_server" })
+    const shown = toTranscriptEntryDto(asked)
+    expect(shown).toStrictEqual(toOwnersEntryDto({ ...asked, detail: "orkestra-trak" }))
+    expect(JSON.stringify(shown)).not.toContain("request_server")
+  })
+
+  it("names no tool on any frame, and keeps its call id so its result still pairs", () => {
+    const id = TrakId.make("t1")
+    const frame = toFrameDto(Frame.Activity({ id, seq: 3, entry: asked }), LIB)
+    expect(frame).toMatchObject({ _tag: "Activity", seq: 3, entry: { call: "toolu_1" } })
+    expect(JSON.stringify(frame)).not.toContain("request_server")
+  })
+
+  it("leaves another server's call alone", () => {
+    const other: TranscriptEntry = { ...asked, detail: "orkestra-trak/run_check" }
+    expect(toTranscriptEntryDto(other)).toStrictEqual(toOwnersEntryDto(other))
+  })
+})
+
 const envelope = '```json\n{"type":"artifact","sections":{"Summary":"done"}}\n```'
 const said = (text: string): TranscriptEntry => ({ _tag: "Text", text })
 

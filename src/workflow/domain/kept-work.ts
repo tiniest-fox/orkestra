@@ -18,6 +18,7 @@ const RAN_IN_CHECKOUT: Readonly<Record<Event["_tag"], boolean>> = {
   TrakCreated: false,
   ComposerReturned: true,
   AgentReturned: true,
+  ServerRequested: true,
   HumanActed: false,
   ChecksPassed: true,
   CheckFailed: true,

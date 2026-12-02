@@ -118,6 +118,12 @@ export interface Turn {
    * still talking, at moments the test picks, for a reader of when it last said anything.
    */
   readonly paces?: readonly Effect.Effect<void>[]
+  /**
+   * One `ToolResult` for `call` each, after its effect completes and after `paces`, on a
+   * turn that `hangs` — the CLI reporting it read the answer to a tool call the test made
+   * on the engine's tools mid-turn.
+   */
+  readonly answered?: readonly { readonly call: string; readonly after: Effect.Effect<void> }[]
   /** The runner's exec id on the turn's `Spawned`, as a spawn in a sandbox reports it. */
   readonly execId?: string
   /**
@@ -651,8 +657,15 @@ const heldPipes = Effect.gen(function* () {
  * widen the whole stream away.
  */
 const hanging = (turn: Turn): Stream.Stream<ProviderEvent, ProviderFailed> => {
-  const paced = (turn.paces ?? []).map((pace) =>
-    Stream.fromEffect(Effect.as(pace, ProviderEvent.Thinking({ tokens: 1, text: undefined }))),
+  const paced = (turn.paces ?? []).map(
+    (pace): Stream.Stream<ProviderEvent> =>
+      Stream.fromEffect(Effect.as(pace, ProviderEvent.Thinking({ tokens: 1, text: undefined }))),
+  )
+  const answered = (turn.answered ?? []).map(
+    (a): Stream.Stream<ProviderEvent> =>
+      Stream.fromEffect(
+        Effect.as(a.after, ProviderEvent.ToolResult({ ok: true, call: a.call, parent: undefined })),
+      ),
   )
   return Stream.concat(
     Stream.fromIterable<ProviderEvent>([
@@ -666,7 +679,7 @@ const hanging = (turn: Turn): Stream.Stream<ProviderEvent, ProviderFailed> => {
       ...(turn.spends === undefined ? [] : [ProviderEvent.Usage(turn.spends)]),
       ...(turn.reads === undefined ? [] : [ProviderEvent.Occupancy(turn.reads)]),
     ]),
-    Stream.concat(Stream.concatAll(Chunk.fromIterable(paced)), Stream.never),
+    Stream.concat(Stream.concatAll(Chunk.fromIterable([...paced, ...answered])), Stream.never),
   )
 }
 

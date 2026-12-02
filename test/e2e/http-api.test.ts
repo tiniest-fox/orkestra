@@ -103,7 +103,7 @@ import {
 import { library, workDeclaring } from "../support/library.js"
 import { git, inWorktree, repoOf, worktreeOf, writeWork } from "../support/git.js"
 import { DeclaredServer } from "../../src/workflow/domain/mcp-servers.js"
-import { HOST_TOKEN, hostListing } from "../support/scripted-environment.js"
+import { type ConnectionAsk, HOST_TOKEN, hostListing } from "../support/scripted-environment.js"
 import { fail, hangs, pass } from "../support/scripted-checks.js"
 import { hangsOn, onPrompt, onResume, reply } from "../support/scripted-agent.js"
 import { Checks } from "../../src/workflow/ports/checks.js"
@@ -117,7 +117,7 @@ import { StoreFailed } from "../../src/workflow/ports/store-errors.js"
 import { Vcs } from "../../src/vcs/ports/vcs.js"
 import type { GitFailed } from "../../src/vcs/types/errors.js"
 import { FileStoreLayer } from "../../src/workflow/adapters/store-file.js"
-import { GoalId, slotAt, TrakId } from "../../src/workflow/domain/trak.js"
+import { GoalId, slotAt, TrakId, UserId } from "../../src/workflow/domain/trak.js"
 import { GoalEvents } from "../../src/workflow/domain/goal.js"
 import { replayHistory } from "../../src/workflow/domain/replay.js"
 import { apiRouter } from "../../src/app/server.js"
@@ -2070,6 +2070,8 @@ const linear = (url: string) => DeclaredServer.Connection({ name: "linear", url 
 const files = () => DeclaredServer.Stdio({ name: "files", command: "files-mcp", args: [], env: {} })
 
 describe("a `Connection` server, through the engine's route", () => {
+  const OWNER = UserId.make("gh:583231")
+
   /**
    * What the route answers for `name` on an engine whose host lists `servers`, and the
    * `authorization` each request the server behind it was sent carried.
@@ -2077,6 +2079,7 @@ describe("a `Connection` server, through the engine's route", () => {
   const answerFor = async (
     name: string,
     servers: (url: string) => Either.Either<readonly DeclaredServer[], string>,
+    heard?: Ref.Ref<readonly ConnectionAsk[]>,
   ): Promise<{ readonly status: number; readonly body: string; readonly sent: string[] }> => {
     const sent: string[] = []
     const upstream = createServer((req, res) => {
@@ -2093,6 +2096,9 @@ describe("a `Connection` server, through the engine's route", () => {
         [],
         () =>
           Effect.gen(function* () {
+            yield* seedLog(yield* Store, TrakId.make("t"), [
+              Events.trakCreated("Post the summary", undefined, "manual", false, OWNER),
+            ])
             const response = yield* call(
               new Request(`http://localhost/api/traks/t/mcp/${name}`, {
                 method: "POST",
@@ -2105,7 +2111,7 @@ describe("a `Connection` server, through the engine's route", () => {
         undefined,
         undefined,
         undefined,
-        hostListing(servers(`http://127.0.0.1:${port}/mcp`)),
+        hostListing(servers(`http://127.0.0.1:${port}/mcp`), {}, heard),
       )
     } finally {
       await new Promise<void>((resolve) => upstream.close(() => resolve()))
@@ -2119,6 +2125,15 @@ describe("a `Connection` server, through the engine's route", () => {
       body: '{"jsonrpc":"2.0","id":1,"result":{}}',
       sent: [`Bearer ${HOST_TOKEN}`],
     })
+  })
+
+  it("asks the host for the list and the token as the trak's owner", async () => {
+    const heard = Effect.runSync(Ref.make<readonly ConnectionAsk[]>([]))
+    expect((await answerFor("linear", hostList(linear), heard)).status).toBe(200)
+    expect(Effect.runSync(Ref.get(heard))).toStrictEqual([
+      { ask: "servers", owner: OWNER },
+      { ask: "token", owner: OWNER },
+    ])
   })
 
   it("is 404 for a name the host lists as no `Connection`, and forwards nothing", async () => {

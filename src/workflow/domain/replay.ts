@@ -401,6 +401,7 @@ const carriesSession = (
 /** Absorb the event's *data* into the trak. Says nothing about state. */
 const recordFacts = (t: Trak, e: Exclude<Event, SetupEvent>): Trak => {
   if (carriesSession(e)) return e.sessionId === undefined ? t : filedSession(t, e.sessionId)
+  if (e._tag === "ServerRequested") return onServerRequested(t, e)
   switch (e._tag) {
     case "TrakCreated":
       return born(t, e)
@@ -462,20 +463,8 @@ const recordFacts = (t: Trak, e: Exclude<Event, SetupEvent>): Trak => {
     // enters is the proposal with the person's edits laid over it, so they land before
     // `decide` reads which entry comes first. The tail starts at `firstUnrun` — the
     // entry after the compose run that proposed it.
-    case "HumanActed": {
-      const action = e.action
-      if (action._tag === "Skip") {
-        return withSlot(t, e.step, { skipped: true, skipNote: action.message })
-      }
-      if (action._tag === "Approve") {
-        return action.edits === undefined ||
-          t.plan === undefined ||
-          t.state._tag !== "AwaitingProposal"
-          ? t
-          : { ...t, plan: editedPlan(t.plan, firstUnrun(t), action.edits) }
-      }
-      return action._tag === "Replan" ? replanned(t, e.step, action.reason, e.sessionId) : t
-    }
+    case "HumanActed":
+      return pressFacts(t, e)
 
     case "WorktreeReady":
       return { ...t, worktree: e.worktree }
@@ -762,6 +751,51 @@ const accepted = (from: TrakState, e: Event, to: TrakState): boolean => {
  */
 const acceptedEntry = (t: Trak, from: TrakState, to: TrakState): number | undefined =>
   to._tag === "Committing" ? to.step : from._tag === "AwaitingProposal" ? planEntryOf(t) : undefined
+
+/** What a press leaves on the trak — see the `HumanActed` arm of `recordFacts`. */
+const pressFacts = (t: Trak, e: Extract<Event, { readonly _tag: "HumanActed" }>): Trak => {
+  const action = e.action
+  if (action._tag === "Skip") {
+    return withSlot(t, e.step, { skipped: true, skipNote: action.message })
+  }
+  if (action._tag === "Approve") {
+    return action.edits === undefined || t.plan === undefined || t.state._tag !== "AwaitingProposal"
+      ? t
+      : { ...t, plan: editedPlan(t.plan, firstUnrun(t), action.edits) }
+  }
+  if (action._tag === "AnswerServer") return answeredServer(t, e.step, action.connected)
+  return action._tag === "Replan" ? replanned(t, e.step, action.reason, e.sessionId) : t
+}
+
+/**
+ * A turn that asked rather than filed, as a `permission` envelope does: its session is
+ * what both answers resume, the door closes behind it, and it counts as an attempt.
+ */
+const onServerRequested = (
+  t: Trak,
+  e: Extract<Event, { readonly _tag: "ServerRequested" }>,
+): Trak => {
+  const requested = withSlot(t, e.step, {
+    session: e.sessionId,
+    serverRequests: [
+      ...slotAt(t, e.step).serverRequests,
+      { server: e.server, reason: e.reason, connected: undefined },
+    ],
+  })
+  return bumpIteration(answered(requested), e.step)
+}
+
+/**
+ * The owner's answer, on the request it answers — the last one at the position, where it
+ * is still open. Anything else is left alone: `decide` refuses an answer with no open
+ * request, and a fact written for it would outlive the refusal.
+ */
+const answeredServer = (t: Trak, step: number, connected: boolean): Trak => {
+  const requests = slotAt(t, step).serverRequests
+  const open = requests.at(-1)
+  if (open === undefined || open.connected !== undefined) return t
+  return withSlot(t, step, { serverRequests: [...requests.slice(0, -1), { ...open, connected }] })
+}
 
 /**
  * What a step's turn leaves on the trak: its session, the door it closes, its

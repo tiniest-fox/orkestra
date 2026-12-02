@@ -164,6 +164,17 @@ export const permit = async (id: string, granted: boolean): Promise<void> => {
 }
 
 /**
+ * `POST /api/traks/:id/act` with `AnswerServer`. **Spends money**: either answer resumes
+ * the session of the step that asked for the server, which is a real `claude`.
+ *
+ * **No server in the body.** The engine reads the one the step asked for off the log, as
+ * `permit` leaves the command to it. Refused with a 403 for anyone but the trak's owner.
+ */
+export const answerServer = async (id: string, connected: boolean): Promise<void> => {
+  await post(`${trakPath(id)}/act`, { action: "server", connected })
+}
+
+/**
  * `POST /api/traks/:id/resume`. **Spends money** wherever a position implies a command:
  * re-issuing it re-runs whatever was in flight when the process died, which is a real
  * `claude` at every step position.

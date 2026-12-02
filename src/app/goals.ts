@@ -112,8 +112,14 @@ import { pressedBy } from "./guard.js"
 import { GoalDrives, goalOf } from "./goal-drives.js"
 import { goalReadToolNames, READ_TOOLS, readCall, type ReadTool } from "./read-tools.js"
 import { hidingAnswers, inputSchemaOf, refused } from "./tool-answer.js"
-import { toGoalDto, toGoalLogDto, toSummaryDto, toTranscriptEntryDto } from "./dto.js"
-import { hiddenUnseen, levelsHere, ownershipHere, refusedPress } from "./people.js"
+import {
+  toGoalDto,
+  toGoalLogDto,
+  toOwnersEntryDto,
+  toSummaryDto,
+  toTranscriptEntryDto,
+} from "./dto.js"
+import { hiddenUnseen, levelsHere, ownershipHere, ownsHere, refusedPress } from "./people.js"
 
 const refuse = (status: number, refusal: RefusalDto) =>
   ServerResponse.json(refusal, { status, statusText: refusal._tag })
@@ -1304,7 +1310,9 @@ const goalRoute = Router.get(
       log: toGoalLogDto(yield* store.events(goal.id)),
       settled: yield* settledRows(goal),
       subgoals: yield* subgoalDtos(goal),
-      transcript: (yield* store.transcript(goal.id)).map(toTranscriptEntryDto),
+      transcript: (yield* store.transcript(goal.id)).map(
+        (yield* ownsHere(goal.owner)) ? toOwnersEntryDto : toTranscriptEntryDto,
+      ),
     }
     return yield* ServerResponse.json(detail)
   }),

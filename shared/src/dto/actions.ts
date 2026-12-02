@@ -236,6 +236,8 @@ export const ActRequestDto = Schema.Union(
   }),
   Schema.Struct({ action: Schema.Literal("skip"), message: Schema.optional(Schema.String) }),
   Schema.Struct({ action: Schema.Literal("permit"), granted: Schema.Boolean }),
+  // The owner's answer at a step asking for an MCP server; refused from anyone else.
+  Schema.Struct({ action: Schema.Literal("server"), connected: Schema.Boolean }),
 )
 export type ActRequestDto = Schema.Schema.Type<typeof ActRequestDto>
 

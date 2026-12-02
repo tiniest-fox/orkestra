@@ -31,6 +31,7 @@ import {
   modeSettable,
   planAwaitsApproval,
   restartOffered,
+  serverRequestAsked,
   skipChecksOffered,
   stopOffered,
   stopTaken,
@@ -38,6 +39,7 @@ import {
   workAwaitsAnswers,
   workAwaitsApproval,
 } from "./controls"
+import { makeAgentReturned, makeOwnerAsked } from "../../fixtures"
 import { runInterrupted } from "../../format/interrupted"
 
 /**
@@ -910,5 +912,45 @@ describe("cancelChecksOffered", () => {
     // has no script to end, and `runInterrupted` is what offers the way out of it.
     expect(EVERY_STATE.filter((s) => cancelChecksOffered(s, false))).toEqual([])
     expect(cancelChecksOffered({ _tag: "CheckRunning", step: 1 }, false)).toBe(false)
+  })
+})
+
+describe("serverRequestAsked", () => {
+  const gate: TrakStateDto = { _tag: "AwaitingHuman", step: 2, kind: "answers" }
+  const open = { step: 2, server: "slack", reason: "post the notes" }
+  const ownerAsked = makeOwnerAsked({ step: 2 })
+  const questions = makeAgentReturned({
+    step: 2,
+    output: { type: "questions", questions: [{ question: "which port?", options: [] }] },
+  })
+
+  it("is the open request where the step's newest turn asked the owner", () => {
+    expect(serverRequestAsked({ state: gate, serverRequests: [open], log: [ownerAsked] })).toEqual(
+      open,
+    )
+  })
+
+  it("is nothing to a reader whose detail carries no requests — anyone but the owner", () => {
+    expect(serverRequestAsked({ state: gate, log: [ownerAsked] })).toBeUndefined()
+  })
+
+  it("is nothing once the request is answered, or where a later turn asked questions", () => {
+    const answered = [{ ...open, connected: false }]
+    expect(
+      serverRequestAsked({ state: gate, serverRequests: answered, log: [ownerAsked] }),
+    ).toBeUndefined()
+    expect(
+      serverRequestAsked({ state: gate, serverRequests: [open], log: [ownerAsked, questions] }),
+    ).toBeUndefined()
+  })
+
+  it("is nothing at another step's gate, or at any gate but a question wait", () => {
+    const elsewhere: TrakStateDto = { _tag: "AwaitingHuman", step: 3, kind: "answers" }
+    const conversation: TrakStateDto = { _tag: "AwaitingHuman", step: 2, kind: "conversation" }
+    for (const state of [elsewhere, conversation]) {
+      expect(
+        serverRequestAsked({ state, serverRequests: [open], log: [ownerAsked] }),
+      ).toBeUndefined()
+    }
   })
 })

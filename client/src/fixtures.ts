@@ -411,6 +411,14 @@ export const makeRestarted = (over: Over<Event<"Restarted">> = {}): Event<"Resta
   ...over,
 })
 
+/** A turn that ended by asking the trak's owner to connect a server. */
+export const makeOwnerAsked = (over: Over<Event<"OwnerAsked">> = {}): Event<"OwnerAsked"> => ({
+  _tag: "OwnerAsked",
+  step: 1,
+  sessionId: nextSession(),
+  ...over,
+})
+
 export const makeStopped = (over: Over<Event<"Stopped">> = {}): Event<"Stopped"> => ({
   _tag: "Stopped",
   sessionId: nextSession(),

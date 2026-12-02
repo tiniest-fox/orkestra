@@ -4,7 +4,7 @@
  *
  * **Every figure here is a sum of the `usage` an ending carries**, and nothing else is
  * counted. A turn is metered once, by the event that ends it — `AgentReturned`,
- * `ComposerReturned`, `TurnFailed`, `Stopped`, or the `FilingAsked` that killed a running
+ * `ComposerReturned`, `OwnerAsked`, `TurnFailed`, `Stopped`, or the `FilingAsked` that killed a running
  * turn — so summing endings across a session or a trak double-counts nothing: a turn that resumes a conversation is billed for its own
  * tokens and not for the turns before it. An ending with no `usage` is *unmeasured*, which
  * is a different fact from *free* and is left out rather than counted as zero.

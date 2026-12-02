@@ -33,7 +33,7 @@ import { Provider } from "../agent/ports/provider.js"
 import type { SessionId } from "../agent/types/session.js"
 import { Vcs } from "../vcs/ports/vcs.js"
 import { replayHistory } from "../workflow/domain/replay.js"
-import type { TrakId } from "../workflow/domain/trak.js"
+import type { TrakId, UserId } from "../workflow/domain/trak.js"
 import {
   declaredServers,
   Environment,
@@ -103,10 +103,16 @@ export const pressable = (
 const refused = (why: PressRefused["why"], reason: string, cli?: string): PressRefused =>
   new PressRefused({ why, reason, ...(cli === undefined ? {} : { cli }) })
 
-/** What starting a CLI reads: where the trak's checkout is, and what a spawn there is given. */
+/**
+ * What starting a CLI reads: where the trak's checkout is, who owns the trak, and what a
+ * spawn there is given.
+ */
 interface Starting {
   readonly provider: Context.Tag.Service<Provider>
-  readonly checkout: (id: TrakId) => Effect.Effect<string | undefined>
+  /** The trak's checkout, `undefined` where it is removed, and the trak's owner. */
+  readonly checkout: (
+    id: TrakId,
+  ) => Effect.Effect<{ readonly path: string | undefined; readonly owner: UserId | undefined }>
   readonly capture: (cwd: string) => Effect.Effect<Readonly<Record<string, string>>, PressRefused>
   readonly newSessionId: Effect.Effect<SessionId>
   /**
@@ -127,12 +133,12 @@ const started = (deps: Starting, id: TrakId, view: McpView, tool: string) =>
   Effect.gen(function* () {
     const cli = deps.provider.cliFor(view.model) ?? view.model
     const notStarted = (reason: string): PressRefused => refused("NotStarted", reason, cli)
-    const cwd = yield* deps.checkout(id)
+    const { path: cwd, owner } = yield* deps.checkout(id)
     if (cwd === undefined) return yield* refused("NoCheckout", "the checkout is removed", cli)
     const env = yield* deps.capture(cwd).pipe(Effect.mapError((e) => notStarted(e.reason)))
     // The declared servers, as a turn's are: a view kept from one of them has nothing to
     // answer it otherwise, and a press would wait out `SERVER_WAIT` with no reason given.
-    const declared = yield* declaredServers(deps.environment)
+    const declared = yield* declaredServers(deps.environment, owner)
     const skipped = declared.skipped.get(view.server)
     if (skipped !== undefined) return yield* notStarted(skipped)
     const sessionId = yield* deps.newSessionId
@@ -241,12 +247,12 @@ export const viewsLayer = (idleFor: Duration.Duration = VIEW_CLI_IDLE_FOR) =>
       const vcs = yield* Vcs
       const environment = yield* Environment
       const scope = yield* Scope.Scope
-      const checkout = (id: TrakId): Effect.Effect<string | undefined> =>
+      const checkout = (id: TrakId) =>
         Effect.gen(function* () {
-          const worktree = replayHistory(id, yield* store.events(id)).worktree
-          if (worktree === undefined) return undefined
-          return (yield* vcs.hasCheckout(id)) ? worktree.path : undefined
-        }).pipe(Effect.orElseSucceed(() => undefined))
+          const { worktree, owner } = replayHistory(id, yield* store.events(id))
+          const kept = worktree !== undefined && (yield* vcs.hasCheckout(id))
+          return { path: kept ? worktree.path : undefined, owner }
+        }).pipe(Effect.orElseSucceed(() => ({ path: undefined, owner: undefined })))
       const clis = yield* attendants(
         {
           provider,

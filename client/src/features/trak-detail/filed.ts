@@ -19,7 +19,9 @@ import type {
   ComposerOutputDto,
   EventDto,
   PlaceDto,
+  ServerRequestDto,
   StepOutputDto,
+  TrakDetailDto,
 } from "../../api/types"
 
 type HumanAction = Extract<EventDto, { _tag: "HumanActed" }>["action"]
@@ -121,6 +123,8 @@ const permitsByAsk = (log: readonly EventDto[]): ReadonlyMap<number, boolean> =>
  *
  * - `AgentReturned`, or `ComposerReturned` for a run of the composer — it filed. The only
  *   ending with an output. Which of the two is a position's is `mine`'s answer, below.
+ * - `OwnerAsked` — it asked the trak's owner for something only they can answer, a server
+ *   to connect. It files nothing; `askedByTurn` pairs it with the request.
  * - `TurnFailed` — it launched and died, and the engine said so.
  * - `Restarted` — it launched and the *engine* died, so nothing said so at the time. The
  *   process that writes a `TurnFailed` is the process that was killed, so this is the
@@ -172,7 +176,10 @@ export const turnEndings = (
   let stated = false
 
   for (const [i, e] of log.entries()) {
-    if ((e._tag === "AgentReturned" || e._tag === "ComposerReturned") && mine(e)) {
+    if (
+      (e._tag === "AgentReturned" || e._tag === "ComposerReturned" || e._tag === "OwnerAsked") &&
+      mine(e)
+    ) {
       ends.push(i)
       stated = false
     } else if (e._tag === "TurnFailed" && mine(e)) {
@@ -310,6 +317,51 @@ export const filedByTurn = (
     return { output: filed.output, answered: filed.answered, permitted: filed.permitted, nth, of }
   })
   return Array.from({ length: Math.max(turns, placed.length) }, (_, i) => placed[i])
+}
+
+/**
+ * A turn that ended by asking the trak's owner: the request itself, to the owner, or —
+ * to anyone else, while the trak is parked on it — only whose answer it waits on.
+ */
+export type Asked =
+  | { readonly _tag: "Request"; readonly request: ServerRequestDto }
+  | { readonly _tag: "Owner"; readonly owner: string }
+
+/**
+ * What each turn at a position asked its owner, in turn order — `undefined` where a turn
+ * ended any other way.
+ *
+ * **The k-th `OwnerAsked` at a step is the k-th request there**: the engine writes one
+ * request per asking turn, and the owner's detail lists a step's requests oldest first.
+ * Placed by `turnEndings`, for `filedByTurn`'s reason.
+ *
+ * **Anyone else's detail carries no requests**, and `ownership` names the owner instead.
+ * The log's `OwnerAsked` names no server and quotes no reason, so the newest ask, while
+ * the position is `parked` on it, is drawn as a wait on the owner and says nothing more.
+ * An earlier ask was answered, and a reader with no request to draw it from has no record
+ * to show.
+ */
+export const askedByTurn = (
+  log: readonly EventDto[],
+  step: number,
+  turns: number,
+  viewer: Pick<TrakDetailDto, "serverRequests" | "ownership">,
+  parked: boolean,
+): readonly (Asked | undefined)[] => {
+  const mine = (viewer.serverRequests ?? []).filter((r) => r.step === step)
+  const ends = turnEndings(log, atStep(step))
+  let k = 0
+  const ended = ends.map((i, n): Asked | undefined => {
+    if (log[i]?._tag !== "OwnerAsked") return undefined
+    k += 1
+    const request = mine[k - 1]
+    if (request !== undefined) return { _tag: "Request", request }
+    const owner = viewer.ownership?.owner
+    return parked && n === ends.length - 1 && owner !== undefined
+      ? { _tag: "Owner", owner }
+      : undefined
+  })
+  return Array.from({ length: Math.max(turns, ended.length) }, (_, i) => ended[i])
 }
 
 /**

@@ -306,6 +306,11 @@ const everyEvent: Record<Event["_tag"], readonly Event[]> = {
     // The off-gate shape: the route killed a turn and carries its session on the press.
     Events.humanActed(0, Actions.replan("try something else"), sid),
     acted(0, Actions.skip("not worth it")),
+    acted(0, Actions.answerServer(true)),
+    acted(0, Actions.answerServer(false)),
+  ],
+  ServerRequested: [
+    Events.serverRequested(0, sid, { server: "slack", reason: "post the summary" }),
   ],
   // Both shapes: the checks ran, and a person's skip kept them from running. The second
   // spends the switch and the first leaves it, so a log holding either has to replay.
@@ -938,6 +943,25 @@ describe("a stop's own failures and races", () => {
     expect(trak.holding).toBe(true)
   })
 
+  it("opens the server gate when the turn's request raced the kill, rather than failing", () => {
+    const asked = Events.serverRequested(1, sid2, { server: "slack", reason: "post" })
+    expect(decide(stopping(1), asked).next).toStrictEqual(
+      TrakState.AwaitingHuman({ step: 1, kind: "server" }),
+    )
+    const trak = replayHistory(id, [
+      Events.trakCreated("d", undefined, "auto"),
+      ready,
+      accept(proposal(2)),
+      mayStart(1),
+      Events.stopRequested(sid2, 1),
+      asked,
+    ])
+    expect(trak.state).toStrictEqual(TrakState.AwaitingHuman({ step: 1, kind: "server" }))
+    expect(slotAt(trak, 1).serverRequests).toStrictEqual([
+      { server: "slack", reason: "post", connected: undefined },
+    ])
+  })
+
   it("stands still when a refused step raced the press, leaving the kill to open the gate", () => {
     expect(decide(stopping(0), Events.stepRefused(0, "merged")).next).toStrictEqual(
       TrakState.Stopping({ step: 0 }),
@@ -1032,6 +1056,8 @@ describe("a step gate offers the same actions however it was reached", () => {
         return [decide(trak, returned(1, stuck("timed out")))]
       case "permission":
         return [decide(trak, returned(1, permission("rm -rf build", "a clean build")))]
+      case "server":
+        return [decide(trak, Events.serverRequested(1, sid, { server: "slack", reason: "post" }))]
       case "conversation":
         // The one gate two sites open: the press that stops a turn mid-flight, and a
         // conversational step ending its turn on prose.
@@ -1047,6 +1073,7 @@ describe("a step gate offers the same actions however it was reached", () => {
       "stuck",
       "conversation",
       "permission",
+      "server",
     ] as const) {
       for (const first of firstParks(kind)) {
         expect(first._tag).toBe("Await")

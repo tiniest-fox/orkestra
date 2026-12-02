@@ -4,7 +4,8 @@ import type { GoalDto, RailProjectDto, RailStateDto, TrakDetailDto } from "./api
 
 // Where a host may draw something of its own into a public screen. Each slot is a
 // component, or for the rail's host parts a hook whose answer draws nothing, and its public
-// default draws nothing. A host's client build may redirect every import of this file to
+// default draws nothing — or is `undefined`, where the screen around it reads differently
+// with no press there, as `ServerConnect` is. A host's client build may redirect every import of this file to
 // its own module, which exports the same names with the same props — so which file this
 // is, the build decides.
 // No registry and no lookup at runtime.
@@ -24,6 +25,35 @@ export const TrakBand = (_props: TrakBandProps): ReactNode => null
 
 /** The goal screen's foot, for a viewer who is not the goal's owner. */
 export const GoalBand = (_props: GoalBandProps): ReactNode => null
+
+export type ServerConnectProps = {
+  readonly trak: TrakDetailDto
+  /** The server the step asked for, as the host's list named it. */
+  readonly server: string
+  /**
+   * An answer is in flight, or something drives the trak. **The host must not start a
+   * sign-in while this is set**: `onConnected` does nothing then, so a sign-in finished
+   * under it connects the account and leaves the request answered as it already was.
+   */
+  readonly disabled: boolean
+  /** Connected is the answer in flight: the press draws its spinner. */
+  readonly busy: boolean
+  /** Called once the owner's sign-in completes; it answers the request as connected. */
+  readonly onConnected: () => void
+}
+
+/**
+ * The Connect press on a server request's card, beside Carry on without it. Only the trak's
+ * owner is shown the card. A host draws it disabled while `disabled` is set, as the card
+ * draws Carry on without it.
+ *
+ * **`undefined` rather than a component drawing nothing**, because the card has to know
+ * whether there is a press: with one it asks *Connect your Slack account?*, and without it
+ * *Carry on without Slack?*, the question its one remaining press answers. A component
+ * returning `null` cannot say so, and a flag beside it is one a host can forget to set. The
+ * public build has no host to sign anybody in, so there is no press.
+ */
+export const ServerConnect: ((props: ServerConnectProps) => ReactNode) | undefined = undefined
 
 /**
  * The rail's and the launcher's transport on a page with no Orkestra.app bridge: a host's

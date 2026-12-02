@@ -1015,6 +1015,21 @@ export const TrakAccessDto = Schema.Struct({
 })
 export type TrakAccessDto = Schema.Schema.Type<typeof TrakAccessDto>
 
+/**
+ * One MCP server a step asked the trak's owner to connect, at `step`: the server, the
+ * agent's own reason, and the owner's answer once there is one — `true` connected,
+ * `false` carried on without it. The last one at a `server` gate's step with no answer is
+ * what that gate is about; the owner's wire draws its state as an `answers` wait, as
+ * everyone else's does.
+ */
+export const ServerRequestDto = Schema.Struct({
+  step: Schema.Number,
+  server: Schema.String,
+  reason: Schema.String,
+  connected: Schema.optional(Schema.Boolean),
+})
+export type ServerRequestDto = Schema.Schema.Type<typeof ServerRequestDto>
+
 export const TrakDetailDto = Schema.Struct({
   id: Schema.String,
   description: Schema.String,
@@ -1115,6 +1130,12 @@ export const TrakDetailDto = Schema.Struct({
   seam: Schema.optional(SeamStatusDto),
   /** Present only where the viewer is not the owner — `OwnershipDto`. */
   ownership: Schema.optional(OwnershipDto),
+  /**
+   * Every MCP server a step asked the owner to connect, oldest first — sent only to the
+   * owner, and absent where none was asked. Asked of who is looking, so a frame never
+   * carries it, and nothing else on the wire names the server or the reason.
+   */
+  serverRequests: Schema.optional(Schema.Array(ServerRequestDto)),
   /**
    * Present only where the host has a report destination — asked of the host on every
    * read, never of the log, so a frame never carries it.

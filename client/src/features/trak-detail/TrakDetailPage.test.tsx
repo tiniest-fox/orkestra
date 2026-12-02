@@ -25,6 +25,7 @@ import {
   makeComposerReturned,
   makeHumanActed,
   makeModels,
+  makeOwnerAsked,
   makePlan,
   makeProposal,
   makeSession,
@@ -1274,5 +1275,98 @@ describe("the preparation beside a running position", () => {
     renderDetail()
     expect(await screen.findByText("Creating a sandbox from the tools template")).toBeDefined()
     expect(screen.getByText("Runs each trak in a sandbox.")).toBeDefined()
+  })
+})
+
+describe("a step asking its owner to connect a server", () => {
+  const REASON = "Post the release notes to #launches."
+  /** Step 2 ended its turn by asking; the owner's detail carries the request. */
+  const requested = (over: Partial<TrakDetailDto> = {}): TrakDetailDto =>
+    detail({
+      state: { _tag: "AwaitingHuman", step: 2, kind: "answers" },
+      log: [
+        makeTrakCreated(),
+        makeComposerReturned({ sessionId: "s-plan", output: makeProposal({ title: TITLE }) }),
+        makeAgentReturned({ step: 1, sessionId: "s-0" }),
+        makeOwnerAsked({ step: 2, sessionId: "s-1" }),
+      ],
+      serverRequests: [{ step: 2, server: "slack", reason: REASON }],
+      ...over,
+    })
+
+  it("shows the owner the card quoting the reason, and nothing that resumes the session another way", async () => {
+    server.use(emptyList, answers(requested()))
+    renderDetail()
+
+    expect(await screen.findByText("Asks to use slack")).toBeDefined()
+    expect(screen.getByText(REASON)).toBeDefined()
+    // The engine refuses a chat and a filing here: the bar says why and File it is gone.
+    const bar = await loaded()
+    expect(bar.getAttribute("placeholder")).toBe("Answer the request above")
+    expect(screen.queryByRole("button", { name: "File it" })).toBeNull()
+  })
+
+  it("answers carry on without it once, and refuses the second click", async () => {
+    const sent: unknown[] = []
+    const flight = held()
+    server.use(
+      emptyList,
+      answers(requested()),
+      acts(async (body) => {
+        sent.push(body)
+        await flight.wait
+        return HttpResponse.json({ id: ID }, { status: 202 })
+      }),
+    )
+    renderDetail()
+
+    const carryOn = await screen.findByRole("button", { name: "Carry on without it" })
+    fireEvent.click(carryOn)
+    await waitFor(() => {
+      expect(carryOn.hasAttribute("disabled")).toBe(true)
+    })
+    fireEvent.click(carryOn)
+
+    expect(sent).toEqual([{ action: "server", connected: false }])
+    flight.release()
+  })
+
+  it("shows anyone else a wait on the owner, naming no server and quoting no reason", async () => {
+    server.use(
+      emptyList,
+      answers(requested({ serverRequests: undefined, ownership: { owner: "ann" } })),
+    )
+    renderDetail()
+
+    expect(await screen.findByText("Waiting on ann")).toBeDefined()
+    expect(screen.getByText(/asked ann something only they can answer/)).toBeDefined()
+    expect(screen.queryByText(/slack/i)).toBeNull()
+    expect(screen.queryByText(REASON)).toBeNull()
+    expect(screen.queryByRole("button", { name: "Carry on without it" })).toBeNull()
+  })
+
+  it("draws no card for a reader whose detail names neither a request nor an owner", async () => {
+    server.use(emptyList, answers(requested({ serverRequests: undefined })))
+    renderDetail()
+
+    await loaded()
+    expect(screen.queryByText("Asks to use slack")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Carry on without it" })).toBeNull()
+  })
+
+  it("draws the answered request as a record once the session resumed", async () => {
+    server.use(
+      emptyList,
+      answers(
+        requested({
+          state: { _tag: "AgentWorking", step: 2 },
+          serverRequests: [{ step: 2, server: "slack", reason: REASON, connected: true }],
+        }),
+      ),
+    )
+    renderDetail()
+
+    expect(await screen.findByText("Asked to use slack")).toBeDefined()
+    expect(screen.queryByRole("button", { name: "Carry on without it" })).toBeNull()
   })
 })

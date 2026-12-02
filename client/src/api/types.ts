@@ -137,6 +137,7 @@ export type {
   PreparingStageDto,
   PreparingPhaseDto,
   SeamStatusDto,
+  ServerRequestDto,
   HandoffDto,
   MarkDto,
   TrakDetailDto,

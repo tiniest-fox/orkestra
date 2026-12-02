@@ -263,6 +263,12 @@ export interface PromptContext {
   readonly processTools: boolean
   /** `stoppedOn` for the session this prompt resumes. */
   readonly stopped: readonly StoppedTask[]
+  /**
+   * The names of the MCP servers this session is handed, the host's and the engine's —
+   * what a `ServerConnected` resume reads to say whether the server is there. Absent is
+   * none listed.
+   */
+  readonly servers?: readonly string[]
 }
 
 /** A hosted process as it stood when the turn began. */
@@ -564,6 +570,17 @@ export const buildStepPrompt = (templates: Templates, ctx: PromptContext): strin
     // classifier clears a refused call only for a yes that names it.
     Match.tag("Permitted", (t) => render(templates, "step-permitted", { command: t.command })),
     Match.tag("Refused", (t) => render(templates, "step-refused", { command: t.command })),
+    // Said from the list this session started with, not from the press: a server the
+    // host still cannot dial is not in it, and the words say so.
+    Match.tag("ServerConnected", (t) =>
+      render(templates, "step-server-connected", {
+        server: t.server,
+        listed: ctx.servers?.includes(t.server) === true,
+      }),
+    ),
+    Match.tag("ServerDeclined", (t) =>
+      render(templates, "step-server-declined", { server: t.server }),
+    ),
     Match.exhaustive,
   )
   return withStopped(templates, body, ctx.stopped)
@@ -889,10 +906,12 @@ export const buildComposerPrompt = (templates: Templates, ctx: ComposerContext):
     // wrong. Narrowing `Compose`'s trigger would delete the arm outright; that
     // reaches decide.ts and runtime.ts, so it is deferred, not dismissed.
     Match.tag("CheckFailure", full),
-    // Neither reaches the composer, for `CheckFailure`'s reason: a permission gate
-    // is a step's, and `decide` builds a `Compose` with neither.
+    // None reaches the composer, for `CheckFailure`'s reason: a permission gate and a
+    // server gate are a step's, and `decide` builds a `Compose` with none of these.
     Match.tag("Permitted", full),
     Match.tag("Refused", full),
+    Match.tag("ServerConnected", full),
+    Match.tag("ServerDeclined", full),
     Match.exhaustive,
   )
   return withStopped(templates, body, ctx.stopped)

@@ -149,10 +149,16 @@ export const ToolEntry = Schema.TaggedStruct("Tool", {
  *
  * Absent on every other note, and on every outcome written before the provider carried the
  * id — so a reader keeps a rule for an outcome that names no call.
+ *
+ * **`forOwner` marks a line only the trak's or goal's owner may read** — a server left out
+ * because the owner has not signed in to it. Everyone else, and every frame, is handed
+ * `concealed`'s stand-in in its place rather than nothing, so a reader's count of lines
+ * still matches the `seq` on the next `Activity` frame.
  */
 export const NoteEntry = Schema.TaggedStruct("Note", {
   text: Schema.String,
   call: Schema.optional(Schema.String),
+  forOwner: Schema.optional(Schema.Literal(true)),
   ...sidechain,
   ...ran,
   ...stamped,

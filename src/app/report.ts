@@ -10,7 +10,7 @@
 // **Nothing is kept between a preview and a send.** Both build the report from the log as
 // it is at the call, so a send carries what happened after the preview was drawn.
 
-import { Clock, Effect, Either, Exit, Schema } from "effect"
+import { Clock, Effect, Either, Exit } from "effect"
 import {
   REPORT_FORMAT,
   REPORT_MOST_BYTES,
@@ -23,7 +23,8 @@ import {
   type ReportTrakDto,
 } from "@orkestra/shared/dto/report"
 import { artifactKey, isCompose, isSpawn } from "../workflow/domain/outputs/proposal.js"
-import { Event } from "../workflow/domain/event.js"
+import type { Event } from "../workflow/domain/event.js"
+import { encodedForAnyone } from "./dto.js"
 import { replayHistory } from "../workflow/domain/replay.js"
 import type { Trak, TrakId } from "../workflow/domain/trak.js"
 import { EngineLog, type EngineLogLine } from "../workflow/ports/engine-log.js"
@@ -60,9 +61,12 @@ interface Timed {
   readonly line: string
 }
 
-/** An event as the store encodes it, or its tag where it will not encode. */
+/**
+ * An event as the store encodes it, or its tag where it will not encode — and a server
+ * request as anyone but the owner reads it, since the report leaves this engine.
+ */
 const eventLine = (e: Event): string => {
-  const encoded = Schema.encodeEither(Event)(e)
+  const encoded = encodedForAnyone(e)
   return Either.isRight(encoded) ? JSON.stringify(encoded.right) : JSON.stringify({ _tag: e._tag })
 }
 

@@ -10,7 +10,7 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Effect, Either } from "effect"
+import { Effect, Either, Ref } from "effect"
 import { describe, expect, it } from "vitest"
 import { McpServer, type SessionRequest } from "../../src/agent/types/session.js"
 import type { TranscriptEntry } from "../../src/agent/types/transcript-entry.js"
@@ -20,13 +20,15 @@ import { claudeSpec } from "../../src/agent/providers/claude/index.js"
 import { loadLibrary } from "../../src/library/adapters/library-fs.js"
 import { SHIPPED_AGENTS } from "../../src/app/packaged.js"
 import { DeclaredServer } from "../../src/workflow/domain/mcp-servers.js"
-import type { TrakId } from "../../src/workflow/domain/trak.js"
+import { Events } from "../../src/workflow/domain/event.js"
+import { type TrakId, UserId } from "../../src/workflow/domain/trak.js"
+import { advance } from "../../src/workflow/runtime.js"
 import { Store } from "../../src/workflow/ports/store.js"
 import { composer, composerRuns, runFlowWithAgentLog, step, stepRuns } from "../support/flow.js"
-import { createAndStart, logTags, trakToolsServer } from "../support/scenario.js"
+import { act, createAndStart, human, logTags, trakToolsServer } from "../support/scenario.js"
 import { workDeclaring } from "../support/library.js"
 import { reply } from "../support/scripted-agent.js"
-import { hostListing } from "../support/scripted-environment.js"
+import { type ConnectionAsk, fakeProxy, hostListing } from "../support/scripted-environment.js"
 
 const LISTED: readonly DeclaredServer[] = [
   DeclaredServer.Http({
@@ -159,6 +161,63 @@ describe("servers the host lists", () => {
       undefined,
       hostListing(Either.left("the host did not answer")),
     )
+  })
+})
+
+describe("the owner of a trak's turns", () => {
+  const OWNER = UserId.make("gh:583231")
+  const WORK = DeclaredServer.Connection({ name: "work", url: "https://mcp.work.io/mcp" })
+  const SLACK = DeclaredServer.Offered({ name: "slack" })
+  const WORK_PROXY = fakeProxy({ connection: "work", url: WORK.url, key: "k", host: "h" })
+
+  /** The asks a host heard over a trak created for `owner`, through its composer and a step. */
+  const asksFor = async (owner: UserId | undefined) => {
+    const heard = Effect.runSync(Ref.make<readonly ConnectionAsk[]>([]))
+    await runFlowWithAgentLog(
+      turns,
+      (id, agentLog) =>
+        Effect.gen(function* () {
+          yield* advance(
+            id,
+            Events.trakCreated("Add a --json flag", undefined, "manual", false, owner),
+          )
+          yield* act(id, 0, human.approve())
+          const log = yield* agentLog
+          // An offered server is in no session, with the line any server left out has.
+          expect(serversOf(composerRuns(log))).toEqual([{ work: WORK_PROXY }])
+          expect(serversOf(stepRuns(log))).toEqual([
+            { work: WORK_PROXY, "orkestra-trak": trakToolsServer(id) },
+          ])
+          const line =
+            "MCP server `slack` was left out of this turn: this turn's owner has not connected it."
+          expect(yield* notesOf(id)).toEqual([
+            ["composer", line],
+            [1, line],
+          ])
+        }),
+      project,
+      { verify: [] },
+      undefined,
+      undefined,
+      hostListing(Either.right([WORK, SLACK]), {}, heard),
+    )
+    return Effect.runSync(Ref.get(heard))
+  }
+
+  it("is named on every ask for the list and for a sign-in, at each session start", async () => {
+    const both = [
+      { ask: "servers", owner: OWNER },
+      { ask: "server", owner: OWNER },
+    ]
+    expect(await asksFor(OWNER)).toEqual([...both, ...both])
+  })
+
+  it("is none for a trak nobody owns", async () => {
+    const both = [
+      { ask: "servers", owner: undefined },
+      { ask: "server", owner: undefined },
+    ]
+    expect(await asksFor(undefined)).toEqual([...both, ...both])
   })
 })
 

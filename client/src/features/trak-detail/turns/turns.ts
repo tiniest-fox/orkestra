@@ -81,7 +81,8 @@ const sessionSteps = (log: readonly EventDto[]): ReadonlyMap<string, number | "c
   const at = new Map<string, number | "composer">()
   for (const event of log) {
     if (event._tag === "ComposerReturned") at.set(event.sessionId, "composer")
-    if (event._tag === "AgentReturned") at.set(event.sessionId, event.step)
+    if (event._tag === "AgentReturned" || event._tag === "OwnerAsked")
+      at.set(event.sessionId, event.step)
     if (event._tag === "TurnFailed" && event.sessionId !== undefined && event.step !== undefined)
       at.set(event.sessionId, event.step)
   }

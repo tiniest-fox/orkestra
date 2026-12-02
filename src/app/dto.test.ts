@@ -25,6 +25,7 @@ import {
   toDetailDto,
   toEventDto,
   toFrameDto,
+  toOwnersEntryDto,
   toGoalDto,
   toGoalLogDto,
   toStateDto,
@@ -1233,6 +1234,76 @@ describe("toTranscriptEntryDto — the position its turn ran for", () => {
       attempt: 1,
       of: 5,
     })
+  })
+})
+
+describe("an owner-only transcript line", () => {
+  const line =
+    "MCP server `slack` was left out of this turn: this turn's owner has not connected it."
+  const unsigned: TranscriptEntry = {
+    _tag: "Note",
+    text: line,
+    forOwner: true,
+    position: 1,
+    at: 1000,
+  }
+  const standIn = {
+    _tag: "Note",
+    text: "An MCP server was left out of this turn.",
+    position: 1,
+    at: 1000,
+  }
+
+  it("reaches the owner whole, and anyone else as a stand-in naming nothing", () => {
+    expect(toOwnersEntryDto(unsigned)).toStrictEqual({
+      _tag: "Note",
+      text: line,
+      position: 1,
+      at: 1000,
+    })
+    expect(toTranscriptEntryDto(unsigned)).toStrictEqual(standIn)
+  })
+
+  it("is a stand-in on every frame, whoever is watching", () => {
+    const id = TrakId.make("t1")
+    expect(toFrameDto(Frame.Activity({ id, seq: 3, entry: unsigned }), LIB)).toStrictEqual({
+      _tag: "Activity",
+      trak: id,
+      seq: 3,
+      entry: standIn,
+    })
+  })
+})
+
+describe("a request_server call", () => {
+  // As both providers store an MCP call: `mcp_tool_call`, kind `Mcp`, `server/tool`.
+  const asked: TranscriptEntry = {
+    _tag: "Tool",
+    name: "mcp_tool_call",
+    kind: "Mcp",
+    detail: "orkestra-trak/request_server",
+    call: "toolu_1",
+    position: 1,
+    at: 1000,
+  }
+
+  it("reaches the owner whole, and anyone else as a call that names no tool", () => {
+    expect(toOwnersEntryDto(asked)).toMatchObject({ detail: "orkestra-trak/request_server" })
+    const shown = toTranscriptEntryDto(asked)
+    expect(shown).toStrictEqual(toOwnersEntryDto({ ...asked, detail: "orkestra-trak" }))
+    expect(JSON.stringify(shown)).not.toContain("request_server")
+  })
+
+  it("names no tool on any frame, and keeps its call id so its result still pairs", () => {
+    const id = TrakId.make("t1")
+    const frame = toFrameDto(Frame.Activity({ id, seq: 3, entry: asked }), LIB)
+    expect(frame).toMatchObject({ _tag: "Activity", seq: 3, entry: { call: "toolu_1" } })
+    expect(JSON.stringify(frame)).not.toContain("request_server")
+  })
+
+  it("leaves another server's call alone", () => {
+    const other: TranscriptEntry = { ...asked, detail: "orkestra-trak/run_check" }
+    expect(toTranscriptEntryDto(other)).toStrictEqual(toOwnersEntryDto(other))
   })
 })
 

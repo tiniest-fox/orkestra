@@ -548,14 +548,30 @@ const acceptStep = (t: Trak, i: number): Decision =>
  *
  * A `permission` gate speaks with `Permit` rather than `Chat`: the step asked one
  * thing, and a yes or a no to it is the answer — written by the engine, so the yes
- * names the command.
+ * names the command. A `server` gate speaks with `AnswerServer` for the same reason.
  */
 const stepGate = (i: number, kind: HumanGate): Decision => {
-  const speak: HumanAction["_tag"] =
-    kind === "answers" ? "AnswerQuestions" : kind === "permission" ? "Permit" : "Chat"
+  const speak = speakAt(kind)
   return skippable(kind)
     ? awaitHuman(TrakState.AwaitingHuman({ step: i, kind }), speak, "Skip", "Replan")
     : awaitHuman(TrakState.AwaitingHuman({ step: i, kind }), "Approve", speak, "Replan")
+}
+
+/** How a person answers at a step gate of `kind`. */
+const speakAt = (kind: HumanGate): HumanAction["_tag"] => {
+  switch (kind) {
+    case "answers":
+      return "AnswerQuestions"
+    case "permission":
+      return "Permit"
+    case "server":
+      return "AnswerServer"
+    case "approval":
+    case "checks":
+    case "stuck":
+    case "conversation":
+      return "Chat"
+  }
 }
 
 /**
@@ -580,8 +596,9 @@ export const chatWith = (
  *
  * **Both question gates are the exception** — the composer's and a step's `answers`
  * gate take `AnswerQuestions` and settle a `Chat` as `Failed{engine}`, so a message
- * keeps waiting there for the turn the answers start. A `permission` gate is the third:
- * a chat sent there would resume the step with no answer to what it asked. The set is `stepGate`'s and
+ * keeps waiting there for the turn the answers start. A `permission` gate is the third,
+ * and a `server` gate the fourth: a chat sent there would resume the step with no answer
+ * to what it asked. The set is `stepGate`'s and
  * `reenter`'s, read the other way up.
  *
  * Asked by `advance` after every decision that parks, rather than made part of one:
@@ -592,7 +609,7 @@ export const heldChat = (t: Trak): Event | undefined => {
   if (t.messages.length === 0) return undefined
   const at = t.state
   if (at._tag === "AwaitingProposal") return Events.humanActed(0, chatWith(t))
-  if (at._tag === "AwaitingHuman" && at.kind !== "answers" && at.kind !== "permission") {
+  if (at._tag === "AwaitingHuman" && speakAt(at.kind) === "Chat") {
     return Events.humanActed(at.step, chatWith(t))
   }
   return undefined
@@ -675,7 +692,10 @@ const movesNothing = (e: Event): e is Inert =>
 
 export const decide = (t: Trak, e: Event): Decision => {
   if (movesNothing(e)) return reparked(t)
+  // After `Stopping`: a turn that ended by asking while a stop raced it still opens the
+  // `server` gate, decided against the step the stop was ending.
   if (t.state._tag === "Stopping" && endsTurn(e)) return decide(stoppedTurn(t, t.state), e)
+  if (e._tag === "ServerRequested") return onServerRequested(t, e)
   switch (e._tag) {
     case "TrakCreated":
       // Nothing to compose against yet: the composer reads the repository, so it
@@ -852,6 +872,17 @@ export const decide = (t: Trak, e: Event): Decision => {
   }
 }
 
+/**
+ * A step asked its owner for a server. Straight to the owner, on every run mode and before
+ * anything reads the mode — `permission`'s rule, for its reason: the sign-in is the owner's
+ * to give, and an engine that answered on their behalf would be connecting nothing. No
+ * timeout answers it either; the gate stands until the owner does.
+ */
+const onServerRequested = (
+  t: Trak,
+  e: Extract<Event, { readonly _tag: "ServerRequested" }>,
+): Decision => (turnAt(t.state) === e.step ? stepGate(e.step, "server") : unexpected(e, t.state))
+
 /** The trak where it is: a gate re-offered, anything else left alone. */
 const reparked = (t: Trak): Decision => {
   const gate = asGate(t.state)
@@ -1024,7 +1055,10 @@ const onStopRequested = (t: Trak): Decision => {
  * raced the kill: the turn finished first, and what it said stands.
  */
 const endsTurn = (e: Event): boolean =>
-  e._tag === "AgentReturned" || e._tag === "ComposerReturned" || e._tag === "TurnFailed"
+  e._tag === "AgentReturned" ||
+  e._tag === "ServerRequested" ||
+  e._tag === "ComposerReturned" ||
+  e._tag === "TurnFailed"
 
 /**
  * The trak as the turn `Stopping` is ending saw it, so that turn's ending is decided as it
@@ -1722,6 +1756,9 @@ const onProposalAction = (t: Trak, action: HumanAction): Decision => {
 
     case "Permit":
       return fail("a permission answer at the plan gate — no step asked for one", "engine")
+
+    case "AnswerServer":
+      return fail("a server answer at the plan gate — no step asked for one", "engine")
   }
 }
 
@@ -2031,7 +2068,38 @@ const onHumanAction = (
 
     case "Permit":
       return onPermit(t, p, i, gate, action.granted)
+
+    case "AnswerServer":
+      return onAnswerServer(t, p, i, gate, action.connected)
   }
+}
+
+/**
+ * The owner's answer to the server the step asked for. Both resume the step's session;
+ * the server is read off the slot, never off the press, so the words name exactly what
+ * was asked for. A decline also keeps that server out of `request_server` for the rest
+ * of the step — `declinedServers`, off the fact `recordFacts` wrote for this press.
+ */
+const onAnswerServer = (
+  t: Trak,
+  p: Plan,
+  i: number,
+  gate: HumanGate,
+  connected: boolean,
+): Decision => {
+  if (gate !== "server") {
+    return fail(`a server answer at a ${gate} gate — nothing asked for one`, "engine")
+  }
+  // `recordFacts` has already written the answer, so the request is the last one rather
+  // than the open one.
+  const asked = slotAt(t, i).serverRequests.at(-1)
+  if (asked === undefined) return fail("a server gate with no server asked for", "engine")
+  return enterStep(
+    t,
+    p,
+    i,
+    connected ? Triggers.serverConnected(asked.server) : Triggers.serverDeclined(asked.server),
+  )
 }
 
 /**
@@ -2060,7 +2128,29 @@ const onPermit = (t: Trak, p: Plan, i: number, gate: HumanGate, granted: boolean
  *
  * A `stuck` account is not an artifact and does not make this false: it is filed
  * nowhere and read once, and the slot is still owed its work. Nor is a `permission`
- * request, which files nothing at all.
+ * request, or a `server` one, which file nothing at all.
  */
 export const skippable = (gate: HumanGate): boolean =>
-  gate === "answers" || gate === "conversation" || gate === "stuck" || gate === "permission"
+  gate === "answers" ||
+  gate === "conversation" ||
+  gate === "stuck" ||
+  gate === "permission" ||
+  gate === "server"
+
+/**
+ * Whether a press is refused where the trak stands: at a `server` gate, anything but the
+ * owner's `AnswerServer`, a `Skip` or a `Replan` — `"File"` is the file-now press, which
+ * appends no `HumanAction` of its own.
+ *
+ * **Not `skippable`'s business, though `skippable` includes the gate**: a skip moves past
+ * the step, which ends the request with it. A `Chat`, an answer to questions or a filing
+ * would resume the owner's session with the request still open, and the session would
+ * never read whether it has the server. Every route that appends at a parked step gate
+ * asks this, before it appends, so no route can be a way around another.
+ */
+export const pressRefused = (state: TrakState, press: HumanAction["_tag"] | "File"): boolean =>
+  state._tag === "AwaitingHuman" &&
+  state.kind === "server" &&
+  press !== "AnswerServer" &&
+  press !== "Skip" &&
+  press !== "Replan"

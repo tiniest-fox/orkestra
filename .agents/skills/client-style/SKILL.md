@@ -1088,6 +1088,19 @@ with the same props. No registry and no lookup at runtime.
 
 - **A new host part of the rail is a field of `HostRail`, not a new slot.** `NO_HOST` in
   `slots.tsx` answers the field with nothing.
+- **`useStartBlock` is told a CLI and nothing else.** A host's fill takes `"claude"` or
+  `"codex"` and answers `undefined`, meaning a start may go ahead, or a `StartBlock`: the
+  host's sentence and one action, a label and an `href`. Public draws the sentence as text
+  and the action as a button opening `href` in a new tab, and adds no words about why. It
+  turns off every choice on a blocked CLI, and a New Trak or New Chat door only when every
+  choice its page offers is blocked.
+- **`undefined` from `useStartBlock` is a verdict, never "still asking".** A host has to
+  answer before the page's agents and models do; a later answer leaves a fully blocked page
+  reached by its URL open, with the message in the field's place, instead of turning back.
+- **A new door to a new trak reads `useStartDoors`, never the slot.** Which CLI a choice
+  runs on is decided there, from the model's `<provider>/` prefix, so a door that asks the
+  slot itself disagrees with the page it opens — on while the page offers nothing, or off
+  while a Codex choice is still there.
 - **A slot's gates stay public.** `TrakBand` and `GoalBand` draw exactly where `ownership`
   is set, and every press that gives way to them reads `ownership` itself.
 

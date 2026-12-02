@@ -24,11 +24,11 @@ export interface ArchiveShape {
   /** Whether this trak is put away. `false` for one nothing has classified yet. */
   readonly holds: (id: TrakId) => Effect.Effect<boolean>
   /**
-   * How many put-away traks have no parent — what a list's archived header counts,
-   * because every header there counts groups, and an archived child is under its
-   * parent or is nobody's row.
+   * The put-away traks that have no parent — what a list's archived header counts, once
+   * the viewer's level has filtered them, because every header there counts groups, and
+   * an archived child is under its parent or is nobody's row.
    */
-  readonly count: Effect.Effect<number>
+  readonly parentless: Effect.Effect<readonly TrakId[]>
   /**
    * The put-away traks whose title or id holds `text`, ignoring case — children too,
    * since a search is after a name rather than a row — at most `limit`, by title.

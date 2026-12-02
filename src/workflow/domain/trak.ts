@@ -1294,12 +1294,6 @@ export interface ServerRequest {
   readonly connected: boolean | undefined
 }
 
-/** The server request a `server` gate at this position is about, or `undefined`. */
-export const pendingServerRequest = (slot: Slot): ServerRequest | undefined => {
-  const last = slot.serverRequests.at(-1)
-  return last?.connected === undefined ? last : undefined
-}
-
 /** The servers the owner declined at this position, which `request_server` no longer offers. */
 export const declinedServers = (slot: Slot): readonly string[] =>
   slot.serverRequests.flatMap((r) => (r.connected === false ? [r.server] : []))

@@ -556,6 +556,11 @@ const whyLine = (why: ReconsultWhy): string =>
       "Conflicted",
       (w) => `conflicted → ${w.into ?? "a detached HEAD"} — ${w.paths.join(" · ")}`,
     ),
+    Match.tag(
+      "Recomposed",
+      (w) =>
+        `recomposed @ ${w.step ?? "composer"} — ${w.kind}: ${w.error}${w.note === undefined ? "" : ` · ${w.note}`}${w.displaced === undefined ? "" : ` (over: ${whyLine(w.displaced)})`}`,
+    ),
     Match.exhaustive,
   )
 

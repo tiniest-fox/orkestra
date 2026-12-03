@@ -550,6 +550,9 @@ which had the only copy.
   the biggest target in the panel. **A caller may also promote it out of a menu** into a
   `role="dialog"` wrapper of its own, which does cover what is behind and owns its own
   Escape — `trak-detail`'s Archive is the one, and the occlusion was drawn and accepted.
+- **A press that only spends is `tone="primary"`**, with no warning glyph, and may carry a
+  `field` under the sentence — the failure notice's Recompose takes an optional note there.
+  `danger` is the default and every destructive caller leaves it.
 - **On a phone every confirmation is `ConfirmSheet`** instead — `Confirmation` laid out for
   a bottom sheet, on the wash, closed by Cancel, Escape or the wash. The caller picks it
   from `usePhone`. **A sheet asked from a band's `⋯` is drawn by the page, after the

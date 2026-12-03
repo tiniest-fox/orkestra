@@ -43,6 +43,8 @@ const RAN_IN_CHECKOUT: Readonly<Record<Event["_tag"], boolean>> = {
   TurnFailed: true,
   // Each ends a turn only where it names one — see `ranAfter`.
   Restarted: false,
+  // Runs nothing: the discard before it puts the checkout back to its last commit.
+  Recomposed: false,
   StopRequested: false,
   Stopped: false,
   FilingAsked: false,

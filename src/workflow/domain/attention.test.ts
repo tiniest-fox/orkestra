@@ -59,6 +59,7 @@ const spent = (over: Partial<Slot>): Slot => ({
   filings: 1,
   skipped: false,
   skipNote: undefined,
+  failed: false,
   children: [],
   ambiguity: "none",
   checkFailures: undefined,

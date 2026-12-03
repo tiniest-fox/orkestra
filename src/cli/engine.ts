@@ -80,6 +80,8 @@ export interface EngineShape {
   readonly start: (description: string) => Effect.Effect<CreatedDto, EngineError>
   readonly act: (id: string, request: ActRequestDto) => Effect.Effect<void, EngineError>
   readonly resume: (id: string, sessionId?: string) => Effect.Effect<void, EngineError>
+  /** A failed agent or composer turn sent back to the composer, with what the person adds. */
+  readonly recompose: (id: string, note?: string) => Effect.Effect<void, EngineError>
   readonly merge: (id: string) => Effect.Effect<void, EngineError>
   readonly archive: (id: string) => Effect.Effect<void, EngineError>
   readonly archiveUnfinished: (id: string, reason: string) => Effect.Effect<void, EngineError>

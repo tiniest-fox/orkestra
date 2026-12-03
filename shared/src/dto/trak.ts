@@ -161,6 +161,12 @@ export const FailedStateDto = Schema.TaggedStruct("Failed", {
    * past rather than retry. Off `failedFrom`, as `archiving` is. Absent on every other.
    */
   effecting: Schema.optional(Schema.Literal(true)),
+  /**
+   * Where the trak may be sent back to the composer instead of retried: `step` where an
+   * agent's turn failed, `composer` where the composer's own did. Absent on every failure
+   * that is not a turn's. Off `failedFrom`, as `effecting` is.
+   */
+  recompose: Schema.optional(Schema.Literal("step", "composer")),
 })
 
 export const TrakStateDto = Schema.Union(

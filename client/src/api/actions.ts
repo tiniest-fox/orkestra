@@ -197,6 +197,20 @@ export const resume = async (id: string): Promise<void> => {
 }
 
 /**
+ * `POST /api/traks/:id/recompose`. **Spends a composer turn**, on a fresh session.
+ *
+ * A failed agent or composer turn sent back to the composer instead of retried: the
+ * failed step's uncommitted edits are dropped and its entry never runs again. `note` is
+ * what the person adds, left off when blank. Refused with `NotRecomposable` on any other
+ * failure, `EditsKept` where git would not drop the edits, and `Driving` on a second
+ * press. Answers `202` with the id the caller already has, so this returns nothing.
+ */
+export const recompose = async (id: string, note: string): Promise<void> => {
+  const said = note.trim()
+  await post(`${trakPath(id)}/recompose`, said === "" ? {} : { note: said })
+}
+
+/**
  * `GET /api/traks/:id/merge`. Free — a replay and one `git branch --show-current`.
  *
  * **Where a merge would go, which is a fact about somebody else's checkout.** A host merge

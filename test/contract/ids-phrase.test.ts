@@ -50,6 +50,7 @@ const gitHolding = (answer: (trakId: string) => Effect.Effect<boolean, GitFailed
   Layer.succeed(Vcs, {
     createWorktree: notAsked,
     commitWork: notAsked,
+    discardWork: notAsked,
     removeWorktree: notAsked,
     removalFor: notAsked,
     removeCheckout: notAsked,

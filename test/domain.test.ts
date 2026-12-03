@@ -349,6 +349,9 @@ const everyEvent: Record<Event["_tag"], readonly Event[]> = {
     Events.waitSkipped(0, "merged", CommitSha.make("merge01")),
   ],
   Restarted: [Events.restarted(sid)],
+  // With a note and without, and for the composer: refused by the route everywhere
+  // `recomposeAt` names nothing, and held total over a log that holds one anyway.
+  Recomposed: [Events.recomposed(undefined), Events.recomposed(1, "try another agent")],
   // The shape the route files, and the one it refuses to. `stopRoute` will not append a
   // stop without a run record behind it — a session it cannot name is a redirection that
   // reaches a fresh conversation — but the schema decodes one, so `decide` and `replay`
@@ -2693,6 +2696,7 @@ const STANDING: Record<ReconsultWhy["_tag"], ReconsultWhy> = {
   Reentered: { _tag: "Reentered", what: "CI is red" },
   Refused: { _tag: "Refused", step: 1, reason: "the branch merged" },
   Conflicted: { _tag: "Conflicted", paths: ["flag.ts"], into: "main" },
+  Recomposed: { _tag: "Recomposed", kind: "provider", error: "connection closed" },
 }
 
 describe("a recompose that lands on an ask already standing", () => {
@@ -6187,5 +6191,118 @@ describe("a message nobody has read", () => {
     const putAway = applyEvent(over, Events.worktreeRemoved()).trak
     expect(putAway.state._tag).toBe("Abandoned")
     expect([putAway.messages, putAway.returned]).toEqual([[], ["keep --json"]])
+  })
+})
+
+const NO_PROVIDER = "no provider named by model nowhere/x"
+/** An `auto` trak whose second step failed before its CLI started — no session filed. */
+const failedAt2: readonly Event[] = [
+  Events.trakCreated("d", undefined, "auto"),
+  ready,
+  accept(proposal(3)),
+  mayStart(1),
+  ...filed(1, artifact("one")),
+  ...keptStep(1),
+  mayStart(2),
+  Events.turnFailed(2, undefined, NO_PROVIDER),
+]
+const planTags = (t: Trak): readonly string[] =>
+  (t.plan?.steps ?? []).map((s) => (isCompose(s) ? "compose" : stepName(s)))
+
+describe("recomposing a failed turn", () => {
+  it("marks the failed entry run, asks the composer after it, and composes on a fresh session", () => {
+    const failedTrak = replayHistory(id, failedAt2)
+    expect(failedTrak.state).toMatchObject({ _tag: "Failed", kind: "provider" })
+    expect(slotAt(failedTrak, 2).session).toBeUndefined()
+
+    const { trak, decision } = applyEvent(failedTrak, Events.recomposed(2, "use b instead"))
+    expect(decision).toStrictEqual(
+      Decision.Advance({
+        next: TrakState.Composing(),
+        commands: [Command.Compose({ description: "d", trigger: Triggers.reconsulted() })],
+      }),
+    )
+    expect(slotAt(trak, 2).failed).toBe(true)
+    expect(firstUnrun(trak)).toBe(3)
+    expect(planTags(trak)).toEqual(["compose", "a0", "a1", "compose", "a2"])
+    const why: ReconsultWhy = {
+      _tag: "Recomposed",
+      step: 2,
+      kind: "provider",
+      error: NO_PROVIDER,
+      note: "use b instead",
+    }
+    expect(trak.reconsult).toStrictEqual({ why })
+    expect(trak.failedFrom).toBeUndefined()
+  })
+
+  it("stops at the plan gate on auto, and the plan it lands enters past the failed entry", () => {
+    const answered = replayHistory(id, [
+      ...failedAt2,
+      Events.recomposed(2, undefined),
+      accept(makeProposal("d", [{ agent: "b", instruction: "do it with b" }]), sid2),
+    ])
+    expect(answered.state).toStrictEqual(TrakState.AwaitingProposal())
+    expect(planTags(answered)).toEqual(["compose", "a0", "a1", "compose", "b"])
+
+    const { decision } = applyEvent(answered, acted(0, Actions.approve()))
+    expect(decision.next).toStrictEqual(TrakState.ConditionRunning({ step: 4 }))
+  })
+
+  it("never runs the failed entry again, whatever fails next and is retried", () => {
+    const failedAgain = replayHistory(id, [
+      ...failedAt2,
+      Events.recomposed(2, undefined),
+      accept(makeProposal("d", [{ agent: "b", instruction: "do it with b" }]), sid2),
+      acted(0, Actions.approve()),
+      mayStart(4),
+      Events.turnFailed(4, undefined, "connection closed"),
+    ])
+    expect(failedAgain.failedFrom).toStrictEqual(TrakState.AgentWorking({ step: 4 }))
+    expect(decide(failedAgain, Events.restarted(undefined)).next).toStrictEqual(
+      TrakState.AgentWorking({ step: 4 }),
+    )
+  })
+
+  it("starts a failed composer fresh, dropping the session it failed on and keeping its ask", () => {
+    const raised: ReconsultWhy = {
+      _tag: "Raised",
+      step: 1,
+      requirements: [],
+      corrections: [{ at: "0-plan", text: "no offline case" }],
+    }
+    const failedTrak: Trak = {
+      ...emptyTrak(id),
+      plan: proposal(2),
+      state: TrakState.Failed({ error: "garbled", kind: "agent", apiKind: undefined }),
+      failedFrom: TrakState.Composing(),
+      composerSession: sid,
+      reconsult: { why: raised },
+    }
+    const { trak, decision } = applyEvent(failedTrak, Events.recomposed(undefined))
+    expect(decision.next).toStrictEqual(TrakState.Composing())
+    expect(trak.composerSession).toBeUndefined()
+    expect(trak.reconsult).toStrictEqual({
+      why: { _tag: "Recomposed", kind: "agent", error: "garbled", displaced: raised },
+    })
+  })
+
+  it("stands still and files nothing for every failure that is not a turn's", () => {
+    const kinds = ["worktree", "archive", "merge", "project", "engine"] as const
+    for (const kind of kinds) {
+      const failedTrak: Trak = {
+        ...emptyTrak(id),
+        plan: proposal(2),
+        state: TrakState.Failed({ error: "x", kind, apiKind: undefined }),
+        failedFrom: TrakState.AgentWorking({ step: 1 }),
+      }
+      const { trak, decision } = applyEvent(failedTrak, Events.recomposed(1, "n"))
+      expect({ kind, decision }).toStrictEqual({
+        kind,
+        decision: Decision.Settle({ next: failedTrak.state }),
+      })
+      expect(trak.reconsult).toBeUndefined()
+      expect(slotAt(trak, 1).failed).toBe(false)
+    }
   })
 })

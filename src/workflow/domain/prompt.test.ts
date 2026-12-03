@@ -1241,6 +1241,11 @@ const DISPLACED: Record<Reconsult["why"]["_tag"], readonly [Reconsult["why"], st
     "at the gate",
     "an earlier word of theirs",
   ],
+  Recomposed: [
+    { _tag: "Recomposed", step: 1, kind: "provider", error: "no provider named by model x/y" },
+    "no provider named by model x/y",
+    "the failure it describes still",
+  ],
 }
 
 /**

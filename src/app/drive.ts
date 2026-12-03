@@ -65,7 +65,9 @@ import type { CreatedDto } from "@orkestra/shared/dto/actions"
 import {
   BranchNotMovedDto,
   DrivingDto,
+  EditsKeptDto,
   NotAtRestDto,
+  NotRecomposableDto,
   type RefusalDto,
 } from "@orkestra/shared/dto/common"
 import { Provider } from "../agent/ports/provider.js"
@@ -77,6 +79,7 @@ import {
   asGate,
   atRest,
   effectFailedAt,
+  recomposeAt,
   slotAt,
   type Trak,
   type GoalId,
@@ -389,6 +392,22 @@ export interface DrivesShape {
   readonly reenter: (
     id: TrakId,
     event: (moved: BranchMoved | undefined) => Event,
+  ) => Effect.Effect<"busy" | Either.Either<void, RefusalDto>>
+  /**
+   * Send a failed turn back to the composer: the failed step's uncommitted edits
+   * discarded through `Vcs.discardWork`, then `Recomposed` appended, as one through
+   * `advanceAfter` on the drive and under the trak's key — so nothing else writes into the
+   * checkout between the discard and the event, and a discard is never left with no event
+   * recording why. A failed composer turn discards nothing: a step's edits are committed
+   * at its boundary, so the checkout holds nothing of a turn that never returned.
+   *
+   * Answers once the discard is settled, as `reenter` does: `busy` where the key is taken,
+   * a refusal where `recomposeAt` names nothing or git would not discard — nothing
+   * appended — and right otherwise.
+   */
+  readonly recompose: (
+    id: TrakId,
+    note: string | undefined,
   ) => Effect.Effect<"busy" | Either.Either<void, RefusalDto>>
   /**
    * Ask a resting trak's condition again. The script runs on a fiber of its own,
@@ -881,6 +900,48 @@ const reenteringWith =
       return yield* Deferred.await(answer)
     })
 
+/**
+ * `DrivesShape.recompose`, given the layer's `begin` and `one` — `reenteringWith`'s shape,
+ * and for its reasons: the trak is read again under the key, and a drive that ends
+ * without answering answers `Driving`.
+ */
+const recomposingWith =
+  (
+    store: StoreShape,
+    begin: (id: TrakId, drive: Drive) => Effect.Effect<"started" | "busy">,
+    one: (id: TrakId, turn: Turn) => Drive,
+  ): DrivesShape["recompose"] =>
+  (id, note) =>
+    Effect.gen(function* () {
+      const answer = yield* Deferred.make<Either.Either<void, RefusalDto>>()
+      const say = (said: Either.Either<void, RefusalDto>) => Deferred.succeed(answer, said)
+      const turn: Turn = () =>
+        Effect.gen(function* () {
+          const trak = replayHistory(id, yield* store.events(id))
+          const chosen = Effect.gen(function* () {
+            const at = recomposeAt(trak)
+            if (at === undefined) {
+              return yield* Effect.as(say(Either.left(NotRecomposableDto.make({}))), undefined)
+            }
+            if (at !== "composer" && trak.worktree !== undefined) {
+              const discarded = yield* Effect.either((yield* Vcs).discardWork(trak.worktree))
+              if (Either.isLeft(discarded)) {
+                const why = `${discarded.left.op}: ${discarded.left.reason}`
+                return yield* Effect.as(say(Either.left(EditsKeptDto.make({ why }))), undefined)
+              }
+            }
+            return yield* Effect.as(
+              say(Either.right(undefined)),
+              Events.recomposed(at === "composer" ? undefined : at, note),
+            )
+          })
+          return (yield* advanceAfter(id, chosen)) ?? trak
+        })
+      const drive = Effect.ensuring(one(id, turn), say(Either.left(DrivingDto.make({}))))
+      if ((yield* begin(id, drive)) === "busy") return "busy" as const
+      return yield* Deferred.await(answer)
+    })
+
 const sayingWaiting =
   (
     store: StoreShape,
@@ -1040,6 +1101,7 @@ export const DrivesLayer = Layer.scoped(
 
     const sayWaiting = sayingWaiting(store, begin, one)
     const reenter = reenteringWith(store, begin, one)
+    const recompose = recomposingWith(store, begin, one)
 
     const here = (id: TrakId) => FiberMap.has(map, id)
     const driving = (id: TrakId) =>
@@ -1063,6 +1125,7 @@ export const DrivesLayer = Layer.scoped(
       running,
       sayWaiting,
       reenter,
+      recompose,
       letGo: (id: TrakId) => Effect.andThen(FiberMap.remove(map, id), setups.stop(id)),
       leaseMoved: (id: TrakId) =>
         Effect.flatMap(copies.leaseMoved(id), (taken) => (taken ? setups.stop(id) : Effect.void)),
@@ -1096,6 +1159,10 @@ const forked = (id: TrakId) => (outcome: "started" | "busy") =>
  */
 export const startDrive = (id: TrakId, event: ChooseEvent) =>
   Effect.flatMap(Drives, (drives) => Effect.flatMap(drives.start(id, event), forked(id)))
+
+/** `DrivesShape.recompose`, for the route that sends a failed turn back to the composer. */
+export const recomposeDrive = (id: TrakId, note: string | undefined) =>
+  Effect.flatMap(Drives, (drives) => drives.recompose(id, note))
 
 /** `DrivesShape.reenter`, for the two doors that re-enter a trak on someone's word. */
 export const reenterDrive = (id: TrakId, event: (moved: BranchMoved | undefined) => Event) =>

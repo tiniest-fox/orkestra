@@ -59,7 +59,7 @@ expressed. If a transition won't fit, the transition is wrong — don't add a ca
 **`Failed`** is where a trak stops *until a human says otherwise*: it keeps its
 worktree, records `kind` (`agent` · `provider` · `worktree` · `archive` · `merge` · `project` · `engine`), and
 carries `failedFrom` so `Restarted` can re-issue the command for the position it failed
-at. `project` is the odd one — a script the project wrote, declared under an agent's
+at. At an `agent` or `provider` failure of a step or the composer, `Recomposed` is the other way out — `recomposeAt` says where. `project` is the odd one — a script the project wrote, declared under an agent's
 `effects:`, could not do what it says — and it exists so an unauthenticated `gh` does not
 read as the agent giving up on work nobody has complained about.
 
@@ -709,11 +709,11 @@ that raised something composes again at the next commit boundary — forever, si
 each splice drops the position's children and spawns them afresh. The route is also
 keyed on the position, so both halves have to be wrong before it loops.
 
-**Four feeders, one door, and `recordFacts` owns every predicate.** `Raised` is set by
+**Five feeders, one door, and `recordFacts` owns every predicate.** `Raised` is set by
 `AgentReturned` and by `ChildrenJoined`, which is what a child's composer handed up;
 `Replanned` by `HumanActed`; `Reentered` by `Reentered` — but only where it names no
 agent, since one that does splices that turn into the plan and owes the
-composer nothing — and `Conflicted` by `Conflicted`. `decide` only ever asks the field, and a second copy of any of these in
+composer nothing — `Conflicted` by `Conflicted`, and `Recomposed` by `Recomposed`, a person sending a failed agent or composer turn back to the composer. That one marks the failed slot `failed`, so `ran` skips it on every later run and restart, and its plan stops at the plan gate whatever the mode. `decide` only ever asks the field, and a second copy of any of these in
 `decide` is two callers who can disagree. One ask stands at a time, and the one writer
 that can find another already standing — a `Replanned` landing off a gate — carries it
 inside rather than replacing it.

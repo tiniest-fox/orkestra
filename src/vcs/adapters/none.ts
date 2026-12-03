@@ -35,6 +35,8 @@ export const NoVcsLayer = Layer.succeed(Vcs, {
       base: CommitSha.make("(no base)"),
     }),
   commitWork: () => Effect.succeed(undefined),
+  // Nothing is kept here, so nothing is put back either: the demos' directory is the reader's.
+  discardWork: () => Effect.void,
   removeWorktree: () => Effect.void,
   // No sandbox here, so nothing a removal could skip running in one.
   removalFor: (_worktree, kept) => Effect.succeed(Removal.Reach({ kept })),

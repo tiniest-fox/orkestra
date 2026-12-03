@@ -247,6 +247,15 @@ export const ResumeRequestDto = Schema.Struct({
 export type ResumeRequestDto = Schema.Schema.Type<typeof ResumeRequestDto>
 
 /**
+ * Send a failed agent or composer turn back to the composer. `note` is what the person
+ * adds for the composer, and absent — or blank, which the route drops — is nothing added.
+ */
+export const RecomposeRequestDto = Schema.Struct({
+  note: Schema.optional(Schema.String),
+})
+export type RecomposeRequestDto = Schema.Schema.Type<typeof RecomposeRequestDto>
+
+/**
  * Start a trak. The description is the whole request.
  *
  * `agent` is the one thing beside it, and absent is the ordinary case: no agent named

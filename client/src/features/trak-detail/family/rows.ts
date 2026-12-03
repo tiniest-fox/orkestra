@@ -303,6 +303,12 @@ const whyText = (why: ReconsultWhyDto): string => {
       // The files, not a count: the row is the only place this trak says which ones
       // disagreed, and the merge that reported them is over.
       return why.paths.join(" · ")
+    case "Recomposed": {
+      // The note when a person wrote one, else the failure's first line — what the
+      // composer was asked to plan around. A displaced ask rides along as at `Replanned`.
+      const said = why.note ?? firstLine(why.error)
+      return why.displaced === undefined ? said : [said, whyText(why.displaced)].join(" · ")
+    }
   }
 }
 

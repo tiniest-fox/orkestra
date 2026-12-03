@@ -3174,6 +3174,58 @@ const commitInSandbox = (
 }
 
 /**
+ * `discardWork` as one script, run in the checkout wherever it is — on this machine or in
+ * a sandbox, one exec either way. The branch is read first and exit 3 with what `HEAD`
+ * reads on stdout is the checkout off it, as `COMMIT_SCRIPT` reports it. `clean` without
+ * `-x`, so what git ignores stays; without `-ff`, so a repository nested in the checkout
+ * stays too.
+ */
+const DISCARD_SCRIPT = `set -e
+head=$(git rev-parse --abbrev-ref HEAD)
+if [ "$head" != "$1" ]; then printf '%s' "$head"; exit 3; fi
+git reset --quiet --hard HEAD
+git clean -fdq`
+
+const discardIn = (proc: ProcessShape, worktree: Worktree): Effect.Effect<void, GitFailed> => {
+  const op = "discard work"
+  return Effect.gen(function* () {
+    const spawned = yield* proc.spawn({
+      command: "sh",
+      args: ["-c", DISCARD_SCRIPT, "sh", worktree.branch],
+      cwd: worktree.path,
+      env: {},
+      stdin: undefined,
+      holdStdin: false,
+    })
+    const out = [...(yield* Stream.runCollect(spawned.lines))].join("\n").trim()
+    const exited = yield* spawned.exited
+    if (exited.code === 0) return
+    if (exited.code === 3) return yield* Effect.fail(offItsBranch(worktree, out))
+    const exit = { code: exited.code, signal: exited.signal, stderr: exited.stderr, out }
+    return yield* Effect.fail(gitFailed(op, ["reset", "--hard", "&&", "clean", "-fd"], exit))
+  }).pipe(
+    Effect.scoped,
+    Effect.catchTag("ProcessFailed", (e) => Effect.fail(gitFailedFrom(op, e))),
+  )
+}
+
+/** `discardWork`, on whichever side holds the checkout, and nothing where none is left. */
+const discardWith =
+  (where: Where, proc: ProcessShape, repoRoot: string): VcsShape["discardWork"] =>
+  (worktree) => {
+    const trakId = trakOfBranch(worktree.branch)
+    const discardIf = (held: boolean) => (held ? discardIn(proc, worktree) : Effect.void)
+    return where(
+      trakId,
+      () => Effect.flatMap(hasCheckout(proc, repoRoot, worktree.path), discardIf),
+      (sandboxes) =>
+        trakId === undefined
+          ? Effect.void
+          : Effect.flatMap(hasSandbox(sandboxes, trakId), discardIf),
+    )
+  }
+
+/**
  * `commitWork` under a runner: the commit in the sandbox, then the fetch — from the
  * sandbox, or through `origin` — then the answer off this machine's copy. **A fetch that
  * fails fails the commit**: the answer is read off a copy the fetch did not bring up to
@@ -4296,6 +4348,7 @@ export const GitCliLayer = (
         createWorktree: createWith(where, during, proc, repoRoot, record),
         ...recorded,
         moveOntoBase: moveWith(recorded.fetchWork, proc, repoRoot),
+        discardWork: discardWith(where, proc, repoRoot),
         removeWorktree: (worktree, removal) =>
           where(
             trakOfBranch(worktree.branch),

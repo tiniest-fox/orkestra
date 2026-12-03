@@ -472,6 +472,17 @@ const commitWork = (
   return Either.right(tip === undefined || tip === worktree.base ? undefined : tip)
 }
 
+/** `discardWork`: the checkout's files written back to the branch tip's, ignored paths left. */
+const discardWork = (repo: Repo, worktree: Worktree): Either.Either<void, GitFailed> => {
+  if (!checkedOut(repo, worktree.path)) return Either.right(undefined)
+  const tip = repo.branches.get(worktree.branch)
+  if (tip === undefined) {
+    return Either.left(failed("check checkout branch", `${worktree.branch} is gone`))
+  }
+  writeTree(worktree.path, snapshot(worktree.path), filesAt(repo, tip))
+  return Either.right(undefined)
+}
+
 const removeCheckout = (repo: Repo, worktree: Worktree): void => {
   if (checkedOut(repo, worktree.path)) fs.rmSync(worktree.path, { recursive: true, force: true })
   repo.checkouts.delete(worktree.path)
@@ -673,6 +684,7 @@ const shape = (repo: Repo): VcsShape => ({
   createWorktree: (trakId, from) =>
     whole("create worktree", () => createWorktree(repo, trakId, from)),
   commitWork: (worktree) => whole("commit", () => commitWork(repo, worktree)),
+  discardWork: (worktree) => whole("discard work", () => discardWork(repo, worktree)),
   removeWorktree: (worktree) =>
     whole("remove worktree", () => Either.right(removeWorktree(repo, worktree))),
   // Every checkout is on this machine, so there is no sandbox a removal could skip.

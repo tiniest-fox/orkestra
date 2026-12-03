@@ -8,8 +8,8 @@
  * owner changes it. So does the owner on an item under a root, which takes the root's
  * people: the share routes refuse anything but the root, so the list says where to go.
  *
- * The body of both the desk's popover and the phone's sheet — `SharePopover` and the
- * page's `Sheet` — so the two cannot disagree about who is in. *Pays* because every turn
+ * The body of both the desk's popover and the phone's sheet — `ShareControl` and
+ * `ShareSheet` — so the two cannot disagree about who is in. *Pays* because every turn
  * runs on the credential of the person who started the item, whoever pressed.
  */
 

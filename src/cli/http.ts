@@ -320,6 +320,7 @@ const makeHttpEngine = ({ port, token }: Found): EngineShape => {
     act: (id, req: ActRequestDto) => send(`${trak(id)}/act`, req),
     resume: (id, sessionId) =>
       send(`${trak(id)}/resume`, sessionId === undefined ? {} : { sessionId }),
+    recompose: (id, note) => send(`${trak(id)}/recompose`, note === undefined ? {} : { note }),
     merge: (id) => send(`${trak(id)}/merge`),
     archive: (id) => send(`${trak(id)}/close`),
     archiveUnfinished: (id, reason) => send(`${trak(id)}/abandon`, { reason }),

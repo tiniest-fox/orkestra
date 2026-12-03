@@ -303,6 +303,12 @@ const whyText = (why: ReconsultWhyDto): string => {
       // The files, not a count: the row is the only place this trak says which ones
       // disagreed, and the merge that reported them is over.
       return why.paths.join(" · ")
+    case "Recomposed": {
+      // The note when a person wrote one, else the failure's first line — what the
+      // composer was asked to plan around. A displaced ask rides along as at `Replanned`.
+      const said = why.note ?? firstLine(why.error)
+      return why.displaced === undefined ? said : [said, whyText(why.displaced)].join(" · ")
+    }
   }
 }
 
@@ -529,6 +535,52 @@ const stoodAt = (log: readonly EventDto[], entries: readonly EntryDto[]): Readon
 }
 
 /**
+ * The sessions of composer turns a recompose sent back, in log order — `undefined` for
+ * one that failed before it had a session. Each is a failed composer turn (a `TurnFailed`
+ * naming no step) followed by a `Recomposed` naming none, before anything landed.
+ */
+const recomposedAway = (log: readonly EventDto[]): readonly (string | undefined)[] => {
+  const away: (string | undefined)[] = []
+  let failed: { readonly session: string | undefined } | undefined
+  for (const e of log) {
+    if (e._tag === "TurnFailed" && e.step === undefined) failed = { session: e.sessionId }
+    else if (e._tag === "ComposerReturned") failed = undefined
+    else if (e._tag === "Recomposed" && e.step === undefined && failed !== undefined) {
+      away.push(failed.session)
+      failed = undefined
+    }
+  }
+  return away
+}
+
+/**
+ * The composer's runs, one per ask: a run a recompose sent back is folded into the run
+ * that answered the same ask. **A recompose mints a fresh session and lands nothing of
+ * its own**, so it is a run with no compose entry — and zipped against the entries by
+ * order it took the entry the next run landed, drawing the failure where the plan gate
+ * should be and pushing every later run one entry down. Its turns stay on the entry,
+ * ahead of the answer's, because the failure is part of how that plan came to be.
+ */
+const answeringRuns = (
+  runs: readonly ComposerRun[],
+  log: readonly EventDto[],
+): readonly ComposerRun[] => {
+  const away = [...recomposedAway(log)]
+  const folded: ComposerRun[] = []
+  const carried: Turn[] = []
+  for (const [i, run] of runs.entries()) {
+    const k = away.indexOf(run.session)
+    if (k >= 0 && i < runs.length - 1) {
+      away.splice(k, 1)
+      carried.push(...run.turns)
+    } else {
+      folded.push({ session: run.session, turns: [...carried.splice(0), ...run.turns] })
+    }
+  }
+  return folded
+}
+
+/**
  * The sessions that have landed a compose entry, in the order they did — which is the
  * order of the compose entries themselves: the engine writes one entry the first time a
  * session lands one, so the k-th session here is the k-th compose entry's. `stoodAt`
@@ -702,9 +754,10 @@ export const mapRows = (
   const statuses = stepStatuses(state, log, entries.length)
   const end = endRow(state, branchMoved(log), handedUp(log), parked)
   // One run per compose entry, in the same order — the engine writes one entry the first
-  // time a session lands one, so zipping them is a fact rather than a guess. The turns
-  // come from the transcript; whether the entry has landed comes from the log.
-  const runs = composerRuns(turns)
+  // time a session lands one, so zipping them is a fact rather than a guess once the runs
+  // a recompose sent back are folded into the ones that answered them (`answeringRuns`).
+  // The turns come from the transcript; whether the entry has landed comes from the log.
+  const runs = answeringRuns(composerRuns(turns), log)
   const landed = landedSessions(log)
   const composes = entries.filter((e) => e.type === "compose").length
 

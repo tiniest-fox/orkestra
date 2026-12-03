@@ -683,7 +683,10 @@ const reconsultView = (trak: Trak) => {
     steps
       .map((s, i) => [s, i] as const)
       .slice(from_, to)
-      .filter(([s]) => !isCompose(s))
+      // A slot a recompose marked failed counts as run for the join, but nothing of it
+      // was kept — its edits were dropped — so listing it as kept would tell the
+      // composer the failed work is on the branch. Its own paragraph names it instead.
+      .filter(([s, i]) => !isCompose(s) && !slotAt(trak, i).failed)
       .map(([s, i]) => entry(s, i))
   const kept = shown(0, from)
   const remaining = shown(from)
@@ -716,6 +719,7 @@ const NO_REASON = {
   isChecks: false,
   isRefused: false,
   isConflicted: false,
+  isRecomposed: false,
   hasDisplaced: false,
   isDisplaced: false,
   // Not a flag but read as one: the template branches on it, so it is stopped here too.
@@ -723,13 +727,13 @@ const NO_REASON = {
 }
 
 /**
- * Which of the five the composer is answering, and the words that came with it —
+ * Which of the six the composer is answering, and the words that came with it —
  * or, with none of them, the turn it scheduled for itself.
  *
  * `planned`'s words are the composer's own, written onto the entry when it proposed
- * the plan that stops there; the other five are the payload of whatever asked.
+ * the plan that stops there; the other six are the payload of whatever asked.
  *
- * **A `Replanned` carrying the ask it displaced renders that ask under keys of its own**,
+ * **A `Replanned` or a `Recomposed` carrying the ask it displaced renders that ask under keys of its own**,
  * as one nested view, never spread beside the person's: `reason` is a key of `Refused` as
  * well, and a spread would have one silently win. The template steps into `displaced` and
  * the same partial renders the inner reason there, with the inner keys shadowing the outer.
@@ -783,14 +787,7 @@ const whyView = (
         isReplanned: true,
         replannedAt: at(why.step),
         reason: why.reason,
-        ...(why.displaced === undefined
-          ? {}
-          : {
-              hasDisplaced: true,
-              // Rendered as the account the press did not read, not as what the turn
-              // is asking: the partial withholds every whole-turn sentence on this.
-              displaced: { ...whyView(trak, why.displaced, undefined), isDisplaced: true },
-            }),
+        ...displacedView(trak, why.displaced),
       }
     case "Reentered":
       return {
@@ -809,8 +806,33 @@ const whyView = (
       // `into` may be absent — a detached host has no branch name — so the template
       // renders that clause on the value rather than on a second flag.
       return { ...NO_REASON, isConflicted: true, conflicts: why.paths, into: why.into }
+    case "Recomposed":
+      return {
+        ...NO_REASON,
+        isRecomposed: true,
+        // Absent for the composer's own turn, which has no entry to name.
+        recomposedAt: why.step === undefined ? undefined : at(why.step),
+        failedByAgent: why.kind === "agent",
+        failure: why.error,
+        // Not `note`: this view is merged into the same render as the rest of the
+        // composer's body, and a key of that name belongs to an answer's note.
+        hasRecomposeNote: why.note !== undefined,
+        recomposeNote: why.note,
+        ...displacedView(trak, why.displaced),
+      }
   }
 }
+
+/** The ask a person's press displaced, as `whyView` nests it — or nothing where none was. */
+const displacedView = (trak: Trak, displaced: ReconsultWhy | undefined) =>
+  displaced === undefined
+    ? {}
+    : {
+        hasDisplaced: true,
+        // Rendered as the account the press did not read, not as what the turn is
+        // asking: the partial withholds every whole-turn sentence on this.
+        displaced: { ...whyView(trak, displaced, undefined), isDisplaced: true },
+      }
 
 /**
  * What landed children sent back have handed up since a composer run last landed —

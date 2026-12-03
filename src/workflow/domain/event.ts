@@ -901,6 +901,31 @@ const Restarted = Schema.TaggedStruct("Restarted", {
 })
 
 /**
+ * A person sent a failed turn back to the composer instead of retrying it.
+ *
+ * **`Restarted`'s opposite answer to the same `Failed`.** A retry runs the failed turn
+ * again on its own session, which never gets past a failure a retry cannot fix — a model
+ * naming no provider, a conversation the CLI can no longer read. This marks the failed
+ * entry as run, so nothing runs it again, and asks the composer for the rest of the plan
+ * on a fresh session, told the failure and `note`. Accepted only where `recomposeAt`
+ * names a position.
+ *
+ * **The failed turn's uncommitted edits are already gone when this is appended**: the
+ * route discards them through `Vcs.discardWork` and appends in one uninterruptible step,
+ * so the composer plans from the last commit and no effect of the failed step runs.
+ *
+ * `note` is what the person added, absent where they added nothing. `step` is the entry
+ * whose turn failed, absent for the composer's own: written for the surfaces, which draw
+ * that entry as failed from the log. `decide` and `recordFacts` read the position off
+ * `failedFrom` instead, where it cannot disagree with the state.
+ */
+const Recomposed = Schema.TaggedStruct("Recomposed", {
+  ...recorded,
+  step: Schema.optional(Schema.Number),
+  note: Schema.optional(Schema.String),
+})
+
+/**
  * A human interrupted the turn that was running, to say something else.
  *
  * **Two meanings, by where it lands.** In `Stopping` it is `StopTurn`'s ending — the kill
@@ -1300,6 +1325,7 @@ export const Event = Schema.Union(
   WorktreeRemoved,
   TurnFailed,
   Restarted,
+  Recomposed,
   StopRequested,
   Stopped,
   FilingAsked,
@@ -1758,6 +1784,11 @@ export const Events = {
     Restarted.make({
       ...(sessionId === undefined ? {} : { sessionId }),
       ...(step === undefined ? {} : { step }),
+    }),
+  recomposed: (step: number | undefined, note?: string): Event =>
+    Recomposed.make({
+      ...(step === undefined ? {} : { step }),
+      ...(note === undefined ? {} : { note }),
     }),
   // All exact optionals again, and **the first two required parameters**, which is the
   // one way this differs from `restarted`. A stop reads the turn it is ending off the run

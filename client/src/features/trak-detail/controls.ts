@@ -804,6 +804,47 @@ export const restartOffered = (state: TrakStateDto, running: boolean): boolean =
 }
 
 /**
+ * Whether a failed trak is being offered the recompose beside its restart: a failed agent
+ * or composer turn, sent back to the composer instead of run again.
+ *
+ * **The engine names which failures take it**, as `recompose` on the state — off
+ * `failedFrom`, which the wire does not carry — so this reads that rather than the kind:
+ * a turn's failure that happened somewhere else has no recompose, and the route refuses
+ * it there. Custody as an argument, for `restartOffered`'s reason.
+ */
+export const failedRecomposeOffered = (state: TrakStateDto, running: boolean): boolean => {
+  switch (state._tag) {
+    case "Failed":
+      return !running && state.recompose !== undefined
+
+    case "Preparing":
+    case "Composing":
+    case "AwaitingProposal":
+    case "AwaitingComposerAnswers":
+    case "AgentWorking":
+    case "Stopping":
+    case "CheckRunning":
+    case "AwaitingHuman":
+    case "HandingOff":
+    case "Spawning":
+    case "AwaitingChildren":
+    case "Joining":
+    case "Committing":
+    case "Effecting":
+    case "ConditionRunning":
+    case "Integrating":
+    case "Abandoning":
+    case "Finished":
+    case "Merging":
+    case "Closing":
+    case "Closed":
+    case "Merged":
+    case "Abandoned":
+      return false
+  }
+}
+
+/**
  * A merge git refused: `Failed`, narrowed to the one kind whose trak is still finished.
  * The work is on its branch and the checkout is held, exactly as at `Finished`; what
  * failed is the last hop, and git's own sentence is on `error`.

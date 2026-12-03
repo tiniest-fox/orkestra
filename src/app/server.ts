@@ -11,6 +11,8 @@
 //                                   422 when that one trak's log will not decode
 //   POST /api/traks/:id/act         body ActRequestDto → advance(id, HumanActed{…})
 //   POST /api/traks/:id/resume      body ResumeRequestDto → advance(id, Restarted{sessionId?})
+//   POST /api/traks/:id/recompose   body RecomposeRequestDto → a failed turn's edits dropped,
+//                                   then Recomposed{note?}; 409 on any other failure
 //   POST /api/traks/:id/close       no body → archive a finished trak: checkout, branch and
 //                                   forge copy go, and GitHub is asked once what merged
 //   POST /api/traks                  body CreateTrakRequestDto → a new trak, driven. 202

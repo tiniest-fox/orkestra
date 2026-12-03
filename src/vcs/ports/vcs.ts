@@ -116,6 +116,19 @@ export interface VcsShape {
     message: string,
   ) => Effect.Effect<CommitSha | undefined, GitFailed>
   /**
+   * Put the checkout back to its last commit: every tracked file as committed, and every
+   * untracked file gone — the ones git ignores excepted, so installed dependencies and
+   * the engine's own paperwork stay. The branch does not move.
+   *
+   * **For a turn whose work nobody is keeping** — a person sending a failed turn back to
+   * the composer, which plans from the last commit rather than from half-written edits.
+   * Re-runnable: a clean checkout is left as it is, and one that is gone, or a sandbox no
+   * longer held, has nothing left to discard. It fails, as `commitWork` does, against a
+   * checkout no longer on `worktree.branch` — resetting there would discard work on a
+   * branch this cannot judge.
+   */
+  readonly discardWork: (worktree: Worktree) => Effect.Effect<void, GitFailed>
+  /**
    * Take the checkout away, and the branch too if nothing was ever committed to
    * it. **What a trak leaves behind is the branch**, so this is safe to run only
    * after `commitWork` — which is why `decide` reaches it from three states that

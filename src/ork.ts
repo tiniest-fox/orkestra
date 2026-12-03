@@ -4,6 +4,8 @@
 //   pnpm ork --version            ← the version from package.json, then exit
 //   pnpm ork list                 ← every live trak here, and how many are archived
 //   pnpm ork resume <id>          ← pick a trak back up: gate, crash, or failure
+//   pnpm ork recompose <id> ["<note>"] ← a failed agent or composer turn, sent back to the
+//                                    composer on a fresh session instead of retried
 //   pnpm ork record <id>          ← how one trak went, computed from its log
 //   pnpm ork records              ← every trak whose checkout is gone, under .orkestra/records/
 //   pnpm ork merge <id>           ← its branch into the one you are on; the checkout goes
@@ -88,6 +90,9 @@ const usage = (): never => {
   console.error(
     `       pnpm ork resume <id>     (a parked gate, an interrupted turn, or a failure)`,
   )
+  console.error(
+    `       pnpm ork recompose <id> ["<note>"]  (a failed turn, sent back to the composer)`,
+  )
   console.error(`       pnpm ork record <id>     (how one trak went, computed from its log)`)
   console.error(`       pnpm ork records         (rewrite .orkestra/records/ from every ended log)`)
   console.error(`       pnpm ork merge <id>      (its branch into the one you are on)`)
@@ -126,7 +131,11 @@ const isArchive = cmdArg === "archive"
 const isReenter = cmdArg === "reenter"
 const isGoalTools = cmdArg === "goal-tools"
 const isTrakTools = cmdArg === "trak-tools"
-if (["resume", "record", "merge", "archive"].includes(cmdArg) && cmdRest[0] === undefined) usage()
+if (
+  ["resume", "recompose", "record", "merge", "archive"].includes(cmdArg) &&
+  cmdRest[0] === undefined
+)
+  usage()
 // The sentence is required, and that is the whole point of the command: a re-entry
 // with nothing said gives the composer no reason to plan anything. An archive wants one
 // too where the trak has not finished — a trak declared over with nothing said is
@@ -134,7 +143,7 @@ if (["resume", "record", "merge", "archive"].includes(cmdArg) && cmdRest[0] === 
 // the trak has been read, so `archiveTrak` is where that is refused.
 const saidNothing = cmdRest[0] === undefined || (cmdRest[1] ?? "").trim() === ""
 if (isReenter && saidNothing) usage()
-// Note the collision this leaves: a trak described exactly as "list", "resume",
+// Note the collision this leaves: a trak described exactly as "list", "resume", "recompose",
 // "record", "records", "merge", "archive", "reenter", "wipe" or "revoke-sessions" cannot
 // be told apart from the subcommand.
 const argId = cmdRest[0] ?? ""
@@ -638,6 +647,14 @@ const reportFailure = Effect.fn("reportFailure")(function* (id: string, detail: 
   )
   yield* Console.log(`│`)
   yield* Console.log(`│     pnpm ork resume ${id}`)
+  // A turn's own failure is the one a retry may never get past — a model naming no
+  // provider, a conversation the CLI can no longer read.
+  if (detail.state.kind === "agent" || detail.state.kind === "provider") {
+    yield* Console.log(`│`)
+    yield* Console.log(`│ or send the rest of the plan back to the composer on a fresh session:`)
+    yield* Console.log(`│`)
+    yield* Console.log(`│     pnpm ork recompose ${id} ["<anything it should know>"]`)
+  }
 })
 
 /** What every path leaves behind: final state, the log, and where the work went. */
@@ -844,6 +861,34 @@ const resumeTrak = Effect.fn("resumeTrak")(function* (id: string) {
   yield* reportFinal(id, yield* converse(id, detail))
 })
 
+/**
+ * A failed turn sent back to the composer. Says what failed and what it costs, and asks:
+ * it spends a composer turn. Which failures take it is the engine's to say — a refusal
+ * names the retry instead — so this asks nothing of the failure's kind itself.
+ */
+const recomposeTrak = Effect.fn("recomposeTrak")(function* (id: string, note: string) {
+  const engine = yield* Engine
+  const detail = yield* engine.detail(id)
+  yield* openBox(id, detail.description)
+  if (detail.state._tag === "Failed") {
+    yield* Console.log(`│`)
+    yield* Console.log(`│ ${WHY[detail.state.kind] ?? "it failed"}:`)
+    yield* Console.log(block(detail.state.error))
+  }
+  yield* Console.log(`│`)
+  yield* Console.log(
+    `│ this drops the failed turn's uncommitted edits and asks the composer for the`,
+  )
+  yield* Console.log(`│ rest of the plan on a fresh session. the new plan stops for you.`)
+  if (!(yield* confirm(`│ send it back to the composer? [y/N] > `))) {
+    yield* Console.log(`│ leaving it as it is — nothing was spent`)
+    yield* closeRun
+    return
+  }
+  yield* engine.recompose(id, note.trim() === "" ? undefined : note)
+  yield* reportFinal(id, yield* converse(id, detail))
+})
+
 const mergeTrak = Effect.fn("mergeTrak")(function* (id: string) {
   const engine = yield* Engine
   const detail = yield* engine.detail(id)
@@ -978,6 +1023,7 @@ const program = Effect.gen(function* () {
   if (cmdArg === "record") return yield* Console.log(yield* (yield* Engine).record(argId))
   if (cmdArg === "records") return yield* regenerateRecords()
   if (cmdArg === "resume") return yield* resumeTrak(argId)
+  if (cmdArg === "recompose") return yield* recomposeTrak(argId, sentence)
   if (cmdArg === "merge") return yield* mergeTrak(argId)
   if (isArchive) return yield* archiveTrak(argId, sentence)
   if (isReenter) return yield* reenterTrak(argId, sentence)
@@ -1020,6 +1066,10 @@ const explain = (refusal: RefusalDto): string => {
     // The terminal has no skip verb for effects, so nothing here can earn this.
     case "NoFailedEffect":
       return "it is not stopped on a failed effect, so there is nothing to skip."
+    case "NotRecomposable":
+      return "only a failed agent or composer turn can go back to the composer — `pnpm ork resume` retries anything else."
+    case "EditsKept":
+      return `nothing was sent: the failed turn's edits could not be dropped: ${refusal.why}`
     // The terminal has no stop verb, so nothing here can earn this — it is written
     // because the switch is exhaustive, and because a refusal with no words is worse
     // than one nobody sees.

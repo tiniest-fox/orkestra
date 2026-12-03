@@ -218,6 +218,8 @@ const failedAt = (log: readonly EventDto[], step: number): boolean => {
       case "EffectFailed":
       // A setup that failed while this step's turn ran, and killed it.
       case "SetupFailed":
+      // A person sent the failed turn to the composer: the entry never runs again.
+      case "Recomposed":
         failed = true
         break
       case "AgentReturned":

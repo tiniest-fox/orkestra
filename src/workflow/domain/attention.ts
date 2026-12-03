@@ -214,6 +214,26 @@ const handedOff = (t: Trak, i: number): boolean =>
 const proposedGoal = (t: Trak, i: number): boolean => i >= 0 && slotAt(t, i).goal !== undefined
 
 /**
+ * Is the entry at `i` a compose run answering a person's recompose of a failed turn?
+ *
+ * **Asked ahead of every mode**, `auto` and a conflict's re-entry included: the plan it
+ * lands is the person's way past a failure they chose not to retry, and the plan gate is
+ * the one place they can change the model a step runs on — which the composer cannot.
+ * Through `Replanned.displaced` as well, because a replan raced onto the compose carries
+ * the recompose inside it.
+ */
+const answersRecompose = (t: Trak, i: number): boolean => {
+  const entry = t.plan?.steps[i]
+  return entry !== undefined && isCompose(entry) && recomposedIn(entry.why)
+}
+
+const recomposedIn = (why: ReconsultWhy | undefined): boolean => {
+  if (why === undefined) return false
+  if (why._tag === "Recomposed") return true
+  return why._tag === "Replanned" && recomposedIn(why.displaced)
+}
+
+/**
  * Every reason a `smart` trak still stops, in the order they are asked.
  *
  * **A list, so amending it is one entry and one test row.** The first three are about
@@ -240,7 +260,8 @@ type Raised = Extract<ReconsultWhy, { readonly _tag: "Raised" }>
 
 /**
  * The raise inside a reason, if there is one — the reason itself, or the one a person's
- * recompose displaced when it landed after the turn had ended.
+ * press displaced: a replan that landed after the turn had ended, or a recompose of a
+ * composer turn that failed while answering it.
  *
  * **The one place this module tells a `Raised` from the entry it stands on**, and both
  * readers below come through it. Each used to test `why._tag === "Raised"` on the entry
@@ -251,7 +272,7 @@ type Raised = Extract<ReconsultWhy, { readonly _tag: "Raised" }>
 const raisedIn = (why: ReconsultWhy | undefined): Raised | undefined => {
   if (why === undefined) return undefined
   if (why._tag === "Raised") return why
-  return why._tag === "Replanned" ? raisedIn(why.displaced) : undefined
+  return why._tag === "Replanned" || why._tag === "Recomposed" ? raisedIn(why.displaced) : undefined
 }
 
 /**
@@ -445,10 +466,12 @@ export const unanswered = (t: Trak, at: number): boolean =>
  * overrides every mode: a person who pressed it on an `auto` trak is standing at this
  * gate whatever they said when the trak started. **An entry planned as a conversation
  * is asked ahead of the mode too**, after a conflict the engine sent back — see
- * `plannedAsConversation`.
+ * `plannedAsConversation` — and so is a compose run answering a recompose, ahead of that
+ * conflict — see `answersRecompose`.
  */
 export const warrantFor = (t: Trak, i: number): Warrant | undefined => {
   if (t.holding) return undefined
+  if (answersRecompose(t, i)) return undefined
   if (t.resolving) return Mark.Resolving()
   if (plannedAsConversation(t, i)) return undefined
   if (approvedInAdvance(t)) return Mark.Mode()

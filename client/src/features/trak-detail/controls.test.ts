@@ -19,6 +19,7 @@ import {
   composerAwaitsAnswers,
   unfiledGate,
   destinationAsked,
+  failedRecomposeOffered,
   fileOffered,
   finishedPosition,
   mergeOffered,
@@ -438,6 +439,27 @@ describe("restartOffered", () => {
   /** Custody, as everywhere: a trak somebody is already driving takes no second drive. */
   it("offers it at no state at all while something holds the trak", () => {
     expect(EVERY_STATE.filter((s) => restartOffered(s, true))).toEqual([])
+  })
+})
+
+describe("failedRecomposeOffered", () => {
+  const AT_STEP: TrakStateDto = { _tag: "Failed", kind: "provider", error: "x", recompose: "step" }
+
+  it("offers it only at a failure the engine projected one for", () => {
+    const offered = [...EVERY_STATE, AT_STEP].filter((s) => failedRecomposeOffered(s, false))
+    expect(offered).toEqual([AT_STEP])
+  })
+
+  /** The engine projects none for these, and the route refuses them: the turn was not what failed. */
+  it("withholds it at every failure that is not a turn's", () => {
+    const kinds = ["engine", "worktree", "archive", "merge", "project"] as const
+    for (const kind of kinds) {
+      expect(failedRecomposeOffered({ _tag: "Failed", kind, error: "x" }, false)).toBe(false)
+    }
+  })
+
+  it("offers it at no state while something holds the trak", () => {
+    expect([...EVERY_STATE, AT_STEP].filter((s) => failedRecomposeOffered(s, true))).toEqual([])
   })
 })
 

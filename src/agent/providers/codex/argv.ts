@@ -28,30 +28,51 @@ export const CODEX_READ_ONLY_TOOLS: readonly string[] = [
 ]
 
 /**
+ * The variable of `SessionRequest.signIn` holding an OpenAI API key, which `codexDialogue`
+ * signs the server in with down its pipe. `codex app-server` reads no key from its
+ * environment, so the pipe is the only way in that writes no file.
+ */
+export const CODEX_API_KEY = "CODEX_API_KEY"
+
+/** The API key `req` signs in with down the pipe, or `undefined` where it carries none. */
+const apiKeyOf = (req: SessionRequest): string | undefined => req.signIn?.env[CODEX_API_KEY]
+
+/**
  * `codex app-server`, which speaks JSON-RPC over stdio, one object per line. Nothing
  * else is on the command line: the model, the sandbox and the session all travel in
  * the requests `codexDialogue` writes, and the prompt in the last of them.
  *
- * It reads nothing of the request for that reason, and nothing of `readOnlyTools`:
- * the restriction is prompt-only here, and the harness is what writes it into the body.
+ * A turn signing in with an API key keeps its credentials in memory alone: without
+ * `cli_auth_credentials_store="ephemeral"`, a sign-in down the pipe writes the key to
+ * `auth.json` under the home, where any process of the same user reads it. Only for that
+ * turn: the setting also stops the server reading an `auth.json` already in the home, which
+ * is how every other turn signs in. Checked against codex-cli 0.173.0.
+ *
+ * It reads nothing of `readOnlyTools`: the restriction is prompt-only here, and the
+ * harness is what writes it into the body.
  */
-export const codexArgv = (): readonly string[] => ["app-server"]
+export const codexArgv = (req: SessionRequest): readonly string[] =>
+  apiKeyOf(req) === undefined
+    ? ["app-server"]
+    : ["app-server", "-c", 'cli_auth_credentials_store="ephemeral"']
 
-// The ids this client gives the three requests that open a turn. Every request after
-// them — a message steered into the turn, or started as a turn of its own — counts
-// up from here.
+// The ids this client gives the requests that open a turn. Every request after them — a
+// message steered into the turn, or started as a turn of its own — counts up from
+// `TURN`. The sign-in is numbered below the rest, so a turn that sends none numbers
+// everything as one that does.
+const LOGIN = 0
 const INITIALIZE = 1
 const THREAD = 2
 const TURN = 3
 
 /**
- * Whether `id` names one of the three requests the step's own turn stands on. A
- * refusal of one of those is the turn failing before it began; a refusal of anything
- * later is a message that was not taken, which the dialogue answers and which must
- * not fail a turn that is running or already answered.
+ * Whether `id` names one of the requests the step's own turn stands on. A refusal of
+ * one of those is the turn failing before it began; a refusal of anything later is a
+ * message that was not taken, which the dialogue answers and which must not fail a turn
+ * that is running or already answered.
  */
 export const codexOpensTurn = (id: number | string): boolean =>
-  id === INITIALIZE || id === THREAD || id === TURN
+  id === LOGIN || id === INITIALIZE || id === THREAD || id === TURN
 
 /** One line, as far as the dialogue reads it: an answer by `id`, or a turn's ending. */
 const Line = Schema.Struct({
@@ -163,8 +184,11 @@ const threadRequest = (req: SessionRequest): string =>
 
 /**
  * One spawn's side of the conversation with `codex app-server`: `initialize`, then a
- * thread, then the turn that carries the prompt. Each request waits on the answer to
- * the one before, because the turn has to name the thread and on a fresh one only
+ * thread, then the turn that carries the prompt — and, for a turn handed an API key,
+ * `account/login/start` before the thread, on every spawn, a resume's too, since the
+ * sign-in lives only as long as the server. Codex checks the key on the first model
+ * call, not at the sign-in, so a refused key fails the turn rather than this request.
+ * Each request waits on the answer to the one before, because the turn has to name the thread and on a fresh one only
  * the server's answer says what that is — Codex mints the id
  * (`ResumeStrategy.ReportedId`), and the minted one in `req.sessionId` is never sent.
  *
@@ -236,7 +260,16 @@ export const codexDialogue = (req: SessionRequest, prompt: string): Dialogue => 
   }
 
   const answered = (id: number, line: Schema.Schema.Type<typeof Line>): readonly string[] => {
-    if (id === INITIALIZE) return [JSON.stringify({ method: "initialized" }), threadRequest(req)]
+    if (id === INITIALIZE) {
+      const key = apiKeyOf(req)
+      const next =
+        key === undefined
+          ? threadRequest(req)
+          : request("account/login/start", LOGIN, { type: "apiKey", apiKey: key })
+      return [JSON.stringify({ method: "initialized" }), next]
+    }
+    // A refused sign-in is the turn failing, which `codexNormalizer` says.
+    if (id === LOGIN) return line.error === undefined ? [threadRequest(req)] : []
     if (id === THREAD) {
       if (line.result?.thread === undefined) return []
       thread = line.result.thread.id

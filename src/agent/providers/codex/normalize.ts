@@ -319,6 +319,10 @@ const rateLimited = (params: unknown): readonly ProviderEvent[] | undefined => {
  * fails or runs the turn, and either way the turn's own ending says which.
  */
 const SILENT: ReadonlySet<string> = new Set([
+  // A sign-in down the pipe: its answer says it was taken, and a refused key is the turn's
+  // first model call failing, which the turn's own ending reports.
+  "account/login/completed",
+  "account/updated",
   "deprecationNotice",
   // A hook starting: its `hook/completed` carries everything this one does and how it
   // ended, and hooks take milliseconds.

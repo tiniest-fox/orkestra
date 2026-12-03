@@ -1,13 +1,15 @@
 // A turn on a CLI that signs in through a file, where its checkout is in a sandbox: the turn
 // signs in from a home of its own, written just before it runs from the access token the
 // host handed it, through the CLI's own login command reading the token on stdin, and the
-// home is removed when the turn ends. A turn the host handed no token is refused before it
+// home is removed when the turn ends. A turn handed an API key instead signs in down the
+// app server's pipe and writes nothing. A turn the host handed neither is refused before it
 // spawns. The same turn with no sandbox runs as it always has.
 //
 // The sandbox is a fake that places every checkout in one, so every turn here shares one
 // sandbox and one `$HOME`, as the project's sandbox does for several owners; the contract
 // tier holds the real one to its guarantees. The login is the real codex adapter's, spawning
-// a stand-in for `codex` that keeps what it was handed beside the home it is given.
+// a stand-in for `codex` that keeps what it was handed beside the home it is given; an API
+// key's whole turn is the real adapter's, against a stand-in app server.
 
 import {
   chmodSync,
@@ -559,7 +561,9 @@ describe("a CLI that signs in through a file, handed no token", () => {
           expect(done.state).toMatchObject({ _tag: "Failed", kind: "provider" })
           const error = done.state._tag === "Failed" ? done.state.error : ""
           expect(error).toContain("codex signs in through ~/.codex/auth.json, a file,")
-          expect(error).toContain("the host handed this turn no CODEX_ACCESS_TOKEN")
+          expect(error).toContain(
+            "the host handed this turn no CODEX_ACCESS_TOKEN or CODEX_API_KEY to sign it in with",
+          )
           expect(error).toContain(CODEX)
           expect(yield* logTags(id)).toContain("TurnFailed")
           expect(stepRuns(yield* agentLog)).toEqual([])
@@ -576,6 +580,313 @@ describe("a CLI that signs in through a file, handed no token", () => {
           expect(done.state._tag).toBe("AwaitingHuman")
         }).pipe(codexSignsInByFile()),
       workOnCodex(),
+    )
+  })
+})
+
+const KEY = "sk-owner-api-key-0000"
+/** The thread the stand-in opens on its first spawn. */
+const SERVED_THREAD = "01a23d81-0000-7000-8000-000000000000"
+
+/**
+ * A stand-in for `codex app-server` under a fresh `$HOME`, answering the dialogue the real
+ * codex adapter writes. Beside the home it keeps what it was handed: `argv` its arguments
+ * per spawn, `env` every `CODEX_*` and `OPENAI_*` variable it inherited, `received` each
+ * request, and `signins` every `auth.json` under `$HOME` when the turn starts, or `none`.
+ * A fresh thread writes a rollout where Codex would; a resumed one records in `rollouts`
+ * whether it found one. Each turn answers with the next of `answers`; where `refused`, the
+ * turn fails as Codex fails one on a key the API turns down.
+ */
+const appServer = (answers: readonly string[], refused = false) => {
+  const dir = mkdtempSync(join(tmpdir(), "codex-app-server-"))
+  const home = join(dir, "home")
+  const command = join(dir, "codex")
+  writeFileSync(join(dir, "answers.json"), JSON.stringify(answers))
+  writeFileSync(
+    command,
+    `#!${process.execPath}
+const fs = require("node:fs")
+const path = require("node:path")
+const readline = require("node:readline")
+const home = process.env.HOME
+const keep = (file, line) => fs.appendFileSync(path.join(home, file), line + "\\n")
+fs.mkdirSync(home, { recursive: true })
+keep("argv", process.argv.slice(2).join(" "))
+for (const [name, value] of Object.entries(process.env)) {
+  if (/^(CODEX|OPENAI)_/.test(name)) keep("env", name + "=" + value)
+}
+const answers = JSON.parse(fs.readFileSync(${JSON.stringify(join(dir, "answers.json"))}, "utf8"))
+const turn = fs.readFileSync(path.join(home, "argv"), "utf8").trim().split("\\n").length - 1
+const answer = answers[Math.min(turn, answers.length - 1)]
+const sessions = path.join(home, ".codex", "sessions")
+const find = (under, test) => {
+  if (!fs.existsSync(under)) return []
+  return fs.readdirSync(under, { recursive: true }).filter(test).map((f) => path.join(under, f))
+}
+const say = (o) => process.stdout.write(JSON.stringify(o) + "\\n")
+let thread
+readline.createInterface({ input: process.stdin }).on("line", (line) => {
+  const m = JSON.parse(line)
+  keep("received", line)
+  if (m.method === "initialize") say({ id: m.id, result: { userAgent: "stand-in" } })
+  if (m.method === "account/login/start") {
+    say({ id: m.id, result: { type: m.params.type } })
+    say({ method: "account/updated", params: { authMode: "apikey", planType: null, reason: null } })
+  }
+  if (m.method === "thread/start") {
+    thread = ${JSON.stringify(SERVED_THREAD.slice(0, -1))} + turn
+    fs.mkdirSync(path.join(sessions, "2026", "12", "03"), { recursive: true })
+    fs.writeFileSync(path.join(sessions, "2026", "12", "03", "rollout-2026-12-03T10-00-00-" + thread + ".jsonl"), "started\\n")
+    say({ id: m.id, result: { thread: { id: thread } } })
+  }
+  if (m.method === "thread/resume") {
+    thread = m.params.threadId
+    const found = find(sessions, (f) => f.endsWith("-" + thread + ".jsonl"))
+    keep("rollouts", found.length === 0 ? "none" : path.relative(home, found[0]))
+    say({ id: m.id, result: { thread: { id: thread } } })
+  }
+  if (m.method === "turn/start") {
+    const signins = find(home, (f) => path.basename(f) === "auth.json")
+    keep("signins", signins.length === 0 ? "none" : signins.join(" "))
+    const id = "turn-" + turn
+    const scope = { threadId: thread, turnId: id }
+    say({ id: m.id, result: { turn: { id } } })
+    if (${JSON.stringify(refused)}) {
+      const error = {
+        message: "unexpected status 401 Unauthorized: Incorrect API key provided: sk-own************0000., auth error code: invalid_api_key",
+        codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 401 } },
+      }
+      say({ method: "error", params: { error, willRetry: false, ...scope } })
+      say({ method: "turn/completed", params: { threadId: thread, turn: { id, status: "failed", error } } })
+    } else {
+      say({ method: "item/completed", params: { item: { type: "agentMessage", id: "msg", text: answer, phase: "final_answer" }, ...scope } })
+      say({ method: "turn/completed", params: { threadId: thread, turn: { id, status: "completed", error: null } } })
+    }
+  }
+})
+`,
+  )
+  chmodSync(command, 0o755)
+  return { home, command }
+}
+
+/**
+ * The flow's registry with every turn on `CODEX` run by the real codex adapter, spawning
+ * `command` in place of `codex` — the dialogue, the sign-in and the session filing all its own.
+ */
+const codexServedBy =
+  (command: string) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.flatMap(
+      makeCliProvider({ ...codexSpec, command }).pipe(Effect.provide(NodeProcessLayer)),
+      (adapter) =>
+        Effect.updateService(effect, Provider, (registry) => ({
+          ...registry,
+          run: (req: SessionRequest) =>
+            req.model === CODEX ? adapter.run(req) : registry.run(req),
+          cliFor: (model: string) => (model === CODEX ? "codex" : registry.cliFor(model)),
+          resumeFor: (model: string) =>
+            model === CODEX ? adapter.resume : registry.resumeFor(model),
+          signInFileFor: (model: string) => (model === CODEX ? adapter.signInFile : undefined),
+          signIn: (req: SessionRequest, required: boolean) =>
+            req.model === CODEX && adapter.signIn !== undefined
+              ? adapter.signIn(req, required)
+              : registry.signIn(req, required),
+          sessionFileFor: (model: string, cwd: string, id: SessionId) =>
+            model === CODEX
+              ? adapter.sessionFile?.(cwd, id)
+              : registry.sessionFileFor(model, cwd, id),
+          settleSession: (req: SessionRequest, id: SessionId) =>
+            req.model === CODEX && adapter.settleSession !== undefined
+              ? adapter.settleSession(req, id)
+              : registry.settleSession(req, id),
+        })),
+    )
+
+/** A host handing every turn `KEY`, as the API key variable the codex spec names. */
+const keyHost = (home: string) => {
+  const given = { user: OWNER, name: "CODEX_API_KEY", setAt: 1 }
+  const heard = Effect.runSync(Ref.make<HostHeard>({ asked: [], refused: [] }))
+  const answer = Effect.runSync(
+    Ref.make<(ask: HostHeard["asked"][number]) => Either.Either<TurnCredential, string>>(() =>
+      Either.right({ signIn: { env: { CODEX_API_KEY: KEY }, withhold: [] }, given }),
+    ),
+  )
+  const layer = Layer.effect(
+    Environment,
+    Effect.map(Environment, (environment) => ({
+      ...environment,
+      capture: () => Effect.succeed({ HOME: home }),
+    })),
+  ).pipe(Layer.provide(hostCredentials(answer, heard)))
+  return { heard, layer, given }
+}
+
+/** Every request a stand-in received, by method, its `apiKey` read back where it has one. */
+const received = (home: string): readonly { method: string; apiKey?: string }[] =>
+  lines(join(home, "received")).map((line) => {
+    const parsed: unknown = JSON.parse(line)
+    const method =
+      typeof parsed === "object" && parsed !== null && "method" in parsed
+        ? String(parsed.method)
+        : ""
+    const params =
+      typeof parsed === "object" && parsed !== null && "params" in parsed ? parsed.params : {}
+    const apiKey =
+      typeof params === "object" && params !== null && "apiKey" in params
+        ? String(params.apiKey)
+        : undefined
+    return apiKey === undefined ? { method } : { method, apiKey }
+  })
+
+/** The method of every request a stand-in received, in order. */
+const methodsOf = (home: string): readonly string[] => received(home).map((r) => r.method)
+
+/** A flow whose `work` turns run on the real codex adapter, every checkout in a sandbox. */
+const servedSandboxed = (
+  turns: Parameters<typeof runFlowWithAgentLog>[0],
+  body: Parameters<typeof runFlowWithAgentLog>[1],
+  command: string,
+  layer: Layer.Layer<Environment>,
+  sandbox: SandboxesShape = everyCheckoutSandboxed,
+) =>
+  runFlowWithAgentLog(
+    turns,
+    (id, agentLog, checksLog, repoDir) =>
+      body(id, agentLog, checksLog, repoDir).pipe(
+        Effect.provideService(Sandboxes, sandbox),
+        codexServedBy(command),
+      ),
+    workOnCodex(),
+    undefined,
+    undefined,
+    undefined,
+    layer,
+  )
+
+/** `body` with `vars` set in the engine's own environment, put back however it ends. */
+const withEngineEnv = async (
+  vars: Readonly<Record<string, string>>,
+  body: () => Promise<void>,
+): Promise<void> => {
+  const before = Object.fromEntries(Object.keys(vars).map((name) => [name, process.env[name]]))
+  Object.assign(process.env, vars)
+  try {
+    await body()
+  } finally {
+    for (const [name, value] of Object.entries(before)) {
+      if (value === undefined) delete process.env[name]
+      else process.env[name] = value
+    }
+  }
+}
+
+describe("a codex turn under a runner, handed an OpenAI API key", () => {
+  it("signs the app server in down the pipe, writes no sign-in file, and puts the key on no command line", async () => {
+    const { home, command } = appServer([reply.artifact("ran on the key")])
+    const { heard, layer } = keyHost(home)
+    await servedSandboxed(
+      [composer("work")],
+      (id) =>
+        Effect.gen(function* () {
+          expectState(yield* createAndStart(id, "Add a --json flag"), "AwaitingHuman", 1)
+          expect(methodsOf(home)).toEqual([
+            "initialize",
+            "initialized",
+            "account/login/start",
+            "thread/start",
+            "turn/start",
+          ])
+          expect(received(home)[2]).toEqual({ method: "account/login/start", apiKey: KEY })
+          expect(lines(join(home, "argv"))).toEqual([
+            'app-server -c cli_auth_credentials_store="ephemeral"',
+          ])
+          // No login command ran, no home of its own was made, and no file holds the key.
+          expect(lines(join(home, "signins"))).toEqual(["none"])
+          expect(turnsLeft(home)).toEqual([])
+          expect(existsSync(join(home, ".codex", "auth.json"))).toBe(false)
+          expect(lines(join(home, "env"))).toEqual([])
+          expect((yield* Ref.get(heard)).refused).toEqual([])
+        }),
+      command,
+      layer,
+    )
+  })
+
+  it("hands the spawn neither the engine's own OpenAI key nor a Codex key it inherited", async () => {
+    const { home, command } = appServer([reply.artifact("ran on the key")])
+    const { layer } = keyHost(home)
+    const turn = () =>
+      servedSandboxed(
+        [composer("work")],
+        (id) =>
+          Effect.gen(function* () {
+            expectState(yield* createAndStart(id, "Add a --json flag"), "AwaitingHuman", 1)
+            expect(lines(join(home, "env"))).toEqual([])
+            expect(received(home)[2]).toEqual({ method: "account/login/start", apiKey: KEY })
+          }),
+        command,
+        layer,
+      )
+    await withEngineEnv({ OPENAI_API_KEY: "sk-engine-own", CODEX_API_KEY: "sk-engine-codex" }, turn)
+  })
+
+  it("signs in again on the turn that resumes the thread, on a sandbox made again", async () => {
+    const { home, command } = appServer([
+      reply.artifact("Added --json to `list` only"),
+      reply.prose("The other commands take no options."),
+    ])
+    const engine = mkdtempSync(join(tmpdir(), "engine-home-"))
+    const { layer } = keyHost(home)
+    await servedSandboxed(
+      [composer("work")],
+      (id) =>
+        Effect.gen(function* () {
+          yield* createAndStart(id, "Add a --json flag")
+          const kept = `.codex/sessions/orkestra/rollout-1970-01-01T00-00-00-${SERVED_THREAD}.jsonl`
+          expect(read(join(engine, kept))).toBe("started\n")
+          // The sandbox is lost and made again, with nothing in its home.
+          rmSync(join(home, ".codex"), { recursive: true })
+          expectState(yield* act(id, 1, human.chat("why only list?")), "AwaitingHuman", 1)
+          expect(methodsOf(home)).toEqual([
+            "initialize",
+            "initialized",
+            "account/login/start",
+            "thread/start",
+            "turn/start",
+            "initialize",
+            "initialized",
+            "account/login/start",
+            "thread/resume",
+            "turn/start",
+          ])
+          // The resume found the rollout copied back in, under the thread it asked for.
+          expect(lines(join(home, "rollouts"))).toEqual([kept])
+          expect(lines(join(home, "signins"))).toEqual(["none", "none"])
+        }),
+      command,
+      layer,
+      copyingBetween(home, engine),
+    )
+  })
+})
+
+describe("a codex turn under a runner, whose API key is turned down", () => {
+  it("fails the turn as `auth` and tells the host where the API turns the key down", async () => {
+    const { home, command } = appServer([""], true)
+    const { heard, layer, given } = keyHost(home)
+    await servedSandboxed(
+      [composer("work")],
+      (id) =>
+        Effect.gen(function* () {
+          const done = yield* createAndStart(id, "Add a --json flag")
+          expect(done.state).toMatchObject({ _tag: "Failed", kind: "provider" })
+          const error = done.state._tag === "Failed" ? done.state.error : ""
+          expect(error).toContain("invalid_api_key")
+          expect((yield* Ref.get(heard)).refused).toEqual([given])
+        }),
+      command,
+      layer,
     )
   })
 })

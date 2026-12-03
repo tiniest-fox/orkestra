@@ -646,6 +646,17 @@ machine after the turn like any session file. A sandboxed turn whose
 host handed no token fails before it spawns. A failed login is `auth` only where the spec's
 `refused` reads the CLI turning the token down; a full disk exits the same way.
 
+**A turn handed the value its spec's `signInPiped` names signs in down the pipe instead**,
+and gets no home and no file. Codex's is `CODEX_API_KEY`: `codexDialogue` sends it as
+`account/login/start` of type `apiKey` between `initialize` and the thread, on every spawn,
+since the sign-in lasts only as long as the server. `codexArgv` adds
+`-c cli_auth_credentials_store="ephemeral"` for that turn alone. **Without it, the sign-in
+writes the key to `auth.json`.** With it the server also ignores an `auth.json` already in
+the home, which is how every other turn signs in. The value is withheld from the spawn's
+environment, handed or inherited, because every command the agent runs inherits that
+environment. Codex checks the key on the first model call, so a refused key is a failed turn
+carrying a 401, which is `auth`, not a refused sign-in.
+
 **A path a sandboxed command names has to be one the runner layer copies** before the
 spawn. A new engine file a script is handed by path goes on that layer's list, or the
 command finds nothing there in a sandbox while it works on this machine.

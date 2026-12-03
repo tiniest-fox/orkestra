@@ -45,7 +45,13 @@ const threadRequest = (over: Parameters<typeof req>[0] = {}): Request =>
 
 describe("codexArgv", () => {
   it("runs the app server and puts nothing else on the command line", () => {
-    expect(codexArgv()).toEqual(["app-server"])
+    expect(codexArgv(req())).toEqual(["app-server"])
+  })
+
+  it("keeps an API key's sign-in in memory alone, and puts the key on no command line", () => {
+    const keyed = req({ signIn: { env: { CODEX_API_KEY: "sk-turn-key" }, withhold: [] } })
+    expect(codexArgv(keyed)).toEqual(["app-server", "-c", 'cli_auth_credentials_store="ephemeral"'])
+    expect(codexArgv(keyed).join(" ")).not.toContain("sk-turn-key")
   })
 })
 
@@ -61,6 +67,33 @@ describe("codexDialogue", () => {
     const replies = codexDialogue(req(), "do the thing").replyTo(INITIALIZED).map(parsed)
     expect(replies.map((r) => r.method)).toEqual(["initialized", "thread/start"])
     expect(replies[0]?.id).toBeUndefined()
+  })
+
+  it("signs a turn handed an API key in down the pipe before its thread, a resume's too", () => {
+    const signIn = { env: { CODEX_API_KEY: "sk-turn-key" }, withhold: [] }
+    for (const resumeFrom of [undefined, SessionId.make("01a0afa1-c237-7380-9bad-2c0a466452f2")]) {
+      const d = codexDialogue(req({ signIn, resumeFrom }), "do the thing")
+      const replies = d.replyTo(INITIALIZED).map(parsed)
+      expect(replies.map((r) => r.method)).toEqual(["initialized", "account/login/start"])
+      expect(replies[1]?.params).toEqual({ type: "apiKey", apiKey: "sk-turn-key" })
+      const after = d.replyTo(`{"id":${replies[1]?.id ?? -1},"result":{"type":"apiKey"}}`)
+      expect(after.map(parsed).map((r) => r.method)).toEqual([
+        resumeFrom === undefined ? "thread/start" : "thread/resume",
+      ])
+    }
+  })
+
+  it("asks for no thread once the sign-in is refused", () => {
+    const signIn = { env: { CODEX_API_KEY: "sk-turn-key" }, withhold: [] }
+    const d = codexDialogue(req({ signIn }), "do the thing")
+    const login = parsed(d.replyTo(INITIALIZED)[1] ?? "{}")
+    expect(d.replyTo(`{"id":${login.id ?? -1},"error":{"message":"bad request"}}`)).toEqual([])
+  })
+
+  it("sends no sign-in for a turn handed an access token, which signs in from its own home", () => {
+    const signIn = { env: { CODEX_ACCESS_TOKEN: "eyJ.token.sig" }, withhold: [] }
+    const replies = codexDialogue(req({ signIn }), "do the thing").replyTo(INITIALIZED)
+    expect(replies.map(parsed).map((r) => r.method)).toEqual(["initialized", "thread/start"])
   })
 
   it("names the bare model, the checkout and an open sandbox on the thread", () => {
@@ -400,7 +433,7 @@ describe("codexDialogue MCP servers", () => {
       args: ["/opt/orkestra/mcp-proxy.js", "linear", "https://mcp.linear.app/mcp"],
       env,
     })
-    expect(codexArgv().join(" ")).not.toContain("engine-key-123")
+    expect(codexArgv(req()).join(" ")).not.toContain("engine-key-123")
     expect(codexSpec.mcpConfigFile(req({ mcpServers: { linear: proxy } }))).toBeUndefined()
     expect(threadRequest({ mcpServers: { linear: proxy } }).params?.["config"]).toMatchObject({
       "mcp_servers.linear": {

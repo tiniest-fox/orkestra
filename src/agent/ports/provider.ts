@@ -255,6 +255,15 @@ export interface CliProviderSpec {
    */
   readonly signInWrite: SignInWrite | undefined
   /**
+   * Override 20: the variable of `SessionRequest.signIn` whose value the CLI's dialogue signs
+   * the turn in with, down its pipe, under storage that writes no file — or `undefined` for a
+   * CLI with no such sign-in. A turn that carries it is signed in by its dialogue alone:
+   * `signInWrite` writes nothing for it and makes it no home. The value is the dialogue's
+   * alone, so it is kept out of every spawn's environment, which any command the agent runs
+   * inherits and any process of the same user can read.
+   */
+  readonly signInPiped: string | undefined
+  /**
    * Override 19: where the CLI files a session under a name the id alone does not give —
    * `under` its home, the file matching the shell pattern `named(sessionId)` — or `undefined`
    * where it files it at `sessionFile` itself. In a sandbox the engine moves it to
@@ -378,8 +387,9 @@ export interface ProviderAdapter {
   /**
    * Sign `req`'s turn in through the spec's `signInWrite`, where `req` runs, from the token
    * `req.signIn` carries, for as long as the scope lives — see `SignInWrite`. Where `req`
-   * carries no token, nothing is written and the turn signs in as it always did, or, where
-   * `required`, fails saying why. A write that fails fails with `kind: "auth"` only where
+   * carries the spec's `signInPiped` instead, nothing is written: the dialogue signs it in.
+   * Where it carries neither, nothing is written and the turn signs in as it always did, or,
+   * where `required`, fails saying why. A write that fails fails with `kind: "auth"` only where
    * the CLI turned the token down. Absent where there is no CLI.
    */
   readonly signIn?: (

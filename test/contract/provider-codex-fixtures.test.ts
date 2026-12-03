@@ -43,6 +43,8 @@ const IN_BAND_FAILURE_PROMPT = "produce an artifact, but the usage limit is reac
 interface Served {
   readonly command: string
   readonly args: readonly string[]
+  readonly env: Readonly<Record<string, string>>
+  readonly withhold: readonly string[]
   readonly stdin: string | undefined
   readonly held: boolean
   readonly sent: readonly string[]
@@ -100,6 +102,8 @@ const serving = (
         {
           command: spec.command,
           args: spec.args,
+          env: spec.env,
+          withhold: spec.withhold ?? [],
           stdin: spec.stdin,
           held: spec.holdStdin,
           sent: [],
@@ -283,6 +287,49 @@ describe("a codex turn handed an access token", () => {
     const { spawns } = await outcome(req())
     expect(spawns.map((s) => s.command)).toEqual(["codex"])
     expect(spawns[0]?.args).toEqual(["app-server"])
+  })
+})
+
+describe("a codex turn handed an API key", () => {
+  const KEY = "sk-turn-key-0000"
+  const keyed = req({ signIn: { env: { CODEX_API_KEY: KEY }, withhold: [] } })
+
+  it("signs the app server in down the pipe, in memory alone, with the key on no command line and in no environment", async () => {
+    const { collected, spawns } = await outcome(keyed)
+    expect(collected.filter((e) => e._tag === "Left")).toEqual([])
+    expect(spawns.map((s) => s.command)).toEqual(["codex"])
+    expect(spawns[0]?.args).toEqual(["app-server", "-c", 'cli_auth_credentials_store="ephemeral"'])
+    expect(requestOf(spawns[0], "account/login/start")?.params).toEqual({
+      type: "apiKey",
+      apiKey: KEY,
+    })
+    expect(JSON.stringify(spawns[0]?.env)).not.toContain(KEY)
+    // Withheld, so one the engine inherited reaches no spawn either.
+    expect(spawns[0]?.withhold).toContain("CODEX_API_KEY")
+  })
+
+  it("fails the turn as `auth` where the provider refuses the key", async () => {
+    const { collected } = await Effect.runPromise(
+      Effect.gen(function* () {
+        const log = yield* Ref.make<readonly Served[]>([])
+        const events = yield* Effect.gen(function* () {
+          const provider = yield* Provider
+          return [...(yield* Stream.runCollect(Stream.either(provider.run(keyed))))]
+        }).pipe(
+          Effect.provide(
+            cliProviderLayer(codexSpec).pipe(
+              Layer.provide(
+                Layer.succeed(Process, replaying(log, fixture("invalid-api-key.captured.jsonl"))),
+              ),
+            ),
+          ),
+        )
+        return { collected: events }
+      }),
+    )
+    const failures = collected.flatMap((e) => (e._tag === "Left" ? [e.left] : []))
+    expect(failures).toEqual([expect.objectContaining({ kind: "auth" })])
+    expect(failures[0]?.reason).toContain("invalid_api_key")
   })
 })
 

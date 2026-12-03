@@ -85,6 +85,7 @@ export const claudeSpec: CliProviderSpec = {
   // Its token is a variable, in `credentials`.
   signInFile: undefined,
   signInWrite: undefined,
+  signInPiped: undefined,
   sessionFiled: undefined,
   resumeLine: claudeResumeLine,
   // A `PreToolUse` hook on `Bash`, in a `--settings` file.

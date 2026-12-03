@@ -369,7 +369,12 @@ the deferred entry *a crash mid turn under codex restarts with an id codex canno
 **A sandboxed turn's session file is copied between the sandbox and this machine's `$HOME`,
 and the newer modification time wins.** `withSessionCopies` in `runtime.ts` copies it in
 before a resume that is not a reattach and back after the turn however it ends, so
-`claude --resume <id>` on this machine finds it.
+`claude --resume <id>` on this machine finds it. **A CLI that files a session under a name
+the id does not give declares `sessionFiled`**, and the engine moves the file to
+`sessionFile` in the sandbox before the copy back: Codex names a rollout for the moment the
+thread started, so `codexRolloutFile` names it for the epoch instead — Codex finds a rollout
+by any canonical name under `sessions/` and goes on writing the one it found. Without the
+move a resume on a remade sandbox finds no rollout.
 
 ## A CLI may keep what you need outside its stream
 
@@ -624,6 +629,22 @@ spawn gets no `carriedSecrets`. So a value a child needs
 goes in `env`, and the token a CLI signs in with goes in its spec's `credentials`, which
 `cli-provider.ts` sets on the CLI's spawns and nowhere else. A spec that leaves its token
 out works on this machine and is signed out in a sandbox.
+
+**A CLI that signs in through a file signs each turn in from a home of its own.** Where
+`SessionRequest.signIn` carries the token its spec's `signInWrite` names, every spawn of the
+turn runs under `sh` with the variable naming its home set to `~/<turns>/<sessionId>`,
+resolved where it runs — the engine cannot read a sandbox's `$HOME`. The CLI's own login
+writes the file there from the token on stdin, never on argv, just before the turn and after
+any `awake` that may remake the sandbox, and the home goes when the turn ends. **A rejoined
+turn signs in as well**: the dead engine never removed its home, and a layer that cannot
+rejoin spawns the command afresh, which needs the file — skip it and the home outlives the
+turn, or the fresh spawn answers 401 and the host hears a good token refused. **Never put
+the file in the CLI's shared home**: the project's sandbox runs several owners' turns, at
+once, and the file would hand one owner's token to the next. What outlives a turn — Codex's
+`sessions`, which a resume reads — is linked in from the shared home, and copied out to this
+machine after the turn like any session file. A sandboxed turn whose
+host handed no token fails before it spawns. A failed login is `auth` only where the spec's
+`refused` reads the CLI turning the token down; a full disk exits the same way.
 
 **A path a sandboxed command names has to be one the runner layer copies** before the
 spawn. A new engine file a script is handed by path goes on that layer's list, or the

@@ -27,10 +27,18 @@ import {
   codexDialogue,
   codexMcpRequest,
   codexResumeLine,
+  codexRolloutFile,
   codexRolloutFor,
+  codexRolloutNamed,
   codexSessionsDir,
 } from "./argv.js"
-import { codexMcpAnswer, codexMcpReply, codexNormalizer, codexRolloutLine } from "./normalize.js"
+import {
+  codexLoginRefused,
+  codexMcpAnswer,
+  codexMcpReply,
+  codexNormalizer,
+  codexRolloutLine,
+} from "./normalize.js"
 
 export const codexSpec: CliProviderSpec = {
   name: "codex",
@@ -81,10 +89,28 @@ export const codexSpec: CliProviderSpec = {
   credentials: [],
   // Its servers travel in the thread request, down the pipe, and never on argv.
   mcpConfigFile: () => undefined,
-  // None copied: Codex does not run under a runner, and its rollout is read where it ran.
-  sessionFile: () => undefined,
-  // Why it does not: a sandbox is never handed a credential in a file.
+  // Copied between a sandbox and this machine under a name the id gives, so a resume on a
+  // remade sandbox finds it: Codex files it under the moment the thread started, and the
+  // engine moves it to that name in the sandbox after every turn.
+  sessionFile: codexRolloutFile,
+  sessionFiled: { under: ".codex/sessions", named: codexRolloutNamed },
   signInFile: ".codex/auth.json",
+  // A turn handed an access token signs in from a `CODEX_HOME` of its own, written by
+  // `codex login --with-access-token` reading the token on stdin — the route the CLI's own
+  // help names — and removed when the turn ends. Its `sessions` is a link to the default
+  // home's, so a later turn of any owner resumes the thread and a person's
+  // `codex exec resume` there finds it. Not yet tried with a real ChatGPT Business or
+  // Enterprise token: the CLI accepts only an agent-identity JWT there, and whether such a
+  // token is one is unsettled. `CODEX_ACCESS_TOKEN` in the environment alone signed nothing
+  // in, though only fake values were tried.
+  signInWrite: {
+    variable: "CODEX_ACCESS_TOKEN",
+    args: ["login", "--with-access-token"],
+    home: "CODEX_HOME",
+    turns: ".codex/turns",
+    shared: [".codex/sessions"],
+    refused: codexLoginRefused,
+  },
   resumeLine: codexResumeLine,
   // No hook is configured for it, so its turn starts once setup has ended.
   setupGate: { _tag: "None" },

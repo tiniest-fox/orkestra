@@ -583,8 +583,9 @@ const recordedSession = (
 ): Effect.Effect<SessionId> => Effect.map(Ref.get(announced), (s) => s ?? minted)
 
 /**
- * A turn in a sandboxed checkout, or in the project's sandbox — refused on a CLI that signs in through a file, which
- * would put the credential in the sandbox — with its session kept on this machine as well: copied
+ * A turn in a sandboxed checkout, or in the project's sandbox — on a CLI that signs in through a file, signed in
+ * from a home of its own written from the token the host handed the turn, just before it runs, and refused where
+ * the host handed none — with its session kept on this machine as well: copied
  * in first where this machine's copy is newer — a sandbox made again after it was lost —
  * and back after the turn however it ends, so a session outlives the sandbox it ran in.
  * Under an external store the store keeps a copy too: put after the copy back, and taken into
@@ -613,16 +614,17 @@ export const withSessionCopies =
           : request.inProject === true
             ? yield* sandboxes.project
             : yield* sandboxes.placeOf(request.cwd)
-      if (sandboxes === undefined || place === undefined) return yield* turn
       const provider = yield* Provider
-      const signIn = provider.signInFileFor(request.model)
-      if (signIn !== undefined) {
-        const cli = provider.cliFor(request.model) ?? request.model
-        return yield* new ProviderFailed({
-          provider: cli,
-          reason: `${cli} signs in through ~/${signIn}, a file, and a sandbox is never handed a credential in a file — so a turn on ${request.model} cannot run under this project's runner. Give this agent a model that is not ${cli}'s.`,
-        })
-      }
+      // In a sandbox a CLI that signs in through a file has no other way in, so a turn handed
+      // no token to write it from fails before it spawns; on this machine it signs in as it
+      // always did. A rejoined turn signs in too: the dead engine that started it never
+      // removed its home, and a layer that cannot rejoin spawns it afresh, which needs the
+      // file. The same token into the same home changes nothing for a command still running.
+      const signedIn = (sandboxed: boolean) =>
+        provider.signInFileFor(request.model) === undefined
+          ? turn
+          : Effect.scoped(Effect.zipRight(provider.signIn(request, sandboxed), turn))
+      if (sandboxes === undefined || place === undefined) return yield* signedIn(false)
       const fileOf = (id: SessionId) => provider.sessionFileFor(request.model, place.path, id)
       const logged = (what: string, copy: Effect.Effect<void, GitFailed>): Effect.Effect<void> =>
         Effect.catchTag(copy, "GitFailed", (e) =>
@@ -674,9 +676,14 @@ export const withSessionCopies =
         }
       }
       const back = Effect.flatMap(Ref.get(announced), (id) => {
-        const file = fileOf(id ?? request.sessionId)
+        const session = id ?? request.sessionId
+        const file = fileOf(session)
         if (file === undefined) return Effect.void
-        const copied = logged("copied back", sandboxes.copyHomeBack(place.trak, file))
+        // Moved to the name the id gives first, where the CLI files it under another.
+        const copied = Effect.zipRight(
+          provider.settleSession(request, session),
+          logged("copied back", sandboxes.copyHomeBack(place.trak, file)),
+        )
         if (stored === undefined) return copied
         const put = stored.save(file).pipe(
           Effect.retry(STORE_WRITE_RETRIES),
@@ -688,7 +695,9 @@ export const withSessionCopies =
         )
         return Effect.zipRight(copied, kept("put in the store", put))
       })
-      return yield* Effect.ensuring(turn, back)
+      // Signed in after the resume's `awake`, which may remake a lost sandbox: the file is
+      // written in the sandbox the turn runs in.
+      return yield* Effect.ensuring(signedIn(true), back)
     })
 
 /**

@@ -80,6 +80,28 @@ export const registryOf = (
     resumeFor: (model) => select(model)?.adapter.resume,
     sessionFileFor: (model, cwd, sessionId) => select(model)?.adapter.sessionFile?.(cwd, sessionId),
     signInFileFor: (model) => select(model)?.adapter.signInFile,
+    settleSession: (req, sessionId) => {
+      const selected = select(req.model)
+      const settle = selected?.adapter.settleSession
+      return selected === undefined || settle === undefined
+        ? Effect.void
+        : settle({ ...req, model: selected.model }, sessionId)
+    },
+    signIn: (req, required) => {
+      const selected = select(req.model)
+      const signIn = selected?.adapter.signIn
+      if (selected !== undefined && signIn !== undefined) {
+        return signIn({ ...req, model: selected.model }, required)
+      }
+      return required
+        ? Effect.fail(
+            new ProviderFailed({
+              provider: selected?.adapter.name ?? splitModel(req.model).provider ?? req.model,
+              reason: `no provider named by model ${req.model} writes a sign-in file`,
+            }),
+          )
+        : Effect.void
+    },
     resumeLineFor: (model, sessionId) => select(model)?.adapter.resumeLine?.(sessionId),
     credentials: [...new Set(adapters.flatMap((a) => a.credentials ?? []))],
     gatesCommandsFor: (model) => select(model)?.adapter.gatesCommands === true,

@@ -66,7 +66,9 @@ export interface EnvironmentShape {
    * nothing and runs every spawn on what it inherited. `cli` is the CLI the turn runs,
    * `signInFile` whether it signs in through a file rather than a variable, and `server`
    * whether the turn runs on the engine's machine rather than in a sandbox — which, from two
-   * users, only the first user's credential may.
+   * users, only the first user's credential may. A sandboxed turn on a CLI that signs in
+   * through a file runs only where `signIn.env` carries the token that CLI's
+   * `CliProviderSpec.signInWrite` names, from which the file is written in the sandbox.
    */
   readonly credential: (ask: {
     readonly owner: UserId | undefined

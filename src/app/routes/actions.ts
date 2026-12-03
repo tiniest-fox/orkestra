@@ -438,7 +438,7 @@ const resumeRoute = Router.post(
  * a press that raced this one has moved the trak. Answers once the discard is settled —
  * see `Drives.recompose`.
  *
- * 404 unknown id · 403 not the owner · 409 not a failed turn · 409 the edits could not be
+ * 404 unknown id · 403 below drive · 409 not a failed turn · 409 the edits could not be
  * dropped · 409 already driving.
  */
 const recomposeRoute = Router.post(
@@ -452,8 +452,8 @@ const recomposeRoute = Router.post(
     if (events.length === 0) return ServerResponse.empty({ status: 404 })
 
     const trak = replayHistory(id, events)
-    const notOwner = yield* ownerOnly(trak.owner)
-    if (notOwner !== undefined) return notOwner
+    const below = yield* needs({ trak: id }, "drive")
+    if (below !== undefined) return below
     if (recomposeAt(trak) === undefined) return yield* refuse(409, NotRecomposableDto.make({}))
 
     const note = request.note?.trim()

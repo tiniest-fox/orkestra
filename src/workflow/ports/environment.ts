@@ -68,7 +68,8 @@ export interface EnvironmentShape {
    * whether the turn runs on the engine's machine rather than in a sandbox — which, from two
    * users, only the first user's credential may. A sandboxed turn on a CLI that signs in
    * through a file runs only where `signIn.env` carries the token that CLI's
-   * `CliProviderSpec.signInWrite` names, from which the file is written in the sandbox.
+   * `CliProviderSpec.signInWrite` names, from which the file is written in the sandbox, or
+   * the value its `CliProviderSpec.signInPiped` names, which signs it in down the CLI's pipe.
    */
   readonly credential: (ask: {
     readonly owner: UserId | undefined

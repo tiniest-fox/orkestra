@@ -46,10 +46,11 @@ export const heldSecrets = Effect.gen(function* () {
   // Absent from a test engine that mints nothing.
   const minted = yield* Effect.serviceOption(MintedSecrets)
   const environment = yield* Environment
+  const provider = yield* Provider
   return secretValues({
     env: yield* environment.engine,
     hosted: yield* environment.secretNames,
-    credentials: (yield* Provider).credentials,
+    credentials: [...provider.credentials, ...provider.signInNames],
     runner,
     backup: backup?.secrets ?? [],
     minted: Option.isSome(minted) ? yield* minted.value.held : [],

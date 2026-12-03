@@ -263,7 +263,6 @@ describe("codexNormalizer — a command with a pre and a post hook", () => {
   it("places the pre hook before the call and the post hook after its outcome", () => {
     expect(tagsOf(lines).filter((t) => t !== "TextDelta")).toEqual([
       "SessionStarted",
-      "Unknown", // account/updated
       "HookRan",
       "ToolUse",
       "ToolResult",
@@ -279,7 +278,7 @@ describe("codexNormalizer — a command with a pre and a post hook", () => {
     const unknown = lines.flatMap((line) =>
       normalize(line).flatMap((e) => (e._tag === "Unknown" ? [rawKind(e.raw)] : [])),
     )
-    expect(unknown).toEqual(["account/updated"])
+    expect(unknown).toEqual([])
   })
 })
 
@@ -434,6 +433,24 @@ describe("codexNormalizer — a turn signed in with nothing the provider takes",
     expect(errors).toHaveLength(1)
     expect(errors[0]).toMatchObject({ kind: "auth" })
     expect(errors[0]?._tag === "ApiError" ? errors[0].message : "").toContain("401 Unauthorized")
+  })
+})
+
+describe("codexNormalizer — a turn signed in down the pipe with an API key the provider refuses", () => {
+  const lines = fixture("invalid-api-key.captured.jsonl")
+  const events = eventsOf(lines)
+
+  it("takes the sign-in silently: it is accepted, and the key is checked on the first call", () => {
+    expect(events.filter((e) => e._tag === "Unknown")).toEqual([])
+  })
+
+  it("fails as `auth` on the error that ends the retries and on the failed `turn/completed`", () => {
+    const errors = events.filter((e) => e._tag === "ApiError")
+    expect(errors).toEqual([
+      expect.objectContaining({ kind: "auth" }),
+      expect.objectContaining({ kind: "auth" }),
+    ])
+    expect(errors[1]?._tag === "ApiError" ? errors[1].message : "").toContain("invalid_api_key")
   })
 })
 

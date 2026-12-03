@@ -21,6 +21,7 @@
 
 import type { CliProviderSpec } from "../../ports/provider.js"
 import {
+  CODEX_API_KEY,
   CODEX_READ_ONLY_TOOLS,
   codexArgv,
   codexAttending,
@@ -85,8 +86,11 @@ export const codexSpec: CliProviderSpec = {
     attending: codexAttending,
   },
   env: {},
-  // It signs in from `~/.codex/auth.json`, a file, so there is no variable to carry.
-  credentials: [],
+  // The two credentials a host may hand a turn, one at a time, each the value one of the
+  // sign-ins below is made from. Both are `signInWrite`'s and `signInPiped`'s, so the harness
+  // hands a spawn neither from the engine's environment: only from the turn's own `signIn`.
+  // Named here so a host learns them, and so an engine tool's answer redacts them.
+  credentials: ["CODEX_ACCESS_TOKEN", CODEX_API_KEY],
   // Its servers travel in the thread request, down the pipe, and never on argv.
   mcpConfigFile: () => undefined,
   // Copied between a sandbox and this machine under a name the id gives, so a resume on a
@@ -101,8 +105,11 @@ export const codexSpec: CliProviderSpec = {
   // home's, so a later turn of any owner resumes the thread and a person's
   // `codex exec resume` there finds it. Not yet tried with a real ChatGPT Business or
   // Enterprise token: the CLI accepts only an agent-identity JWT there, and whether such a
-  // token is one is unsettled. `CODEX_ACCESS_TOKEN` in the environment alone signed nothing
-  // in, though only fake values were tried.
+  // token is one is unsettled. No route that writes no file is known for this token:
+  // `CODEX_ACCESS_TOKEN` in the server's environment signed nothing in, though only fake
+  // values were tried; a login under ephemeral storage lasts only as long as the login's own
+  // process; and the pipe's `chatgptAuthTokens` takes a ChatGPT OAuth token and an account
+  // id, which is another credential.
   signInWrite: {
     variable: "CODEX_ACCESS_TOKEN",
     args: ["login", "--with-access-token"],
@@ -111,6 +118,9 @@ export const codexSpec: CliProviderSpec = {
     shared: [".codex/sessions"],
     refused: codexLoginRefused,
   },
+  // A turn handed an API key signs in down the pipe, in memory alone — see `codexArgv` and
+  // `codexDialogue` — so it writes no file and needs no home of its own.
+  signInPiped: CODEX_API_KEY,
   resumeLine: codexResumeLine,
   // No hook is configured for it, so its turn starts once setup has ended.
   setupGate: { _tag: "None" },

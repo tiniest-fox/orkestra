@@ -52,6 +52,7 @@ const provider = Layer.succeed(Provider, {
   settleSession: () => Effect.void,
   resumeLineFor: () => undefined,
   credentials: [],
+  signInNames: [],
   gatesCommandsFor: () => false,
 } satisfies ProviderRegistry)
 

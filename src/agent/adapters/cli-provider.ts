@@ -495,8 +495,15 @@ const attendWith =
           command: spec.command,
           args: argv,
           cwd: req.cwd,
-          env: { ...spec.env, ...req.env },
-          credentials: spec.credentials,
+          // Signed in by nothing of the turn's: no sign-in variable reaches it, inherited,
+          // handed or carried into a sandbox. It opens a thread and never calls a model.
+          env: Object.fromEntries(
+            Object.entries({ ...spec.env, ...req.env }).filter(
+              ([name]) => !signInNames(spec).includes(name),
+            ),
+          ),
+          credentials: unsignedCredentials(spec),
+          withhold: signInNames(spec),
           stdin: opening.opening,
           holdStdin: true,
           ...placed,
@@ -721,18 +728,47 @@ const sessionLogStream = (
  * A spawn's environment and the credentials it carries. A turn handed its own `signIn` runs
  * on that alone: it is laid over everything, each name it withholds is dropped from the
  * turn's `env` and from what the spawn inherits, and the spec's own credentials are not
- * forwarded into a sandbox, where the explicit `env` already carries the one chosen.
+ * forwarded into a sandbox, where the explicit `env` already carries the one chosen. The
+ * spec's `signInPiped` is withheld as well, handed or inherited: its value travels down
+ * the pipe, and in the environment every command the agent runs would read it. A turn
+ * handed none carries the spec's credentials into a sandbox, less `signInNames`.
  */
 const signedIn = (
   spec: CliProviderSpec,
   req: SessionRequest,
 ): Pick<ProcessSpec, "env" | "credentials" | "withhold"> => {
   const env = { ...spec.env, ...req.env }
-  if (req.signIn === undefined) return { env, credentials: spec.credentials }
-  const { withhold } = req.signIn
+  if (req.signIn === undefined) return { env, credentials: unsignedCredentials(spec) }
+  const piped = spec.signInPiped
+  const withhold =
+    piped === undefined || req.signIn.withhold.includes(piped)
+      ? req.signIn.withhold
+      : [...req.signIn.withhold, piped]
   const kept = Object.fromEntries(Object.entries(env).filter(([n]) => !withhold.includes(n)))
-  return { env: { ...kept, ...req.signIn.env }, credentials: [], withhold }
+  const handed = Object.fromEntries(Object.entries(req.signIn.env).filter(([n]) => n !== piped))
+  return { env: { ...kept, ...handed }, credentials: [], withhold }
 }
+
+/**
+ * The variables a turn's own credential signs the CLI in from — `signInWrite`'s and
+ * `signInPiped` — which reach a spawn only from `SessionRequest.signIn`, never from the
+ * engine's environment: a key the engine was started with is not this turn owner's.
+ */
+const signInNames = (spec: CliProviderSpec): readonly string[] =>
+  [spec.signInWrite?.variable, spec.signInPiped].filter((name) => name !== undefined)
+
+/**
+ * The spec's credentials a spawn the turn's own credential does not sign in may carry
+ * into a sandbox: every one but `signInNames`.
+ */
+const unsignedCredentials = (spec: CliProviderSpec): readonly string[] => {
+  const names = signInNames(spec)
+  return spec.credentials.filter((name) => !names.includes(name))
+}
+
+/** Whether `req` carries the value the spec's dialogue signs the turn in with. */
+const signsInPiped = (spec: CliProviderSpec, req: SessionRequest): boolean =>
+  spec.signInPiped !== undefined && req.signIn?.env[spec.signInPiped] !== undefined
 
 /**
  * Makes the turn's own home under `$HOME` — resolved where the command runs, which the
@@ -768,11 +804,16 @@ find "$HOME/$1" -type f -name "$2" ! -path "$target" | while IFS= read -r found;
   mv -f "$found" "$target"
 done`
 
-/** The spec's `signInWrite` where `req` carries its token, with the token; else `undefined`. */
+/**
+ * The spec's `signInWrite` where `req` carries its token, with the token; else `undefined` —
+ * and `undefined` where `req` signs in down the pipe, which needs no file and no home.
+ */
 const turnSignIn = (spec: CliProviderSpec, req: SessionRequest) => {
   const write = spec.signInWrite
   const token = write === undefined ? undefined : req.signIn?.env[write.variable]
-  return write === undefined || token === undefined ? undefined : { write, token }
+  return write === undefined || token === undefined || signsInPiped(spec, req)
+    ? undefined
+    : { write, token }
 }
 
 /** The turn's home, relative to `$HOME` where it runs. */
@@ -838,7 +879,8 @@ const ranBeside = (
  * `ProviderAdapter.signIn`: the spec's `signInWrite` command, run in the turn's own home
  * where the turn runs and in its environment, the token on stdin and never on argv; and the
  * home removed when the scope closes, whatever the turn did. A removal that fails is logged:
- * the turn's outcome stands.
+ * the turn's outcome stands. Nothing at all for a turn carrying the spec's `signInPiped`,
+ * which its dialogue signs in.
  *
  * A failed write is `auth` only where the spec reads the CLI's own refusal of the token in
  * what it printed. A home it cannot write or a full disk exits the same way and says nothing
@@ -850,13 +892,16 @@ const signInWith =
     Effect.gen(function* () {
       const failed = (reason: string, refused = false): ProviderFailed =>
         new ProviderFailed({ provider: spec.name, reason, ...(refused ? { kind: "auth" } : {}) })
+      if (signsInPiped(spec, req)) return
       const own = turnSignIn(spec, req)
       if (own === undefined) {
         if (!required) return
         const file = spec.signInFile === undefined ? "" : ` through ~/${spec.signInFile}, a file,`
-        const wanted = spec.signInWrite?.variable ?? "token"
+        const wanted = [spec.signInWrite?.variable, spec.signInPiped]
+          .filter((name) => name !== undefined)
+          .join(" or ")
         return yield* failed(
-          `${spec.name} signs in${file} and the host handed this turn no ${wanted} to write it from — so a turn on ${req.model} cannot run under this project's runner. Give this agent a model that is not ${spec.name}'s, or give the host a ${spec.name} access token for this turn's owner.`,
+          `${spec.name} signs in${file} and the host handed this turn no ${wanted === "" ? "token" : wanted} to sign it in with — so a turn on ${req.model} cannot run under this project's runner. Give this agent a model that is not ${spec.name}'s, or give the host a ${spec.name} credential for this turn's owner.`,
         )
       }
       const { write, token } = own
@@ -934,7 +979,8 @@ const filesOf = (spec: CliProviderSpec) => ({
   sessionFile: spec.sessionFile,
   ...(spec.signInFile === undefined ? {} : { signInFile: spec.signInFile }),
   resumeLine: spec.resumeLine,
-  credentials: spec.credentials,
+  credentials: unsignedCredentials(spec),
+  signInNames: signInNames(spec),
   ...(spec.setupGate._tag === "None" ? {} : { gatesCommands: true as const }),
 })
 

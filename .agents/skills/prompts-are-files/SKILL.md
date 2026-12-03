@@ -530,6 +530,13 @@ image it was shown inline is one it cannot open or name. The view is `attachedVi
 template with two lists wraps each in a section of its own, as `goal/turn.md` does with
 `askedFiles` and `saidFiles`.
 
+**Once an item's root has been shared, a person's words name who wrote them**, as
+`@login: ` in front of each part and nothing else, so the body stays bare and still reads
+as a person waiting. `step-message.md`, `composer-message.md` and `goal/turn.md` render
+`voices` from `voicesView` in `domain/voices.ts`, and `steered.md` a `login`; on a root
+never shared both are absent and the body is the bare message. A new body that carries what
+a person wrote takes the same field, or the agent cannot tell two people apart.
+
 ## Traps
 
 - **Escaping is off.** Mustache HTML-escapes `{{x}}` by default, turning a quote into

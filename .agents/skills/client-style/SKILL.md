@@ -606,6 +606,15 @@ no `running`, for `useSetMode`'s reason**: the route appends one event on the ro
 starts no drive. It is disabled while its own press is in flight, and its refusal is the
 engine's sentence.
 
+**A press is also offered by the viewer's level, read through `format/sharing.ts`.** The
+chat bar opens on `mayChat`, every other press but Share on `mayDrive`, and Share on
+`sharesHere` in `ShareControl.tsx` — the owner, on the root. A new press reads one of them
+rather than comparing `access.level` itself, so a watcher is never drawn a control the
+engine answers with `403 BelowLevel`; an access still unanswered withholds nothing. Every
+face, Share, band and driver line is also gated on `sharingDrawn`, which is `false` on an
+engine serving one person, and a message's face is `faceOf`, which draws none for a
+composer's message.
+
 **`useReport` — Send on a trak's report pane — takes no `running`, for `useProcessPress`'s
 reason**: the route claims no custody and appends nothing, and a report is most wanted
 while a turn misbehaves. It is disabled while its send is in flight and once one went; the

@@ -188,6 +188,11 @@ describe("the git bar's presses", () => {
     await withOrigin((repoDir, from) =>
       Effect.gen(function* () {
         commitOnHost(repoDir, "mine.txt", "mine\n")
+        // The push's answer is the first read since boot, so it starts the automatic
+        // fetch, which fast-forwards a clean checkout that is only behind — and could
+        // pull away the commit landed below before the push is asked again. An untracked
+        // file keeps the tree dirty, which stops that pull and not a push.
+        writeFileSync(join(repoDir, "scratch.txt"), "scratch\n")
         const pushed = yield* press("push")
         expect(pushed.status).toBe(200)
         expect(git(from.origin, "rev-parse", "main")).toBe(git(repoDir, "rev-parse", "HEAD"))

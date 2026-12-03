@@ -15,7 +15,8 @@
  * broken link.
  *
  * **A problem rises as a row above the band**, with its way through in it. Dismissed, the
- * action tab carries an amber `!` in place of its count.
+ * action tab carries an amber `!` in place of its count. The automatic fetch's pull rises
+ * in the same row where no problem is up, and leaves nothing behind once dismissed.
  *
  * **The project checkout's processes are the leftmost tab**, their worst state's glyph and
  * a count. **Each tab opens a sheet of its own**: the processes tab the process list, the
@@ -36,7 +37,8 @@ import DockTab from "../DockTab"
 import ActionTab from "./ActionTab"
 import GitAction, { GIT_GLYPH } from "./GitAction"
 import GitCard from "./GitCard"
-import GitNotice from "./GitNotice"
+import GitRisen from "./GitRisen"
+import { risenOf } from "./gitView"
 import type { GitView } from "./gitView"
 import type { GitBar } from "./useGitBar"
 import ProcessList from "../processes/ProcessList"
@@ -103,8 +105,7 @@ const GitDock = ({
   const [log, setLog] = useState<string | undefined>(undefined)
   const { view } = bar
   const { processes, presses, origins } = project
-  const risen =
-    view?.problem !== undefined && view.risen && sheet === undefined ? view.problem : undefined
+  const risen = view === undefined || sheet !== undefined ? undefined : risenOf(view, bar.pulled)
   const show = (to: Open | undefined) => (): void => {
     setSheet(to)
   }
@@ -117,14 +118,7 @@ const GitDock = ({
         above={
           view !== undefined &&
           risen !== undefined && (
-            <GitNotice
-              problem={risen}
-              idle={view.idle}
-              tap
-              fix={bar.fix}
-              dismiss={bar.dismiss}
-              resolveOff={off.trak}
-            />
+            <GitRisen risen={risen} view={view} bar={bar} tap resolveOff={off.trak} />
           )
         }
         left={

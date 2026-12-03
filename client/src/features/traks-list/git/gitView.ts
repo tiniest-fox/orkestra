@@ -349,6 +349,44 @@ export const gitView = (
   }
 }
 
+/** What the bar says when the automatic fetch fast-forwarded the checkout. */
+export interface GitPulled {
+  /** When it landed, as the engine stamped it — what putting the notice away names. */
+  readonly at: number
+  readonly title: string
+  readonly body: string
+}
+
+/**
+ * The fast-forward the automatic fetch made, where its notice is up, or nothing.
+ *
+ * **It rises for a pull this page saw happen**, so a reload does not raise one already
+ * said. `quiet` is the `at` of the one that stays down: the one on this page's first
+ * answer, then whichever the person put away. No clock is compared, for `earnedAt`'s
+ * reason.
+ */
+export const pulledNotice = (git: HostGitDto, quiet: number | undefined): GitPulled | undefined => {
+  const { pulled } = git
+  if (pulled === undefined || pulled.at === quiet) return undefined
+  return {
+    at: pulled.at,
+    title: `Pulled ${plural(pulled.commits, "commit", "commits")} from ${pulled.upstream}`,
+    body: "The engine fetched and fast-forwarded this checkout, so files in it have changed.",
+  }
+}
+
+/** The one notice up over the bar, with the title that names it. */
+export type GitRisen =
+  | { readonly _tag: "Problem"; readonly title: string; readonly problem: GitProblem }
+  | { readonly _tag: "Pulled"; readonly title: string; readonly pulled: GitPulled }
+
+/** A problem a press here earned stands over the pull, which waits until it is put away. */
+export const risenOf = (view: GitView, pulled: GitPulled | undefined): GitRisen | undefined => {
+  if (view.problem !== undefined && view.risen)
+    return { _tag: "Problem", title: view.problem.title, problem: view.problem }
+  return pulled === undefined ? undefined : { _tag: "Pulled", title: pulled.title, pulled }
+}
+
 /**
  * Whether `action` may be pressed now — the guard the hook holds as well as the control.
  * The cell's own action, or Fetch from the chevron's menu, and neither while anything

@@ -7,12 +7,20 @@
 // stops between the two halves, because the point is where the interruption lands.
 //
 // The update after a merge is pinned here too: which press it makes, that it never
-// stashes, and that the fetch it reads began after the merge.
+// stashes, and that the fetch it reads began after the merge. So is the fast-forward after
+// the automatic fetch: which checkouts it pulls, and that it says so on the bar.
 
 import { Deferred, Effect, Fiber, Layer, Ref, Schedule } from "effect"
 import { describe, expect, it } from "vitest"
 import { NoVcsLayer } from "../vcs/adapters/none.js"
-import { BranchName, HostHead, type HostStatus, StashedSync, SyncRefusal } from "../vcs/index.js"
+import {
+  BranchName,
+  CommitSha,
+  HostHead,
+  type HostStatus,
+  StashedSync,
+  SyncRefusal,
+} from "../vcs/index.js"
 import { Vcs } from "../vcs/ports/vcs.js"
 import { GitFailed } from "../vcs/types/errors.js"
 import { HostGit, HostGitLayer, type HostGitView } from "./host-git.js"
@@ -95,10 +103,15 @@ interface Checkout {
   readonly answers?: SyncRefusal | "fails"
   /** Held open by the first fetch until it is done. */
   readonly firstFetch?: Deferred.Deferred<void>
+  /** What is checked out — `main` where absent. */
+  readonly head?: HostHead
+  /** The branch `origin/HEAD` names — unset where absent. */
+  readonly base?: string
 }
 
 /**
- * A repository on `main` that records every git call it is asked for. A stash press
+ * A repository, on `main` unless `checkout` says otherwise, that records every git call it
+ * is asked for — reading `origin/HEAD` as `default`. A stash press
  * records its stash and its restore with a pause between them, and a pull or reconcile
  * pauses before it records — where one write would land inside another if the two did
  * not take turns.
@@ -119,7 +132,7 @@ const recordingVcs = (checkout: Checkout, calls: Ref.Ref<readonly string[]>) => 
       ...none,
       hostStatus: () =>
         Effect.as(record("status"), {
-          head: HostHead.Branch({ name: BranchName.make("main") }),
+          head: checkout.head ?? HostHead.Branch({ name: BranchName.make("main") }),
           origin: true,
           upstream: checkout.upstream,
         }),
@@ -131,6 +144,11 @@ const recordingVcs = (checkout: Checkout, calls: Ref.Ref<readonly string[]>) => 
           }
           return undefined
         }),
+      defaultBranch: () =>
+        Effect.as(
+          record("default"),
+          checkout.base === undefined ? undefined : BranchName.make(checkout.base),
+        ),
       pull: () => press("pull"),
       reconcile: () => press("reconcile"),
       push: () => Effect.as(record("push"), undefined),
@@ -284,5 +302,89 @@ describe("the update after a merge", () => {
       ["fetch", "stash", "restore", "status", "pull", "push"],
       ["fetch", "status", "pull", "stash", "restore", "push"],
     ]).toContainEqual(after.calls)
+  })
+})
+
+/**
+ * A screen's first read of the bar against `checkout`, which finds no fetch yet and starts
+ * one, then every call git was asked for once the update after it has ended, and the bar
+ * then. The update reads `origin/HEAD` and, where it names a branch, the status under the
+ * permit every write takes — so the push asked for after the last of those runs once the
+ * update is done, and records itself last.
+ */
+const autoOn = (checkout: Checkout) =>
+  onCheckout(checkout, (calls) =>
+    Effect.gen(function* () {
+      const git = yield* HostGit
+      yield* git.status
+      yield* recorded(calls, "default")
+      if (checkout.base !== undefined) yield* recorded(calls, "status", 2)
+      yield* git.push
+      return { calls: yield* Ref.get(calls), view: yield* git.status }
+    }),
+  )
+
+const ON_MAIN = { base: "main" }
+
+describe("the fast-forward after the automatic fetch", () => {
+  it("pulls a clean checkout on the default branch that is only behind, and says so", async () => {
+    const { calls, view } = await autoOn({ ...ON_MAIN, upstream: BEHIND })
+    expect(calls).toStrictEqual(["status", "fetch", "default", "status", "pull", "push"])
+    expect(view.pulled).toMatchObject({ upstream: "origin/main", commits: 2 })
+    expect(view.failure).toBeUndefined()
+  })
+
+  it("leaves a diverged branch to the person, and never reconciles it", async () => {
+    const { calls, view } = await autoOn({ ...ON_MAIN, upstream: DIVERGED })
+    expect(calls).toStrictEqual(["status", "fetch", "default", "status", "push"])
+    expect(view.pulled).toBeUndefined()
+  })
+
+  // The dirty tree is the pull's own refusal, so the pull is asked and answers it.
+  it("pulls nothing over a dirty tree, and neither stashes nor says it pulled", async () => {
+    const answers = SyncRefusal.Dirty({ files: ["notes.md"] })
+    const { calls, view } = await autoOn({ ...ON_MAIN, upstream: BEHIND, answers })
+    expect(calls).toStrictEqual(["status", "fetch", "default", "status", "pull", "push"])
+    expect(view.pulled).toBeUndefined()
+    expect(view.failure).toBeUndefined()
+  })
+
+  it("pulls nothing on a branch that is not the default", async () => {
+    const upstream = { name: "origin/feature", ahead: 0, behind: 2 }
+    const head = HostHead.Branch({ name: BranchName.make("feature") })
+    const { calls, view } = await autoOn({ ...ON_MAIN, upstream, head })
+    expect(calls).toStrictEqual(["status", "fetch", "default", "status", "push"])
+    expect(view.pulled).toBeUndefined()
+  })
+
+  it("pulls nothing on a detached HEAD", async () => {
+    const head = HostHead.Detached({ sha: CommitSha.make("abc1234") })
+    const { calls, view } = await autoOn({ ...ON_MAIN, upstream: BEHIND, head })
+    expect(calls).toStrictEqual(["status", "fetch", "default", "status", "push"])
+    expect(view.pulled).toBeUndefined()
+  })
+
+  it("pulls nothing where origin/HEAD is unset", async () => {
+    const { calls, view } = await autoOn({ upstream: BEHIND })
+    expect(calls).toStrictEqual(["status", "fetch", "default", "push"])
+    expect(view.pulled).toBeUndefined()
+  })
+
+  it("records git's failure on the bar as a pull's", async () => {
+    const { view } = await autoOn({ ...ON_MAIN, upstream: BEHIND, answers: "fails" })
+    expect(view.failure).toMatchObject({ action: "pull", message: "pull: index.lock exists" })
+    expect(view.pulled).toBeUndefined()
+  })
+
+  it("is not made after a fetch a person pressed", async () => {
+    const asked = await onCheckout({ ...ON_MAIN, upstream: BEHIND }, (calls) =>
+      Effect.gen(function* () {
+        const git = yield* HostGit
+        yield* git.fetch
+        yield* git.push
+        return yield* Ref.get(calls)
+      }),
+    )
+    expect(asked).toStrictEqual(["fetch", "push"])
   })
 })

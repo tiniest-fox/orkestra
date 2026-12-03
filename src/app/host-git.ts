@@ -10,7 +10,13 @@
 // polling — the person's credentials are not used against their remote while nobody is
 // looking. A daemon restart forgets all of it, and the first read after one fetches.
 //
-// **A merge through the engine is the one other trigger**: `afterMerge` fetches and then
+// **The automatic fetch also fast-forwards, where that is free.** Once it lands, the branch
+// tracking `origin/<default>` is pulled if it is clean, behind and has no commits of its
+// own — so a person who forgot to pull does not start work on a stale base. It never
+// reconciles and never stashes, and the bar is told how many commits came down, so files
+// do not change under an editor without a word. A fetch a person presses does not.
+//
+// **A merge through the engine is the other trigger**: `afterMerge` fetches and then
 // pulls or reconciles where that is free, because the person's next press after a merge
 // is almost always that one.
 
@@ -49,12 +55,21 @@ export interface GitFailure {
   readonly at: number
 }
 
+/** The newest fast-forward the automatic fetch made: onto what, how far, and when. */
+export interface AutoPulled {
+  readonly upstream: string
+  readonly commits: number
+  /** When it landed, epoch milliseconds. */
+  readonly at: number
+}
+
 /** Everything the bar draws: git's answer, and this engine's memory beside it. */
 export interface HostGitView {
   readonly status: HostStatus
   readonly fetchedAt?: number
   readonly fetching: boolean
   readonly failure?: GitFailure
+  readonly pulled?: AutoPulled
 }
 
 /**
@@ -73,7 +88,10 @@ export interface How {
 }
 
 export interface HostGitShape {
-  /** The bar now — starting a fetch first, without waiting on it, when the last is stale. */
+  /**
+   * The bar now — starting a fetch first, without waiting on it, when the last is stale,
+   * and the fast-forward after it where that is free.
+   */
   readonly status: Effect.Effect<HostGitView, GitFailed>
   /**
    * The four presses. Each answers what it came to — **a git failure is not an error
@@ -120,6 +138,7 @@ interface Memory {
   /** When the newest fetch began, finished or not — what staleness is measured from. */
   readonly askedAt?: number
   readonly failure?: GitFailure
+  readonly pulled?: AutoPulled
   readonly running?: Deferred.Deferred<Outcome>
 }
 
@@ -132,35 +151,121 @@ const settled = (memory: Memory, action: GitAction, outcome: Outcome, at: number
   return failure === undefined || failure.action !== action ? memory : rest
 }
 
+/** What an update writes with: git, the bar's memory, and the presses' own two. */
+interface Writer {
+  readonly vcs: VcsShape
+  readonly held: Ref.Ref<Memory>
+  readonly attempt: (
+    action: GitAction,
+    press: Effect.Effect<Pressed, GitFailed>,
+  ) => Effect.Effect<Outcome>
+  readonly writing: Effect.Semaphore
+}
+
 /**
- * `HostGit.afterMerge`'s update, once `fetched` has come back: the plain press
- * `updateAfterMerge` picks, run through `attempt` so a git failure lands on the bar.
+ * Bring the checkout up to what `fetched` brought down, once it has: the plain press
+ * `updateAfterMerge` picks for `base`, run through `attempt` so a git failure lands on
+ * the bar. A refusal is dropped, since the bar's counts already say it.
+ *
+ * `automatic` is the automatic fetch's update: a pull and nothing else — a branch both
+ * ahead and behind is the person's to reconcile — and one that lands is kept as
+ * `pulled`, which is how the bar says the checkout moved. `base` is read after the
+ * fetch, and no `base` is no update: an unset `origin/HEAD` is not guessed at.
  *
  * **The status is read under `writing`, not before it**, so an update that waited on a
  * press reads the checkout that press left — never a tree a stash press has only set
  * clean for the moment.
  */
 const updateTo = (
-  base: string,
-  vcs: VcsShape,
+  { vcs, held, attempt, writing }: Writer,
   fetched: Effect.Effect<Outcome>,
-  attempt: (action: GitAction, press: Effect.Effect<Pressed, GitFailed>) => Effect.Effect<Outcome>,
-  writing: Effect.Semaphore,
+  base: Effect.Effect<string | undefined>,
+  automatic: boolean,
 ): Effect.Effect<void> =>
   Effect.gen(function* () {
     const fetch = yield* fetched
     if (Either.isLeft(fetch) || fetch.right.refusal !== undefined) return
+    const onto = yield* base
+    if (onto === undefined) return
     yield* writing.withPermits(1)(
       Effect.gen(function* () {
         // A status git cannot read is the bar's own next read to report.
         const read = yield* Effect.either(vcs.hostStatus())
         if (Either.isLeft(read)) return
-        const action = updateAfterMerge(read.right, base)
-        if (action === undefined) return
+        const action = updateAfterMerge(read.right, onto)
+        if (action === undefined || (automatic && action !== "pull")) return
         const plain = action === "pull" ? vcs.pull() : vcs.reconcile()
-        yield* attempt(action, Effect.map(plain, refusedOr))
+        const outcome = yield* attempt(action, Effect.map(plain, refusedOr))
+        const { upstream } = read.right
+        if (!automatic || upstream === undefined) return
+        if (Either.isLeft(outcome) || outcome.right.refusal !== undefined) return
+        const at = yield* Clock.currentTimeMillis
+        const pulled = { upstream: upstream.name, commits: upstream.behind, at }
+        yield* Ref.update(held, (memory) => ({ ...memory, pulled }))
       }),
     )
+  })
+
+/**
+ * The default branch's name, or nothing where `origin/HEAD` is unset — or where git
+ * could not say, which is no answer either: an update onto a guessed branch moves the
+ * wrong one.
+ */
+const defaultBase = (vcs: VcsShape): Effect.Effect<string | undefined> =>
+  Effect.map(Effect.either(vcs.defaultBranch()), (named) =>
+    Either.isRight(named) ? named.right : undefined,
+  )
+
+/**
+ * Run a press that writes to the checkout to its end, whoever stops waiting for it.
+ *
+ * **On the layer's scope, never the caller's.** The HTTP server interrupts a handler
+ * when its browser goes away — a reload, a closed tab, a phone putting the page to
+ * sleep — and an interruption is not a failure, so nothing that answers a failed
+ * press runs for one: a stash press stopped between its stash and its restore leaves
+ * a person's changes in the stash, and a merge stopped mid-way is never aborted. So
+ * the press is this layer's fiber and the request only joins it; interrupting the
+ * join leaves the press running, and what it came to is still recorded.
+ */
+const toTheEnd = (scope: Scope.Scope, press: Effect.Effect<Pressed>): Effect.Effect<Pressed> =>
+  Effect.flatMap(Effect.forkIn(press, scope), Fiber.join)
+
+/** What a press answers: what it came to, or nothing where git failed it. */
+const answered = (outcome: Outcome): Pressed => (Either.isRight(outcome) ? outcome.right : NOTHING)
+
+/**
+ * The fetch in flight, or a new one, and whether this call started it. `Ref.modify`
+ * decides both in one step, so two readers finding the last fetch stale together
+ * start one. Forked into the layer's scope rather than the request's, so a tab
+ * closing mid-fetch does not kill the fetch another is waiting on — and `running` is
+ * cleared however it ends.
+ *
+ * **Cleared before the waiters are answered**, so one woken by this fetch that asks
+ * for another never finds this one still in flight — which `afterMerge` relies on.
+ */
+const beginFetch = (
+  held: Ref.Ref<Memory>,
+  scope: Scope.Scope,
+  fetchOnce: Effect.Effect<Outcome>,
+): Effect.Effect<readonly [Deferred.Deferred<Outcome>, boolean]> =>
+  Effect.gen(function* () {
+    const fresh = yield* Deferred.make<Outcome>()
+    const now = yield* Clock.currentTimeMillis
+    const [deferred, started] = yield* Ref.modify(
+      held,
+      (memory): readonly [readonly [Deferred.Deferred<Outcome>, boolean], Memory] =>
+        memory.running === undefined
+          ? [[fresh, true], { ...memory, running: fresh, askedAt: now }]
+          : [[memory.running, false], memory],
+    )
+    if (started) {
+      yield* fetchOnce.pipe(
+        Effect.ensuring(Ref.update(held, ({ running: _, ...rest }) => rest)),
+        Effect.flatMap((outcome) => Deferred.succeed(deferred, outcome)),
+        Effect.forkIn(scope),
+      )
+    }
+    return [deferred, started] as const
   })
 
 export const HostGitLayer = Layer.scoped(
@@ -170,9 +275,10 @@ export const HostGitLayer = Layer.scoped(
     const scope = yield* Scope.Scope
     const held = yield* Ref.make<Memory>({})
     /**
-     * One write to the checkout at a time: a pull, a reconcile, a push, a stash press or
-     * the update after a merge. Taken after the fetch answers, so a press waiting on a
-     * fetch never holds up another — and two git commands never race for `index.lock`.
+     * One write to the checkout at a time: a pull, a reconcile, a push, a stash press, the
+     * update after a merge or the one after the automatic fetch. Taken after the fetch
+     * answers, so a press waiting on a fetch never holds up another — and two git
+     * commands never race for `index.lock`.
      */
     const writing = yield* Effect.makeSemaphore(1)
 
@@ -192,6 +298,8 @@ export const HostGitLayer = Layer.scoped(
         return outcome
       })
 
+    const writer: Writer = { vcs, held, attempt, writing }
+
     const fetchOnce: Effect.Effect<Outcome> = Effect.gen(function* () {
       const outcome = yield* attempt("fetch", Effect.map(vcs.fetch(), refusedOr))
       const at = yield* Clock.currentTimeMillis
@@ -201,52 +309,12 @@ export const HostGitLayer = Layer.scoped(
       return outcome
     })
 
-    /**
-     * The fetch in flight, or a new one. `Ref.modify` decides both in one step, so two
-     * readers finding the last fetch stale together start one. Forked into the layer's
-     * scope rather than the request's, so a tab closing mid-fetch does not kill the fetch
-     * another is waiting on — and `running` is cleared however it ends.
-     *
-     * **Cleared before the waiters are answered**, so one woken by this fetch that asks
-     * for another never finds this one still in flight — which `afterMerge` relies on.
-     */
-    const shared: Effect.Effect<Deferred.Deferred<Outcome>> = Effect.gen(function* () {
-      const fresh = yield* Deferred.make<Outcome>()
-      const now = yield* Clock.currentTimeMillis
-      const [deferred, started] = yield* Ref.modify(
-        held,
-        (memory): readonly [readonly [Deferred.Deferred<Outcome>, boolean], Memory] =>
-          memory.running === undefined
-            ? [[fresh, true], { ...memory, running: fresh, askedAt: now }]
-            : [[memory.running, false], memory],
-      )
-      if (started) {
-        yield* fetchOnce.pipe(
-          Effect.ensuring(Ref.update(held, ({ running: _, ...rest }) => rest)),
-          Effect.flatMap((outcome) => Deferred.succeed(deferred, outcome)),
-          Effect.forkIn(scope),
-        )
-      }
-      return deferred
-    })
+    const begin = beginFetch(held, scope, fetchOnce)
 
-    /**
-     * Run a press that writes to the checkout to its end, whoever stops waiting for it.
-     *
-     * **On the layer's scope, never the caller's.** The HTTP server interrupts a handler
-     * when its browser goes away — a reload, a closed tab, a phone putting the page to
-     * sleep — and an interruption is not a failure, so nothing that answers a failed
-     * press runs for one: a stash press stopped between its stash and its restore leaves
-     * a person's changes in the stash, and a merge stopped mid-way is never aborted. So
-     * the press is this layer's fiber and the request only joins it; interrupting the
-     * join leaves the press running, and what it came to is still recorded.
-     */
-    const toTheEnd = (press: Effect.Effect<Pressed>): Effect.Effect<Pressed> =>
-      Effect.flatMap(Effect.forkIn(press, scope), Fiber.join)
-
-    /** What a press answers: what it came to, or nothing where git failed it. */
-    const answered = (outcome: Outcome): Pressed =>
-      Either.isRight(outcome) ? outcome.right : NOTHING
+    const shared: Effect.Effect<Deferred.Deferred<Outcome>> = Effect.map(
+      begin,
+      ([deferred]) => deferred,
+    )
 
     const fetch: Effect.Effect<Pressed> = Effect.flatMap(shared, (deferred) =>
       Effect.map(Deferred.await(deferred), answered),
@@ -259,17 +327,24 @@ export const HostGitLayer = Layer.scoped(
      * mid-fetch and the memory after it, and draw stale counts as settled.
      */
     const status: Effect.Effect<HostGitView, GitFailed> = Effect.gen(function* () {
-      const { askedAt, fetchedAt, failure, running } = yield* Ref.get(held)
+      const { askedAt, fetchedAt, failure, pulled, running } = yield* Ref.get(held)
       const git = yield* vcs.hostStatus()
       const now = yield* Clock.currentTimeMillis
       const stale = askedAt === undefined || now - askedAt >= Duration.toMillis(FETCH_STALE_AFTER)
       const started = git.origin && stale
-      if (started) yield* shared
+      if (started) {
+        const [deferred, began] = yield* begin
+        if (began) {
+          const fetched = Deferred.await(deferred)
+          yield* Effect.forkIn(updateTo(writer, fetched, defaultBase(vcs), true), scope)
+        }
+      }
       return {
         status: git,
         ...(fetchedAt === undefined ? {} : { fetchedAt }),
         fetching: started || running !== undefined,
         ...(failure === undefined ? {} : { failure }),
+        ...(pulled === undefined ? {} : { pulled }),
       }
     })
 
@@ -285,6 +360,7 @@ export const HostGitLayer = Layer.scoped(
       how: How,
     ): Effect.Effect<Pressed> =>
       toTheEnd(
+        scope,
         Effect.gen(function* () {
           const fetched = yield* Deferred.await(yield* shared)
           if (Either.isLeft(fetched)) return NOTHING
@@ -296,6 +372,7 @@ export const HostGitLayer = Layer.scoped(
       )
 
     const push: Effect.Effect<Pressed> = toTheEnd(
+      scope,
       Effect.map(
         writing.withPermits(1)(attempt("push", Effect.map(vcs.push(), refusedOr))),
         answered,
@@ -320,7 +397,9 @@ export const HostGitLayer = Layer.scoped(
       reconcile: (how) => afterFetch("reconcile", vcs.reconcile(), how),
       push,
       afterMerge: (base) =>
-        Effect.asVoid(Effect.forkIn(updateTo(base, vcs, freshFetch, attempt, writing), scope)),
+        Effect.asVoid(
+          Effect.forkIn(updateTo(writer, freshFetch, Effect.succeed(base), false), scope),
+        ),
     } satisfies HostGitShape
   }),
 )

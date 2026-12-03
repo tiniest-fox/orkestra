@@ -2728,6 +2728,7 @@ export const toHostGitDto = (view: HostGitView): HostGitDto => ({
   ...(view.fetchedAt === undefined ? {} : { fetchedAt: view.fetchedAt }),
   fetching: view.fetching,
   ...(view.failure === undefined ? {} : { failure: { ...view.failure } }),
+  ...(view.pulled === undefined ? {} : { pulled: { ...view.pulled } }),
 })
 
 /** The bar after a press that was not refused, with what only that press can say. */

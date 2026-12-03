@@ -28,6 +28,8 @@ const Strip = () => (
       press: () => undefined,
       fix: () => undefined,
       dismiss: () => undefined,
+      pulled: undefined,
+      dismissPulled: () => undefined,
     }}
     processes={{
       processes: [makeHostedProcess()],

@@ -21,7 +21,7 @@
  *
  * **The band either side of the pill is the project checkout's**, which the caller hands
  * in as `left` and `right`, two tabs each: processes and Files, then every CLI's plan usage
- * and the git action. `above` is a row over the band, for a problem that rises by itself; it
+ * and the git action. `above` is a row over the band, for a notice that rises by itself; it
  * pays the pill's overhang back in padding, or the pill would cover its last line.
  *
  * A raised pill is a shape `Button` does not draw, and it is drawn here rather than

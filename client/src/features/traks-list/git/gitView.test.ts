@@ -7,7 +7,7 @@
 import { describe, expect, it } from "vitest"
 import type { GitActionDto, HostGitDto } from "../../../api/types"
 import { makeHostGit } from "../../../fixtures"
-import { ageSaid, ago, gitView, pressable } from "./gitView"
+import { ageSaid, ago, gitView, pressable, pulledNotice, risenOf } from "./gitView"
 import type { GitCell, Pressed } from "./gitView"
 
 const up = (ahead: number, behind: number): Partial<HostGitDto> => ({
@@ -251,5 +251,31 @@ describe("the age of the last fetch", () => {
     expect(ageSaid(view({ origin: false, upstream: undefined }), 0)).toBeUndefined()
     expect(ageSaid(view({ fetchedAt: undefined }), 0)).toBe("not fetched yet")
     expect(ageSaid(view({ fetchedAt: 1000 }), 121_000)).toBe("2 min ago")
+  })
+})
+
+describe("pulledNotice", () => {
+  const pulled = { upstream: "origin/main", commits: 3, at: 50 }
+
+  it("says how many commits the automatic fetch pulled, and from where", () => {
+    expect(pulledNotice(makeHostGit({ pulled }), undefined)).toMatchObject({
+      at: 50,
+      title: "Pulled 3 commits from origin/main",
+    })
+    const one = makeHostGit({ pulled: { ...pulled, commits: 1 } })
+    expect(pulledNotice(one, undefined)?.title).toBe("Pulled 1 commit from origin/main")
+  })
+
+  it("waits under a problem a press here earned", () => {
+    const notice = pulledNotice(makeHostGit({ pulled }), undefined)
+    const refusal = { _tag: "Behind", behind: 2 } as const
+    const earned = view({ pulled }, { action: "push", at: 1, refusal })
+    expect(risenOf(earned, notice)?._tag).toBe("Problem")
+    expect(risenOf(view({ pulled }), notice)?._tag).toBe("Pulled")
+  })
+
+  it("stays down for the pull that is quiet, and for none at all", () => {
+    expect(pulledNotice(makeHostGit({ pulled }), 50)).toBeUndefined()
+    expect(pulledNotice(makeHostGit(), undefined)).toBeUndefined()
   })
 })

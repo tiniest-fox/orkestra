@@ -9,7 +9,8 @@
  * **A problem rises by itself**, as a notice over the bar's right end with its way
  * through in it, and the action cell does not change. Dismissed, its title stays on the
  * bar left of the action. The notice gives way to the chevron's menu, which opens in the
- * same corner.
+ * same corner. **The automatic fetch's pull rises in the same place** — `risenOf` says
+ * which of the two is up.
  *
  * **The project checkout's processes have a cell of their own** — `ProcessCell`. It and Files
  * are drawn whether or not the git status could be read, since those are separate
@@ -34,7 +35,8 @@ import { toneInk } from "../../../format/tone"
 import GitAction from "./GitAction"
 import GitBranchCell from "./GitBranchCell"
 import GitMenu from "./GitMenu"
-import GitNotice from "./GitNotice"
+import GitRisen from "./GitRisen"
+import { risenOf } from "./gitView"
 import type { GitBar } from "./useGitBar"
 import ProcessCell from "../processes/ProcessCell"
 import FilesCell from "../../files/FilesCell"
@@ -66,6 +68,7 @@ const GitStrip = ({
   const [listOpen, setListOpen] = useState(false)
   const [usageOpen, setUsageOpen] = useState<CliUsageDto["cli"] | undefined>(undefined)
   const { view } = bar
+  const risen = view === undefined ? undefined : risenOf(view, bar.pulled)
   const tools = (
     <span className="flex shrink-0 items-stretch">
       <FilesCell open={files.open} onClick={files.toggle} />
@@ -120,26 +123,15 @@ const GitStrip = ({
               </>
             )}
           </span>
-          {view.problem !== undefined &&
-            view.risen &&
-            !menu &&
-            !listOpen &&
-            usageOpen === undefined && (
-              <div
-                role="dialog"
-                aria-label={view.problem.title}
-                className="absolute right-2 bottom-full mb-2 w-90 rounded-surface border border-border bg-surface p-3 shadow-menu"
-              >
-                <GitNotice
-                  problem={view.problem}
-                  idle={view.idle}
-                  tap={false}
-                  fix={bar.fix}
-                  dismiss={bar.dismiss}
-                  resolveOff={trakOff}
-                />
-              </div>
-            )}
+          {risen !== undefined && !menu && !listOpen && usageOpen === undefined && (
+            <div
+              role="dialog"
+              aria-label={risen.title}
+              className="absolute right-2 bottom-full mb-2 w-90 rounded-surface border border-border bg-surface p-3 shadow-menu"
+            >
+              <GitRisen risen={risen} view={view} bar={bar} tap={false} resolveOff={trakOff} />
+            </div>
+          )}
         </>
       )}
     </footer>

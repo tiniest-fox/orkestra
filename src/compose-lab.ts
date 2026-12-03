@@ -317,7 +317,7 @@ const LabProviderLayer = Layer.effect(
       resumeFor: real.resumeFor,
       sessionFileFor: real.sessionFileFor,
       signInFileFor: real.signInFileFor,
-      writeSignIn: real.writeSignIn,
+      signIn: real.signIn,
       resumeLineFor: real.resumeLineFor,
       credentials: real.credentials,
       run: (req: SessionRequest) =>

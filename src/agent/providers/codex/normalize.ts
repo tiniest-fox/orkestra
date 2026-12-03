@@ -399,6 +399,15 @@ export const codexApiErrorKind = (message: string, info?: unknown): ApiErrorKind
   }
 }
 
+/**
+ * Whether `codex login --with-access-token` turned the token itself down, read off what it
+ * printed: it decodes the token as an agent-identity JWT, and says so where it cannot. Every
+ * other failure of the command — a home it cannot write, a full disk — exits 1 too, and
+ * says nothing about the token.
+ */
+export const codexLoginRefused = (output: string): boolean =>
+  output.includes("failed to decode agent identity JWT")
+
 /** What a turn's model calls have counted, in the shared events' terms. */
 interface Counters {
   readonly inputTokens: number

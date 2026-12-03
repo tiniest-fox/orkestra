@@ -250,8 +250,8 @@ export interface CliProviderSpec {
    */
   readonly signInFile: string | undefined
   /**
-   * Override 18: how the CLI writes `signInFile` itself from a token — or `undefined` for a
-   * CLI with no such command, whose turn no sandbox runs.
+   * Override 18: how a turn handed a token signs in from a home of its own, written from that
+   * token — or `undefined` for a CLI with no such command, whose turn no sandbox runs.
    */
   readonly signInWrite: SignInWrite | undefined
   /**
@@ -269,14 +269,26 @@ export interface CliProviderSpec {
 }
 
 /**
- * The CLI's own command that writes its sign-in file from a token: `args` after the CLI's
- * command, handed the value of `variable` in `SessionRequest.signIn` on stdin — never on
- * its command line, which any process on the machine can read. It runs where the turn
- * will, in the turn's environment, so the file lands in the home the turn reads.
+ * How a turn whose `SessionRequest.signIn` carries `variable` signs in: from a home of its
+ * own, `turns/<sessionId>` under the home directory of the machine it runs on, which the
+ * variable `home` names to every spawn of the turn. Each of `shared` — under the home
+ * directory too — is linked into it by its last name, so what outlives a turn is kept where
+ * every turn finds it. Before the turn the CLI's own command, `args` after the CLI's command,
+ * writes the sign-in file there from the token on stdin — never on its command line, which
+ * any process on the machine can read — and the home is removed once the turn has ended. One
+ * home per turn — keyed by the session, on which no two turns run at once — so no turn signs
+ * in with, or finds, another's token, whoever owns it.
+ *
+ * `refused` reads what the command printed on a failure, and says whether the CLI turned
+ * the token itself down — the one failure that is the token's, and that the host is told of.
  */
 export interface SignInWrite {
   readonly variable: string
   readonly args: readonly string[]
+  readonly home: string
+  readonly turns: string
+  readonly shared: readonly string[]
+  readonly refused: (output: string) => boolean
 }
 
 /** See `CliProviderSpec.setupGate`. */
@@ -350,12 +362,16 @@ export interface ProviderAdapter {
   /** The spec's `signInFile`; absent where there is no CLI and so no file. */
   readonly signInFile?: string
   /**
-   * Write the sign-in file through the spec's `signInWrite`, where `req` runs, from the
-   * token `req.signIn` carries. Fails, saying why, where there is no such command or no
-   * token, and with `kind: "auth"` where the CLI refused the token. Absent where there is
-   * no CLI.
+   * Sign `req`'s turn in through the spec's `signInWrite`, where `req` runs, from the token
+   * `req.signIn` carries, for as long as the scope lives — see `SignInWrite`. Where `req`
+   * carries no token, nothing is written and the turn signs in as it always did, or, where
+   * `required`, fails saying why. A write that fails fails with `kind: "auth"` only where
+   * the CLI turned the token down. Absent where there is no CLI.
    */
-  readonly writeSignIn?: (req: SessionRequest) => Effect.Effect<void, ProviderFailed>
+  readonly signIn?: (
+    req: SessionRequest,
+    required: boolean,
+  ) => Effect.Effect<void, ProviderFailed, Scope.Scope>
   /** The spec's `resumeLine`; absent where there is no CLI for a person to run. */
   readonly resumeLine?: CliProviderSpec["resumeLine"]
   /** The spec's `credentials`; absent where there is no CLI and so nothing it signs in with. */
@@ -394,10 +410,14 @@ export interface ProviderRegistry {
   /** The file the adapter `model` selects signs in through; `undefined` where none does. */
   readonly signInFileFor: (model: string) => string | undefined
   /**
-   * The adapter `req.model` selects writing its sign-in file where `req` runs — see
-   * `ProviderAdapter.writeSignIn`. Fails, saying why, where none can.
+   * The adapter `req.model` selects signing `req`'s turn in from a home of its own — see
+   * `ProviderAdapter.signIn`. Where none can, nothing happens, or, where `required`, it fails
+   * saying why.
    */
-  readonly writeSignIn: (req: SessionRequest) => Effect.Effect<void, ProviderFailed>
+  readonly signIn: (
+    req: SessionRequest,
+    required: boolean,
+  ) => Effect.Effect<void, ProviderFailed, Scope.Scope>
   /**
    * The command a person runs to resume `sessionId`, from the adapter `model` selects —
    * `undefined` where none does, or it has no CLI for a person to run.

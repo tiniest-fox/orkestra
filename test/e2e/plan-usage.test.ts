@@ -64,7 +64,7 @@ const provider = (
     resumeFor: () => undefined,
     sessionFileFor: () => undefined,
     signInFileFor: () => undefined,
-    writeSignIn: () => Effect.die("no CLI here signs in through a file"),
+    signIn: () => Effect.void,
     resumeLineFor: () => undefined,
     credentials: [],
     gatesCommandsFor: () => false,

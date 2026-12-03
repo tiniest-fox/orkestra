@@ -80,17 +80,20 @@ export const registryOf = (
     resumeFor: (model) => select(model)?.adapter.resume,
     sessionFileFor: (model, cwd, sessionId) => select(model)?.adapter.sessionFile?.(cwd, sessionId),
     signInFileFor: (model) => select(model)?.adapter.signInFile,
-    writeSignIn: (req) => {
+    signIn: (req, required) => {
       const selected = select(req.model)
-      const write = selected?.adapter.writeSignIn
-      return selected === undefined || write === undefined
+      const signIn = selected?.adapter.signIn
+      if (selected !== undefined && signIn !== undefined) {
+        return signIn({ ...req, model: selected.model }, required)
+      }
+      return required
         ? Effect.fail(
             new ProviderFailed({
               provider: selected?.adapter.name ?? splitModel(req.model).provider ?? req.model,
               reason: `no provider named by model ${req.model} writes a sign-in file`,
             }),
           )
-        : write({ ...req, model: selected.model })
+        : Effect.void
     },
     resumeLineFor: (model, sessionId) => select(model)?.adapter.resumeLine?.(sessionId),
     credentials: [...new Set(adapters.flatMap((a) => a.credentials ?? []))],

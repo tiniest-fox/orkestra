@@ -583,9 +583,9 @@ const recordedSession = (
 ): Effect.Effect<SessionId> => Effect.map(Ref.get(announced), (s) => s ?? minted)
 
 /**
- * A turn in a sandboxed checkout, or in the project's sandbox — on a CLI that signs in through a file, with that
- * file written there first from the token the host handed the turn, and refused where it handed none — with its
- * session kept on this machine as well: copied
+ * A turn in a sandboxed checkout, or in the project's sandbox — on a CLI that signs in through a file, signed in
+ * from a home of its own written from the token the host handed the turn, just before it runs, and refused where
+ * the host handed none — with its session kept on this machine as well: copied
  * in first where this machine's copy is newer — a sandbox made again after it was lost —
  * and back after the turn however it ends, so a session outlives the sandbox it ran in.
  * Under an external store the store keeps a copy too: put after the copy back, and taken into
@@ -614,13 +614,15 @@ export const withSessionCopies =
           : request.inProject === true
             ? yield* sandboxes.project
             : yield* sandboxes.placeOf(request.cwd)
-      if (sandboxes === undefined || place === undefined) return yield* turn
       const provider = yield* Provider
-      // Written for every turn, so the file is this turn's owner's whoever ran in the
-      // sandbox before. A rejoined command is already signed in, and running.
-      if (provider.signInFileFor(request.model) !== undefined && request.reattach === undefined) {
-        yield* provider.writeSignIn(request)
-      }
+      // A rejoined command is already signed in, and running. In a sandbox a CLI that signs
+      // in through a file has no other way in, so a turn handed no token to write it from
+      // fails before it spawns; on this machine it signs in as it always did.
+      const signedIn = (sandboxed: boolean) =>
+        provider.signInFileFor(request.model) === undefined || request.reattach !== undefined
+          ? turn
+          : Effect.scoped(Effect.zipRight(provider.signIn(request, sandboxed), turn))
+      if (sandboxes === undefined || place === undefined) return yield* signedIn(false)
       const fileOf = (id: SessionId) => provider.sessionFileFor(request.model, place.path, id)
       const logged = (what: string, copy: Effect.Effect<void, GitFailed>): Effect.Effect<void> =>
         Effect.catchTag(copy, "GitFailed", (e) =>
@@ -686,7 +688,9 @@ export const withSessionCopies =
         )
         return Effect.zipRight(copied, kept("put in the store", put))
       })
-      return yield* Effect.ensuring(turn, back)
+      // Signed in after the resume's `awake`, which may remake a lost sandbox: the file is
+      // written in the sandbox the turn runs in.
+      return yield* Effect.ensuring(signedIn(true), back)
     })
 
 /**

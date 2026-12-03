@@ -30,7 +30,13 @@ import {
   codexRolloutFor,
   codexSessionsDir,
 } from "./argv.js"
-import { codexMcpAnswer, codexMcpReply, codexNormalizer, codexRolloutLine } from "./normalize.js"
+import {
+  codexLoginRefused,
+  codexMcpAnswer,
+  codexMcpReply,
+  codexNormalizer,
+  codexRolloutLine,
+} from "./normalize.js"
 
 export const codexSpec: CliProviderSpec = {
   name: "codex",
@@ -85,13 +91,22 @@ export const codexSpec: CliProviderSpec = {
   // the sandbox's home, where a resume under the same runner finds it.
   sessionFile: () => undefined,
   signInFile: ".codex/auth.json",
-  // Under a runner the file is written in the sandbox before each turn, from the access
-  // token the host hands the turn, by `codex login --with-access-token` reading it on stdin
-  // — the route the CLI's own help names. Not yet tried with a real ChatGPT Business or
+  // A turn handed an access token signs in from a `CODEX_HOME` of its own, written by
+  // `codex login --with-access-token` reading the token on stdin — the route the CLI's own
+  // help names — and removed when the turn ends. Its `sessions` is a link to the default
+  // home's, so a later turn of any owner resumes the thread and a person's
+  // `codex exec resume` there finds it. Not yet tried with a real ChatGPT Business or
   // Enterprise token: the CLI accepts only an agent-identity JWT there, and whether such a
   // token is one is unsettled. `CODEX_ACCESS_TOKEN` in the environment alone signed nothing
   // in, though only fake values were tried.
-  signInWrite: { variable: "CODEX_ACCESS_TOKEN", args: ["login", "--with-access-token"] },
+  signInWrite: {
+    variable: "CODEX_ACCESS_TOKEN",
+    args: ["login", "--with-access-token"],
+    home: "CODEX_HOME",
+    turns: ".codex/turns",
+    shared: [".codex/sessions"],
+    refused: codexLoginRefused,
+  },
   resumeLine: codexResumeLine,
   // No hook is configured for it, so its turn starts once setup has ended.
   setupGate: { _tag: "None" },

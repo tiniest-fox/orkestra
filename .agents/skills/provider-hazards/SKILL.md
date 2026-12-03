@@ -625,11 +625,17 @@ goes in `env`, and the token a CLI signs in with goes in its spec's `credentials
 `cli-provider.ts` sets on the CLI's spawns and nowhere else. A spec that leaves its token
 out works on this machine and is signed out in a sandbox.
 
-**A CLI that signs in through a file is signed in, in a sandbox, by its own login command.**
-`withSessionCopies` runs the spec's `signInWrite` before every sandboxed turn, with the token
-from `SessionRequest.signIn` on stdin — never on argv — so the file is this turn's owner's,
-whoever ran there before. A turn whose host handed no token fails before it spawns. The file
-is never copied in from this machine: that is the person's own sign-in.
+**A CLI that signs in through a file signs each turn in from a home of its own.** Where
+`SessionRequest.signIn` carries the token its spec's `signInWrite` names, every spawn of the
+turn runs under `sh` with the variable naming its home set to `~/<turns>/<sessionId>`,
+resolved where it runs — the engine cannot read a sandbox's `$HOME`. The CLI's own login
+writes the file there from the token on stdin, never on argv, just before the turn and after
+any `awake` that may remake the sandbox, and the home goes when the turn ends. **Never put
+the file in the CLI's shared home**: the project's sandbox runs several owners' turns, at
+once, and the file would hand one owner's token to the next. What outlives a turn — Codex's
+`sessions`, which a resume reads — is linked in from the shared home. A sandboxed turn whose
+host handed no token fails before it spawns. A failed login is `auth` only where the spec's
+`refused` reads the CLI turning the token down; a full disk exits the same way.
 
 **A path a sandboxed command names has to be one the runner layer copies** before the
 spawn. A new engine file a script is handed by path goes on that layer's list, or the

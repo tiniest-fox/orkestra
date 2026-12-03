@@ -1,13 +1,22 @@
-// A turn on a CLI that signs in through a file, where its checkout is in a sandbox: the
-// file is written there first, from the access token the host handed the turn, through the
-// CLI's own login command reading it on stdin. A turn the host handed no token is refused
-// before it spawns. The same turn with no sandbox runs as it always has.
+// A turn on a CLI that signs in through a file, where its checkout is in a sandbox: the turn
+// signs in from a home of its own, written just before it runs from the access token the
+// host handed it, through the CLI's own login command reading the token on stdin, and the
+// home is removed when the turn ends. A turn the host handed no token is refused before it
+// spawns. The same turn with no sandbox runs as it always has.
 //
-// The sandbox is a fake that places every checkout in one, which is all the choice reads;
-// the contract tier holds the real one to its guarantees. The login is the real codex
-// adapter's, spawning a stand-in for `codex` that keeps what it was handed.
+// The sandbox is a fake that places every checkout in one, so every turn here shares one
+// sandbox and one `$HOME`, as the project's sandbox does for several owners; the contract
+// tier holds the real one to its guarantees. The login is the real codex adapter's, spawning
+// a stand-in for `codex` that keeps what it was handed beside the home it is given.
 
-import { chmodSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs"
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Effect, Either, Layer, Ref } from "effect"
@@ -17,11 +26,13 @@ import { NodeProcessLayer } from "../../src/agent/adapters/process-node.js"
 import { Provider } from "../../src/agent/ports/provider.js"
 import { codexSpec } from "../../src/agent/providers/codex/index.js"
 import type { Library } from "../../src/library/types/library.js"
+import { Events } from "../../src/workflow/domain/event.js"
 import { UserId } from "../../src/workflow/domain/trak.js"
 import { Environment, type TurnCredential } from "../../src/workflow/ports/environment.js"
+import { advance } from "../../src/workflow/runtime.js"
 import { Sandboxes, type SandboxesShape } from "../../src/vcs/ports/sandboxes.js"
 import { composer, runFlow, runFlowWithAgentLog, step, stepRuns } from "../support/flow.js"
-import { createAndStart, expectState, human, act, logTags } from "../support/scenario.js"
+import { act, createAndStart, expectState, human, logTags } from "../support/scenario.js"
 import { library } from "../support/library.js"
 import { onPrompt, refusesSignInOn, reply } from "../support/scripted-agent.js"
 import { type HostHeard, hostCredentials } from "../support/scripted-environment.js"
@@ -30,7 +41,9 @@ import { type HostHeard, hostCredentials } from "../support/scripted-environment
 const CODEX = "gpt-5.4"
 
 const OWNER = UserId.make("gh:583231")
-const TOKEN = "eyJhbGciOiJSUzI1NiJ9.codex-access-token.signature"
+const TAKER = UserId.make("gh:2")
+const TOKEN = "eyJhbGciOiJSUzI1NiJ9.owner-access-token.signature"
+const TAKER_TOKEN = "eyJhbGciOiJSUzI1NiJ9.taker-access-token.signature"
 
 /** The fixture fleet, with `work` on a model whose CLI signs in through a file. */
 const workOnCodex = (): Library => {
@@ -81,11 +94,12 @@ const everyCheckoutSandboxed: SandboxesShape = {
 }
 
 /**
- * A stand-in for `codex` in a fresh home: it appends its arguments to `argv` there and,
- * as `codex login` does, writes stdin to `auth.json` — or turns the token down with exit 1
- * where `refuses`.
+ * A stand-in for `codex` under a fresh `$HOME`. At each login it appends to files beside the
+ * homes, which outlive them: `argv` its arguments, `homes` the `CODEX_HOME` it was given,
+ * `found` every other turn's sign-in file it could see, and `written` the file it wrote,
+ * permissions first. `fails` is what it prints on exit 1 in place of writing anything.
  */
-const standIn = (refuses = false) => {
+const standIn = (fails?: string) => {
   const dir = mkdtempSync(join(tmpdir(), "codex-"))
   const home = join(dir, "home")
   const command = join(dir, "codex")
@@ -93,11 +107,12 @@ const standIn = (refuses = false) => {
     command,
     [
       "#!/bin/sh",
-      'mkdir -p "$CODEX_HOME"',
-      'printf "%s\\n" "$*" >> "$CODEX_HOME/argv"',
-      refuses
-        ? 'echo "failed to decode agent identity JWT" >&2; exit 1'
-        : '(umask 077; cat > "$CODEX_HOME/auth.json")',
+      'printf "%s\\n" "$*" >> "$HOME/argv"',
+      'printf "%s\\n" "$CODEX_HOME" >> "$HOME/homes"',
+      'for f in "$HOME"/.codex/turns/*/auth.json; do [ -e "$f" ] && cat "$f" >> "$HOME/found"; done',
+      fails === undefined
+        ? 'cat > "$CODEX_HOME/auth.json"; ls -l "$CODEX_HOME/auth.json" | cut -c1-10 >> "$HOME/written"; cat "$CODEX_HOME/auth.json" >> "$HOME/written"'
+        : `echo ${JSON.stringify(fails)} >&2; exit 1`,
       "",
     ].join("\n"),
   )
@@ -107,7 +122,7 @@ const standIn = (refuses = false) => {
 
 /**
  * The scripted CLI answering for Codex: its models sign in through `~/.codex/auth.json`,
- * written by the real codex adapter running `command` in place of `codex`.
+ * from a home the real codex adapter makes, running `command` in place of `codex`.
  */
 const codexSignsInByFile =
   (command = "codex") =>
@@ -119,36 +134,48 @@ const codexSignsInByFile =
           ...registry,
           cliFor: (model: string) => (model === CODEX ? "codex" : registry.cliFor(model)),
           signInFileFor: (model: string) => (model === CODEX ? ".codex/auth.json" : undefined),
-          writeSignIn: adapter.writeSignIn ?? registry.writeSignIn,
+          signIn: adapter.signIn ?? registry.signIn,
         })),
     )
 
-/** The host handing the owner's access token over, as the variable the codex spec names. */
-const HANDED: TurnCredential = {
-  signIn: { env: { CODEX_ACCESS_TOKEN: TOKEN }, withhold: [] },
-  given: { user: OWNER, name: "CODEX_ACCESS_TOKEN", setAt: 1 },
-}
+/** What the host hands `user`: their access token, as the variable the codex spec names. */
+const handed = (user: UserId, token: string): TurnCredential => ({
+  signIn: { env: { CODEX_ACCESS_TOKEN: token }, withhold: [] },
+  given: { user, name: "CODEX_ACCESS_TOKEN", setAt: 1 },
+})
+const HANDED = handed(OWNER, TOKEN)
 
-/** A host answering every ask with `credential`, and every turn's env pointing Codex at `home`. */
-const host = (credential: TurnCredential, home: string) => {
+/**
+ * A host handing each owner their own token — `OWNER`'s for a turn nobody owns — with every
+ * turn's `$HOME` at `home`, as one sandbox's is.
+ */
+const host = (home: string, tokens: ReadonlyMap<UserId, string> = new Map()) => {
   const heard = Effect.runSync(Ref.make<HostHeard>({ asked: [], refused: [] }))
   const answer = Effect.runSync(
-    Ref.make(
-      (_: HostHeard["asked"][number]): Either.Either<TurnCredential, string> =>
-        Either.right(credential),
-    ),
+    Ref.make((ask: HostHeard["asked"][number]): Either.Either<TurnCredential, string> => {
+      const owner = ask.owner ?? OWNER
+      return Either.right(handed(owner, tokens.get(owner) ?? TOKEN))
+    }),
   )
   const layer = Layer.effect(
     Environment,
     Effect.map(Environment, (environment) => ({
       ...environment,
-      capture: () => Effect.succeed({ CODEX_HOME: home }),
+      capture: () => Effect.succeed({ HOME: home }),
     })),
   ).pipe(Layer.provide(hostCredentials(answer, heard)))
   return { heard, layer }
 }
 
 const read = (path: string): string => readFileSync(path, "utf8")
+const lines = (path: string): readonly string[] =>
+  existsSync(path) ? read(path).trim().split("\n") : []
+
+/** The turn homes left under `home`: none, once every turn has ended. */
+const turnsLeft = (home: string): readonly string[] => {
+  const turns = join(home, ".codex", "turns")
+  return existsSync(turns) ? readdirSync(turns) : []
+}
 
 /**
  * A flow with every checkout in a sandbox and `work` on Codex, whose login is `command`,
@@ -175,21 +202,27 @@ const sandboxed = (
   )
 
 describe("a CLI that signs in through a file, under a runner, handed a token", () => {
-  it("writes the file from the token on stdin, never on argv, before the turn spawns", async () => {
+  it("signs the turn in from a home of its own, written from the token on stdin and never on argv", async () => {
     const { home, command } = standIn()
-    const { heard, layer } = host(HANDED, home)
+    const { heard, layer } = host(home)
     await sandboxed(
       [composer("work"), step(1, "work", reply.artifact("ran in the sandbox"))],
       (id, agentLog) =>
         Effect.gen(function* () {
           const done = yield* createAndStart(id, "Add a --json flag")
           expectState(done, "AwaitingHuman", 1)
-          expect(stepRuns(yield* agentLog)).toHaveLength(1)
-          expect(read(join(home, "auth.json")).trim()).toBe(TOKEN)
-          expect(statSync(join(home, "auth.json")).mode & 0o777).toBe(0o600)
+          const runs = stepRuns(yield* agentLog)
+          expect(runs).toHaveLength(1)
           // Once, for the step: the composer's model signs in through no file.
-          expect(read(join(home, "argv"))).toBe("login --with-access-token\n")
+          expect(lines(join(home, "argv"))).toEqual(["login --with-access-token"])
           expect(read(join(home, "argv"))).not.toContain(TOKEN)
+          expect(lines(join(home, "homes"))).toEqual([
+            join(home, ".codex", "turns", runs[0]?.sessionId ?? ""),
+          ])
+          expect(lines(join(home, "written"))).toEqual(["-rw-------", TOKEN])
+          // The home went with the turn; the sessions it linked to stay for a resume.
+          expect(turnsLeft(home)).toEqual([])
+          expect(existsSync(join(home, ".codex", "sessions"))).toBe(true)
           expect((yield* Ref.get(heard)).refused).toEqual([])
         }),
       command,
@@ -197,9 +230,9 @@ describe("a CLI that signs in through a file, under a runner, handed a token", (
     )
   })
 
-  it("writes it again for the turn that resumes the thread", async () => {
+  it("signs in again for the turn that resumes the thread, the home removed between", async () => {
     const { home, command } = standIn()
-    const { layer } = host(HANDED, home)
+    const { layer } = host(home)
     await sandboxed(
       [
         composer("work"),
@@ -214,18 +247,63 @@ describe("a CLI that signs in through a file, under a runner, handed a token", (
           const runs = stepRuns(yield* agentLog)
           expect(runs).toHaveLength(2)
           expect(runs[1]?.resumeFrom).toBe(runs[0]?.sessionId)
-          expect(read(join(home, "argv"))).toBe(
-            "login --with-access-token\nlogin --with-access-token\n",
-          )
+          expect(lines(join(home, "argv"))).toHaveLength(2)
+          expect(lines(join(home, "homes"))).toHaveLength(2)
+          expect(turnsLeft(home)).toEqual([])
         }),
       command,
       layer,
     )
   })
 
-  it("tells the host its token was refused where the login turns it down, and never spawns the turn", async () => {
-    const { home, command } = standIn(true)
-    const { heard, layer } = host(HANDED, home)
+  it("leaves no owner's token where another owner's turn in the same sandbox can find it", async () => {
+    const { home, command } = standIn()
+    const { layer } = host(
+      home,
+      new Map([
+        [OWNER, TOKEN],
+        [TAKER, TAKER_TOKEN],
+      ]),
+    )
+    await sandboxed(
+      [
+        composer("work", "work"),
+        step(1, "work", reply.artifact("v1")),
+        step(2, "work", reply.artifact("v2")),
+      ],
+      (id, agentLog) =>
+        Effect.gen(function* () {
+          yield* advance(
+            id,
+            Events.trakCreated("Add a --json flag", undefined, "manual", false, OWNER),
+          )
+          yield* act(id, 0, human.approve())
+          // The trak changes hands between the two turns, so each runs on its owner's token.
+          yield* advance(id, Events.ownerChanged(OWNER, TAKER))
+          expectState(yield* act(id, 1, human.approve()), "AwaitingHuman", 2)
+          expect(stepRuns(yield* agentLog)).toHaveLength(2)
+          expect(lines(join(home, "written"))).toEqual([
+            "-rw-------",
+            TOKEN,
+            "-rw-------",
+            TAKER_TOKEN,
+          ])
+          // Neither login saw a sign-in file but the one it was about to write.
+          expect(lines(join(home, "found"))).toEqual([])
+          expect(turnsLeft(home)).toEqual([])
+        }),
+      command,
+      layer,
+    )
+  })
+})
+
+describe("a CLI that signs in through a file, under a runner, whose token is turned down", () => {
+  it("tells the host its token was refused where the login turns the token down", async () => {
+    const { home, command } = standIn(
+      "Error logging in with access token: failed to decode agent identity JWT: invalid agent identity JWT format",
+    )
+    const { heard, layer } = host(home)
     await sandboxed(
       [composer("work"), step(1, "work", reply.artifact("ran in the sandbox"))],
       (id, agentLog) =>
@@ -236,6 +314,26 @@ describe("a CLI that signs in through a file, under a runner, handed a token", (
           expect(error).toContain("failed to decode agent identity JWT")
           expect(stepRuns(yield* agentLog)).toEqual([])
           expect((yield* Ref.get(heard)).refused).toEqual([HANDED.given])
+          expect(turnsLeft(home)).toEqual([])
+        }),
+      command,
+      layer,
+    )
+  })
+
+  it("tells the host nothing where the login fails for a reason that is not the token", async () => {
+    const { home, command } = standIn("Error: No space left on device (os error 28)")
+    const { heard, layer } = host(home)
+    await sandboxed(
+      [composer("work"), step(1, "work", reply.artifact("ran in the sandbox"))],
+      (id, agentLog) =>
+        Effect.gen(function* () {
+          const done = yield* createAndStart(id, "Add a --json flag")
+          expect(done.state).toMatchObject({ _tag: "Failed", kind: "provider" })
+          const error = done.state._tag === "Failed" ? done.state.error : ""
+          expect(error).toContain("No space left on device")
+          expect(stepRuns(yield* agentLog)).toEqual([])
+          expect((yield* Ref.get(heard)).refused).toEqual([])
         }),
       command,
       layer,
@@ -244,7 +342,7 @@ describe("a CLI that signs in through a file, under a runner, handed a token", (
 
   it("tells the host its token was refused where the provider turns the turn down", async () => {
     const { home, command } = standIn()
-    const { heard, layer } = host(HANDED, home)
+    const { heard, layer } = host(home)
     await sandboxed(
       [composer("work"), refusesSignInOn(/artifact named/)],
       (id) =>
@@ -252,6 +350,7 @@ describe("a CLI that signs in through a file, under a runner, handed a token", (
           const done = yield* createAndStart(id, "Add a --json flag")
           expect(done.state).toMatchObject({ _tag: "Failed", kind: "provider" })
           expect((yield* Ref.get(heard)).refused).toEqual([HANDED.given])
+          expect(turnsLeft(home)).toEqual([])
         }),
       command,
       layer,

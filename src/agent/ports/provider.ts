@@ -404,8 +404,17 @@ export interface ProviderAdapter {
   readonly settleSession?: (req: SessionRequest, sessionId: SessionId) => Effect.Effect<void>
   /** The spec's `resumeLine`; absent where there is no CLI for a person to run. */
   readonly resumeLine?: CliProviderSpec["resumeLine"]
-  /** The spec's `credentials`; absent where there is no CLI and so nothing it signs in with. */
+  /**
+   * The spec's `credentials` less its sign-in variables — what a spawn no turn's own
+   * credential signs in may carry from the engine's environment. Absent where there is no
+   * CLI and so nothing it signs in with.
+   */
   readonly credentials?: readonly string[]
+  /**
+   * The spec's `signInWrite` and `signInPiped` variables, which reach a spawn only from the
+   * turn's own `SessionRequest.signIn`. Absent where there is no CLI.
+   */
+  readonly signInNames?: readonly string[]
   /** Whether a turn's shell commands wait for `setupGate` — absent where they cannot. */
   readonly gatesCommands?: true
 }
@@ -460,6 +469,11 @@ export interface ProviderRegistry {
   readonly resumeLineFor: (model: string, sessionId: SessionId) => string | undefined
   /** Every adapter's `credentials`, once each: what a person's own shell for a sandbox carries. */
   readonly credentials: readonly string[]
+  /**
+   * Every adapter's `signInNames`, once each: secret wherever they are held, and never
+   * carried from the engine's environment into a sandbox.
+   */
+  readonly signInNames: readonly string[]
   /**
    * Whether the adapter `model` selects holds a turn's shell commands while setup runs, so
    * the turn may start beside it. `false` where none does.

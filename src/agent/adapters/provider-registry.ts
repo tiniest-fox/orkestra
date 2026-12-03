@@ -104,6 +104,7 @@ export const registryOf = (
     },
     resumeLineFor: (model, sessionId) => select(model)?.adapter.resumeLine?.(sessionId),
     credentials: [...new Set(adapters.flatMap((a) => a.credentials ?? []))],
+    signInNames: [...new Set(adapters.flatMap((a) => a.signInNames ?? []))],
     gatesCommandsFor: (model) => select(model)?.adapter.gatesCommands === true,
   }
 }

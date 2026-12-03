@@ -86,8 +86,10 @@ export const codexSpec: CliProviderSpec = {
     attending: codexAttending,
   },
   env: {},
-  // The two credentials a host may hand a turn, one at a time: neither is a variable Codex
-  // signs in from, but each is the value one of the sign-ins below is made from.
+  // The two credentials a host may hand a turn, one at a time, each the value one of the
+  // sign-ins below is made from. Both are `signInWrite`'s and `signInPiped`'s, so the harness
+  // hands a spawn neither from the engine's environment: only from the turn's own `signIn`.
+  // Named here so a host learns them, and so an engine tool's answer redacts them.
   credentials: ["CODEX_ACCESS_TOKEN", CODEX_API_KEY],
   // Its servers travel in the thread request, down the pipe, and never on argv.
   mcpConfigFile: () => undefined,

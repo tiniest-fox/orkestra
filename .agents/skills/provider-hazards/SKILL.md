@@ -657,6 +657,14 @@ environment, handed or inherited, because every command the agent runs inherits 
 environment. Codex checks the key on the first model call, so a refused key is a failed turn
 carrying a 401, which is `auth`, not a refused sign-in.
 
+**A sign-in variable reaches a spawn only from the turn's own `signIn`.** `signInWrite`'s
+and `signInPiped`'s names are in the spec's `credentials`, so a host learns them and an
+engine tool's answer redacts them. The adapter's `credentials` leaves them out. So a
+spawn with no `signIn` never carries them into a sandbox from the engine's environment:
+a turn, a sign-in housekeeping command, `attend`, or a person's sandbox shell. `attend`
+withholds them as well. Carrying one would hand a key the engine was started with to
+every owner's process in the sandbox.
+
 **A path a sandboxed command names has to be one the runner layer copies** before the
 spawn. A new engine file a script is handed by path goes on that layer's list, or the
 command finds nothing there in a sandbox while it works on this machine.

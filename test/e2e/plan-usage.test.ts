@@ -68,6 +68,7 @@ const provider = (
     settleSession: () => Effect.void,
     resumeLineFor: () => undefined,
     credentials: [],
+    signInNames: [],
     gatesCommandsFor: () => false,
   } satisfies ProviderRegistry)
 

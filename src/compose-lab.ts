@@ -321,6 +321,7 @@ const LabProviderLayer = Layer.effect(
       settleSession: real.settleSession,
       resumeLineFor: real.resumeLineFor,
       credentials: real.credentials,
+      signInNames: real.signInNames,
       run: (req: SessionRequest) =>
         watching?.state._tag === "Composing" ? real.run(req) : fakeTurn(lib, req),
       // The composer's turns are the real provider's, so a stop reaches its pipes.

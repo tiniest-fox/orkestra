@@ -11,6 +11,7 @@ import { makeCliProvider } from "../../src/agent/adapters/cli-provider.js"
 import { McpRequest } from "../../src/agent/types/mcp.js"
 import { SessionId, type SessionRequest } from "../../src/agent/types/session.js"
 import { Process, type ProcessShape } from "../../src/agent/ports/process.js"
+import { sandboxEnv } from "../../src/agent/logic/spawn-env.js"
 import { claudeSpec } from "../../src/agent/providers/claude/index.js"
 import { codexSpec } from "../../src/agent/providers/codex/index.js"
 
@@ -70,13 +71,26 @@ const fakeProcess = Effect.gen(function* () {
   const sent = yield* Ref.make<readonly string[]>([])
   const ends = yield* Ref.make(0)
   const exited = yield* Deferred.make<number>()
-  const spawns = yield* Ref.make<readonly { readonly args: readonly string[] }[]>([])
+  const spawns = yield* Ref.make<
+    readonly {
+      readonly args: readonly string[]
+      readonly env: Readonly<Record<string, string>>
+      readonly credentials: readonly string[]
+      readonly withhold: readonly string[]
+    }[]
+  >([])
   const proc: ProcessShape = {
     spawn: (spec) =>
       Effect.as(
-        Ref.update(spawns, (all) => [...all, { args: spec.args }]).pipe(
-          Effect.zipRight(Ref.update(sent, (s) => [...s, spec.stdin ?? ""])),
-        ),
+        Ref.update(spawns, (all) => [
+          ...all,
+          {
+            args: spec.args,
+            env: spec.env,
+            credentials: spec.credentials ?? [],
+            withhold: spec.withhold ?? [],
+          },
+        ]).pipe(Effect.zipRight(Ref.update(sent, (s) => [...s, spec.stdin ?? ""]))),
         {
           pid: 4242,
           lines: Stream.fromQueue(lines).pipe(Stream.takeWhile((l) => l !== CLOSE)),
@@ -94,7 +108,7 @@ const fakeProcess = Effect.gen(function* () {
     startTime: () => Effect.succeed(undefined),
     killExec: () => Effect.void,
   }
-  return { lines, sent, ends, exited, layer: Layer.succeed(Process, proc) }
+  return { lines, sent, ends, exited, spawns, layer: Layer.succeed(Process, proc) }
 })
 
 const claudeAnswer = (n: number, response: unknown): string =>
@@ -336,6 +350,30 @@ describe("codex started with no prompt", () => {
             _tag: "Result",
             result: { content: [{ type: "text", text: "count is 1" }], isError: false },
           })
+        }),
+      ),
+    )
+  }, 15_000)
+})
+
+describe("codex started with no prompt, by an engine holding Codex's sign-in variables", () => {
+  it("hands the spawn neither, inherited, handed or carried into a sandbox", async () => {
+    const engine = { CODEX_API_KEY: "sk-engine-held", CODEX_ACCESS_TOKEN: "eyJ.engine.held" }
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fake = yield* fakeProcess
+          const provider = yield* makeCliProvider(codexSpec).pipe(Effect.provide(fake.layer))
+          // The env script captured them too, which is how the engine's values reach `env`.
+          yield* Effect.fork(provider.attend({ ...req("gpt"), env: engine }))
+          yield* wrote(fake, "")
+          const [spawn] = yield* Ref.get(fake.spawns)
+          expect(spawn?.credentials).not.toContain("CODEX_API_KEY")
+          expect(spawn?.credentials).not.toContain("CODEX_ACCESS_TOKEN")
+          expect(spawn?.withhold).toEqual(["CODEX_ACCESS_TOKEN", "CODEX_API_KEY"])
+          expect(spawn?.env).toEqual({})
+          // What a runner hands a sandboxed spawn of the engine's environment.
+          expect(sandboxEnv(engine, spawn?.env ?? {}, spawn?.credentials ?? [])).toEqual({})
         }),
       ),
     )

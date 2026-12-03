@@ -495,8 +495,15 @@ const attendWith =
           command: spec.command,
           args: argv,
           cwd: req.cwd,
-          env: { ...spec.env, ...req.env },
-          credentials: spec.credentials,
+          // Signed in by nothing of the turn's: no sign-in variable reaches it, inherited,
+          // handed or carried into a sandbox. It opens a thread and never calls a model.
+          env: Object.fromEntries(
+            Object.entries({ ...spec.env, ...req.env }).filter(
+              ([name]) => !signInNames(spec).includes(name),
+            ),
+          ),
+          credentials: unsignedCredentials(spec),
+          withhold: signInNames(spec),
           stdin: opening.opening,
           holdStdin: true,
           ...placed,
@@ -723,14 +730,15 @@ const sessionLogStream = (
  * turn's `env` and from what the spawn inherits, and the spec's own credentials are not
  * forwarded into a sandbox, where the explicit `env` already carries the one chosen. The
  * spec's `signInPiped` is withheld as well, handed or inherited: its value travels down
- * the pipe, and in the environment every command the agent runs would read it.
+ * the pipe, and in the environment every command the agent runs would read it. A turn
+ * handed none carries the spec's credentials into a sandbox, less `signInNames`.
  */
 const signedIn = (
   spec: CliProviderSpec,
   req: SessionRequest,
 ): Pick<ProcessSpec, "env" | "credentials" | "withhold"> => {
   const env = { ...spec.env, ...req.env }
-  if (req.signIn === undefined) return { env, credentials: spec.credentials }
+  if (req.signIn === undefined) return { env, credentials: unsignedCredentials(spec) }
   const piped = spec.signInPiped
   const withhold =
     piped === undefined || req.signIn.withhold.includes(piped)
@@ -739,6 +747,23 @@ const signedIn = (
   const kept = Object.fromEntries(Object.entries(env).filter(([n]) => !withhold.includes(n)))
   const handed = Object.fromEntries(Object.entries(req.signIn.env).filter(([n]) => n !== piped))
   return { env: { ...kept, ...handed }, credentials: [], withhold }
+}
+
+/**
+ * The variables a turn's own credential signs the CLI in from — `signInWrite`'s and
+ * `signInPiped` — which reach a spawn only from `SessionRequest.signIn`, never from the
+ * engine's environment: a key the engine was started with is not this turn owner's.
+ */
+const signInNames = (spec: CliProviderSpec): readonly string[] =>
+  [spec.signInWrite?.variable, spec.signInPiped].filter((name) => name !== undefined)
+
+/**
+ * The spec's credentials a spawn the turn's own credential does not sign in may carry
+ * into a sandbox: every one but `signInNames`.
+ */
+const unsignedCredentials = (spec: CliProviderSpec): readonly string[] => {
+  const names = signInNames(spec)
+  return spec.credentials.filter((name) => !names.includes(name))
 }
 
 /** Whether `req` carries the value the spec's dialogue signs the turn in with. */
@@ -954,7 +979,8 @@ const filesOf = (spec: CliProviderSpec) => ({
   sessionFile: spec.sessionFile,
   ...(spec.signInFile === undefined ? {} : { signInFile: spec.signInFile }),
   resumeLine: spec.resumeLine,
-  credentials: spec.credentials,
+  credentials: unsignedCredentials(spec),
+  signInNames: signInNames(spec),
   ...(spec.setupGate._tag === "None" ? {} : { gatesCommands: true as const }),
 })
 

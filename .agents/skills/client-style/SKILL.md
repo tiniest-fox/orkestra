@@ -405,6 +405,7 @@ refreshes, and nothing errors.
 | `["archived", q]` | the put-away traks whose title or id holds `q`, off the engine's archived set. Its own root, so no acting hook's sweep of `["traks"]` reaches it |
 | `["report", id]` | what a problem report about one trak would carry now — the report pane's preview. Asked only while the pane is open, and polled then; a send rebuilds the report on the engine and answers with its own outcome, so nothing invalidates it |
 | `["goal", id]` | one goal whole: the goal, its log and its composer's transcript. Invalidated by every `Goal` frame rather than patched — the frame names the goal and carries nothing else — and by every press on it |
+| `["access", kind, id]` | what the viewer may do with one trak or goal, who else is in it and, for its owner, who could be let in — `kind` is `trak` or `goal`. Polled, since another person's share moves it; a share sweeps `["access"]` whole, because a root's share changes the answer for everything under it |
 
 **A key that carries a varying value needs `placeholderData: keepPreviousData`, or the
 value changing is a cache miss.** The branch set changes whenever a trak finishes, and
@@ -599,6 +600,11 @@ client keeps no readiness rule of its own.
 `useProcessPress`'s reason**: the route claims no custody and appends nothing, and the engine
 queues a press made under a running turn. It is disabled while the detail's `rebuild` says one
 is owed, since a second press would ask for nothing.
+
+**`useShare` — the owner's level and remove presses in a trak's or goal's share list — takes
+no `running`, for `useSetMode`'s reason**: the route appends one event on the root's log and
+starts no drive. It is disabled while its own press is in flight, and its refusal is the
+engine's sentence.
 
 **`useReport` — Send on a trak's report pane — takes no `running`, for `useProcessPress`'s
 reason**: the route claims no custody and appends nothing, and a report is most wanted
@@ -1101,8 +1107,9 @@ with the same props. No registry and no lookup at runtime.
   runs on is decided there, from the model's `<provider>/` prefix, so a door that asks the
   slot itself disagrees with the page it opens — on while the page offers nothing, or off
   while a Codex choice is still there.
-- **A slot's gates stay public.** `TrakBand` and `GoalBand` draw exactly where `ownership`
-  is set, and every press that gives way to them reads `ownership` itself.
+- **No slot stands in for a press the viewer may not make.** The public client reads
+  `TrakAccessDto.level` itself: a watcher sees its own band in the chat bar's place, and an
+  `ask` holder a line naming the drivers in place of Approve.
 
 ## Phone and desk — one 640px seam
 
@@ -1325,7 +1332,7 @@ checkout's real `.orkestra/.database/`, so a spec that clicked a control which s
 would run a composer and bill for it. Read, navigate and type; never submit. It needs a
 browser on the machine — `playwright install chromium`. Two projects split by file:
 `app.spec.ts` at the default desktop viewport, `phone.spec.ts` at 375×667 with a coarse
-pointer. A part only a slot draws — the ownership band, a host's rail — draws nothing
+pointer. A part only a slot draws — a host's rail — draws nothing
 under this config, so no spec here can measure it.
 
 **A phone tier-2 test stubs `matchMedia`, and the stub must answer one query at a time.**

@@ -14,7 +14,7 @@
 
 import type { ReactNode } from "react"
 import { elapsedText } from "../../../../format/activity"
-import Avatar from "./Avatar"
+import Avatar from "../../../../components/Avatar"
 import ConversationRow from "./ConversationRow"
 import { isPicked } from "../picks/reentryBody"
 import type { Picked } from "../picks/reentryBody"

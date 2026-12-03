@@ -391,7 +391,6 @@ describe("an engine that serves one person", () => {
           yield* jsonOf(yield* request(undefined, "GET", `traks/${id}`)),
         )
         expect(detail.speakers).toBeUndefined()
-        expect(detail.ownership).toBeUndefined()
       }),
     )
   })

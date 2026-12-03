@@ -1,6 +1,6 @@
 import type { ReactNode } from "react"
 import type { HostTransport } from "./api/rail"
-import type { GoalDto, RailProjectDto, RailStateDto, TrakDetailDto } from "./api/types"
+import type { RailProjectDto, RailStateDto, TrakDetailDto } from "./api/types"
 import type { Cli } from "./format/modelName"
 
 // Where a host may draw something of its own into a public screen. Each slot is a
@@ -10,22 +10,6 @@ import type { Cli } from "./format/modelName"
 // its own module, which exports the same names with the same props — so which file this
 // is, the build decides.
 // No registry and no lookup at runtime.
-//
-// **A band slot draws exactly where the item's `ownership` is set**, and the gates around
-// each call site stay public on that promise: `bandBelow`, the drawer's safe-area padding,
-// the skip, the gate presses, the finish doors, the paused band, Resume and `ownersView`.
-// A band also pays the phone's home-indicator inset (`pb-foot`), as the chat bar it stands
-// in for does (`DrawerPane` names every payer). Nothing sets `ownership` on an engine nobody
-// hosts, so these defaults are never asked.
-
-export type TrakBandProps = { readonly trak: TrakDetailDto }
-export type GoalBandProps = { readonly goal: GoalDto }
-
-/** The trak screen's footer, for a viewer who is not the trak's owner. */
-export const TrakBand = (_props: TrakBandProps): ReactNode => null
-
-/** The goal screen's foot, for a viewer who is not the goal's owner. */
-export const GoalBand = (_props: GoalBandProps): ReactNode => null
 
 export type ServerConnectProps = {
   readonly trak: TrakDetailDto

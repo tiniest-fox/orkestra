@@ -129,7 +129,7 @@ import {
   toTranscriptEntryDto,
 } from "./dto.js"
 import { hiddenUnseen, levelsHere, needs, ownsHere } from "./people.js"
-import { listedPeople, ownershipFor, speakersFor, writersOn } from "./sharing.js"
+import { listedPeople, speakersFor, writersOn } from "./sharing.js"
 
 const refuse = (status: number, refusal: RefusalDto) =>
   ServerResponse.json(refusal, { status, statusText: refusal._tag })
@@ -1309,13 +1309,11 @@ const goalRoute = Router.get(
   Effect.gen(function* () {
     const goal = yield* foundGoal
     const store = yield* GoalStore
-    // Asked of who is looking: whose the goal is, where they may not press.
     const root = yield* rootOfItem({ goal: goal.id })
-    const ownership = yield* ownershipFor({ goal: goal.id }, root.owner)
     const log = yield* store.events(goal.id)
     const speakers = yield* speakersFor(root, writersOn(log))
     const detail: GoalDetailDto = {
-      goal: { ...(yield* goalDto(goal)), ...(ownership === undefined ? {} : { ownership }) },
+      goal: yield* goalDto(goal),
       log: toGoalLogDto(log),
       settled: yield* settledRows(goal),
       subgoals: yield* subgoalDtos(goal),

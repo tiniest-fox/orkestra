@@ -7,7 +7,7 @@
  * the gate card, each change saved as it is made, which is what a running goal's settings
  * always did. They are editable wherever the goal has a file and is not at rest — before
  * the file is approved its settings are the gate card's, and at rest nothing moves them,
- * so both draw the read-only line.
+ * so both draw the read-only line. So does a viewer below `drive`, whom the engine refuses.
  */
 
 import { Link } from "@tanstack/react-router"
@@ -59,13 +59,17 @@ const GoalTab = ({
   goal,
   phone,
   settings,
+  drives,
 }: {
   readonly goal: GoalDto
   readonly phone: boolean
   readonly settings: GoalSettingsChange
+  /** The viewer may change the settings — `drive` and up. */
+  readonly drives: boolean
 }): ReactNode => {
   // A sub-goal has no file: its spec is its parent's plan entry.
-  const editable = (goal.file !== undefined || goal.parent !== undefined) && !goalAtRest(goal)
+  const editable =
+    drives && (goal.file !== undefined || goal.parent !== undefined) && !goalAtRest(goal)
   // The file's line and finished state once there is one, as the agent wrote them; the
   // sentence the person asked in before that, drawn as a person's words are.
   const said = goal.line === undefined ? [goal.asked] : [goal.line, goal.finished]

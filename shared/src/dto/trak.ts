@@ -1016,16 +1016,6 @@ export const ReportOfferDto = Schema.Struct({ destination: Schema.optional(Schem
 export type ReportOfferDto = Schema.Schema.Type<typeof ReportOfferDto>
 
 /**
- * Whose a trak or goal is, sent only to a viewer who holds `watch` or `ask` on it: every
- * press but a chat is refused to them, and every press to a watcher. `owner` is the owner's
- * login. Asked per request, of who is looking, so it never rides a frame.
- */
-export const OwnershipDto = Schema.Struct({
-  owner: Schema.String,
-})
-export type OwnershipDto = Schema.Schema.Type<typeof OwnershipDto>
-
-/**
  * What a viewer may do with a trak or goal they see, strongest first: `owner` presses
  * everything and alone shares; `drive` presses everything but share; `ask` reads and chats
  * with the agent; `watch` reads.
@@ -1199,8 +1189,6 @@ export const TrakDetailDto = Schema.Struct({
    * moving between polls by `SeamStatusFrameDto`.
    */
   seam: Schema.optional(SeamStatusDto),
-  /** Present only where the viewer holds watch or ask — `OwnershipDto`. */
-  ownership: Schema.optional(OwnershipDto),
   /** Who spoke, once the trak's root has been shared — `SpeakersDto`. */
   speakers: Schema.optional(SpeakersDto),
   /**

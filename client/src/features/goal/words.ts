@@ -4,13 +4,20 @@
  */
 
 import type { AttachmentDto, GoalDto, GoalEventDto } from "../../api/types"
+import type { Writer } from "../../format/sharing"
 import { planChange, type CallMoveDto, type GoalLineDto } from "./thread"
+
+/** One writer's part of what was sent — a chat holds several once two people spoke. */
+export interface Voice {
+  readonly text: string
+  readonly writer: Writer
+}
 
 /** A line of the thread: something the engine or the person did, or words the person sent. */
 export type LineWords =
   | {
       readonly _tag: "Said"
-      readonly text: string
+      readonly voices: readonly Voice[]
       readonly attachments: readonly AttachmentDto[]
     }
   | { readonly _tag: "Note"; readonly text: string; readonly tone: "good" | "bad" | undefined }
@@ -36,6 +43,17 @@ const SUBGOAL_WOKE = {
 const subgoalIn = (goal: Pick<GoalDto, "subgoals">, id: string): string =>
   goal.subgoals.find((s) => s.id === id)?.title ?? id
 
+type ChatPressDto = Extract<
+  Extract<GoalEventDto, { readonly _tag: "GoalActed" }>["action"],
+  { readonly _tag: "Chat" }
+>
+
+/** A chat's `voices` where any part names its writer, which win over the press's own `by`. */
+const voicesOf = (chat: ChatPressDto, by: string | undefined): readonly Voice[] =>
+  chat.voices !== undefined && chat.voices.some((v) => v.by !== undefined || v.composer === true)
+    ? chat.voices.map((v) => ({ text: v.message, writer: { by: v.by, composer: v.composer } }))
+    : [{ text: chat.message, writer: { by } }]
+
 const traks = (n: number): string => `${String(n)} ${n === 1 ? "trak" : "traks"}`
 
 export const lineWords = (
@@ -51,7 +69,11 @@ export const lineWords = (
           : `Opened as a sub-goal of “${goal.parent.title}”`,
       )
     case "GoalAsked":
-      return { _tag: "Said", text: event.asked, attachments: event.attachments ?? [] }
+      return {
+        _tag: "Said",
+        voices: [{ text: event.asked, writer: {} }],
+        attachments: event.attachments ?? [],
+      }
     case "GoalTurnFailed":
       return note(`The composer's turn failed — ${event.reason}`, "bad")
     case "GoalTurnStopped":
@@ -87,7 +109,7 @@ export const lineWords = (
         case "Chat":
           return {
             _tag: "Said",
-            text: event.action.message,
+            voices: voicesOf(event.action, event.by),
             attachments: event.action.attachments ?? [],
           }
         case "Answer":

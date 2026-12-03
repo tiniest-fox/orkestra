@@ -19,6 +19,9 @@
  *
  * A link rather than a button, so the goal has an address a person can come back to.
  *
+ * **A shared root goal wears the faces of the people it is shared with after its title**,
+ * as a shared trak's row does — three on a desk and two on a phone before a `+n`.
+ *
  * **A parent's live sub-goals are tiles inside its card**, under the rail —
  * `SubgoalTiles` — so a family reads as one card. The link covers the banner alone, so a
  * tile is its own press. The banner keeps the parent's own state word and line whatever
@@ -31,6 +34,8 @@ import type { ReactNode } from "react"
 import type { GoalDto } from "../../api/types"
 import { goalAsk, goalInk, goalSolid, goalTitle, goalWords } from "../../format/goal"
 import { familyProgress } from "../../format/subgoals"
+import FaceStack from "../../components/FaceStack"
+import { facesShown } from "./faces"
 import { ringMark } from "./ringMark"
 import GoalRing from "./GoalRing"
 
@@ -38,6 +43,8 @@ const GoalBanner = ({
   goal,
   open,
   first,
+  faces,
+  phone,
   tiles,
 }: {
   readonly goal: GoalDto
@@ -45,6 +52,9 @@ const GoalBanner = ({
   readonly open: boolean
   /** The top of the goal stack, which rounds its top corners. */
   readonly first: boolean
+  /** The logins it is shared with — `sharedLogins`; empty draws none. */
+  readonly faces: readonly string[]
+  readonly phone: boolean
   /** Its live sub-goals as tiles, where it has any. */
   readonly tiles: ReactNode
 }): ReactNode => {
@@ -69,12 +79,13 @@ const GoalBanner = ({
               to="/goals/$id"
               params={{ id: goal.id }}
               aria-label={`Goal: ${title}`}
-              className="min-w-0 flex-1 truncate text-base font-medium text-fg outline-none after:absolute after:inset-0"
+              className="min-w-0 truncate text-base font-medium text-fg outline-none after:absolute after:inset-0"
             >
               {title}
             </Link>
+            <FaceStack logins={faces} max={facesShown(phone)} size="sm" />
             {planned > 0 && (
-              <span className="shrink-0 font-mono text-xs text-fg-muted">
+              <span className="ml-auto shrink-0 font-mono text-xs text-fg-muted">
                 {`${String(landed)} of ${String(planned)}`}
                 <span className="max-sm:hidden"> landed</span>
               </span>

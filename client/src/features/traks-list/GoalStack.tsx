@@ -16,11 +16,12 @@
  */
 
 import type { ReactNode } from "react"
-import type { GoalDto } from "../../api/types"
+import type { GoalDto, PersonDto } from "../../api/types"
 import GoalBanner from "./GoalBanner"
 import GoalDoor from "./GoalDoor"
 import GoalNewRow from "./GoalNewRow"
 import GoalRestRow from "./GoalRestRow"
+import { sharedLogins } from "./faces"
 import { goalOrder } from "./goalOrder"
 import SubgoalTiles from "./SubgoalTiles"
 
@@ -28,6 +29,7 @@ const GoalStack = ({
   goals,
   open,
   phone,
+  people,
   onDismiss,
   dismissing,
 }: {
@@ -36,6 +38,8 @@ const GoalStack = ({
   /** The id of the goal open in the drawer, if one is. */
   readonly open: string | undefined
   readonly phone: boolean
+  /** Passed through to each banner — who a shared root goal's faces are. */
+  readonly people: readonly PersonDto[] | undefined
   readonly onDismiss: (id: string) => void
   /** The goal a dismissal is in flight for: its row alone greys Dismiss out. */
   readonly dismissing: string | undefined
@@ -58,6 +62,8 @@ const GoalStack = ({
           goal={g}
           open={open === g.id}
           first={i === 0}
+          faces={sharedLogins(g.sharedWith, people)}
+          phone={phone}
           tiles={<SubgoalTiles parent={g} goals={goals} phone={phone} />}
         />
       ))}

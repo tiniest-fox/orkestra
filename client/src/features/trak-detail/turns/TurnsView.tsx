@@ -43,6 +43,7 @@ import type { PlanGate } from "../cards/plan/ProposalCard"
 import { type HandOffBase, openedOn } from "../cards/plan/handOff"
 import EffectsCard from "./output/EffectsCard"
 import {
+  approvedAt,
   askedByTurn,
   composerAnswersIn,
   composerEndedIn,
@@ -65,6 +66,8 @@ import type { StoppingJob } from "../useStopJob"
 import TurnSection from "./TurnSection"
 import { turnSpends } from "../tokens/usage"
 import WhyRan from "./output/WhyRan"
+import ApprovedBand from "../cards/gate/ApprovedBand"
+import { faceFor, type Viewer } from "../viewer"
 
 /** `0 … n-1`, the section numbers. */
 const indices = (n: number): readonly number[] => Array.from({ length: n }, (_, i) => i)
@@ -122,7 +125,20 @@ const spokenIn = (
   ])
 
 /**
- * The presses a section is handed, or the same four empty — see the comment at the call.
+ * Who approved the document a step filed, as its card's band — nothing on a trak whose
+ * root was never shared, where every press is the owner's, and nothing at a run of the
+ * composer, whose gate records no position of its own.
+ */
+const approvedBand = (log: readonly EventDto[], row: MapRow, viewer: Viewer): ReactNode => {
+  const press = row.kind === "step" ? approvedAt(log, row.at) : undefined
+  const face = press === undefined ? undefined : faceFor(viewer, press)
+  return press === undefined || face === undefined ? undefined : (
+    <ApprovedBand face={face} at={press.at} />
+  )
+}
+
+/**
+ * The presses a section is handed, or the same five empty — see the comment at the call.
  *
  * `atGate` and `cancelling` are required-and-nullable rather than optional, so the empty
  * case names them: under `exactOptionalPropertyTypes` an omitted key is not an absent
@@ -130,12 +146,13 @@ const spokenIn = (
  */
 type Presses = Pick<
   ComponentProps<typeof TurnSection>,
-  "actions" | "answering" | "atGate" | "cancelling"
+  "actions" | "answering" | "atGate" | "approved" | "cancelling"
 >
 const NO_PRESSES: Presses = {
   actions: undefined,
   answering: undefined,
   atGate: undefined,
+  approved: undefined,
   cancelling: undefined,
 }
 const pressesAt = (here: boolean, presses: Presses): Presses => (here ? presses : NO_PRESSES)
@@ -176,11 +193,12 @@ const TurnsView = ({
   /** The trak's log — what a position filed and why it ran again are read off it. */
   readonly log: readonly EventDto[]
   /**
-   * Who is looking, as the trak whose turns these are says it: `serverRequests`, sent to
-   * its owner alone, and `ownership`, sent to anyone else. Required, for `handOffBase`'s
-   * reason: a hop that dropped it would draw a step asking its owner as no wait at all.
+   * Who is looking, with the server requests the trak whose turns these are sends its owner
+   * alone — the owner's login for anyone else, whose answer an ask waits on, and the faces a
+   * message and an approval wear. Required, for `handOffBase`'s reason: a hop that dropped
+   * it would draw a step asking its owner as no wait at all.
    */
-  readonly viewer: Pick<TrakDetailDto, "serverRequests" | "ownership">
+  readonly viewer: Viewer & Pick<TrakDetailDto, "serverRequests">
   /**
    * The checkout these turns ran in, so a path a call names is drawn relative to it.
    *
@@ -384,6 +402,8 @@ const TurnsView = ({
   // Whether a prose reply is the newest thing this position filed — the case its card has
   // no slot for the gate's answer form, so `footForm` draws one at the foot below.
   const proseNewest = isStep && outputs[pressAt]?.output.type === "message"
+  // Who approved the newest document, which rides with the presses to its section.
+  const approved = approvedBand(log, row, viewer)
 
   return (
     <div className="flex min-w-0 flex-col gap-2">
@@ -398,8 +418,7 @@ const TurnsView = ({
               turn={turns[i]}
               nth={i + 1}
               why={whyRan(log, at, i)}
-              spoken={spoken}
-              envelopes={envelopes}
+              {...{ spoken, envelopes }}
               ending={endings[i]}
               spent={spends[i]}
               // The notice below is the newest thing that happened to this trak, so what it
@@ -421,19 +440,19 @@ const TurnsView = ({
               // Beside that same document, and a second reason: what a person is being
               // asked about is the newest thing this position filed, and every one above
               // it is an attempt it superseded.
-              // **The same section, and all four for the same reason**: the newest document
+              // **The same section, and all five for the same reason**: the newest document
               // is the one that was taken, and every one above it is an attempt it
               // superseded. `atGate` is offered to both ends exactly as `actions` is, with
               // one difference that is the point of the thing: it is not about where the
               // trak is standing now, so it draws at a position the reader scrolled back
-              // to. Handed as one group because one decision places all four.
-              {...pressesAt(i === pressAt, { actions, answering, atGate, cancelling })}
+              // to. Handed as one group because one decision places all five — who approved it included.
+              {...pressesAt(i === pressAt, { actions, answering, atGate, approved, cancelling })}
               // The last section only: every turn above it has ended, and an unanswered
               // call at the end of one of those is a turn that died rather than one still
               // going. `sections` counts what the log knows as well as what the transcript
               // does, so this is the last thing that happened at this position either way.
               live={running && i === sections.length - 1}
-              stopJob={stopJob}
+              {...{ stopJob, viewer }}
             />
           </li>
         ))}
@@ -463,7 +482,7 @@ const TurnsView = ({
           it caused the moment that turn writes a line. */}
       {pending?._tag === "Said" ? (
         <ol className="flex min-w-0 flex-col gap-2">
-          <WhyRan why={pending} />
+          <WhyRan why={pending} viewer={viewer} />
         </ol>
       ) : undefined}
 

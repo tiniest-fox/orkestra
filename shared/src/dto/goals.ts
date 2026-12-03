@@ -6,7 +6,7 @@ import { AttachmentDto, AttachmentIdsDto } from "./attachments.js"
 import { RunModeDto } from "./common.js"
 import { QuestionDto, UsageDto, VoiceDto } from "./log.js"
 import { TranscriptEntryDto, WaitingMessageDto } from "./transcript.js"
-import { OwnershipDto, PersonDto, SpeakersDto, TrakSummaryDto } from "./trak.js"
+import { PersonDto, SpeakersDto, TrakSummaryDto } from "./trak.js"
 
 // ============================================================================
 // Goals — a direction that outlasts any one trak, and the traks it opens
@@ -240,8 +240,6 @@ export const GoalDto = Schema.Struct({
   endedAt: Schema.optional(Schema.Number),
   /** At rest and taken off the traks list; reached only by its address after that. */
   dismissed: Schema.Boolean,
-  /** Present only where the viewer holds watch or ask — `OwnershipDto`. */
-  ownership: Schema.optional(OwnershipDto),
   /**
    * The host user ids this root goal is shared with now, on a goal that has any; their
    * logins are the list's `people`. Absent on a sub-goal, which takes its root's.

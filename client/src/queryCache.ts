@@ -303,6 +303,15 @@ export const queryKeys = {
    * invalidates it either.
    */
   report: (id: string) => ["report", id] as const,
+  /**
+   * What the viewer may do with one trak or goal, and who else is in it — the level, the
+   * people at theirs, and the members the owner may let in. Its own root, because a share
+   * on a root changes the answer for everything under it: a share sweeps `access` whole,
+   * and nothing else touches it. Polled, since another person's share changes it too.
+   */
+  access: (kind: "trak" | "goal", id: string) => ["access", kind, id] as const,
+  /** Every access answer at once — the prefix a share sweeps. */
+  everyAccess: ["access"] as const,
 }
 
 /**

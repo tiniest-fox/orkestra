@@ -272,7 +272,6 @@ import {
   ViewResultDto,
   SpawningDto,
   type TrakDetailDto,
-  type OwnershipDto,
   type SpeakersDto,
   type HandoffDto,
   type TrakProjectionDto,
@@ -2157,7 +2156,6 @@ export const toDetailDto = ({
   rebuild,
   preparing,
   seam,
-  ownership,
   speakers,
   owns,
   runner,
@@ -2198,8 +2196,6 @@ export const toDetailDto = ({
   readonly preparing?: PreparingPhase | undefined
   /** The trak's action at the seam now — daemon memory, like `check`. */
   readonly seam?: SeamStatus | undefined
-  /** Whose it is, for a viewer at watch or ask — asked of the request, never of the log. */
-  readonly ownership?: OwnershipDto | undefined
   /** Who spoke, once the root has been shared — asked of the host, never of the log. */
   readonly speakers?: SpeakersDto | undefined
   /** Whether the viewer is the trak's owner, who alone is sent `serverRequests`. */
@@ -2229,7 +2225,6 @@ export const toDetailDto = ({
   ...(rebuild === undefined ? {} : { rebuild }),
   ...preparingField(preparing, runner),
   ...seamField(seam),
-  ...(ownership === undefined ? {} : { ownership }),
   ...(speakers === undefined ? {} : { speakers }),
   ...(owns === true ? serverRequestsOf(trak) : {}),
   ...(report === undefined

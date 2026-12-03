@@ -7,7 +7,7 @@
  */
 
 import type { ReactNode } from "react"
-import Avatar from "./Avatar"
+import Avatar from "../../../../components/Avatar"
 
 /** How many discs before the rest become a count. */
 const SHOWN = 4

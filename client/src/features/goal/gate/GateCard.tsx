@@ -146,6 +146,14 @@ const Body = ({
   }
 }
 
+/** The person's change where it was made on this draft, else the draft as drafted. */
+const keptOn = <T,>(
+  drafted: T | undefined,
+  change: { readonly on: T; readonly to: T } | undefined,
+  same: (a: T, b: T) => boolean,
+): T | undefined =>
+  drafted !== undefined && change !== undefined && same(change.on, drafted) ? change.to : drafted
+
 const GateCard = ({
   ask,
   live,
@@ -154,6 +162,7 @@ const GateCard = ({
   answer,
   merge,
   phone,
+  drivers,
 }: {
   readonly ask: GateAsk
   /** The goal stands at this gate now — `asksNow`. */
@@ -165,6 +174,8 @@ const GateCard = ({
   /** Where Confirm done merges, on a sub-goal whose parent has a goal branch. */
   readonly merge: DoneMerge | undefined
   readonly phone: boolean
+  /** Who presses in the viewer's stead — `goalLevel`'s; `undefined` for a driver. */
+  readonly drivers: string | undefined
 }): ReactNode => {
   const [open, setOpen] = useState(false)
   // Kept beside the draft it was made on: a redraft with other settings starts over.
@@ -180,18 +191,14 @@ const GateCard = ({
       />
     )
   if (ask._tag === "action")
-    return <ActionCard request={ask.request} live={live} offers={offers} act={act} />
+    return (
+      <ActionCard request={ask.request} live={live} offers={offers} act={act} drivers={drivers} />
+    )
   const shown = live || open
   const drafted = ask._tag === "file" ? settingsOf(ask.draft.limits) : undefined
-  const settings =
-    drafted !== undefined && edited !== undefined && sameSettings(edited.on, drafted)
-      ? edited.to
-      : drafted
+  const settings = keptOn(drafted, edited, sameSettings)
   const draftedBranch = ask._tag === "file" ? (ask.draft.branch ?? "") : undefined
-  const branch =
-    draftedBranch !== undefined && renamed !== undefined && renamed.on === draftedBranch
-      ? renamed.to
-      : draftedBranch
+  const branch = keptOn(draftedBranch, renamed, (a, b) => a === b)
   return (
     <CardShell
       icon={ICON[ask._tag]}
@@ -214,6 +221,7 @@ const GateCard = ({
             limits={settings === undefined ? undefined : limitsOf(settings)}
             branch={branch?.trim()}
             merges={merge !== undefined}
+            drivers={drivers}
           />
         ) : undefined
       }

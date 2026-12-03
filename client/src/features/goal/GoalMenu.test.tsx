@@ -23,6 +23,7 @@ describe("GoalMenu on a phone", () => {
         open={2}
         dropping={{ drop: () => pressed.push("drop"), isPending: false, said: undefined }}
         onDrop={() => pressed.push("asked")}
+        onShare={undefined}
       />,
     )
     fireEvent.click(screen.getByRole("button", { name: "Goal options" }))

@@ -14,6 +14,9 @@ import { setupServer } from "msw/node"
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import { makeGoal, makeGoalDetail, makeHostGit, makeCliUsage, makeModels } from "../../fixtures"
 import { routeTree } from "../../routes"
+import type { TrakAccessDto } from "../../api/types"
+
+const alone: TrakAccessDto = { level: "owner", people: [], members: [] }
 
 const detail = makeGoalDetail({ goal: makeGoal({ id: "g1" }) })
 
@@ -52,6 +55,8 @@ const server = setupServer(
   http.get("*/api/health", () => HttpResponse.json({ cwd: "/repo", version: "0.0.0" })),
   // The git bar's process cell asks the project checkout's processes on every mount.
   http.get("*/api/processes", () => HttpResponse.json({ processes: [] })),
+  // Who is in the goal: an engine that serves one person, which draws nothing of sharing.
+  http.get("*/api/goals/:id/access", () => HttpResponse.json(alone)),
 )
 
 beforeAll(() => {

@@ -49,6 +49,7 @@ const StepOutputView = ({
   answered,
   permitted,
   atGate,
+  approved,
   superseded = false,
   run,
   cancelling,
@@ -67,6 +68,8 @@ const StepOutputView = ({
    * happened.
    */
   readonly atGate: MarkDto | undefined
+  /** Who approved it — `ArtifactCard`'s, reaching the artifact alone for `atGate`'s reason. */
+  readonly approved: ReactNode
   /** The gate's form, when this is what a person is standing at. */
   readonly answering?: Answering
   /**
@@ -121,6 +124,7 @@ const StepOutputView = ({
           head={head}
           actions={actions}
           atGate={atGate}
+          approved={approved}
           superseded={superseded}
           run={run}
           cancelling={cancelling}

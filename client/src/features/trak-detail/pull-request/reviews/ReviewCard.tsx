@@ -22,7 +22,7 @@
 import type { ReactNode } from "react"
 import { elapsedText } from "../../../../format/activity"
 import { toneInk } from "../../../../format/tone"
-import Avatar from "./Avatar"
+import Avatar from "../../../../components/Avatar"
 import ConversationRow from "./ConversationRow"
 import ForgeLink from "./ForgeLink"
 import { reviewVerdict } from "../pullRequest"

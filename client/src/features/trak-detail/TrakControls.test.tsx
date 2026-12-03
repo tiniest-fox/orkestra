@@ -30,7 +30,13 @@ describe("TrakControls on a phone", () => {
   ])("shuts the popover on %s and reports the question, sending nothing", (item, ask) => {
     const pressed: string[] = []
     const asked: BandAsk[] = []
-    render(<TrakControls offer={offer(pressed)} onAsk={(what) => asked.push(what)} />)
+    render(
+      <TrakControls
+        offer={offer(pressed)}
+        onAsk={(what) => asked.push(what)}
+        onShare={undefined}
+      />,
+    )
     fireEvent.click(screen.getByRole("button", { name: "More options" }))
     fireEvent.click(screen.getByRole("menuitem", { name: item }))
     expect(screen.queryByRole("menu")).toBeNull()
@@ -43,7 +49,7 @@ describe("TrakControls on a phone", () => {
 describe("TrakControls' report item", () => {
   it("sits between Rebuild and Archive, and opens the report without asking", () => {
     const pressed: string[] = []
-    render(<TrakControls offer={offer(pressed)} onAsk={undefined} />)
+    render(<TrakControls offer={offer(pressed)} onAsk={undefined} onShare={undefined} />)
     fireEvent.click(screen.getByRole("button", { name: "More options" }))
     expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
       "Rebuild sandbox",
@@ -56,7 +62,13 @@ describe("TrakControls' report item", () => {
   })
 
   it("is absent where no destination is offered", () => {
-    render(<TrakControls offer={{ ...offer([]), report: undefined }} onAsk={undefined} />)
+    render(
+      <TrakControls
+        offer={{ ...offer([]), report: undefined }}
+        onAsk={undefined}
+        onShare={undefined}
+      />,
+    )
     fireEvent.click(screen.getByRole("button", { name: "More options" }))
     expect(screen.queryByRole("menuitem", { name: "Report a problem…" })).toBeNull()
   })

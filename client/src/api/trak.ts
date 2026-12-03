@@ -6,6 +6,7 @@ import {
   DeployDto as DeploySchema,
   HostedProcessDto as HostedProcessSchema,
   HostedProcessListDto as HostedProcessListSchema,
+  TrakAccessDto as TrakAccessSchema,
   TrakDetailDto as TrakDetailSchema,
   TrakListDto as TrakListSchema,
   ViewDto as ViewSchema,
@@ -16,6 +17,8 @@ import type {
   ArchivedTrakListDto,
   DeployDto,
   HostedProcessDto,
+  ShareRequestDto,
+  TrakAccessDto,
   TrakDetailDto,
   TrakListDto,
   ViewDto,
@@ -30,6 +33,7 @@ const decodeProcess = Schema.decodeUnknownSync(HostedProcessSchema)
 const decodeView = Schema.decodeUnknownSync(ViewSchema)
 const decodeViewResult = Schema.decodeUnknownSync(ViewResultSchema)
 const decodeArchived = Schema.decodeUnknownSync(ArchivedTrakListSchema)
+const decodeAccess = Schema.decodeUnknownSync(TrakAccessSchema)
 
 /** `GET /api/traks`. Free: the server replays the live logs, and counts the rest. */
 export const listTraks = async (): Promise<TrakListDto> => decodeList(await get("/api/traks"))
@@ -155,3 +159,19 @@ export const callViewTool = async (
  */
 export const archivedTraks = async (q: string): Promise<ArchivedTrakListDto> =>
   decodeArchived(await get(`/api/traks/archived?q=${encodeURIComponent(q)}`))
+
+/**
+ * `GET /api/traks/:id/access`. Free: the viewer's level on the trak, who else is in it,
+ * and — for the owner alone — the org's other members.
+ */
+export const trakAccess = async (id: string): Promise<TrakAccessDto> =>
+  decodeAccess(await get(`${trakPath(id)}/access`))
+
+/**
+ * `POST /api/traks/:id/share`. Free: one `ShareChanged` on the root's log, and nothing
+ * moves. `403 BelowLevel` for anyone but the owner, `422 ShareRefused` on a trak that is
+ * not a root, on the owner, or on a person the host does not list.
+ */
+export const shareTrak = async (id: string, share: ShareRequestDto): Promise<void> => {
+  await post(`${trakPath(id)}/share`, share)
+}

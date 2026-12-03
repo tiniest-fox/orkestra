@@ -38,6 +38,7 @@ const TraksTab = ({
   pause,
   onChat,
   now,
+  drives,
 }: {
   readonly goal: GoalDto
   /** Each sub-goal it opened, as its own goal. */
@@ -47,6 +48,8 @@ const TraksTab = ({
   readonly onChat: () => void
   /** What a goal at rest says its end against. */
   readonly now: number
+  /** The viewer may resume — `drive` and up. */
+  readonly drives: boolean
 }): ReactNode => {
   const { live, next, landed, dropped } = goalGroups(goal)
   const going = liveSubgoals(goal, subgoals)
@@ -81,7 +84,7 @@ const TraksTab = ({
     <div className="flex flex-col gap-4">
       <FailedCard goal={goal} act={act} onChat={onChat} />
       <IdleCard goal={goal} onChat={onChat} />
-      {goal.paused && goal.ownership === undefined && <PausedBand pause={pause} />}
+      {goal.paused && drives && <PausedBand pause={pause} />}
       {goal.file === undefined && goal.parent === undefined && goal.state._tag === "Composing" && (
         <p className="text-xs text-fg-subtle">
           The composer is drafting the goal file. Nothing is planned until you approve it.

@@ -1,0 +1,85 @@
+/**
+ * The faces of the people in a trak or goal, and the owner's Share press beside them — the
+ * header's actions row. A press on the faces opens who is in; Share opens the same list
+ * with its controls. On a desk it opens as a popover under the actions row; on a phone
+ * there is no Share press here — it is the first item of the `⋯` — and the page draws the
+ * sheet after the pane, since a sheet mounted inside the header ranks at the header's rung
+ * (`client-style`). So whether it is open is the page's, and this only asks.
+ *
+ * **Draws nothing on an engine that serves one person** — `sharingDrawn`.
+ */
+
+import type { KeyboardEvent, ReactNode } from "react"
+import { UserPlus } from "lucide-react"
+import type { TrakAccessDto } from "../api/types"
+import { sharingDrawn } from "../format/sharing"
+import Button from "./Button"
+import FaceStack from "./FaceStack"
+import type { ShareActs } from "./SharePanel"
+import SharePanel from "./SharePanel"
+
+/** Whether the viewer may change who is in: the owner, on the root. */
+export const sharesHere = (access: TrakAccessDto | undefined): boolean =>
+  access !== undefined && access.level === "owner" && access.root === undefined
+
+const ShareControl = ({
+  access,
+  kind,
+  phone,
+  open,
+  onOpen,
+  onClose,
+  acts,
+}: {
+  readonly access: TrakAccessDto | undefined
+  readonly kind: "trak" | "goal"
+  readonly phone: boolean
+  /** The list is open — on a desk drawn here, on a phone by the page. */
+  readonly open: boolean
+  readonly onOpen: () => void
+  readonly onClose: () => void
+  readonly acts: ShareActs
+}): ReactNode => {
+  if (access === undefined || !sharingDrawn(access)) return null
+  const owns = sharesHere(access)
+  return (
+    <span
+      className="relative inline-flex items-center gap-2"
+      onKeyDown={(event: KeyboardEvent<HTMLSpanElement>) => {
+        if (event.key === "Escape") onClose()
+      }}
+    >
+      <button
+        type="button"
+        aria-label="Who is in"
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        onClick={open ? onClose : onOpen}
+        className="flex items-center rounded-control px-1 py-1 hover:bg-hover-bare max-sm:min-h-11"
+      >
+        <FaceStack logins={access.people.map((p) => p.login)} max={phone ? 3 : 4} />
+      </button>
+      {owns && !phone && (
+        <Button variant="quiet" size="md" icon={UserPlus} onClick={open ? onClose : onOpen}>
+          Share
+        </Button>
+      )}
+      {open && !phone && (
+        <span
+          role="dialog"
+          aria-label={owns ? `Share this ${kind}` : `Who is in this ${kind}`}
+          className="absolute top-full right-0 z-10 mt-1 max-h-[70vh] w-md overflow-y-auto rounded-surface border border-border bg-surface p-4 shadow-menu"
+        >
+          <SharePanel
+            access={access}
+            kind={kind}
+            acts={owns ? acts : undefined}
+            onClose={onClose}
+          />
+        </span>
+      )}
+    </span>
+  )
+}
+
+export default ShareControl

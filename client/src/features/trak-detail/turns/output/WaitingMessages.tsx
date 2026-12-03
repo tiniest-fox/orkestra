@@ -13,17 +13,24 @@
  *
  * Drawn whole, however long: what a person is waiting on is their own sentence, and a
  * clamp would hide the half they would check.
+ *
+ * **On a trak whose root was shared each wears its writer's face** — `faces`, which a goal
+ * does not pass: its chat has no writer but its owner and its composer.
  */
 
 import type { ReactNode } from "react"
 import { Clock } from "lucide-react"
 import type { WaitingMessageDto } from "../../../../api/types"
 import Said from "./Said"
+import type { Face } from "../../viewer"
 
 const WaitingMessages = ({
   messages,
+  faces,
 }: {
   readonly messages: readonly WaitingMessageDto[]
+  /** Whose face each message wears — `faceFor` with the viewer. Absent draws none. */
+  readonly faces?: (message: WaitingMessageDto) => Face | undefined
 }): ReactNode =>
   messages.length === 0 ? undefined : (
     <ol aria-label="Waiting messages" className="flex min-w-0 flex-col gap-1.5">
@@ -34,7 +41,12 @@ const WaitingMessages = ({
         >
           {/* Level with the bubble's first line: its padding and half a line down. */}
           <Clock size={11} aria-hidden className="mt-3 shrink-0 text-fg-subtle" />
-          <Said text={m.message} waiting attachments={m.attachments} />
+          <Said
+            text={m.message}
+            waiting
+            attachments={m.attachments}
+            face={faces === undefined ? undefined : faces(m)}
+          />
         </li>
       ))}
     </ol>

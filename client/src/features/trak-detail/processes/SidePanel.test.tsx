@@ -13,7 +13,7 @@ import { RouterProvider, createMemoryHistory, createRouter } from "@tanstack/rea
 import { setupServer } from "msw/node"
 import { http, HttpResponse } from "msw"
 import type { PageBridge } from "@orkestra/shared/page"
-import type { HostedProcessDto, TrakDetailDto } from "@orkestra/shared/dto/trak"
+import type { HostedProcessDto, TrakAccessDto, TrakDetailDto } from "@orkestra/shared/dto/trak"
 import {
   makeAgentReturned,
   makeAgentStep,
@@ -41,6 +41,10 @@ const ID = "11111111-2222-4333-8444-555555555555"
 
 const server = setupServer(
   http.get("*/api/session", () => new HttpResponse(null, { status: 204 })),
+  // Who is in: an engine serving one person, which draws no faces and no Share press.
+  http.get("*/api/traks/:id/access", () =>
+    HttpResponse.json({ level: "owner", people: [], members: [] } satisfies TrakAccessDto),
+  ),
   // The git bar, which every screen under the list draws.
   http.get("*/api/git", () => HttpResponse.json(makeHostGit())),
   // The git bar's usage cell: never read.

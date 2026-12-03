@@ -18,7 +18,7 @@
 
 import type { ReactNode } from "react"
 import { ChevronRight, CornerDownRight } from "lucide-react"
-import Avatar from "./Avatar"
+import Avatar from "../../../../components/Avatar"
 import { gist, type Line } from "./reviewLines"
 
 const ConversationHead = ({

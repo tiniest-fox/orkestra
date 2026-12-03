@@ -1,6 +1,7 @@
 /**
  * The goal route's page: the goal, the list's rows for the traks it opened, and its
- * acting hooks, handed to `GoalScreen`. The four states a polled screen has are branched
+ * acting hooks, handed to `GoalScreen` — the goal's offers narrowed to what the viewer's
+ * level may press (`levelView`), and who is in it with its share list's open state. The four states a polled screen has are branched
  * on `data === undefined` first, as every page here does.
  *
  * **Keyed on the id**, so a press pending on one goal, its refusal sentence and a draft in
@@ -10,12 +11,15 @@
 import { getRouteApi } from "@tanstack/react-router"
 import { Unplug } from "lucide-react"
 import type { ReactNode } from "react"
+import { useState } from "react"
 import Button from "../../components/Button"
 import Drawer from "../../components/Drawer"
 import EmptyState from "../../components/EmptyState"
+import { useAccess } from "../../hooks/useAccess"
 import { useAgents } from "../../hooks/useAgents"
 import { useClearNotifications } from "../../hooks/useClearNotifications"
 import { usePhone } from "../../hooks/usePhone"
+import { useShare } from "../../hooks/useShare"
 import { useTraks } from "../traks-list/useTraks"
 import GoalScreen from "./GoalScreen"
 import { useGoal } from "./useGoal"
@@ -24,7 +28,7 @@ import { useGoalAct } from "./useGoalAct"
 import { useGoalSettings } from "./useGoalSettings"
 import { usePauseGoal } from "./usePauseGoal"
 import { useStopGoal } from "./useStopGoal"
-import { ownersView } from "./ownership"
+import { levelView } from "./levelView"
 
 const route = getRouteApi("/shell/goals/$id")
 
@@ -39,6 +43,10 @@ const Goal = ({ id }: { readonly id: string }): ReactNode => {
   const drop = useDropGoal(id)
   const settings = useGoalSettings(id)
   const stopping = useStopGoal(id)
+  const access = useAccess({ goal: id })
+  const sharing = useShare({ goal: id })
+  // Here rather than in the head, since a phone draws the list as a sheet after the pane.
+  const [sharingOpen, setSharingOpen] = useState(false)
 
   if (data === undefined)
     return (
@@ -65,7 +73,7 @@ const Goal = ({ id }: { readonly id: string }): ReactNode => {
   )
   return (
     <GoalScreen
-      detail={ownersView(data)}
+      detail={levelView(data, access?.level)}
       rows={{ summaries, agents: agents.data ?? [], phone }}
       act={act}
       pause={pause}
@@ -73,6 +81,13 @@ const Goal = ({ id }: { readonly id: string }): ReactNode => {
       settings={settings}
       stopping={stopping}
       now={Date.now()}
+      share={{
+        access,
+        open: sharingOpen,
+        onOpen: () => setSharingOpen(true),
+        onClose: () => setSharingOpen(false),
+        acts: sharing,
+      }}
     />
   )
 }

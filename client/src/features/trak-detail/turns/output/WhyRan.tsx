@@ -14,6 +14,9 @@
  * thing addressed *to* the agent rather than reported about it — so it takes the shape
  * everything addressed to an agent takes, anchored right. Being conventional about the
  * one element every reader has already learnt somewhere else costs nothing.
+ *
+ * **Once the root is shared it says who wrote it**, a face per writer: several people's
+ * messages sent as one chat are one bubble each — `Why.parts`.
  */
 
 import type { ReactNode } from "react"
@@ -21,12 +24,25 @@ import { PackageCheck, RotateCcw, TriangleAlert } from "lucide-react"
 import type { Why } from "../../filed"
 import Line from "../activity/Line"
 import Said from "./Said"
+import { faceFor, type Viewer } from "../../viewer"
 
-const WhyRan = ({ why }: { readonly why: Why }): ReactNode => {
+const WhyRan = ({ why, viewer }: { readonly why: Why; readonly viewer: Viewer }): ReactNode => {
+  if (why._tag === "Said" && why.parts !== undefined)
+    return why.parts.map((part, i) => (
+      // A chat's parts are fixed once written, so their order is their identity.
+      // oxlint-disable-next-line react/no-array-index-key -- a written chat never reorders
+      <li key={i} className="flex min-w-0 justify-end pl-10 max-sm:pl-0">
+        <Said
+          text={part.message}
+          attachments={i === 0 ? why.attachments : []}
+          face={faceFor(viewer, part)}
+        />
+      </li>
+    ))
   if (why._tag === "Said")
     return (
       <li className="flex min-w-0 justify-end pl-10 max-sm:pl-0">
-        <Said text={why.text} attachments={why.attachments} />
+        <Said text={why.text} attachments={why.attachments} face={faceFor(viewer, why)} />
       </li>
     )
 

@@ -21,7 +21,7 @@ import { CornerDownRight } from "lucide-react"
 import type { PullRequestCommentDto } from "../../../../api/types"
 import Markdown from "../../../../components/Markdown"
 import { elapsedText } from "../../../../format/activity"
-import Avatar from "./Avatar"
+import Avatar from "../../../../components/Avatar"
 
 const ForgeComment = ({
   comment,

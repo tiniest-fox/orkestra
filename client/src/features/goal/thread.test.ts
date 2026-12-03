@@ -121,13 +121,46 @@ describe("lineWords", () => {
     const asked: GoalEventDto = { _tag: "GoalAsked", at: 0, asked: "fix it", attachments: [shot] }
     expect(lineWords(chat, makeGoal(), [])).toEqual({
       _tag: "Said",
-      text: "look",
+      voices: [{ text: "look", writer: {} }],
       attachments: [shot],
     })
     expect(lineWords(asked, makeGoal(), [])).toEqual({
       _tag: "Said",
-      text: "fix it",
+      voices: [{ text: "fix it", writer: {} }],
       attachments: [shot],
+    })
+  })
+
+  it("splits a chat by its voices once one names a writer, and names the presser otherwise", () => {
+    const voiced: GoalEventDto = {
+      _tag: "GoalActed",
+      by: "gh:2",
+      action: {
+        _tag: "Chat",
+        message: "one\n\ntwo",
+        voices: [
+          { message: "one", by: "gh:1" },
+          { message: "two", by: "gh:2" },
+        ],
+      },
+    }
+    const pressed: GoalEventDto = {
+      _tag: "GoalActed",
+      by: "gh:2",
+      action: { _tag: "Chat", message: "hi" },
+    }
+    expect(lineWords(voiced, makeGoal(), [])).toEqual({
+      _tag: "Said",
+      voices: [
+        { text: "one", writer: { by: "gh:1" } },
+        { text: "two", writer: { by: "gh:2" } },
+      ],
+      attachments: [],
+    })
+    expect(lineWords(pressed, makeGoal(), [])).toEqual({
+      _tag: "Said",
+      voices: [{ text: "hi", writer: { by: "gh:2" } }],
+      attachments: [],
     })
   })
 })

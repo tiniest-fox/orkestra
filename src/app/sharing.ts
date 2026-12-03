@@ -7,7 +7,7 @@
 // new login everywhere and a person the host no longer lists shows their id.
 
 import { Effect } from "effect"
-import type { OwnershipDto, PersonDto, SpeakersDto, TrakAccessDto } from "@orkestra/shared/dto/trak"
+import type { PersonDto, SpeakersDto, TrakAccessDto } from "@orkestra/shared/dto/trak"
 import type { GoalEvent } from "../workflow/domain/goal.js"
 import type { Event } from "../workflow/domain/event.js"
 import { UserId } from "../workflow/domain/trak.js"
@@ -101,21 +101,6 @@ export const speakersFor = (root: Root, writers: readonly UserId[]) =>
       ),
     }
     return speakers
-  })
-
-/**
- * The band this request's viewer is shown in place of the presses they may not make — at
- * `watch` or `ask` — naming the owner; `undefined` at `drive` and `owner`.
- */
-export const ownershipFor = (item: Item, owner: UserId | undefined) =>
-  Effect.gen(function* () {
-    const level = yield* levelHere(item)
-    if (level !== "watch" && level !== "ask") return undefined
-    if (owner === undefined) return undefined
-    const band: OwnershipDto = {
-      owner: personDto(directoryOf(yield* peopleHere), owner).login,
-    }
-    return band
   })
 
 /** The people a list's `sharedWith` rows name, or `undefined` where no row names anyone. */

@@ -44,7 +44,7 @@ import { Reports } from "../reports.js"
 import { trakImage } from "../images.js"
 import { trakRecord, writeCorpus } from "../records.js"
 import { levelsHere, ownsHere } from "../people.js"
-import { accessFor, listedPeople, ownershipFor, speakersFor, writersOn } from "../sharing.js"
+import { accessFor, listedPeople, speakersFor, writersOn } from "../sharing.js"
 import { rootOf } from "../drive.js"
 import { heldNow, pathId, reasonPhrase, refuse } from "./common.js"
 import { needs } from "../people.js"
@@ -260,8 +260,6 @@ const detailFor = (id: TrakId) =>
       preparing: yield* preparingOf(id),
       runner: (yield* runnerFilesNow).runner?.description,
       seam: yield* seamOf(id),
-      // Asked of who is looking, so a frame never carries it.
-      ownership: yield* ownershipFor({ trak: id }, (yield* rootOf(trak)).owner),
       // Asked of the host on each read: the log names people by id alone.
       speakers: yield* speakersFor(yield* rootOf(trak), writersOn(events)),
       // The owner's alone: what a step asked them to connect, and why.

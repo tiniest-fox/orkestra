@@ -683,7 +683,10 @@ const reconsultView = (trak: Trak) => {
     steps
       .map((s, i) => [s, i] as const)
       .slice(from_, to)
-      .filter(([s]) => !isCompose(s))
+      // A slot a recompose marked failed counts as run for the join, but nothing of it
+      // was kept — its edits were dropped — so listing it as kept would tell the
+      // composer the failed work is on the branch. Its own paragraph names it instead.
+      .filter(([s, i]) => !isCompose(s) && !slotAt(trak, i).failed)
       .map(([s, i]) => entry(s, i))
   const kept = shown(0, from)
   const remaining = shown(from)

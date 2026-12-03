@@ -2,7 +2,7 @@
 //
 // The theme is what a recompose owes beyond the domain's own test: the checkout it puts
 // back, the session the composer runs on, what its prompt carries, and the failures the
-// route turns away without writing anything.
+// route turns away without writing anything, each seeded through the state it fails from.
 
 import { Effect, Schema } from "effect"
 import { describe, expect, it } from "vitest"
@@ -21,6 +21,11 @@ import { Events } from "../../src/workflow/domain/event.js"
 import { replayHistory } from "../../src/workflow/domain/replay.js"
 import { slotAt, TrakId } from "../../src/workflow/domain/trak.js"
 import { advance } from "../../src/workflow/runtime.js"
+import { SessionId } from "../../src/agent/types/session.js"
+import { Actions } from "../../src/workflow/domain/human-action.js"
+import { proposal } from "../../src/workflow/domain/outputs/proposal.js"
+import { artifact as makeArtifact } from "../../src/workflow/domain/outputs/artifact.js"
+import { finished } from "../../src/workflow/domain/outputs/finished.js"
 import { BranchName, CommitSha, WorktreePath } from "../../src/vcs/index.js"
 
 const { get, post } = serving(apiRouter())
@@ -42,6 +47,10 @@ const tagsOf = (id: TrakId) =>
 
 const asksFor2 = (r: { readonly prompt: string }): boolean =>
   r.prompt.includes("artifact named `2-work`")
+
+/** The list a reconsulted composer is told is run and kept, up to the blank line ending it. */
+const keptIn = (prompt: string): string =>
+  prompt.split("These steps have run and are kept")[1]?.split("\n\n")[1] ?? ""
 
 /** What a step names when its model names no provider — failing before any session. */
 const NO_PROVIDER = "no provider named by model nowhere/x"
@@ -99,6 +108,10 @@ describe("recomposing a failed step", () => {
           expect(asked?.prompt).toContain("command line or its provider failed")
           expect(asked?.prompt).toContain(NO_PROVIDER)
           expect(asked?.prompt).toContain("use the plan agent")
+          // The failed entry is named as failed, never listed among the work that is kept.
+          const kept = keptIn(asked?.prompt ?? "")
+          expect(kept).toContain("`1-plan`")
+          expect(kept).not.toContain("`2-work`")
 
           // Stopped for a person even on auto, with the failed entry marked.
           const answered = yield* trakOf(id)
@@ -153,44 +166,92 @@ describe("recomposing a failed composer", () => {
   })
 })
 
-describe("what the route turns away", () => {
-  const ready = Events.worktreeReady({
-    path: WorktreePath.make("/tmp/wt"),
-    branch: BranchName.make("trak/t"),
-    base: CommitSha.make("base000"),
-  })
-  /** Failures that are not a turn's — the worktree, its setup and the merge. */
-  const seeds = {
-    worktree: [Events.trakCreated("d"), Events.worktreeFailed("no space left")],
-    setup: [
+const ready = Events.worktreeReady({
+  path: WorktreePath.make("/tmp/wt"),
+  branch: BranchName.make("trak/t"),
+  base: CommitSha.make("base000"),
+})
+const sid = SessionId.make("00000000-0000-4000-8000-0000000000aa")
+/** A trak whose composer found the work already done, resting `Finished`. */
+const finishedLog = [
+  Events.trakCreated("d"),
+  ready,
+  Events.composerReturned(sid, finished("already done")),
+  Events.workCommitted(undefined),
+]
+/** One step run, approved and committed — standing in `Effecting`. */
+const effectingLog = [
+  Events.trakCreated("d"),
+  ready,
+  Events.composerReturned(sid, proposal("d", [{ agent: "a", instruction: "x" }])),
+  Events.humanActed(0, Actions.approve()),
+  Events.conditionsMet(1, []),
+  Events.agentReturned(1, sid, makeArtifact({ Summary: "s" })),
+  Events.checksPassed(1, []),
+  Events.humanActed(1, Actions.approve()),
+  Events.workCommitted(undefined, 1),
+]
+
+/**
+ * Every failure that is not a turn's, each reached the way the engine reaches it — a
+ * merge from `Merging`, an archive from `Closing`, a project script from `Effecting` —
+ * with the kind it settles. A seed that skipped the state it fails from would settle
+ * `Failed{engine}` instead and prove nothing about the kind it is named for.
+ */
+const seeds = [
+  { kind: "worktree", log: [Events.trakCreated("d"), Events.worktreeFailed("no space left")] },
+  {
+    kind: "worktree",
+    setup: "no lockfile",
+    log: [
       Events.trakCreated("d"),
       ready,
       Events.setupStarted(),
       Events.setupFailed("setup failed in /w:\nno lockfile", { output: "no lockfile" }),
     ],
-    merge: [Events.trakCreated("d"), ready, Events.mergeFailed("merge: git merge exited 2")],
-  }
+  },
+  {
+    kind: "merge",
+    log: [...finishedLog, Events.merged(), Events.mergeFailed("merge: git merge exited 2")],
+  },
+  {
+    kind: "archive",
+    log: [...finishedLog, Events.closed(), Events.worktreeFailed("remove worktree: busy")],
+  },
+  {
+    kind: "project",
+    log: [...effectingLog, Events.effectFailed(1, "open-pr", "gh: not logged in")],
+  },
+] as const
 
+describe("what the route turns away", () => {
   it("refuses every failure that is not a turn's with 409, offers none, and appends nothing", async () => {
     await runFlowWithAgentLog([composer("plan")], () =>
       Effect.gen(function* () {
         const store = yield* Store
-        for (const [name, seed] of Object.entries(seeds)) {
-          const at = TrakId.make(`seeded-${name}`)
-          yield* seedLog(store, at, seed).pipe(Effect.orDie)
-          const trak = yield* trakOf(at)
-          expect({ name, tag: trak.state._tag }).toStrictEqual({ name, tag: "Failed" })
+        for (const [n, seed] of seeds.entries()) {
+          const at = TrakId.make(`seeded-${String(n)}-${seed.kind}`)
+          yield* seedLog(store, at, seed.log).pipe(Effect.orDie)
+          const { state } = yield* trakOf(at)
+          expect({ at, state }).toMatchObject({
+            at,
+            state: {
+              _tag: "Failed",
+              kind: seed.kind,
+              ...("setup" in seed ? { setup: seed.setup } : {}),
+            },
+          })
           const detail = Schema.decodeUnknownSync(TrakDetailDto)(
             yield* jsonOf(yield* get(`/${at}`)),
           )
           expect(detail.state).not.toHaveProperty("recompose")
 
           const response = yield* post(at, "recompose", { note: "n" })
-          expect({ name, status: response.status }).toStrictEqual({ name, status: 409 })
+          expect({ at, status: response.status }).toStrictEqual({ at, status: 409 })
           expect(Schema.decodeUnknownSync(RefusalDto)(yield* jsonOf(response))).toStrictEqual({
             _tag: "NotRecomposable",
           })
-          expect((yield* store.events(at).pipe(Effect.orDie)).length).toBe(seed.length)
+          expect((yield* store.events(at).pipe(Effect.orDie)).length).toBe(seed.log.length)
         }
         expect((yield* post("nobody", "recompose", {})).status).toBe(404)
       }),

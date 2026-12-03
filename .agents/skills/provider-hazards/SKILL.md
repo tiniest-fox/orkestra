@@ -640,16 +640,20 @@ turn signs in as well**: the dead engine never removed its home, and a layer tha
 rejoin spawns the command afresh, which needs the file — skip it and the home outlives the
 turn, or the fresh spawn answers 401 and the host hears a good token refused. **Never put
 the file in the CLI's shared home**: the project's sandbox runs several owners' turns, at
-once, and the file would hand one owner's token to the next. What outlives a turn — Codex's
-`sessions`, which a resume reads — is linked in from the shared home, and copied out to this
-machine after the turn like any session file. A sandboxed turn whose
-host handed no token fails before it spawns. A failed login is `auth` only where the spec's
-`refused` reads the CLI turning the token down; a full disk exits the same way.
+once, and the file would hand one owner's token to the next. The turn home does not hide
+the file from another owner's turn running at the same time, since every turn is the same
+user, and a home whose engine died and that nothing rejoins stays in the sandbox. Only the
+piped sign-in below writes no file. What outlives a turn — Codex's `sessions`, which a
+resume reads — is linked in from the shared home, and copied out to this machine after the
+turn like any session file. A sandboxed turn whose host handed neither the token nor the
+value `signInPiped` names fails before it spawns. A failed login is `auth` only where the
+spec's `refused` reads the CLI turning the token down; a full disk exits the same way.
 
 **A turn handed the value its spec's `signInPiped` names signs in down the pipe instead**,
-and gets no home and no file. Codex's is `CODEX_API_KEY`: `codexDialogue` sends it as
-`account/login/start` of type `apiKey` between `initialize` and the thread, on every spawn,
-since the sign-in lasts only as long as the server. `codexArgv` adds
+and gets no home and no file, even where it was handed the token too. Codex's is
+`CODEX_API_KEY`: `codexDialogue` sends it as `account/login/start` of type `apiKey` between
+`initialize` and the thread, on every spawn, since the sign-in lasts only as long as the
+server. `codexArgv` adds
 `-c cli_auth_credentials_store="ephemeral"` for that turn alone. **Without it, the sign-in
 writes the key to `auth.json`.** With it the server also ignores an `auth.json` already in
 the home, which is how every other turn signs in. The value is withheld from the spawn's

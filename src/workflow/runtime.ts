@@ -615,11 +615,13 @@ export const withSessionCopies =
             ? yield* sandboxes.project
             : yield* sandboxes.placeOf(request.cwd)
       const provider = yield* Provider
-      // A rejoined command is already signed in, and running. In a sandbox a CLI that signs
-      // in through a file has no other way in, so a turn handed no token to write it from
-      // fails before it spawns; on this machine it signs in as it always did.
+      // In a sandbox a CLI that signs in through a file has no other way in, so a turn handed
+      // no token to write it from fails before it spawns; on this machine it signs in as it
+      // always did. A rejoined turn signs in too: the dead engine that started it never
+      // removed its home, and a layer that cannot rejoin spawns it afresh, which needs the
+      // file. The same token into the same home changes nothing for a command still running.
       const signedIn = (sandboxed: boolean) =>
-        provider.signInFileFor(request.model) === undefined || request.reattach !== undefined
+        provider.signInFileFor(request.model) === undefined
           ? turn
           : Effect.scoped(Effect.zipRight(provider.signIn(request, sandboxed), turn))
       if (sandboxes === undefined || place === undefined) return yield* signedIn(false)

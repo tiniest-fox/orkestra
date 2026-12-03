@@ -635,7 +635,10 @@ out works on this machine and is signed out in a sandbox.
 turn runs under `sh` with the variable naming its home set to `~/<turns>/<sessionId>`,
 resolved where it runs — the engine cannot read a sandbox's `$HOME`. The CLI's own login
 writes the file there from the token on stdin, never on argv, just before the turn and after
-any `awake` that may remake the sandbox, and the home goes when the turn ends. **Never put
+any `awake` that may remake the sandbox, and the home goes when the turn ends. **A rejoined
+turn signs in as well**: the dead engine never removed its home, and a layer that cannot
+rejoin spawns the command afresh, which needs the file — skip it and the home outlives the
+turn, or the fresh spawn answers 401 and the host hears a good token refused. **Never put
 the file in the CLI's shared home**: the project's sandbox runs several owners' turns, at
 once, and the file would hand one owner's token to the next. What outlives a turn — Codex's
 `sessions`, which a resume reads — is linked in from the shared home, and copied out to this

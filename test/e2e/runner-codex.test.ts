@@ -28,18 +28,27 @@ import { describe, expect, it } from "vitest"
 import { makeCliProvider } from "../../src/agent/adapters/cli-provider.js"
 import { NodeProcessLayer } from "../../src/agent/adapters/process-node.js"
 import { Provider } from "../../src/agent/ports/provider.js"
-import type { SessionId, SessionRequest } from "../../src/agent/types/session.js"
+import { SessionId, type SessionRequest } from "../../src/agent/types/session.js"
+import { SessionEntry, SpawnedEntry } from "../../src/agent/types/transcript-entry.js"
 import { codexSpec } from "../../src/agent/providers/codex/index.js"
 import type { Library } from "../../src/library/types/library.js"
 import { Events } from "../../src/workflow/domain/event.js"
-import { UserId } from "../../src/workflow/domain/trak.js"
+import { type TrakId, UserId } from "../../src/workflow/domain/trak.js"
 import { Environment, type TurnCredential } from "../../src/workflow/ports/environment.js"
+import { Runs } from "../../src/workflow/ports/runs.js"
+import { Store } from "../../src/workflow/ports/store.js"
 import { advance } from "../../src/workflow/runtime.js"
 import { Sandboxes, type SandboxesShape } from "../../src/vcs/ports/sandboxes.js"
 import { composer, runFlow, runFlowWithAgentLog, step, stepRuns } from "../support/flow.js"
 import { act, createAndStart, expectState, human, logTags } from "../support/scenario.js"
 import { library } from "../support/library.js"
-import { onPrompt, refusesSignInOn, reply } from "../support/scripted-agent.js"
+import {
+  crashesOn,
+  onPrompt,
+  refusesSignInOn,
+  reply,
+  type Turn,
+} from "../support/scripted-agent.js"
 import { type HostHeard, hostCredentials } from "../support/scripted-environment.js"
 
 // Bare, so the one scripted CLI answers it, and the fake below says it is Codex's.
@@ -433,6 +442,105 @@ describe("a CLI that signs in through a file, under a runner, whose token is tur
           const done = yield* createAndStart(id, "Add a --json flag")
           expect(done.state).toMatchObject({ _tag: "Failed", kind: "provider" })
           expect((yield* Ref.get(heard)).refused).toEqual([HANDED.given])
+          expect(turnsLeft(home)).toEqual([])
+        }),
+      command,
+      layer,
+    )
+  })
+})
+
+/** The thread the dead engine's command announced, and the command it left running. */
+const LIVE = SessionId.make("00000000-0000-4000-8000-0000000000aa")
+const EXEC = "exec-left-running"
+
+/**
+ * The step's first turn ends with the engine, its command left running — and, where `left`,
+ * the turn home the dead engine never removed still in the sandbox; a restart rejoins the
+ * command.
+ * Mirrors `rejoin.test.ts`, whose subject is the rejoin itself.
+ */
+const restartedOver = (id: TrakId, home: string, left: boolean) =>
+  Effect.gen(function* () {
+    const failed = yield* createAndStart(id, "Add a --json flag")
+    expect(failed.failedFrom?._tag).toBe("AgentWorking")
+    if (left) {
+      const dir = join(home, ".codex", "turns", LIVE)
+      mkdirSync(dir, { recursive: true })
+      writeFileSync(join(dir, "auth.json"), TOKEN, { mode: 0o600 })
+    }
+    const store = yield* Store
+    yield* store.appendTranscript(id, SpawnedEntry.make({ pid: 7, execId: EXEC, position: 1 }))
+    yield* store.appendTranscript(id, SessionEntry.make({ id: LIVE, position: 1 }))
+    return yield* Effect.scoped(
+      Effect.gen(function* () {
+        yield* (yield* Runs).turn(id, {
+          step: 1,
+          sessionId: LIVE,
+          agentPid: undefined,
+          agentStart: undefined,
+          usage: undefined,
+          estimate: undefined,
+          rejoin: EXEC,
+        })
+        return yield* advance(id, Events.restarted(LIVE))
+      }),
+    )
+  })
+
+/**
+ * The rejoined command answering, whether the layer rejoined it or spawned it afresh — and
+ * what sign-in its home held when it did, which a fresh spawn reads.
+ */
+const rejoinedIn = (home: string) => {
+  const held: string[] = []
+  const turn: Turn = {
+    label: "rejoined",
+    when: (r) => {
+      if (r.reattach !== EXEC) return false
+      const file = join(home, ".codex", "turns", r.sessionId, "auth.json")
+      held.push(existsSync(file) ? read(file).trim() : "none")
+      return true
+    },
+    reply: reply.artifact("the work, finished after the restart"),
+  }
+  return { turn, held }
+}
+
+describe("a codex turn under a runner, rejoined after the engine restarted", () => {
+  it("removes the turn home the dead engine left, once the turn ends", async () => {
+    const { home, command } = standIn()
+    const { heard, layer } = host(home)
+    const { turn } = rejoinedIn(home)
+    await sandboxed(
+      [composer("work"), crashesOn(/Do the work/, "the engine went away"), turn],
+      (id, agentLog) =>
+        Effect.gen(function* () {
+          const after = yield* restartedOver(id, home, true)
+          expectState(after, "AwaitingHuman", 1)
+          expect((yield* agentLog).requests.at(-1)?.reattach).toBe(EXEC)
+          expect(turnsLeft(home)).toEqual([])
+          expect((yield* Ref.get(heard)).refused).toEqual([])
+        }),
+      command,
+      layer,
+    )
+  })
+
+  it("signs a rejoin the layer spawns afresh in, into the same home, before it runs", async () => {
+    const { home, command } = standIn()
+    const { layer } = host(home)
+    const { turn, held } = rejoinedIn(home)
+    await sandboxed(
+      [composer("work"), crashesOn(/Do the work/, "the engine went away"), turn],
+      (id) =>
+        Effect.gen(function* () {
+          // As a sandbox made again holds it: no home for the turn, which a fresh spawn of the
+          // command would start in.
+          yield* restartedOver(id, home, false)
+          expect(held).toEqual([TOKEN])
+          expect(lines(join(home, "homes")).at(-1)).toBe(join(home, ".codex", "turns", LIVE))
+          expect(read(join(home, "argv"))).not.toContain(TOKEN)
           expect(turnsLeft(home)).toEqual([])
         }),
       command,

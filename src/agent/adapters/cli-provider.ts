@@ -756,6 +756,18 @@ exec "$@"`
 /** Removes the turn's home, its sign-in with it, and never a shared path it only links. */
 const REMOVE_TURN_HOME = `rm -rf "$HOME/$1"`
 
+/**
+ * Moves every file under `$HOME/$1` matching the pattern `$2` to `$HOME/$3`, where it is not
+ * there already. A missing directory is nothing to move.
+ */
+const SETTLE_SESSION = `set -e
+target="$HOME/$3"
+[ -d "$HOME/$1" ] || exit 0
+find "$HOME/$1" -type f -name "$2" ! -path "$target" | while IFS= read -r found; do
+  mkdir -p "\${target%/*}"
+  mv -f "$found" "$target"
+done`
+
 /** The spec's `signInWrite` where `req` carries its token, with the token; else `undefined`. */
 const turnSignIn = (spec: CliProviderSpec, req: SessionRequest) => {
   const write = spec.signInWrite
@@ -882,6 +894,37 @@ const signInWith =
         write.refused(ex.stderr),
       )
     })
+
+/**
+ * `ProviderAdapter.settleSession`: the session moved to `sessionFile` where `req` ran, in
+ * the turn's environment, so `$HOME` is the turn's. After the turn, when the CLI has exited
+ * and no longer writes the file. A move that fails is logged, and the copy back finds
+ * nothing to copy, as for a session that was never written.
+ */
+const settleSessionWith =
+  (spec: CliProviderSpec, proc: ProcessShape): NonNullable<ProviderAdapter["settleSession"]> =>
+  (req, sessionId) => {
+    const filed = spec.sessionFiled
+    const file = spec.sessionFile(req.cwd, sessionId)
+    if (filed === undefined || file === undefined) return Effect.void
+    return ranBeside(proc, req, {
+      command: "sh",
+      args: ["-c", SETTLE_SESSION, "sh", filed.under, filed.named(sessionId), file],
+      ...signedIn(spec, req),
+      stdin: undefined,
+    }).pipe(
+      Effect.flatMap((ex) =>
+        ex.code === 0
+          ? Effect.void
+          : Effect.fail(`exit ${ex.code ?? ex.signal ?? "?"}: ${ex.stderr.trim()}`),
+      ),
+      Effect.catchAll((e) =>
+        Effect.logWarning(
+          `${spec.name}: session ${sessionId} was not moved to ~/${file}: ${typeof e === "string" ? e : e.reason}`,
+        ),
+      ),
+    )
+  }
 
 /**
  * What the adapter repeats of its spec: where the session lives, the file the CLI signs in
@@ -1041,6 +1084,7 @@ export const makeCliProvider = (
       mcp,
       attend,
       signIn: signInWith(spec, proc),
+      settleSession: settleSessionWith(spec, proc),
       ...filesOf(spec),
     }
   })

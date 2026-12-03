@@ -11,19 +11,24 @@
 
 import {
   chmodSync,
+  copyFileSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
+  rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import { Effect, Either, Layer, Ref } from "effect"
 import { describe, expect, it } from "vitest"
 import { makeCliProvider } from "../../src/agent/adapters/cli-provider.js"
 import { NodeProcessLayer } from "../../src/agent/adapters/process-node.js"
 import { Provider } from "../../src/agent/ports/provider.js"
+import type { SessionId, SessionRequest } from "../../src/agent/types/session.js"
 import { codexSpec } from "../../src/agent/providers/codex/index.js"
 import type { Library } from "../../src/library/types/library.js"
 import { Events } from "../../src/workflow/domain/event.js"
@@ -55,7 +60,7 @@ const workOnCodex = (): Library => {
 
 const unused = Effect.die("not reached by these turns")
 
-/** Every checkout in a sandbox, and nothing else of one reached. */
+/** Every checkout in one sandbox, whose session copies change nothing. */
 const everyCheckoutSandboxed: SandboxesShape = {
   inUse: Effect.succeed(true),
   holds: () => Effect.succeed(true),
@@ -78,9 +83,9 @@ const everyCheckoutSandboxed: SandboxesShape = {
   moveOut: () => unused,
   readInside: () => unused,
   stats: () => unused,
-  copyHomeBack: () => unused,
-  copyHomeIn: () => unused,
-  awake: () => unused,
+  copyHomeBack: () => Effect.void,
+  copyHomeIn: () => Effect.succeed(true),
+  awake: () => Effect.succeed(0),
   lost: () => unused,
   resuming: () => Effect.succeed(false),
   remakeWith: () => unused,
@@ -96,8 +101,11 @@ const everyCheckoutSandboxed: SandboxesShape = {
 /**
  * A stand-in for `codex` under a fresh `$HOME`. At each login it appends to files beside the
  * homes, which outlive them: `argv` its arguments, `homes` the `CODEX_HOME` it was given,
- * `found` every other turn's sign-in file it could see, and `written` the file it wrote,
- * permissions first. `fails` is what it prints on exit 1 in place of writing anything.
+ * `found` every other turn's sign-in file it could see, `written` the file it wrote,
+ * permissions first, and `rollouts` the thread's rollout it found, or `none`. It stands in
+ * for the app server too: where it found no rollout it writes one, named as Codex names
+ * one, for the session its home is named for. `fails` is what it prints on exit 1 in place
+ * of writing anything.
  */
 const standIn = (fails?: string) => {
   const dir = mkdtempSync(join(tmpdir(), "codex-"))
@@ -113,6 +121,9 @@ const standIn = (fails?: string) => {
       fails === undefined
         ? 'cat > "$CODEX_HOME/auth.json"; ls -l "$CODEX_HOME/auth.json" | cut -c1-10 >> "$HOME/written"; cat "$CODEX_HOME/auth.json" >> "$HOME/written"'
         : `echo ${JSON.stringify(fails)} >&2; exit 1`,
+      'id="${CODEX_HOME##*/}"; s="$HOME/.codex/sessions"',
+      'found=$(find "$s" -name "rollout-*-$id.jsonl" 2>/dev/null)',
+      'if [ -n "$found" ]; then echo "${found#"$HOME"/}" >> "$HOME/rollouts"; else echo none >> "$HOME/rollouts"; mkdir -p "$s/2026/12/03"; echo started > "$s/2026/12/03/rollout-2026-12-03T10-00-00-$id.jsonl"; fi',
       "",
     ].join("\n"),
   )
@@ -122,7 +133,8 @@ const standIn = (fails?: string) => {
 
 /**
  * The scripted CLI answering for Codex: its models sign in through `~/.codex/auth.json`,
- * from a home the real codex adapter makes, running `command` in place of `codex`.
+ * from a home the real codex adapter makes, running `command` in place of `codex`, and their
+ * sessions are filed and moved as the real adapter files and moves a rollout.
  */
 const codexSignsInByFile =
   (command = "codex") =>
@@ -135,6 +147,14 @@ const codexSignsInByFile =
           cliFor: (model: string) => (model === CODEX ? "codex" : registry.cliFor(model)),
           signInFileFor: (model: string) => (model === CODEX ? ".codex/auth.json" : undefined),
           signIn: adapter.signIn ?? registry.signIn,
+          sessionFileFor: (model: string, cwd: string, id: SessionId) =>
+            model === CODEX
+              ? adapter.sessionFile?.(cwd, id)
+              : registry.sessionFileFor(model, cwd, id),
+          settleSession: (req: SessionRequest, id: SessionId) =>
+            req.model === CODEX && adapter.settleSession !== undefined
+              ? adapter.settleSession(req, id)
+              : registry.settleSession(req, id),
         })),
     )
 
@@ -186,12 +206,13 @@ const sandboxed = (
   body: Parameters<typeof runFlowWithAgentLog>[1],
   command?: string,
   layer?: Layer.Layer<Environment>,
+  sandbox: SandboxesShape = everyCheckoutSandboxed,
 ) =>
   runFlowWithAgentLog(
     turns,
     (id, agentLog, checksLog, repoDir) =>
       body(id, agentLog, checksLog, repoDir).pipe(
-        Effect.provideService(Sandboxes, everyCheckoutSandboxed),
+        Effect.provideService(Sandboxes, sandbox),
         codexSignsInByFile(command),
       ),
     workOnCodex(),
@@ -294,6 +315,68 @@ describe("a CLI that signs in through a file, under a runner, handed a token", (
         }),
       command,
       layer,
+    )
+  })
+})
+
+const copy = (from: string, to: string) => {
+  mkdirSync(dirname(to), { recursive: true })
+  copyFileSync(from, to)
+}
+const newer = (a: string, b: string) =>
+  existsSync(a) && (!existsSync(b) || statSync(a).mtimeMs > statSync(b).mtimeMs)
+
+/**
+ * One sandbox whose home is `sandbox`, copying a session file to and from `engine`, this
+ * machine's home, as the runner layer does: in only where the engine's copy is newer.
+ */
+const copyingBetween = (sandbox: string, engine: string): SandboxesShape => {
+  return {
+    ...everyCheckoutSandboxed,
+    copyHomeBack: (_trak, path) =>
+      Effect.sync(() => {
+        if (existsSync(join(sandbox, path))) copy(join(sandbox, path), join(engine, path))
+      }),
+    copyHomeIn: (_trak, path) =>
+      Effect.sync(() => {
+        if (newer(join(engine, path), join(sandbox, path))) {
+          copy(join(engine, path), join(sandbox, path))
+        }
+        return existsSync(join(sandbox, path))
+      }),
+  }
+}
+
+describe("a codex thread under a runner, resumed on a sandbox made again", () => {
+  it("finds its rollout, kept on this machine under a name the thread id gives", async () => {
+    const { home, command } = standIn()
+    const engine = mkdtempSync(join(tmpdir(), "engine-home-"))
+    const { layer } = host(home)
+    await sandboxed(
+      [
+        composer("work"),
+        step(1, "work", reply.artifact("Added --json to `list` only")),
+        onPrompt(/why only list/, reply.prose("The other commands take no options."), "ask"),
+      ],
+      (id, agentLog) =>
+        Effect.gen(function* () {
+          yield* createAndStart(id, "Add a --json flag")
+          const thread = stepRuns(yield* agentLog)[0]?.sessionId ?? ""
+          const kept = `.codex/sessions/orkestra/rollout-1970-01-01T00-00-00-${thread}.jsonl`
+          // Moved to that name in the sandbox, and copied out.
+          expect(read(join(engine, kept))).toBe("started\n")
+          expect(readdirSync(join(home, ".codex", "sessions", "2026", "12", "03"))).toEqual([])
+          // The sandbox is lost and made again, with nothing in its home.
+          rmSync(join(home, ".codex"), { recursive: true })
+          const answered = yield* act(id, 1, human.chat("why only list?"))
+          expectState(answered, "AwaitingHuman", 1)
+          expect(stepRuns(yield* agentLog)[1]?.resumeFrom).toBe(thread)
+          // The first turn found none and wrote it; the resume found the copy put back.
+          expect(lines(join(home, "rollouts"))).toEqual(["none", kept])
+        }),
+      command,
+      layer,
+      copyingBetween(home, engine),
     )
   })
 })

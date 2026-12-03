@@ -27,7 +27,9 @@ import {
   codexDialogue,
   codexMcpRequest,
   codexResumeLine,
+  codexRolloutFile,
   codexRolloutFor,
+  codexRolloutNamed,
   codexSessionsDir,
 } from "./argv.js"
 import {
@@ -87,9 +89,11 @@ export const codexSpec: CliProviderSpec = {
   credentials: [],
   // Its servers travel in the thread request, down the pipe, and never on argv.
   mcpConfigFile: () => undefined,
-  // None copied: a rollout's name carries a timestamp the id does not give, so it stays in
-  // the sandbox's home, where a resume under the same runner finds it.
-  sessionFile: () => undefined,
+  // Copied between a sandbox and this machine under a name the id gives, so a resume on a
+  // remade sandbox finds it: Codex files it under the moment the thread started, and the
+  // engine moves it to that name in the sandbox after every turn.
+  sessionFile: codexRolloutFile,
+  sessionFiled: { under: ".codex/sessions", named: codexRolloutNamed },
   signInFile: ".codex/auth.json",
   // A turn handed an access token signs in from a `CODEX_HOME` of its own, written by
   // `codex login --with-access-token` reading the token on stdin — the route the CLI's own

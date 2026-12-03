@@ -674,9 +674,14 @@ export const withSessionCopies =
         }
       }
       const back = Effect.flatMap(Ref.get(announced), (id) => {
-        const file = fileOf(id ?? request.sessionId)
+        const session = id ?? request.sessionId
+        const file = fileOf(session)
         if (file === undefined) return Effect.void
-        const copied = logged("copied back", sandboxes.copyHomeBack(place.trak, file))
+        // Moved to the name the id gives first, where the CLI files it under another.
+        const copied = Effect.zipRight(
+          provider.settleSession(request, session),
+          logged("copied back", sandboxes.copyHomeBack(place.trak, file)),
+        )
         if (stored === undefined) return copied
         const put = stored.save(file).pipe(
           Effect.retry(STORE_WRITE_RETRIES),

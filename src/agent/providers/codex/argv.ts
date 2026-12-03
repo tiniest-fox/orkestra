@@ -373,5 +373,18 @@ export const codexSessionsDir = (
 export const codexRolloutFor = (sessionId: SessionId, fileName: string): boolean =>
   fileName.startsWith("rollout-") && fileName.endsWith(`-${sessionId}.jsonl`)
 
+/**
+ * Where the engine keeps a thread's rollout under the home, and copies it between a sandbox
+ * and its own machine: a name the thread id alone gives. Codex names a rollout for the
+ * moment the thread started, which no stream line carries, but it finds one by any
+ * canonical name anywhere under `sessions/` and goes on writing the file it found — so the
+ * start is written as the epoch. Checked against codex-cli 0.173.0.
+ */
+export const codexRolloutFile = (_cwd: string, sessionId: SessionId): string =>
+  `.codex/sessions/orkestra/rollout-1970-01-01T00-00-00-${sessionId}.jsonl`
+
+/** The shell pattern a thread's rollout matches, under whatever moment Codex named it for. */
+export const codexRolloutNamed = (sessionId: SessionId): string => `rollout-*-${sessionId}.jsonl`
+
 /** What a person runs to pick a thread up: `codex resume <id>`, Codex's interactive resume. */
 export const codexResumeLine = (sessionId: SessionId): string => `codex resume ${sessionId}`

@@ -369,7 +369,12 @@ the deferred entry *a crash mid turn under codex restarts with an id codex canno
 **A sandboxed turn's session file is copied between the sandbox and this machine's `$HOME`,
 and the newer modification time wins.** `withSessionCopies` in `runtime.ts` copies it in
 before a resume that is not a reattach and back after the turn however it ends, so
-`claude --resume <id>` on this machine finds it.
+`claude --resume <id>` on this machine finds it. **A CLI that files a session under a name
+the id does not give declares `sessionFiled`**, and the engine moves the file to
+`sessionFile` in the sandbox before the copy back: Codex names a rollout for the moment the
+thread started, so `codexRolloutFile` names it for the epoch instead — Codex finds a rollout
+by any canonical name under `sessions/` and goes on writing the one it found. Without the
+move a resume on a remade sandbox finds no rollout.
 
 ## A CLI may keep what you need outside its stream
 
@@ -633,7 +638,8 @@ writes the file there from the token on stdin, never on argv, just before the tu
 any `awake` that may remake the sandbox, and the home goes when the turn ends. **Never put
 the file in the CLI's shared home**: the project's sandbox runs several owners' turns, at
 once, and the file would hand one owner's token to the next. What outlives a turn — Codex's
-`sessions`, which a resume reads — is linked in from the shared home. A sandboxed turn whose
+`sessions`, which a resume reads — is linked in from the shared home, and copied out to this
+machine after the turn like any session file. A sandboxed turn whose
 host handed no token fails before it spawns. A failed login is `auth` only where the spec's
 `refused` reads the CLI turning the token down; a full disk exits the same way.
 

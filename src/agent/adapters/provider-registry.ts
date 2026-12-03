@@ -80,6 +80,13 @@ export const registryOf = (
     resumeFor: (model) => select(model)?.adapter.resume,
     sessionFileFor: (model, cwd, sessionId) => select(model)?.adapter.sessionFile?.(cwd, sessionId),
     signInFileFor: (model) => select(model)?.adapter.signInFile,
+    settleSession: (req, sessionId) => {
+      const selected = select(req.model)
+      const settle = selected?.adapter.settleSession
+      return selected === undefined || settle === undefined
+        ? Effect.void
+        : settle({ ...req, model: selected.model }, sessionId)
+    },
     signIn: (req, required) => {
       const selected = select(req.model)
       const signIn = selected?.adapter.signIn

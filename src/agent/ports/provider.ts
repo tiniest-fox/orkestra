@@ -255,6 +255,14 @@ export interface CliProviderSpec {
    */
   readonly signInWrite: SignInWrite | undefined
   /**
+   * Override 19: where the CLI files a session under a name the id alone does not give —
+   * `under` its home, the file matching the shell pattern `named(sessionId)` — or `undefined`
+   * where it files it at `sessionFile` itself. In a sandbox the engine moves it to
+   * `sessionFile` after every turn, before copying it back, so the copy back and a resume's
+   * copy in name one file, and the CLI must find a session there.
+   */
+  readonly sessionFiled: SessionFiled | undefined
+  /**
    * Override 16: the command a person types to pick `sessionId` up themselves, in the
    * directory the session ran in — the handoff line a surface offers beside its terminal.
    */
@@ -289,6 +297,12 @@ export interface SignInWrite {
   readonly turns: string
   readonly shared: readonly string[]
   readonly refused: (output: string) => boolean
+}
+
+/** See `CliProviderSpec.sessionFiled`. */
+export interface SessionFiled {
+  readonly under: string
+  readonly named: (sessionId: SessionId) => string
 }
 
 /** See `CliProviderSpec.setupGate`. */
@@ -372,6 +386,12 @@ export interface ProviderAdapter {
     req: SessionRequest,
     required: boolean,
   ) => Effect.Effect<void, ProviderFailed, Scope.Scope>
+  /**
+   * Move the session `sessionId` to `sessionFile` where `req` ran, through the spec's
+   * `sessionFiled`. Never fails: a move that does not happen is logged, and the copy back
+   * finds no file. Absent where there is no CLI.
+   */
+  readonly settleSession?: (req: SessionRequest, sessionId: SessionId) => Effect.Effect<void>
   /** The spec's `resumeLine`; absent where there is no CLI for a person to run. */
   readonly resumeLine?: CliProviderSpec["resumeLine"]
   /** The spec's `credentials`; absent where there is no CLI and so nothing it signs in with. */
@@ -409,6 +429,11 @@ export interface ProviderRegistry {
   readonly sessionFileFor: (model: string, cwd: string, sessionId: SessionId) => string | undefined
   /** The file the adapter `model` selects signs in through; `undefined` where none does. */
   readonly signInFileFor: (model: string) => string | undefined
+  /**
+   * The adapter `req.model` selects moving the session to its `sessionFile` where `req` ran —
+   * see `ProviderAdapter.settleSession`. Nothing where none files a session elsewhere.
+   */
+  readonly settleSession: (req: SessionRequest, sessionId: SessionId) => Effect.Effect<void>
   /**
    * The adapter `req.model` selects signing `req`'s turn in from a home of its own — see
    * `ProviderAdapter.signIn`. Where none can, nothing happens, or, where `required`, it fails

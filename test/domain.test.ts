@@ -57,6 +57,7 @@ import {
   TrakState,
   Mark,
   UserId,
+  COMPOSER,
   GoalId,
 } from "../src/workflow/domain/trak.js"
 import { BranchName, CommitSha, WorktreePath } from "../src/vcs/index.js"
@@ -386,6 +387,7 @@ const everyEvent: Record<Event["_tag"], readonly Event[]> = {
   MessageWaiting: [
     Events.messageWaiting("m1", "keep the old flag working"),
     Events.messageWaiting("m2", "and the docs", undefined, UserId.make("gh:2")),
+    Events.messageWaiting("m3", "from the goal", undefined, COMPOSER),
   ],
   MessageDelivered: [Events.messageDelivered("m1")],
   TurnFailed: [

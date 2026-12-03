@@ -46,6 +46,8 @@ import {
   TrakState,
   type UserId,
   type Voice,
+  voiceOf,
+  writerOf,
 } from "./trak.js"
 import { type Trigger, Triggers } from "./trigger.js"
 
@@ -591,20 +593,17 @@ export const chatWith = (
   by?: UserId,
 ): HumanAction => {
   const said: readonly Voice[] = [
-    ...t.messages.map((m) => voiceOf(m.message, m.by)),
+    ...t.messages.map((m) => voiceOf(m.message, writerOf(m))),
     ...(message === undefined ? [] : [voiceOf(message, by)]),
   ]
   const [first, ...rest] = said
-  const named = said.some((v) => v.by !== undefined)
+  const named = said.some((v) => writerOf(v) !== undefined)
   return Actions.chat(
     said.map((v) => v.message).join("\n\n"),
     [...t.messages.flatMap((m) => m.attachments), ...attachments],
     named && first !== undefined ? [first, ...rest] : undefined,
   )
 }
-
-const voiceOf = (message: string, by: UserId | undefined): Voice =>
-  by === undefined ? { message } : { message, by }
 
 /**
  * The chat a parked trak owes itself: the messages nobody read, sent at the gate it

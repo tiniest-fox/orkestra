@@ -88,7 +88,8 @@ import {
   type TrakId,
   type Trak,
   type TrakState,
-  type UserId,
+  COMPOSER,
+  type Writer,
 } from "../workflow/domain/trak.js"
 import { Feed, type Framed } from "../workflow/ports/feed.js"
 import { GoalStore } from "../workflow/ports/goal-store.js"
@@ -354,7 +355,7 @@ const messageTrak = (trak: Trak, message: string) =>
         return refusedFor({ notMoved: { trak: trak.id, why: sent.left.why } })
       }
     }
-    yield* holdMessage(trak.id, message, undefined, workdir(trak))
+    yield* holdMessage(trak.id, message, undefined, workdir(trak), COMPOSER)
     // A failed trak is resumed with the message waiting, which its next turn is handed.
     if (trak.state._tag === "Failed") {
       yield* startDrive(trak.id, (resuming) => Events.restarted(resuming?.sessionId))
@@ -425,11 +426,11 @@ const messageSubgoal = (parent: Goal, sub: Goal, message: string) =>
       message,
     })
     if (sub.state._tag === "Composing") {
-      yield* holdGoalMessage(sub, text, undefined, undefined)
+      yield* holdGoalMessage(sub, text, undefined, COMPOSER)
       return did({ messaged: sub.id })
     }
     // Watching or failed, both of which take a Chat — what a stuck sub-goal is retried by.
-    const chat = GoalEvents.acted(goalChatWith(sub, text))
+    const chat = GoalEvents.acted(goalChatWith(sub, text, [], COMPOSER))
     yield* (yield* GoalStore).append(sub.id, [chat], { after: sub.logged })
     yield* (yield* GoalDrives).kick(sub.id)
     return did({ messaged: sub.id })
@@ -1555,7 +1556,7 @@ const holdGoalMessage = (
   goal: Goal,
   message: string,
   attachments: readonly Attachment[] | undefined,
-  by: UserId | undefined,
+  by: Writer | undefined,
 ) =>
   Effect.gen(function* () {
     const key = randomUUID()

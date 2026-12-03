@@ -447,11 +447,13 @@ const waitingDto = (m: {
   readonly message: string
   readonly attachments: readonly AttachmentDto[]
   readonly by?: string
+  readonly composer?: true
 }): WaitingMessageDto => ({
   id: m.id,
   message: m.message,
   ...(m.attachments.length === 0 ? {} : { attachments: m.attachments }),
   ...(m.by === undefined ? {} : { by: m.by }),
+  ...(m.composer === undefined ? {} : { composer: m.composer }),
 })
 
 /** Who a root is shared with now, as a list row names them — absent where nobody is. */
@@ -831,7 +833,11 @@ const toHumanActionDto = (action: HumanAction) => {
     case "Approve":
       return ApproveActionDto.make({})
     case "Chat":
-      return ChatActionDto.make({ message: action.message, ...attachedField(action.attachments) })
+      return ChatActionDto.make({
+        message: action.message,
+        ...attachedField(action.attachments),
+        ...(action.voices === undefined ? {} : { voices: action.voices }),
+      })
     case "AnswerQuestions":
       return AnswerQuestionsActionDto.make({ answers: action.answers, note: action.note })
     case "Replan":
@@ -1254,6 +1260,7 @@ const toMessageWaitingDto = (event: Extract<Event, { readonly _tag: "MessageWait
     message: event.message,
     ...attachedField(event.attachments),
     ...(event.by === undefined ? {} : { by: event.by }),
+    ...(event.composer === undefined ? {} : { composer: event.composer }),
   })
 
 const eventBody = (event: Event): EventDto => {

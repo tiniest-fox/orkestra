@@ -37,6 +37,11 @@ import {
   type TrakState,
   UserId,
   Voice,
+  voiceOf,
+  type Writer,
+  type Written,
+  writerOf,
+  writtenBy,
 } from "./trak.js"
 import { type Speakers, voicesView } from "./voices.js"
 import type { Event } from "./event.js"
@@ -474,6 +479,8 @@ const GoalMessageWaiting = Schema.TaggedStruct("GoalMessageWaiting", {
   message: Schema.String,
   attachments: Attached,
   by: Schema.optional(UserId),
+  /** The parent goal's composer wrote it, through `message_subgoal` — `COMPOSER`. */
+  composer: Schema.optional(Schema.Literal(true)),
 })
 /** The composer read a waiting message, by the provider's own report of it. */
 const GoalMessageHeard = Schema.TaggedStruct("GoalMessageHeard", {
@@ -669,14 +676,9 @@ export const GoalEvents = {
     id: string,
     message: string,
     attachments?: readonly Attachment[],
-    by?: UserId,
+    by?: Writer,
   ): GoalEvent =>
-    GoalMessageWaiting.make({
-      id,
-      message,
-      ...attachedField(attachments),
-      ...(by === undefined ? {} : { by }),
-    }),
+    GoalMessageWaiting.make({ id, message, ...attachedField(attachments), ...writtenBy(by) }),
   shareChanged: (user: UserId, to: ShareTo): GoalEvent => GoalShareChanged.make({ user, to }),
   messageHeard: (id: string): GoalEvent => GoalMessageHeard.make({ id }),
   paused: (held: readonly TrakId[], subgoals: readonly GoalId[] = []): GoalEvent =>
@@ -800,11 +802,10 @@ export interface ActionRequest {
 }
 
 /** A message waiting for the composer: `id` is the key its delivery is reported by. */
-export interface GoalMessage {
+export interface GoalMessage extends Written {
   readonly id: string
   readonly message: string
   readonly attachments: readonly Attachment[]
-  readonly by?: UserId
 }
 
 export interface Goal {
@@ -995,24 +996,21 @@ export const goalChatWith = (
   goal: Goal,
   message?: string,
   attachments: readonly Attachment[] = [],
-  by?: UserId,
+  by?: Writer,
 ): GoalAction => {
   const said: readonly Voice[] = [
-    ...goal.messages.map((m) => voiceOf(m.message, m.by)),
+    ...goal.messages.map((m) => voiceOf(m.message, writerOf(m))),
     ...(message === undefined ? [] : [voiceOf(message, by)]),
   ]
   const [first, ...rest] = said
   return GoalChat.make({
     message: said.map((v) => v.message).join("\n\n"),
     ...attachedField([...goal.messages.flatMap((m) => m.attachments), ...attachments]),
-    ...(first !== undefined && said.some((v) => v.by !== undefined)
+    ...(first !== undefined && said.some((v) => writerOf(v) !== undefined)
       ? { voices: [first, ...rest] }
       : {}),
   })
 }
-
-const voiceOf = (message: string, by: UserId | undefined): Voice =>
-  by === undefined ? { message } : { message, by }
 
 /** A `GoalMessageWaiting` as the goal holds it, with no files where it was sent none. */
 const waitingOf = (
@@ -1021,7 +1019,7 @@ const waitingOf = (
   id: e.id,
   message: e.message,
   attachments: e.attachments ?? [],
-  ...(e.by === undefined ? {} : { by: e.by }),
+  ...writtenBy(writerOf(e)),
 })
 
 /**

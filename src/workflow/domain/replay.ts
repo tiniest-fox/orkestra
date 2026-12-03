@@ -66,6 +66,8 @@ import {
   type TrakId,
   type TrakState,
   type Warrant,
+  writerOf,
+  writtenBy,
 } from "./trak.js"
 
 /**
@@ -667,7 +669,7 @@ const unheard = (t: Trak, e: Event): Trak => {
       id: e.id,
       message: e.message,
       attachments: e.attachments ?? [],
-      ...(e.by === undefined ? {} : { by: e.by }),
+      ...writtenBy(writerOf(e)),
     }
     return { ...t, messages: [...t.messages, waiting], returned: [] }
   }

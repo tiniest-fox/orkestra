@@ -1075,7 +1075,8 @@ export type ShareRequestDto = Schema.Schema.Type<typeof ShareRequestDto>
 /**
  * Who spoke on a trak or goal whose root has ever been shared — present from the first
  * share and on after every share is removed, absent on one never shared. `owner` is the
- * root owner's host user id, who wrote every message and press that names nobody, and
+ * root owner's host user id, who wrote every message and press that names nobody — never a
+ * message marked `composer`, which a goal's composer wrote and no person did — and
  * `people` names each user the item's log, its root's owner and its root's shares name.
  * Asked of the host on each read, so a frame never carries it.
  */

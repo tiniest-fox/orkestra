@@ -4,7 +4,8 @@ import { chatWith } from "./decide.js"
 import { Event, Events } from "./event.js"
 import { Actions } from "./human-action.js"
 import { replayHistory } from "./replay.js"
-import { TrakId, UserId } from "./trak.js"
+import { COMPOSER, TrakId, UserId } from "./trak.js"
+import { voicesView } from "./voices.js"
 
 const id = TrakId.make("t")
 const ALICE = UserId.make("gh:1")
@@ -87,5 +88,25 @@ describe("`by`, on the events a person's press writes", () => {
     // With nobody named, the chat is what it always was.
     const unnamed = replayHistory(id, [born, Events.messageWaiting("m1", "first")])
     expect(chatWith(unnamed, "second")).not.toHaveProperty("voices")
+  })
+
+  it("marks a goal's composer as the writer, which the prompt names nobody for", () => {
+    const sent = Events.messageWaiting("m1", "from the goal", undefined, COMPOSER)
+    expect(sent).toMatchObject({ composer: true })
+    expect(sent).not.toHaveProperty("by")
+    const trak = replayHistory(id, [born, sent])
+    const chat = chatWith(trak, "mine", [], BOB)
+    expect(chat).toMatchObject({
+      voices: [
+        { message: "from the goal", composer: true },
+        { message: "mine", by: BOB },
+      ],
+    })
+    const voices = chat._tag === "Chat" ? chat.voices : undefined
+    const speakers = { owner: ALICE, logins: new Map([[BOB, "bob"]]) }
+    expect(voicesView(chat._tag === "Chat" ? chat.message : "", voices, speakers)).toEqual([
+      { login: undefined, said: "from the goal", gap: false },
+      { login: "bob", said: "mine", gap: true },
+    ])
   })
 })

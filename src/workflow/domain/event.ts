@@ -27,6 +27,8 @@ import {
   StoppedTask,
   TrakId,
   UserId,
+  type Writer,
+  writtenBy,
 } from "./trak.js"
 
 /**
@@ -1281,6 +1283,8 @@ const MessageWaiting = Schema.TaggedStruct("MessageWaiting", {
   attachments: Attached,
   /** The host user who wrote it — `HumanActed.by`'s. */
   by: Schema.optional(UserId),
+  /** A goal's composer wrote it, through `message_trak` — `COMPOSER`. Never with `by`. */
+  composer: Schema.optional(Schema.Literal(true)),
 })
 
 /**
@@ -1827,14 +1831,8 @@ export const Events = {
     id: string,
     message: string,
     attachments?: readonly Attachment[],
-    by?: UserId,
-  ): Event =>
-    MessageWaiting.make({
-      id,
-      message,
-      ...attachedField(attachments),
-      ...(by === undefined ? {} : { by }),
-    }),
+    by?: Writer,
+  ): Event => MessageWaiting.make({ id, message, ...attachedField(attachments), ...writtenBy(by) }),
   shareChanged: (user: UserId, to: ShareTo): Event => ShareChanged.make({ user, to }),
   messageDelivered: (id: string): Event => MessageDelivered.make({ id }),
   childrenSpawned: (step: number, ids: readonly [TrakId, ...TrakId[]]): Event =>

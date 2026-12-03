@@ -1,14 +1,21 @@
 // Sharing a root trak or goal with a second person, through the routes: the owner's share
 // routes and their refusals, the level gate splitting a chat from every other press, `by`
-// on what a press writes, and an engine that serves one person drawing none of it.
+// on what a press writes, who a message steered into a running turn names, and an engine
+// that serves one person drawing none of it.
 
-import { Effect, Schema } from "effect"
+import { mkdtempSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { Deferred, Effect, Schedule, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { toWeb, type HttpServerResponse } from "@effect/platform/HttpServerResponse"
 import { RefusalDto } from "@orkestra/shared/dto/common"
 import { TrakAccessDto, TrakDetailDto } from "@orkestra/shared/dto/trak"
 import { SessionId } from "../../src/agent/types/session.js"
 import { USER_HEADER } from "../../src/app/access.js"
+import { Drives } from "../../src/app/drive.js"
+import { GoalDrives } from "../../src/app/goal-drives.js"
+import { goalRoutes, startGoal } from "../../src/app/goals.js"
 import { People, type PeopleShape, type Person, sharedLevel } from "../../src/app/people.js"
 import { actionRoutes } from "../../src/app/routes/actions.js"
 import { mergeRoutes } from "../../src/app/routes/merge.js"
@@ -16,17 +23,32 @@ import { settingRoutes } from "../../src/app/routes/settings.js"
 import { goalShareRoutes, shareRoutes } from "../../src/app/routes/share.js"
 import { trakRoutes } from "../../src/app/routes/trak.js"
 import { Event, Events } from "../../src/workflow/domain/event.js"
-import { GoalEvents } from "../../src/workflow/domain/goal.js"
+import {
+  GoalEvents,
+  type GoalSpec,
+  replayGoal,
+  subgoalSpec,
+} from "../../src/workflow/domain/goal.js"
 import { Actions } from "../../src/workflow/domain/human-action.js"
 import { proposal } from "../../src/workflow/domain/outputs/proposal.js"
 import { replayHistory } from "../../src/workflow/domain/replay.js"
 import { GoalId, TrakId, UserId } from "../../src/workflow/domain/trak.js"
 import { GoalStore } from "../../src/workflow/ports/goal-store.js"
 import { Store } from "../../src/workflow/ports/store.js"
+import { advance } from "../../src/workflow/runtime.js"
 import { BranchName, CommitSha, WorktreePath } from "../../src/vcs/index.js"
-import { runFlow } from "../support/flow.js"
+import { composer, runFlow, runFlowWithAgentLog, step } from "../support/flow.js"
 import { mount } from "../support/http.js"
+import { library } from "../support/library.js"
 import { idle } from "../support/scenario.js"
+import {
+  type AgentLog,
+  hangsOn,
+  onPrompt,
+  onPromptAfter,
+  reply,
+  type Turn,
+} from "../support/scripted-agent.js"
 import { seedLog } from "../support/seed.js"
 
 const { call } = mount(
@@ -36,6 +58,7 @@ const { call } = mount(
   settingRoutes,
   mergeRoutes,
   trakRoutes,
+  goalRoutes,
 )
 
 const ALICE = UserId.make("gh:1")
@@ -370,6 +393,247 @@ describe("an engine that serves one person", () => {
         expect(detail.speakers).toBeUndefined()
         expect(detail.ownership).toBeUndefined()
       }),
+    )
+  })
+})
+
+// -- who a message names ------------------------------------------------------
+
+const SAID = "Keep --json working as an alias."
+
+/**
+ * The login a prompt names Bob by. The scripted host answers no logins, so each writer is
+ * named by their host user id — `loginOf`'s fallback — on whichever path the message takes:
+ * steered by the press that sent it, or handed to the turn as it starts.
+ */
+const BOB_LOGIN = "gh:2"
+
+/** A step's turn, held until `release` and taking what is steered into it. */
+const hearing = (release: Deferred.Deferred<void>): Turn => ({
+  ...step(1, "work", reply.artifact("Added --format")),
+  until: Deferred.await(release),
+  hears: true,
+})
+
+/** Alice's trak `id`, born of `born` and approved, with the step's hearing turn running. */
+const runningFor = (id: TrakId, born: Event) =>
+  Effect.gen(function* () {
+    yield* advance(id, born)
+    yield* (yield* Drives).start(id, () => Events.humanActed(0, Actions.approve()))
+    const store = yield* Store
+    yield* store.events(id).pipe(
+      Effect.map((log) => replayHistory(id, log).state._tag),
+      Effect.repeat({
+        until: (tag) => tag === "AgentWorking",
+        schedule: Schedule.spaced("1 millis"),
+      }),
+      Effect.timeout("20 seconds"),
+      Effect.orDie,
+    )
+  })
+
+const isSaid = (e: {
+  readonly _tag: string
+}): e is { readonly _tag: "Said"; readonly text: string } => e._tag === "Said"
+
+/** What the turns of trak `id` were steered, as each heard it. */
+const heardOn = (id: TrakId) =>
+  Effect.flatMap(Store, (store) =>
+    Effect.map(store.transcript(id), (lines) => lines.filter(isSaid).map((l) => l.text)),
+  )
+
+/** What the composer turns of goal `id` were steered, as each heard it. */
+const goalHeard = (id: GoalId) =>
+  Effect.flatMap(GoalStore, (store) =>
+    Effect.map(store.transcript(id), (lines) => lines.filter(isSaid).map((l) => l.text)),
+  )
+
+/** One goal tool call, as Alice's turn makes it through `orkestra goal-tools`. */
+const tool = (goal: GoalId, name: string, args: unknown) =>
+  request(ALICE, "POST", `goals/${goal}/tools/${name}`, { call: `${name}-1`, arguments: args })
+
+const goalAt = (id: GoalId, done: (tag: string) => boolean) =>
+  Effect.flatMap(GoalStore, (store) => store.events(id)).pipe(
+    Effect.map((log) => replayGoal(id, log)?.state._tag ?? ""),
+    Effect.repeat({ until: done, schedule: Schedule.spaced("1 millis") }),
+    Effect.timeout("20 seconds"),
+    Effect.orDie,
+  )
+
+/** Wait until a composer turn of goal `id` is running — it runs on the worker, not here. */
+const untilRunning = (id: GoalId) =>
+  Effect.flatMap(GoalDrives, (drives) => drives.running(id)).pipe(
+    Effect.repeat({ until: (running) => running, schedule: Schedule.spaced("1 millis") }),
+    Effect.timeout("20 seconds"),
+    Effect.orDie,
+  )
+const watching = (tag: string) => tag === "Watching"
+
+/** The request the agent was sent whose prompt carries `text`, once one has been. */
+const askedWith = (agentLog: Effect.Effect<AgentLog>, text: string) => {
+  const asked = Effect.map(agentLog, (log) => log.requests.find((r) => r.prompt.includes(text)))
+  return asked.pipe(
+    Effect.repeat({ until: (r) => r !== undefined, schedule: Schedule.spaced("1 millis") }),
+    Effect.timeout("20 seconds"),
+    Effect.orDie,
+    Effect.zipRight(asked),
+  )
+}
+
+const SPEC: GoalSpec = { file: "g", title: "G", line: "l", finished: "done", limits: {} }
+
+/** What a goal's first composer turn is asked, once it has a file. */
+const STARTED = /Open the traks you are confident in/
+
+const goalLib = () => library({ root: mkdtempSync(join(tmpdir(), "orkestra-voices-")) })
+
+describe("a message steered into a running turn", () => {
+  it("starts with its writer's login once the root has been shared", async () => {
+    const release = Effect.runSync(Deferred.make<void>())
+    await runFlow([composer("work"), hearing(release)], (id) =>
+      hosted(
+        Effect.gen(function* () {
+          yield* runningFor(id, Events.trakCreated("d", undefined, "manual", false, ALICE))
+          expect((yield* share(ALICE, `traks/${id}`, "ask")).status).toBe(204)
+          expect(
+            (yield* request(BOB, "POST", `traks/${id}/act`, { action: "chat", message: SAID }))
+              .status,
+          ).toBe(202)
+          yield* Deferred.succeed(release, undefined)
+          yield* idle(id)
+          const heard = yield* heardOn(id)
+          expect(heard).toHaveLength(1)
+          expect(heard[0]).toMatch(new RegExp(`^@${BOB_LOGIN}: ${SAID}`))
+        }),
+      ),
+    )
+  })
+
+  it("stays the bare message on a root never shared", async () => {
+    const release = Effect.runSync(Deferred.make<void>())
+    await runFlow([composer("work"), hearing(release)], (id) =>
+      hosted(
+        Effect.gen(function* () {
+          yield* runningFor(id, Events.trakCreated("d", undefined, "manual", false, ALICE))
+          expect(
+            (yield* request(ALICE, "POST", `traks/${id}/act`, { action: "chat", message: SAID }))
+              .status,
+          ).toBe(202)
+          yield* Deferred.succeed(release, undefined)
+          yield* idle(id)
+          expect(yield* heardOn(id)).toEqual([SAID])
+        }),
+      ),
+    )
+  })
+
+  it("on a shared goal starts with its writer's login", async () => {
+    const release = Effect.runSync(Deferred.make<void>())
+    await runFlow(
+      [{ ...onPromptAfter(STARTED, Deferred.await(release), "Planned."), hears: true }],
+      () =>
+        hosted(
+          Effect.gen(function* () {
+            const goal = yield* startGoal("g", GoalEvents.started(SPEC, ALICE)).pipe(Effect.orDie)
+            expect((yield* share(ALICE, `goals/${goal}`, "ask")).status).toBe(204)
+            yield* untilRunning(goal)
+            const said = { _tag: "Chat", message: SAID }
+            expect((yield* request(BOB, "POST", `goals/${goal}/act`, said)).status).toBe(202)
+            yield* Deferred.succeed(release, undefined)
+            yield* goalAt(goal, watching)
+            const heard = yield* goalHeard(goal)
+            expect(heard).toHaveLength(1)
+            expect(heard[0]).toMatch(new RegExp(`^@${BOB_LOGIN}: ${SAID}`))
+          }),
+        ),
+      goalLib(),
+    )
+  })
+
+  it("on a goal never shared stays the bare message", async () => {
+    const release = Effect.runSync(Deferred.make<void>())
+    await runFlow(
+      [{ ...onPromptAfter(STARTED, Deferred.await(release), "Planned."), hears: true }],
+      () =>
+        hosted(
+          Effect.gen(function* () {
+            const goal = yield* startGoal("g", GoalEvents.started(SPEC, ALICE)).pipe(Effect.orDie)
+            yield* untilRunning(goal)
+            const said = { _tag: "Chat", message: SAID }
+            expect((yield* request(ALICE, "POST", `goals/${goal}/act`, said)).status).toBe(202)
+            yield* Deferred.succeed(release, undefined)
+            yield* goalAt(goal, watching)
+            expect(yield* goalHeard(goal)).toEqual([SAID])
+          }),
+        ),
+      goalLib(),
+    )
+  })
+})
+
+describe("a message a goal's composer sends", () => {
+  it("through `message_trak` names no person, on a shared goal", async () => {
+    const release = Effect.runSync(Deferred.make<void>())
+    const goal = GoalId.make("shared-goal")
+    await runFlow([composer("work"), hearing(release), hangsOn(STARTED)], (id) =>
+      hosted(
+        Effect.gen(function* () {
+          yield* seedLog(yield* GoalStore, goal, [
+            GoalEvents.started(SPEC, ALICE),
+            GoalEvents.trakOpened("c1", id, id, "manual"),
+            GoalEvents.shareChanged(BOB, "ask"),
+          ])
+          const born = Events.trakForGoal(
+            "a piece",
+            "manual",
+            goal,
+            undefined,
+            false,
+            undefined,
+            ALICE,
+          )
+          yield* runningFor(id, born)
+          const told = yield* tool(goal, "message_trak", { trak: id, message: SAID })
+          expect(told.status).toBe(200)
+          yield* Deferred.succeed(release, undefined)
+          yield* idle(id)
+          expect(yield* heardOn(id)).toEqual([SAID])
+          const waiting = lastTagged(yield* (yield* Store).events(id), "MessageWaiting")
+          expect(waiting).toMatchObject({ composer: true })
+          expect(waiting).not.toHaveProperty("by")
+        }),
+      ),
+    )
+  })
+
+  it("through `message_subgoal` names no person, on a shared goal", async () => {
+    const parent = GoalId.make("shared-parent")
+    const sub = GoalId.make("messaged-sub")
+    const planned = { title: "Sub", line: "A part.", finished: "It works." }
+    await runFlowWithAgentLog(
+      [onPrompt(/from the composer of the parent goal/, "Heard."), hangsOn(STARTED)],
+      (_id, agentLog) =>
+        hosted(
+          Effect.gen(function* () {
+            const goals = yield* GoalStore
+            yield* seedLog(goals, parent, [
+              GoalEvents.started(SPEC, ALICE),
+              GoalEvents.shareChanged(BOB, "ask"),
+              GoalEvents.subgoalOpened("g", sub, planned.title),
+            ])
+            yield* seedLog(goals, sub, [
+              GoalEvents.started(subgoalSpec(planned, undefined), ALICE, { parent, call: "g" }),
+              GoalEvents.turnEnded(sid, 0, undefined),
+            ])
+            const told = yield* tool(parent, "message_subgoal", { subgoal: sub, message: SAID })
+            expect(told.status).toBe(200)
+            const asked = yield* askedWith(agentLog, SAID)
+            expect(asked?.prompt).toContain("from the composer of the parent goal")
+            expect(asked?.prompt).not.toMatch(/@gh:1:/)
+            yield* goalAt(sub, watching)
+          }),
+        ),
+      goalLib(),
     )
   })
 })

@@ -4,7 +4,7 @@
 import { Schema } from "effect"
 import { AttachmentDto, AttachmentIdsDto } from "./attachments.js"
 import { RunModeDto } from "./common.js"
-import { QuestionDto, UsageDto } from "./log.js"
+import { QuestionDto, UsageDto, VoiceDto } from "./log.js"
 import { TranscriptEntryDto, WaitingMessageDto } from "./transcript.js"
 import { OwnershipDto, PersonDto, SpeakersDto, TrakSummaryDto } from "./trak.js"
 
@@ -376,6 +376,8 @@ export const GoalActedDto = Schema.TaggedStruct("GoalActed", {
     Schema.TaggedStruct("Chat", {
       message: Schema.String,
       attachments: Schema.optional(Schema.Array(AttachmentDto)),
+      /** `ChatActionDto.voices`'s. */
+      voices: Schema.optional(Schema.Array(VoiceDto)),
     }),
   ),
 })

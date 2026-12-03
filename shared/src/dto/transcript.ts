@@ -361,6 +361,8 @@ export const WaitingMessageDto = Schema.Struct({
   attachments: Schema.optional(Schema.Array(AttachmentDto)),
   /** The host user id of who wrote it; absent where nobody was named — the owner. */
   by: Schema.optional(Schema.String),
+  /** A goal's composer wrote it, which no person did — `VoiceDto.composer`. */
+  composer: Schema.optional(Schema.Literal(true)),
 })
 export type WaitingMessageDto = Schema.Schema.Type<typeof WaitingMessageDto>
 

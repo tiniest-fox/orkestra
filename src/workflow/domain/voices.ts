@@ -3,7 +3,7 @@
 // front of it, so the agent can tell the people apart; before that, the message is bare and
 // the prompt is what it always was.
 
-import type { UserId, Voice } from "./trak.js"
+import { type UserId, type Voice, type Writer, writerOf } from "./trak.js"
 
 /**
  * The people a prompt can name, read for one turn whose root has been shared: the root's
@@ -15,9 +15,13 @@ export interface Speakers {
   readonly logins: ReadonlyMap<UserId, string>
 }
 
-/** The login a prompt names `by` with, or `undefined` where there is nobody to name. */
-export const loginOf = (speakers: Speakers, by: UserId | undefined): string | undefined => {
-  const user = by ?? speakers.owner
+/**
+ * The login a prompt names `writer` with, or `undefined` where there is nobody to name: a
+ * goal's composer is no person, so its message goes bare.
+ */
+export const loginOf = (speakers: Speakers, writer: Writer | undefined): string | undefined => {
+  if (typeof writer === "object") return undefined
+  const user = writer ?? speakers.owner
   return user === undefined ? undefined : (speakers.logins.get(user) ?? user)
 }
 
@@ -36,7 +40,7 @@ export const voicesView = (
   speakers === undefined
     ? undefined
     : (voices ?? [{ message: text }]).map((v, i) => ({
-        login: loginOf(speakers, v.by),
+        login: loginOf(speakers, writerOf(v)),
         said: v.message,
         gap: i > 0,
       }))

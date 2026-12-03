@@ -86,6 +86,7 @@ import {
   type TrakState,
   type Wait,
   waitingAt,
+  type Writer,
 } from "../workflow/domain/trak.js"
 import { replayHistory } from "../workflow/domain/replay.js"
 import {
@@ -1207,7 +1208,7 @@ export const holdMessage = (
   message: string,
   attachments: readonly Attachment[] | undefined,
   cwd: string,
-  by?: UserId,
+  by?: Writer,
 ) =>
   Effect.gen(function* () {
     const key = randomUUID()

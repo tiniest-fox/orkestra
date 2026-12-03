@@ -169,6 +169,8 @@ import {
   type TrakState,
   type Voice,
   waitUntilAt,
+  type Writer,
+  writerOf,
 } from "./domain/trak.js"
 import { loginOf, type Speakers } from "./domain/voices.js"
 import type { ResolvedServers } from "./domain/mcp-servers.js"
@@ -1279,6 +1281,7 @@ const steerInto =
     readonly message: string
     readonly attachments: readonly Attachment[]
     readonly by?: UserId
+    readonly composer?: true
   }) =>
     Effect.flatMap(
       steeredMessage(
@@ -1288,7 +1291,7 @@ const steerInto =
         m.attachments,
         cwd,
         undefined,
-        speakers === undefined ? undefined : loginOf(speakers, m.by),
+        speakers === undefined ? undefined : loginOf(speakers, writerOf(m)),
       ),
       (steered) => provider.steer(session, steered),
     )
@@ -1439,12 +1442,15 @@ const speakersField = (trak: Trak, trigger: Trigger) =>
 
 /**
  * The login a message steered into a running turn of `item` names its writer `by` with, or
- * `undefined` where the root has never been shared and the message goes bare.
+ * `undefined` where the root has never been shared, or the writer is a goal's composer, and
+ * the message goes bare.
  */
-export const writerLogin = (item: RootItem, by: UserId | undefined) =>
-  Effect.map(speakersOf(rootOfItem(item), [by]), (speakers) =>
-    speakers === undefined ? undefined : loginOf(speakers, by),
-  )
+export const writerLogin = (item: RootItem, by: Writer | undefined) =>
+  typeof by === "object"
+    ? Effect.succeed(undefined)
+    : Effect.map(speakersOf(rootOfItem(item), [by]), (speakers) =>
+        speakers === undefined ? undefined : loginOf(speakers, by),
+      )
 
 /** The speakers a goal turn answering a person names, or `undefined` for any other turn. */
 const goalSpeakers = (goal: Goal) =>
@@ -4905,7 +4911,7 @@ const goalSteering = (
                 m.attachments,
                 cwd,
                 at,
-                speakers === undefined ? undefined : loginOf(speakers, m.by),
+                speakers === undefined ? undefined : loginOf(speakers, writerOf(m)),
               ),
               (steered) => provider.steer(sessionId, steered),
             ),

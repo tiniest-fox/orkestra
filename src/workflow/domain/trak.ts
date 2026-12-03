@@ -59,12 +59,52 @@ export const ShareLevel = Schema.Literal("watch", "ask", "drive")
 export type ShareLevel = Schema.Schema.Type<typeof ShareLevel>
 
 /**
- * One person's part of a chat: what they wrote, and who — absent where nobody was named,
- * which reads as the owner. A chat that sends several waiting messages at once carries one
- * per message, so the prompt can name each writer.
+ * A goal's composer as the writer of a message — what `message_trak` and `message_subgoal`
+ * send through the doors a person's chat takes. No person wrote it, so no prompt names a
+ * person in front of it.
  */
-export const Voice = Schema.Struct({ message: Schema.String, by: Schema.optional(UserId) })
+export const COMPOSER = { composer: true } as const
+
+/** Who wrote a message: a host user, or a goal's composer. */
+export type Writer = UserId | typeof COMPOSER
+
+/**
+ * A message's writer as a log records it: `by`, a host user, or `composer`. Neither, on a
+ * message a person sent before `by` existed or on an engine serving one person, reads as
+ * the owner.
+ */
+export interface Written {
+  readonly by?: UserId
+  readonly composer?: true
+}
+
+/** The fields a message `writer` wrote records — none where nobody was named. */
+export const writtenBy = (writer: Writer | undefined): Written =>
+  writer === undefined ? {} : typeof writer === "string" ? { by: writer } : COMPOSER
+
+/** `writtenBy` read back. */
+export const writerOf = (written: {
+  readonly by?: UserId | undefined
+  readonly composer?: true | undefined
+}): Writer | undefined => (written.composer === true ? COMPOSER : written.by)
+
+/**
+ * One part of a chat: what was written, and who wrote it — `Written`'s. A chat that sends
+ * several waiting messages at once carries one per message, so the prompt can name each
+ * writer.
+ */
+export const Voice = Schema.Struct({
+  message: Schema.String,
+  by: Schema.optional(UserId),
+  composer: Schema.optional(Schema.Literal(true)),
+})
 export type Voice = Schema.Schema.Type<typeof Voice>
+
+/** `message` as one part of a chat, by `writer`. */
+export const voiceOf = (message: string, writer: Writer | undefined): Voice => ({
+  message,
+  ...writtenBy(writer),
+})
 
 /** A share event's new level for one person; `none` takes them out. */
 export const ShareTo = Schema.Literal("watch", "ask", "drive", "none")
@@ -747,13 +787,14 @@ export const StoppedTask = Schema.Struct({
 })
 export type StoppedTask = Schema.Schema.Type<typeof StoppedTask>
 
-/** One message a person sent that is still to be read. `id` is what its delivery names. */
-export interface WaitingMessage {
+/**
+ * One message a person or a goal's composer sent that is still to be read. `id` is what its
+ * delivery names; who wrote it is `Written`'s.
+ */
+export interface WaitingMessage extends Written {
   readonly id: string
   readonly message: string
   readonly attachments: readonly Attachment[]
-  /** The host user who wrote it; absent where nobody was named, which reads as the owner. */
-  readonly by?: UserId
 }
 
 export interface Trak {

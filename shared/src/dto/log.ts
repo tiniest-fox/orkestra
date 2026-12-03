@@ -469,9 +469,25 @@ export type StepOutputDto = Schema.Schema.Type<typeof StepOutputDto>
 export const ApproveActionDto = Schema.TaggedStruct("Approve", {})
 export type ApproveActionDto = Schema.Schema.Type<typeof ApproveActionDto>
 
+/**
+ * One part of a chat and who wrote it: `by`, a host user id, or `composer`, a goal's
+ * composer, which is no person and draws no person's face. Neither reads as the owner.
+ */
+export const VoiceDto = Schema.Struct({
+  message: Schema.String,
+  by: Schema.optional(Schema.String),
+  composer: Schema.optional(Schema.Literal(true)),
+})
+export type VoiceDto = Schema.Schema.Type<typeof VoiceDto>
+
+/**
+ * `voices`, where any part names its writer, splits `message` by who wrote each part — a
+ * chat sends every message still waiting with it — and wins over the press's own `by`.
+ */
 export const ChatActionDto = Schema.TaggedStruct("Chat", {
   message: Schema.String,
   attachments: Schema.optional(Schema.Array(AttachmentDto)),
+  voices: Schema.optional(Schema.Array(VoiceDto)),
 })
 export type ChatActionDto = Schema.Schema.Type<typeof ChatActionDto>
 
@@ -1205,6 +1221,8 @@ export const MessageWaitingDto = Schema.TaggedStruct("MessageWaiting", {
   ...recorded,
   /** Who wrote it — `HumanActedDto.by`'s. */
   by: Schema.optional(Schema.String),
+  /** A goal's composer wrote it, which no person did — `VoiceDto.composer`. */
+  composer: Schema.optional(Schema.Literal(true)),
 })
 /**
  * The owner let `user` — a host user id — into this root trak at `to`, changed their level,

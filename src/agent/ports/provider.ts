@@ -245,10 +245,15 @@ export interface CliProviderSpec {
   readonly sessionFile: (cwd: string, sessionId: SessionId) => string | undefined
   /**
    * Override 15: the file under its home the CLI signs in through, or `undefined` for a
-   * CLI handed its sign-in as a variable. An engine whose turns run in a sandbox never
-   * writes a credential there, so it refuses a turn on a CLI that names one.
+   * CLI handed its sign-in as a variable. An engine whose turns run in a sandbox writes
+   * it there only through `signInWrite`, and refuses a turn it cannot write it for.
    */
   readonly signInFile: string | undefined
+  /**
+   * Override 18: how the CLI writes `signInFile` itself from a token — or `undefined` for a
+   * CLI with no such command, whose turn no sandbox runs.
+   */
+  readonly signInWrite: SignInWrite | undefined
   /**
    * Override 16: the command a person types to pick `sessionId` up themselves, in the
    * directory the session ran in — the handoff line a surface offers beside its terminal.
@@ -261,6 +266,17 @@ export interface CliProviderSpec {
    * such hook, whose turn the engine starts only once setup has ended.
    */
   readonly setupGate: SetupGateDelivery
+}
+
+/**
+ * The CLI's own command that writes its sign-in file from a token: `args` after the CLI's
+ * command, handed the value of `variable` in `SessionRequest.signIn` on stdin — never on
+ * its command line, which any process on the machine can read. It runs where the turn
+ * will, in the turn's environment, so the file lands in the home the turn reads.
+ */
+export interface SignInWrite {
+  readonly variable: string
+  readonly args: readonly string[]
 }
 
 /** See `CliProviderSpec.setupGate`. */
@@ -333,6 +349,13 @@ export interface ProviderAdapter {
   readonly sessionFile?: CliProviderSpec["sessionFile"]
   /** The spec's `signInFile`; absent where there is no CLI and so no file. */
   readonly signInFile?: string
+  /**
+   * Write the sign-in file through the spec's `signInWrite`, where `req` runs, from the
+   * token `req.signIn` carries. Fails, saying why, where there is no such command or no
+   * token, and with `kind: "auth"` where the CLI refused the token. Absent where there is
+   * no CLI.
+   */
+  readonly writeSignIn?: (req: SessionRequest) => Effect.Effect<void, ProviderFailed>
   /** The spec's `resumeLine`; absent where there is no CLI for a person to run. */
   readonly resumeLine?: CliProviderSpec["resumeLine"]
   /** The spec's `credentials`; absent where there is no CLI and so nothing it signs in with. */
@@ -370,6 +393,11 @@ export interface ProviderRegistry {
   readonly sessionFileFor: (model: string, cwd: string, sessionId: SessionId) => string | undefined
   /** The file the adapter `model` selects signs in through; `undefined` where none does. */
   readonly signInFileFor: (model: string) => string | undefined
+  /**
+   * The adapter `req.model` selects writing its sign-in file where `req` runs — see
+   * `ProviderAdapter.writeSignIn`. Fails, saying why, where none can.
+   */
+  readonly writeSignIn: (req: SessionRequest) => Effect.Effect<void, ProviderFailed>
   /**
    * The command a person runs to resume `sessionId`, from the adapter `model` selects —
    * `undefined` where none does, or it has no CLI for a person to run.

@@ -583,8 +583,9 @@ const recordedSession = (
 ): Effect.Effect<SessionId> => Effect.map(Ref.get(announced), (s) => s ?? minted)
 
 /**
- * A turn in a sandboxed checkout, or in the project's sandbox — refused on a CLI that signs in through a file, which
- * would put the credential in the sandbox — with its session kept on this machine as well: copied
+ * A turn in a sandboxed checkout, or in the project's sandbox — on a CLI that signs in through a file, with that
+ * file written there first from the token the host handed the turn, and refused where it handed none — with its
+ * session kept on this machine as well: copied
  * in first where this machine's copy is newer — a sandbox made again after it was lost —
  * and back after the turn however it ends, so a session outlives the sandbox it ran in.
  * Under an external store the store keeps a copy too: put after the copy back, and taken into
@@ -615,13 +616,10 @@ export const withSessionCopies =
             : yield* sandboxes.placeOf(request.cwd)
       if (sandboxes === undefined || place === undefined) return yield* turn
       const provider = yield* Provider
-      const signIn = provider.signInFileFor(request.model)
-      if (signIn !== undefined) {
-        const cli = provider.cliFor(request.model) ?? request.model
-        return yield* new ProviderFailed({
-          provider: cli,
-          reason: `${cli} signs in through ~/${signIn}, a file, and a sandbox is never handed a credential in a file — so a turn on ${request.model} cannot run under this project's runner. Give this agent a model that is not ${cli}'s.`,
-        })
+      // Written for every turn, so the file is this turn's owner's whoever ran in the
+      // sandbox before. A rejoined command is already signed in, and running.
+      if (provider.signInFileFor(request.model) !== undefined && request.reattach === undefined) {
+        yield* provider.writeSignIn(request)
       }
       const fileOf = (id: SessionId) => provider.sessionFileFor(request.model, place.path, id)
       const logged = (what: string, copy: Effect.Effect<void, GitFailed>): Effect.Effect<void> =>

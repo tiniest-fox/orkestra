@@ -81,10 +81,17 @@ export const codexSpec: CliProviderSpec = {
   credentials: [],
   // Its servers travel in the thread request, down the pipe, and never on argv.
   mcpConfigFile: () => undefined,
-  // None copied: Codex does not run under a runner, and its rollout is read where it ran.
+  // None copied: a rollout's name carries a timestamp the id does not give, so it stays in
+  // the sandbox's home, where a resume under the same runner finds it.
   sessionFile: () => undefined,
-  // Why it does not: a sandbox is never handed a credential in a file.
   signInFile: ".codex/auth.json",
+  // Under a runner the file is written in the sandbox before each turn, from the access
+  // token the host hands the turn, by `codex login --with-access-token` reading it on stdin
+  // — the route the CLI's own help names. Not yet tried with a real ChatGPT Business or
+  // Enterprise token: the CLI accepts only an agent-identity JWT there, and whether such a
+  // token is one is unsettled. `CODEX_ACCESS_TOKEN` in the environment alone signed nothing
+  // in, though only fake values were tried.
+  signInWrite: { variable: "CODEX_ACCESS_TOKEN", args: ["login", "--with-access-token"] },
   resumeLine: codexResumeLine,
   // No hook is configured for it, so its turn starts once setup has ended.
   setupGate: { _tag: "None" },

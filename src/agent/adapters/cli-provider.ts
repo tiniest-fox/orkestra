@@ -734,6 +734,57 @@ const signedIn = (
 }
 
 /**
+ * `ProviderAdapter.writeSignIn`: the spec's `signInWrite` command, spawned where the turn
+ * runs and in the turn's own environment, so the file lands in the home the turn reads.
+ * The token goes in on stdin and never on argv.
+ *
+ * Exit 1 is the CLI turning the token down and is `auth`, so the host hears its token
+ * refused; any other failure says nothing about the token and carries no kind.
+ */
+const writeSignInWith =
+  (spec: CliProviderSpec, proc: ProcessShape): NonNullable<ProviderAdapter["writeSignIn"]> =>
+  (req) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const write = spec.signInWrite
+        const failed = (reason: string, refused = false): ProviderFailed =>
+          new ProviderFailed({ provider: spec.name, reason, ...(refused ? { kind: "auth" } : {}) })
+        const token = write === undefined ? undefined : req.signIn?.env[write.variable]
+        if (write === undefined || token === undefined) {
+          const file = spec.signInFile === undefined ? "" : ` through ~/${spec.signInFile}, a file,`
+          const wanted = write === undefined ? "token" : write.variable
+          return yield* failed(
+            `${spec.name} signs in${file} and the host handed this turn no ${wanted} to write it from — so a turn on ${req.model} cannot run under this project's runner. Give this agent a model that is not ${spec.name}'s, or give the host a ${spec.name} access token for this turn's owner.`,
+          )
+        }
+        const spawned = yield* proc
+          .spawn({
+            command: spec.command,
+            args: write.args,
+            cwd: req.cwd,
+            ...signedIn(spec, req),
+            stdin: `${token}\n`,
+            holdStdin: false,
+            ...(req.allowedOnHost === true ? { allowedOnHost: true as const } : {}),
+            ...(req.inProject === true ? { inProject: true as const } : {}),
+          })
+          .pipe(
+            Effect.mapError((e) => failed(`${spec.name} could not write its sign-in: ${e.reason}`)),
+          )
+        // Before `exited`: an unread stdout pauses the child once its buffer fills.
+        yield* Stream.runDrain(spawned.lines).pipe(Effect.ignore)
+        const ex = yield* spawned.exited.pipe(
+          Effect.mapError((e) => failed(`${spec.name} could not write its sign-in: ${e.reason}`)),
+        )
+        if (ex.code === 0) return
+        return yield* failed(
+          `${spec.name} ${write.args.join(" ")} exited ${ex.code ?? ex.signal ?? "?"}: ${ex.stderr.trim().slice(0, 400)}`,
+          ex.code === 1,
+        )
+      }),
+    )
+
+/**
  * What the adapter repeats of its spec: where the session lives, the file the CLI signs in
  * through, and whether it holds a command while setup runs.
  */
@@ -891,6 +942,7 @@ export const makeCliProvider = (
       steer,
       mcp,
       attend,
+      writeSignIn: writeSignInWith(spec, proc),
       ...filesOf(spec),
     }
   })

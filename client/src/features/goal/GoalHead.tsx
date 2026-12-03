@@ -82,7 +82,8 @@ const GoalHead = ({
 }): ReactNode => {
   const offered = drives ? pausing(goal) : undefined
   const open = !drives || goalAtRest(goal) ? undefined : openTraks(goal)
-  const onShare = phone && sharesHere(share.access) ? share.onOpen : undefined
+  const onShare =
+    phone && sharingDrawn(share.access) && sharesHere(share.access) ? share.onOpen : undefined
   return (
     <ScreenHeader
       title={goalTitle(goal)}

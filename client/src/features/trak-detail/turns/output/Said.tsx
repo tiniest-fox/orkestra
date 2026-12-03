@@ -19,7 +19,8 @@
  * the words. A goal has no image route, so there every file is a line.
  *
  * **Once the trak's root has been shared, the bubble says who wrote it**: the sender's
- * login, or *You* for the viewer's own, and their face, over its top-right corner. On a
+ * login, or *You* for the viewer's own, beside a one-letter face, on its top-right corner —
+ * on a goal's thread as on a trak's. On a
  * trak nobody else was ever let into every message is the owner's, and nothing is drawn.
  */
 
@@ -75,16 +76,20 @@ const Said = ({
   if (face === undefined && images.length === 0) return bubble
   return (
     <div className={`flex ${WIDTH} flex-col items-end gap-1.5`}>
-      {face === undefined ? undefined : (
-        <span className="flex items-center gap-1.5 text-2xs text-fg-subtle">
-          {face.you ? "You" : `@${face.login}`}
-          <Avatar who={face.login} size="sm" />
-        </span>
-      )}
       {resolve === undefined || images.length === 0 ? undefined : (
         <SentThumbs images={images} resolve={resolve} />
       )}
-      {bubble}
+      {face === undefined ? (
+        bubble
+      ) : (
+        <div className="relative flex min-w-0 max-w-full flex-col items-end pt-2.5">
+          {bubble}
+          <span className="absolute top-0 right-2 flex items-center gap-1 rounded-pill border border-border bg-surface py-0.5 pr-1.5 pl-0.5 text-2xs text-fg-muted">
+            <Avatar who={face.login} size="sm" monogram />
+            {face.you ? "You" : `@${face.login}`}
+          </span>
+        </div>
+      )}
     </div>
   )
 }

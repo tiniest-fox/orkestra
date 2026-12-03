@@ -4,25 +4,17 @@
  * — a landing in good ink, a failure in bad.
  *
  * **Once the goal's root has been shared, each bubble wears its writer's face** on its
- * top-right corner, with `@login` or *You* — one bubble per writer where two people's
+ * top-right corner, with `@login` or *You* — `Said` draws it — one bubble per writer where two people's
  * messages went in one chat. A goal never shared draws none (`faceOf`).
  */
 
 import { GitMerge, PlayCircle, TriangleAlert } from "lucide-react"
 import type { ReactNode } from "react"
 import type { SpeakersDto } from "../../api/types"
-import Avatar from "../../components/Avatar"
 import { faceOf } from "../../format/sharing"
 import Line from "../trak-detail/turns/activity/Line"
 import Said from "../trak-detail/turns/output/Said"
 import type { LineWords } from "./words"
-
-const Face = ({ login, you }: { readonly login: string; readonly you: boolean }): ReactNode => (
-  <span className="absolute top-0 right-2 flex items-center gap-1 rounded-pill border border-border bg-surface py-0.5 pr-1.5 pl-0.5 text-2xs text-fg-muted">
-    <Avatar who={login} size="sm" />
-    {you ? "You" : `@${login}`}
-  </span>
-)
 
 const INK = { good: "text-tone-good", bad: "text-tone-bad" } as const
 
@@ -46,13 +38,13 @@ const ThreadLine = ({
             <div
               // oxlint-disable-next-line react/no-array-index-key -- a chat's voices are positional
               key={i}
-              className={`relative flex min-w-0 justify-end ${face === undefined ? "" : "pt-2.5"}`}
+              className="flex min-w-0 justify-end"
             >
               <Said
                 text={voice.text}
                 attachments={i === words.voices.length - 1 ? words.attachments : []}
+                face={face}
               />
-              {face !== undefined && <Face login={face.login} you={face.you} />}
             </div>
           )
         })}

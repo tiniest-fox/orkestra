@@ -5,15 +5,15 @@
 import { Effect } from "effect"
 import * as Router from "@effect/platform/HttpRouter"
 import * as ServerResponse from "@effect/platform/HttpServerResponse"
-import { NotOwnerDto, type RefusalDto } from "@orkestra/shared/dto/common"
-import { TrakId, type UserId } from "../../workflow/domain/trak.js"
+import type { RefusalDto } from "@orkestra/shared/dto/common"
+import { TrakId } from "../../workflow/domain/trak.js"
 import { replayHistory } from "../../workflow/domain/replay.js"
 import { Runs } from "../../workflow/ports/runs.js"
 import { Store } from "../../workflow/ports/store.js"
 import { Vcs } from "../../vcs/ports/vcs.js"
 import { Drives } from "../drive.js"
 import { projectDir } from "../discovery.js"
-import { hiddenUnseen, refusedPress } from "../people.js"
+import { hiddenUnseen } from "../people.js"
 
 export const pathId = Effect.gen(function* () {
   const params = yield* Router.params
@@ -52,16 +52,6 @@ export const reasonPhrase = (reason: string): string =>
  */
 export const refuse = (status: number, refusal: RefusalDto) =>
   ServerResponse.json(refusal, { status, statusText: refusal._tag })
-
-/**
- * The `403 NotOwner` a press that would start a turn on a trak `owner` owns is answered with,
- * where this request may not make it — `People.pressRefusal` answers it — and `undefined` where
- * it may. Asked after the trak is known and before anything is appended.
- */
-export const ownerOnly = (owner: UserId | undefined) =>
-  Effect.flatMap(refusedPress(owner, "trak"), (reason) =>
-    reason === undefined ? Effect.succeed(undefined) : refuse(403, NotOwnerDto.make({ reason })),
-  )
 
 /**
  * Who this daemon is, so a client can tell it is the right one.

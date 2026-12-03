@@ -28,6 +28,7 @@ import {
 } from "../handoff.js"
 import { type OpenerListing, Openers } from "../openers.js"
 import { pathId, PROJECT } from "./common.js"
+import { needs } from "../people.js"
 
 /** One kind's half of the listing, as the wire carries it. */
 const toOpenerListDto = (listing: OpenerListing): OpenerListDto =>
@@ -109,6 +110,8 @@ const openCheckoutRoute = Router.post(
   "/api/traks/:id/open",
   Effect.gen(function* () {
     const id = yield* pathId
+    const below = yield* needs({ trak: id }, "drive")
+    if (below !== undefined) return below
     const request = yield* ServerRequest.schemaBodyJson(OpenCheckoutRequestDto)
     const store = yield* Store
     const events = yield* store.events(id)
@@ -183,6 +186,8 @@ const sandboxRebuildRoute = Router.post(
   "/api/traks/:id/sandbox/rebuild",
   Effect.gen(function* () {
     const id = yield* pathId
+    const below = yield* needs({ trak: id }, "drive")
+    if (below !== undefined) return below
     const events = yield* (yield* Store).events(id)
     if (events.length === 0) return ServerResponse.empty({ status: 404 })
     const worktree = replayHistory(id, events).worktree

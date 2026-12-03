@@ -33,6 +33,7 @@ import {
   type Step,
 } from "./outputs/proposal.js"
 import { firstUnrun, slotAt, splitWithSiblings, type StoppedTask, type Trak } from "./trak.js"
+import { type Speakers, voicesView } from "./voices.js"
 import type { Trigger } from "./trigger.js"
 import { spellLocal } from "./wait-until.js"
 
@@ -269,6 +270,8 @@ export interface PromptContext {
    * none listed.
    */
   readonly servers?: readonly string[]
+  /** Who a person's message names, present only once the trak's root has been shared. */
+  readonly speakers?: Speakers
 }
 
 /** A hosted process as it stood when the turn began. */
@@ -537,6 +540,7 @@ export const buildStepPrompt = (templates: Templates, ctx: PromptContext): strin
     Match.tag("Message", (t) =>
       render(templates, "step-message", {
         message: t.text,
+        voices: voicesView(t.text, t.voices, ctx.speakers),
         ...attachedView(t.attachments ?? []),
       }),
     ),
@@ -625,6 +629,8 @@ export interface ComposerContext {
   readonly deployed: boolean
   /** `stoppedOn` for the session this prompt resumes. */
   readonly stopped: readonly StoppedTask[]
+  /** Who a person's message names, present only once the trak's root has been shared. */
+  readonly speakers?: Speakers
 }
 
 /**
@@ -869,6 +875,7 @@ export const buildComposerPrompt = (templates: Templates, ctx: ComposerContext):
     Match.tag("Message", (t) =>
       render(templates, "composer-message", {
         message: t.text,
+        voices: voicesView(t.text, t.voices, ctx.speakers),
         ...attachedView(t.attachments ?? []),
         ...handUpsView(ctx.trak, "message"),
       }),

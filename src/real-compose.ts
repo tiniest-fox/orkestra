@@ -27,6 +27,7 @@ import { PhraseIdsLayer } from "./workflow/adapters/ids-phrase.js"
 import { ShellEnvironmentLayer } from "./workflow/adapters/environment-shell.js"
 import { MemoryLocksLayer } from "./workflow/adapters/locks-memory.js"
 import { MemoryRunsLayer } from "./workflow/adapters/runs-memory.js"
+import { MemoryGoalStoreLayer } from "./workflow/adapters/goal-store-memory.js"
 import { MemoryStoreLayer } from "./workflow/adapters/store-memory.js"
 import { MemoryTurnToolsLayer } from "./workflow/adapters/turn-tools-memory.js"
 import { MemorySetupsLayer } from "./workflow/adapters/setups-memory.js"
@@ -160,6 +161,8 @@ await Effect.runPromise(
       Layer.mergeAll(
         BuiltinPromptsLayer(TEMPLATES),
         MemoryStoreLayer,
+        // Where a message's writer is named from: nothing is shared on a probe.
+        MemoryGoalStoreLayer,
         MemoryRunsLayer,
         // What a turn needs to record a steered message as heard. Nothing steers a
         // probe, and a turn is one shape whoever runs it.

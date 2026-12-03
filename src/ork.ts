@@ -1065,8 +1065,9 @@ const explain = (refusal: RefusalDto): string => {
       return `${refusal.cli} did not start: ${refusal.reason}`
     case "ToolCallFailed":
       return `the tool call failed: ${refusal.reason}`
-    // The engine's own sentence, naming the owner.
-    case "NotOwner":
+    // The engine's own sentences: the level a press needs, and why a share was refused.
+    case "BelowLevel":
+    case "ShareRefused":
       return refusal.reason
     case "SubgoalsLive":
       return `these sub-goals are still going: ${refusal.subgoals}`

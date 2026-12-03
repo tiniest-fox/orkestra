@@ -26,7 +26,7 @@ import {
   PlanRefusedDto,
   ProposalMovedDto,
   AttachmentRefusedDto,
-  NotOwnerDto,
+  BelowLevelDto,
 } from "@orkestra/shared/dto/common"
 import { SessionId } from "../../agent/types/session.js"
 import { agentNamed } from "../../library/logic/resolve.js"
@@ -47,6 +47,7 @@ import {
   waitingAt,
 } from "../../workflow/domain/trak.js"
 import { type Event, Events } from "../../workflow/domain/event.js"
+import type { HumanAction } from "../../workflow/domain/human-action.js"
 import { isCompose, isSpawn, openingPlan } from "../../workflow/domain/outputs/proposal.js"
 import { replayHistory } from "../../workflow/domain/replay.js"
 import { chatWith, pressRefused } from "../../workflow/domain/decide.js"
@@ -70,9 +71,9 @@ import {
   workdir,
 } from "../drive.js"
 import { pressedBy } from "../guard.js"
-import { ownsHere } from "../people.js"
 import { claimUploads, placeUploads } from "../attachments.js"
-import { heldNow, ownerOnly, pathId, refuse } from "./common.js"
+import { heldNow, pathId, refuse } from "./common.js"
+import { needs, type Needed, ownsHere } from "../people.js"
 
 /**
  * Is this a name `/api/agents` would have offered? The create route's guard.
@@ -269,7 +270,11 @@ const planEditsRefused = (
  * anything is appended — `planEditsRefused`. Refused in `decide` instead, a bad edit would
  * end a healthy trak rather than be answered.
  *
- * 404 unknown id · 403 not the owner, on a host with more than one user, where the host provides `People`
+ * **The level gate splits a chat from every other press**: a chat needs `ask`, the owner's
+ * answer to a `server` gate needs `owner` — the sign-in is theirs — and everything else needs
+ * `drive` — `levelFor`. Whoever pressed is `by` on what is appended.
+ *
+ * 404 unknown id · 403 below the level the press needs, where the host provides `People`
  * · 409 not parked and not a chat, or no turn is recorded yet · 409 held by another process
  * · 409 a press other than the owner's answer, a skip or a recompose at a `server` gate
  * · 409 the edits are over a proposal no longer at the gate · 422 the edited plan is refused.
@@ -286,16 +291,20 @@ const actRoute = Router.post(
     if (events.length === 0) return ServerResponse.empty({ status: 404 })
 
     const trak = replayHistory(id, events)
-    const notOwner = yield* ownerOnly(trak.owner)
-    if (notOwner !== undefined) return notOwner
-    // A server request asks for the owner's own sign-in, so nobody else answers it, on a
-    // host whose rule lets them press everything else.
+    const below = yield* needs({ trak: id }, levelFor(action._tag))
+    if (below !== undefined) return below
+    // A server request asks for the owner's own sign-in, so nobody else answers it, whatever
+    // level a host's rule gives them.
     if (action._tag === "AnswerServer" && !(yield* ownsHere(trak.owner))) {
       return yield* refuse(
         403,
-        NotOwnerDto.make({ reason: "Only the trak's owner can answer what this step asked." }),
+        BelowLevelDto.make({
+          needed: "owner",
+          reason: "Only the trak's owner can answer what this step asked.",
+        }),
       )
     }
+    const by = yield* pressedBy
     // A chat's files are checked first and written last: a 422 for an id the engine does
     // not hold costs nothing, and every 409 below leaves the uploads where they wait, so
     // the person can send the same ids again. See `placedFor`.
@@ -313,7 +322,7 @@ const actRoute = Router.post(
         if (turn === undefined) return yield* refuse(409, NothingToStopDto.make({}))
         // `usage` rides the same read, as on a stop: the kill destroys the turn's count.
         return yield* takeOverDrive(id, () =>
-          Events.humanActed(state.step, action, turn.sessionId, turn.usage),
+          Events.humanActed(state.step, action, turn.sessionId, turn.usage, by),
         )
       }
       // Said while something else has the trak: kept, and read by the running turn,
@@ -323,7 +332,7 @@ const actRoute = Router.post(
         if (typeof files === "string") {
           return yield* refuse(422, AttachmentRefusedDto.make({ reason: files }))
         }
-        const held = yield* holdMessage(id, action.message, files.attachments, workdir(trak))
+        const held = yield* holdMessage(id, action.message, files.attachments, workdir(trak), by)
         yield* files.release
         return held
       }
@@ -352,12 +361,23 @@ const actRoute = Router.post(
     // Whatever still waits at this gate is older than what was just typed, and goes
     // with it: one chat, one turn.
     const said =
-      action._tag === "Chat" ? chatWith(trak, action.message, files?.attachments ?? []) : action
-    const answer = yield* startDrive(id, () => Events.humanActed(step, said))
+      action._tag === "Chat" ? chatWith(trak, action.message, files?.attachments ?? [], by) : action
+    const answer = yield* startDrive(id, () =>
+      Events.humanActed(step, said, undefined, undefined, by),
+    )
     if (answer.status === 202 && files !== undefined) yield* files.release
     return answer
   }),
 )
+
+/**
+ * The level a press of `action` needs: a chat `ask`, the owner's answer to a `server` gate
+ * `owner`, and everything else `drive`.
+ */
+const levelFor = (action: HumanAction["_tag"]): Needed => {
+  if (action === "Chat") return "ask"
+  return action === "AnswerServer" ? "owner" : "drive"
+}
 
 /**
  * A chat's files, written into the trak's checkout — or held for the one `SetupWorktree`
@@ -387,8 +407,8 @@ const resumeRoute = Router.post(
     const events = yield* store.events(id)
     if (events.length === 0) return ServerResponse.empty({ status: 404 })
 
-    const notOwner = yield* ownerOnly(replayHistory(id, events).owner)
-    if (notOwner !== undefined) return notOwner
+    const below = yield* needs({ trak: id }, "drive")
+    if (below !== undefined) return below
     const sessionId = req.sessionId
     // The session comes from the record when the caller did not name one: an
     // interrupted turn has to carry on where it was, and only `adopt` — inside the
@@ -428,7 +448,7 @@ const resumeRoute = Router.post(
  * shown and confirmed. A button cannot show what the wire does not carry, so the
  * route waits for the wire to carry it.
  *
- * 404 unknown id · 409 not finished · 409 held by another process.
+ * 404 unknown id · 403 below drive · 409 not finished · 409 held by another process.
  */
 const closeRoute = Router.post(
   "/api/traks/:id/close",
@@ -439,6 +459,8 @@ const closeRoute = Router.post(
     const events = yield* store.events(id)
     if (events.length === 0) return ServerResponse.empty({ status: 404 })
 
+    const below = yield* needs({ trak: id }, "drive")
+    if (below !== undefined) return below
     if (replayHistory(id, events).state._tag !== "Finished") {
       return yield* refuse(409, NotFinishedDto.make({}))
     }
@@ -494,7 +516,7 @@ const resumePreviewRoute = Router.get(
  * `Abandoning` by a crash has nothing driving it, and ending it again is how a
  * person finishes what stopped.
  *
- * 404 unknown id · 409 already at rest · 409 already ending.
+ * 404 unknown id · 403 below drive · 409 already at rest · 409 already ending.
  */
 const abandonRoute = Router.post(
   "/api/traks/:id/abandon",
@@ -506,6 +528,8 @@ const abandonRoute = Router.post(
     if (events.length === 0) return ServerResponse.empty({ status: 404 })
 
     const trak = replayHistory(id, events)
+    const below = yield* needs({ trak: id }, "drive")
+    if (below !== undefined) return below
     if (atRest(trak.state)) return yield* refuse(409, AtRestDto.make({}))
 
     const drives = yield* Drives
@@ -566,8 +590,8 @@ const reenterRoute = Router.post(
     if (events.length === 0) return ServerResponse.empty({ status: 404 })
 
     const trak = replayHistory(id, events)
-    const notOwner = yield* ownerOnly(trak.owner)
-    if (notOwner !== undefined) return notOwner
+    const below = yield* needs({ trak: id }, "drive")
+    if (below !== undefined) return below
     if (!atRest(trak.state)) return yield* refuse(409, NotAtRestDto.make({}))
     // Not refused on a trak that has landed, though the one agent this door names
     // writes: a question is exactly what a merged trak gets asked, so `SpawnStep` runs
@@ -596,7 +620,7 @@ const reenterRoute = Router.post(
  * records the commit where the forge names one. The step's own turn is told which
  * condition it was waiting on, and that a person started it anyway.
  *
- * 404 unknown id · 403 not the owner · 409 not waiting · 409 already driving.
+ * 404 unknown id · 403 below drive · 409 not waiting · 409 already driving.
  */
 const runNowRoute = Router.post(
   "/api/traks/:id/run-now",
@@ -607,8 +631,8 @@ const runNowRoute = Router.post(
     if (events.length === 0) return ServerResponse.empty({ status: 404 })
 
     const trak = replayHistory(id, events)
-    const notOwner = yield* ownerOnly(trak.owner)
-    if (notOwner !== undefined) return notOwner
+    const below = yield* needs({ trak: id }, "drive")
+    if (below !== undefined) return below
     const wait = waitingAt(trak)
     if (wait === undefined) return yield* refuse(409, NotWaitingDto.make({}))
     return yield* skipWait(trak, wait)
@@ -642,7 +666,7 @@ const notRun = (
  * not the one that failed and not any declared after it. No body.
  *
  * **Retry's other door, and held to retry's rule**: a person who may resume this trak may
- * skip here, so the ownership check is `/resume`'s. It spends nothing itself, but the step
+ * skip here, so the level check is `/resume`'s. It spends nothing itself, but the step
  * it enters may.
  *
  * Which effect failed is read off the log's last `EffectFailed` at the step, because the
@@ -650,7 +674,7 @@ const notRun = (
  * is the note the step carries afterwards. The drive appends it only if the trak is still
  * stopped there — `skipFailedEffect`.
  *
- * 404 unknown id · 403 not the owner · 409 not stopped on a failed effect · 409 already driving.
+ * 404 unknown id · 403 below drive · 409 not stopped on a failed effect · 409 already driving.
  */
 const skipEffectsRoute = Router.post(
   "/api/traks/:id/skip-effects",
@@ -661,8 +685,8 @@ const skipEffectsRoute = Router.post(
     if (events.length === 0) return ServerResponse.empty({ status: 404 })
 
     const trak = replayHistory(id, events)
-    const notOwner = yield* ownerOnly(trak.owner)
-    if (notOwner !== undefined) return notOwner
+    const below = yield* needs({ trak: id }, "drive")
+    if (below !== undefined) return below
     const step = effectFailedAt(trak)
     const failed = events.findLast((e) => e._tag === "EffectFailed" && e.step === step)
     if (step === undefined || failed?._tag !== "EffectFailed") {

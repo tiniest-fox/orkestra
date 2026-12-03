@@ -15,7 +15,8 @@ import { Checks } from "../../workflow/ports/checks.js"
 import { Runs } from "../../workflow/ports/runs.js"
 import { Store } from "../../workflow/ports/store.js"
 import { Drives, startDrive, stopDrive, takeOverDrive } from "../drive.js"
-import { ownerOnly, pathId, refuse } from "./common.js"
+import { pathId, refuse } from "./common.js"
+import { needs } from "../people.js"
 
 /**
  * Is there an agent turn here for an interruption to reach?
@@ -118,6 +119,8 @@ const stopRoute = Router.post(
   "/api/traks/:id/stop",
   Effect.gen(function* () {
     const id = yield* pathId
+    const below = yield* needs({ trak: id }, "drive")
+    if (below !== undefined) return below
     const store = yield* Store
     const events = yield* store.events(id)
     if (events.length === 0) return ServerResponse.empty({ status: 404 })
@@ -176,6 +179,8 @@ const stopTaskRoute = Router.post(
   "/api/traks/:id/background/:taskId/stop",
   Effect.gen(function* () {
     const id = yield* pathId
+    const below = yield* needs({ trak: id }, "drive")
+    if (below !== undefined) return below
     const params = yield* Router.params
     const taskId = params["taskId"]
     if (taskId === undefined || taskId === "") return ServerResponse.empty({ status: 400 })
@@ -214,7 +219,7 @@ const stopTaskRoute = Router.post(
  * because a plan is filed by proposing it and the person has one to fall back on; there
  * is nothing for *file what you have* to add to that, so the composer is refused too.
  *
- * 404 unknown id · 403 not the owner · 409 a `server` gate, which only the owner's answer moves ·
+ * 404 unknown id · 403 below drive · 409 a `server` gate, which only the owner's answer moves ·
  * 409 nothing here is a step's turn or a gate with nothing filed, or
  * none is running yet · 409 already driving, at the parked gate.
  */
@@ -227,8 +232,8 @@ const fileRoute = Router.post(
     if (events.length === 0) return ServerResponse.empty({ status: 404 })
 
     const trak = replayHistory(id, events)
-    const notOwner = yield* ownerOnly(trak.owner)
-    if (notOwner !== undefined) return notOwner
+    const below = yield* needs({ trak: id }, "drive")
+    if (below !== undefined) return below
     const at = trak.state
     // A `server` gate is the owner's to answer; filing past it would leave the request open.
     if (pressRefused(at, "File")) return yield* refuse(409, NothingToStopDto.make({}))

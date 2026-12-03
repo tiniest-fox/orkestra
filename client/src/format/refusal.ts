@@ -83,8 +83,9 @@ export const refusalSaid = (refusal: RefusalDto): string => {
       return `${refusal.cli} did not start, so your press was not sent. Press again to retry.`
     case "ToolCallFailed":
       return `The tool call failed: ${refusal.reason}`
-    // The engine's own sentence: it names the owner, which no word here could.
-    case "NotOwner":
+    // The engine's own sentences: the level the press needs, and why a share was refused.
+    case "BelowLevel":
+    case "ShareRefused":
       return refusal.reason
     // The engine's own sentence: it names the limit the file broke.
     case "AttachmentRefused":

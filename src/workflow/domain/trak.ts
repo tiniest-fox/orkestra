@@ -51,6 +51,37 @@ export const UserId = Schema.NonEmptyTrimmedString.pipe(Schema.brand("UserId"))
 export type UserId = Schema.Schema.Type<typeof UserId>
 
 /**
+ * How far a person a root trak or root goal is shared with may go: `watch` reads, `ask`
+ * also chats with the agent, and `drive` also presses everything the owner does but share.
+ * Ordered weakest first.
+ */
+export const ShareLevel = Schema.Literal("watch", "ask", "drive")
+export type ShareLevel = Schema.Schema.Type<typeof ShareLevel>
+
+/**
+ * One person's part of a chat: what they wrote, and who — absent where nobody was named,
+ * which reads as the owner. A chat that sends several waiting messages at once carries one
+ * per message, so the prompt can name each writer.
+ */
+export const Voice = Schema.Struct({ message: Schema.String, by: Schema.optional(UserId) })
+export type Voice = Schema.Schema.Type<typeof Voice>
+
+/** A share event's new level for one person; `none` takes them out. */
+export const ShareTo = Schema.Literal("watch", "ask", "drive", "none")
+export type ShareTo = Schema.Schema.Type<typeof ShareTo>
+
+/** Who a root is shared with, by host user id. */
+export type Shares = ReadonlyMap<UserId, ShareLevel>
+
+/** `shares` with one `ShareChanged` or `GoalShareChanged` applied: the last per user wins. */
+export const sharesAfter = (shares: Shares, user: UserId, to: ShareTo): Shares => {
+  const next = new Map(shares)
+  if (to === "none") next.delete(user)
+  else next.set(user, to)
+  return next
+}
+
+/**
  * Where a child trak came from: which trak spawned it, at which position, and
  * how deep it now is.
  *
@@ -721,6 +752,8 @@ export interface WaitingMessage {
   readonly id: string
   readonly message: string
   readonly attachments: readonly Attachment[]
+  /** The host user who wrote it; absent where nobody was named, which reads as the owner. */
+  readonly by?: UserId
 }
 
 export interface Trak {
@@ -1096,6 +1129,18 @@ export interface Trak {
    * Changed by `OwnerChanged`, which only an old log carries. Routed on by nothing in `decide`.
    */
   readonly owner: UserId | undefined
+  /**
+   * Who this trak is shared with, folded from its `ShareChanged` events. Read only on a
+   * root: a child trak and a goal's trak take their root's on read, and a share request on
+   * one is refused. Routed on by nothing in `decide`.
+   */
+  readonly shares: Shares
+  /**
+   * Whether this trak has ever been shared with anyone — true from the first share granted
+   * and never false again, even once every share is removed. What turns on naming who spoke
+   * in the agent's prompt and on the conversation.
+   */
+  readonly shared: boolean
 }
 
 /**
@@ -1880,6 +1925,8 @@ export const emptyTrak = (id: TrakId): Trak => ({
   goal: undefined,
   goalBranch: undefined,
   owner: undefined,
+  shares: new Map(),
+  shared: false,
 })
 
 /**

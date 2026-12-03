@@ -52,6 +52,7 @@ const RAN_IN_CHECKOUT: Readonly<Record<Event["_tag"], boolean>> = {
   AutoMergeChanged: false,
   MergeMethodPicked: false,
   OwnerChanged: false,
+  ShareChanged: false,
   MessageWaiting: false,
   MessageDelivered: true,
   ChildrenSpawned: false,

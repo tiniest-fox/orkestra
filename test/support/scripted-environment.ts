@@ -46,7 +46,8 @@ const inherits = {
   secretNames: Effect.succeed([]),
   credential: () => Effect.succeed(Either.right({})),
   credentialRefused: () => Effect.void,
-} satisfies Pick<EnvironmentShape, "secretNames" | "credential" | "credentialRefused">
+  logins: () => Effect.succeed(new Map()),
+} satisfies Pick<EnvironmentShape, "secretNames" | "credential" | "credentialRefused" | "logins">
 
 /** The token `hostListing`'s host hands for every sign-in. */
 export const HOST_TOKEN = "host-token"
@@ -139,6 +140,7 @@ export const hostCredentials = (
       ),
     credentialRefused: (given) =>
       Ref.update(heard, (h) => ({ ...h, refused: [...h.refused, given] })),
+    logins: () => Effect.succeed(new Map()),
   })
 
 /**

@@ -184,10 +184,20 @@ export const CliNotStartedDto = Schema.TaggedStruct("CliNotStarted", {
 /** A view's press reached the CLI and came back refused or unanswered; `reason` is its own sentence. */
 export const ToolCallFailedDto = Schema.TaggedStruct("ToolCallFailed", { reason: Schema.String })
 /**
- * On a host with more than one user, a press that would start a turn on a trak or goal
- * somebody else owns. `reason` names the owner. Nothing was appended.
+ * A press the viewer's level on the trak or goal does not reach: `needed` is the level the
+ * press takes — `ask` for a chat, `drive` for every other press, `owner` for a share and for
+ * the owner's own sign-in — and `reason` says so in words. Nothing was appended.
  */
-export const NotOwnerDto = Schema.TaggedStruct("NotOwner", { reason: Schema.String })
+export const BelowLevelDto = Schema.TaggedStruct("BelowLevel", {
+  needed: Schema.Literal("ask", "drive", "owner"),
+  reason: Schema.String,
+})
+/**
+ * A share request the owner made that cannot be taken: the item is not a root — `reason`
+ * names the root, where sharing happens — or it names the owner, or a person the host does
+ * not list. Nothing was appended.
+ */
+export const ShareRefusedDto = Schema.TaggedStruct("ShareRefused", { reason: Schema.String })
 /**
  * A file was not taken: an upload off the type allowlist or over its limit — `415` and
  * `413` — or a message naming an upload the engine no longer holds, or more files than a
@@ -228,7 +238,8 @@ export const RefusalDto = Schema.Union(
   ToolCallFailedDto,
   ConflictDto,
   PullNotMergedDto,
-  NotOwnerDto,
+  BelowLevelDto,
+  ShareRefusedDto,
   AttachmentRefusedDto,
 )
 export type RefusalDto = Schema.Schema.Type<typeof RefusalDto>

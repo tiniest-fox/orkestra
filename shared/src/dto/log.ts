@@ -782,6 +782,11 @@ export const HumanActedDto = Schema.TaggedStruct("HumanActed", {
   sessionId: Schema.optional(Schema.String),
   ...recorded,
   ...spent,
+  /**
+   * The host user id of who pressed, absent where nobody was named — the owner. Their login
+   * is `SpeakersDto`'s, asked of the host on each read rather than kept on the log.
+   */
+  by: Schema.optional(Schema.String),
 })
 /**
  * Where a turn, a check or a process ran. `Local` is the engine's own machine, and a
@@ -1198,6 +1203,18 @@ export const MessageWaitingDto = Schema.TaggedStruct("MessageWaiting", {
   message: Schema.String,
   attachments: Schema.optional(Schema.Array(AttachmentDto)),
   ...recorded,
+  /** Who wrote it — `HumanActedDto.by`'s. */
+  by: Schema.optional(Schema.String),
+})
+/**
+ * The owner let `user` — a host user id — into this root trak at `to`, changed their level,
+ * or took them out with `none`. Who is in now is the access answer's; a surface does not
+ * fold these.
+ */
+export const ShareChangedDto = Schema.TaggedStruct("ShareChanged", {
+  user: Schema.String,
+  to: Schema.Literal("watch", "ask", "drive", "none"),
+  ...recorded,
 })
 /**
  * The model received the waiting message `id` names. Where in the turn it was read is
@@ -1371,6 +1388,7 @@ export const EventDto = Schema.Union(
   AutoMergeChangedDto,
   MergeMethodPickedDto,
   OwnerChangedDto,
+  ShareChangedDto,
   MessageWaitingDto,
   MessageDeliveredDto,
   ChildrenSpawnedDto,

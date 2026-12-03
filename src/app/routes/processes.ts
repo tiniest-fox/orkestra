@@ -9,7 +9,8 @@ import type { TrakId } from "../../workflow/domain/trak.js"
 import { HostedProcesses } from "../../workflow/ports/hosted-processes.js"
 import { Store } from "../../workflow/ports/store.js"
 import { toHostedProcessDto, toHostedProcessListDto } from "../dto.js"
-import { pathId, PROJECT, checkoutOf } from "./common.js"
+import { checkoutOf, pathId, PROJECT } from "./common.js"
+import { needs } from "../people.js"
 
 /** The `:name` segment, or nothing. A name no declaration has is the supervisor's 404. */
 const pathName = Effect.map(Router.params, (params) => params["name"])
@@ -74,6 +75,8 @@ const processActRoute = (verb: "start" | "restart" | "stop") =>
     `/api/traks/:id/processes/:name/${verb}`,
     Effect.gen(function* () {
       const id = yield* pathId
+      const below = yield* needs({ trak: id }, "drive")
+      if (below !== undefined) return below
       const name = yield* pathName
       if (name === undefined || name === "") return ServerResponse.empty({ status: 400 })
       const cwd = yield* checkoutOf(id)

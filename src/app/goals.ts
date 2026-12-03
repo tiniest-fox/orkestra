@@ -26,7 +26,6 @@ import {
   SubgoalConflictedDto,
   NotAtRestDto,
   NotParkedDto,
-  NotOwnerDto,
   NothingToStopDto,
   type RefusalDto,
   SubgoalsLiveDto,
@@ -83,7 +82,14 @@ import {
 import { Actions } from "../workflow/domain/human-action.js"
 import { Question } from "../workflow/domain/outputs/question.js"
 import { replayHistory } from "../workflow/domain/replay.js"
-import { atRest, GoalId, type TrakId, type Trak, type TrakState } from "../workflow/domain/trak.js"
+import {
+  atRest,
+  GoalId,
+  type TrakId,
+  type Trak,
+  type TrakState,
+  type UserId,
+} from "../workflow/domain/trak.js"
 import { Feed, type Framed } from "../workflow/ports/feed.js"
 import { GoalStore } from "../workflow/ports/goal-store.js"
 import { heldJob, Locks } from "../workflow/ports/locks.js"
@@ -105,7 +111,9 @@ import {
   startDrive,
   steeredMessage,
   takeOverDrive,
+  rootOfItem,
   workdir,
+  writerLogin,
 } from "./drive.js"
 import { placeUploads } from "./attachments.js"
 import { pressedBy } from "./guard.js"
@@ -119,16 +127,11 @@ import {
   toSummaryDto,
   toTranscriptEntryDto,
 } from "./dto.js"
-import { hiddenUnseen, levelsHere, ownershipHere, ownsHere, refusedPress } from "./people.js"
+import { hiddenUnseen, levelsHere, needs, ownsHere } from "./people.js"
+import { listedPeople, ownershipFor, speakersFor, writersOn } from "./sharing.js"
 
 const refuse = (status: number, refusal: RefusalDto) =>
   ServerResponse.json(refusal, { status, statusText: refusal._tag })
-
-/** The `403 NotOwner` for a press that would start a composer turn on `goal`, or `undefined`. */
-const goalOwnerOnly = (goal: Goal) =>
-  Effect.flatMap(refusedPress(goal.owner, "goal"), (reason) =>
-    reason === undefined ? Effect.succeed(undefined) : refuse(403, NotOwnerDto.make({ reason })),
-  )
 
 // ============================================================================
 // Tool calls — every move the composer makes
@@ -422,7 +425,7 @@ const messageSubgoal = (parent: Goal, sub: Goal, message: string) =>
       message,
     })
     if (sub.state._tag === "Composing") {
-      yield* holdGoalMessage(sub, text)
+      yield* holdGoalMessage(sub, text, undefined, undefined)
       return did({ messaged: sub.id })
     }
     // Watching or failed, both of which take a Chat — what a stuck sub-goal is retried by.
@@ -1272,7 +1275,9 @@ const goalsRoute = Router.get(
     const goals = found
       .flatMap((g) => (g === undefined ? [] : [g]))
       .sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0))
-    const list: GoalListDto = { goals: yield* Effect.forEach(goals, goalDto) }
+    const rows = yield* Effect.forEach(goals, goalDto)
+    const people = yield* listedPeople(rows.map((g) => g.sharedWith))
+    const list: GoalListDto = { goals: rows, ...(people === undefined ? {} : { people }) }
     return yield* ServerResponse.json(list)
   }),
 )
@@ -1303,16 +1308,20 @@ const goalRoute = Router.get(
   Effect.gen(function* () {
     const goal = yield* foundGoal
     const store = yield* GoalStore
-    // Asked of who is looking: whose the goal is, where it is not theirs.
-    const ownership = yield* ownershipHere(goal.owner)
+    // Asked of who is looking: whose the goal is, where they may not press.
+    const root = yield* rootOfItem({ goal: goal.id })
+    const ownership = yield* ownershipFor({ goal: goal.id }, root.owner)
+    const log = yield* store.events(goal.id)
+    const speakers = yield* speakersFor(root, writersOn(log))
     const detail: GoalDetailDto = {
       goal: { ...(yield* goalDto(goal)), ...(ownership === undefined ? {} : { ownership }) },
-      log: toGoalLogDto(yield* store.events(goal.id)),
+      log: toGoalLogDto(log),
       settled: yield* settledRows(goal),
       subgoals: yield* subgoalDtos(goal),
       transcript: (yield* store.transcript(goal.id)).map(
         (yield* ownsHere(goal.owner)) ? toOwnersEntryDto : toTranscriptEntryDto,
       ),
+      ...(speakers === undefined ? {} : { speakers }),
     }
     return yield* ServerResponse.json(detail)
   }),
@@ -1542,13 +1551,26 @@ const fileDraft = (goal: Goal, limits: GoalLimits | undefined, branch: string | 
  * does not read is handed to the next one when it starts, or is the chat the goal owes
  * itself once a turn ends. Owes nothing by itself, so the turn already owed keeps its reason.
  */
-const holdGoalMessage = (goal: Goal, message: string, attachments?: readonly Attachment[]) =>
+const holdGoalMessage = (
+  goal: Goal,
+  message: string,
+  attachments: readonly Attachment[] | undefined,
+  by: UserId | undefined,
+) =>
   Effect.gen(function* () {
     const key = randomUUID()
-    const waiting = GoalEvents.messageWaiting(key, message, attachments)
+    const waiting = GoalEvents.messageWaiting(key, message, attachments, by)
     yield* (yield* GoalStore).append(goal.id, [waiting], { after: goal.logged })
     const [cwd, at] = yield* composerCheckout
-    const steered = yield* steeredMessage(yield* Prompts, key, message, attachments ?? [], cwd, at)
+    const steered = yield* steeredMessage(
+      yield* Prompts,
+      key,
+      message,
+      attachments ?? [],
+      cwd,
+      at,
+      yield* writerLogin({ goal: goal.id }, by),
+    )
     yield* (yield* GoalDrives).steer(goal.id, steered)
   })
 
@@ -1576,12 +1598,10 @@ const actGoalRoute = Router.post(
   Effect.gen(function* () {
     const id = yield* pathGoal
     const action = yield* ServerRequest.schemaBodyJson(GoalActionDto)
-    // Confirm done owes no turn, so it stays open to everyone; every other press owes one.
-    const before = yield* goalOf(yield* GoalStore, id)
-    if (before !== undefined && action._tag !== "Confirm") {
-      const notOwner = yield* goalOwnerOnly(before)
-      if (notOwner !== undefined) return notOwner
-    }
+    // The level gate: a chat needs ask, every other press drive.
+    const below = yield* needs({ goal: id }, action._tag === "Chat" ? "ask" : "drive")
+    if (below !== undefined) return below
+    const by = yield* pressedBy
     const drives = yield* GoalDrives
     const running = yield* drives.running(id)
     const outcome = yield* (yield* Locks).withGoal(id)(
@@ -1616,14 +1636,16 @@ const actGoalRoute = Router.post(
         if (typeof files === "string") return AttachmentRefusedDto.make({ reason: files })
         const attachments = files?.attachments ?? []
         if (action._tag === "Chat" && goal.state._tag === "Composing") {
-          yield* holdGoalMessage(goal, action.message, attachments)
+          yield* holdGoalMessage(goal, action.message, attachments, by)
           if (files !== undefined) yield* files.release
           return "acted" as const
         }
         // A chat takes every message still waiting with it, said first.
         const pressed =
-          action._tag === "Chat" ? goalChatWith(goal, action.message, attachments) : action
-        yield* (yield* GoalStore).append(id, [GoalEvents.acted(pressed)], { after: goal.logged })
+          action._tag === "Chat" ? goalChatWith(goal, action.message, attachments, by) : action
+        yield* (yield* GoalStore).append(id, [GoalEvents.acted(pressed, by)], {
+          after: goal.logged,
+        })
         if (files !== undefined) yield* files.release
         if (action._tag === "Confirm") yield* leaveGoalCheckout(goal)
         return "acted" as const
@@ -1649,12 +1671,8 @@ const pauseRoute = (paused: boolean) =>
     paused ? "/api/goals/:id/pause" : "/api/goals/:id/resume",
     Effect.gen(function* () {
       const id = yield* pathGoal
-      // Resuming owes the composer a turn; pausing owes nothing and stays open to everyone.
-      const found = paused ? undefined : yield* goalOf(yield* GoalStore, id)
-      if (found !== undefined) {
-        const notOwner = yield* goalOwnerOnly(found)
-        if (notOwner !== undefined) return notOwner
-      }
+      const below = yield* needs({ goal: id }, "drive")
+      if (below !== undefined) return below
       const outcome = yield* (yield* Locks).withGoal(id)(
         Effect.gen(function* () {
           const goal = yield* goalOf(yield* GoalStore, id)
@@ -1740,6 +1758,8 @@ const settingsRoute = Router.post(
   "/api/goals/:id/settings",
   Effect.gen(function* () {
     const id = yield* pathGoal
+    const below = yield* needs({ goal: id }, "drive")
+    if (below !== undefined) return below
     const limits = yield* ServerRequest.schemaBodyJson(GoalSettingsDto)
     const outcome = yield* (yield* Locks).withGoal(id)(
       Effect.gen(function* () {
@@ -1766,6 +1786,8 @@ const dismissRoute = Router.post(
   "/api/goals/:id/dismiss",
   Effect.gen(function* () {
     const id = yield* pathGoal
+    const below = yield* needs({ goal: id }, "drive")
+    if (below !== undefined) return below
     const outcome = yield* (yield* Locks).withGoal(id)(
       Effect.gen(function* () {
         const goal = yield* goalOf(yield* GoalStore, id)
@@ -1795,6 +1817,8 @@ const stopRoute = Router.post(
   "/api/goals/:id/stop",
   Effect.gen(function* () {
     const id = yield* pathGoal
+    const below = yield* needs({ goal: id }, "drive")
+    if (below !== undefined) return below
     const outcome = yield* (yield* Locks).withGoal(id)(
       Effect.gen(function* () {
         const goal = yield* goalOf(yield* GoalStore, id)
@@ -1818,6 +1842,8 @@ const dropRoute = Router.post(
   "/api/goals/:id/drop",
   Effect.gen(function* () {
     const id = yield* pathGoal
+    const below = yield* needs({ goal: id }, "drive")
+    if (below !== undefined) return below
     const request = yield* ServerRequest.schemaBodyJson(DropGoalRequestDto)
     const outcome = yield* (yield* Locks).withGoal(id)(
       Effect.gen(function* () {

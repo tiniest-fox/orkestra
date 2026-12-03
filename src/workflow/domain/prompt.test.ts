@@ -15,7 +15,7 @@ import { noSlot } from "./trak.js"
 import type { Recorded } from "./outputs/decided.js"
 import { proposal, type Step } from "./outputs/proposal.js"
 import { supersedable } from "./projection.js"
-import { emptyTrak, GoalId, type Reconsult, TrakId } from "./trak.js"
+import { emptyTrak, GoalId, type Reconsult, TrakId, UserId } from "./trak.js"
 import { Triggers } from "./trigger.js"
 import { spellLocal } from "./wait-until.js"
 
@@ -2024,5 +2024,52 @@ describe("the standing instruction on filing with background work running", () =
     expect(core).toContain("Writing the JSON object ends the turn")
     expect(core).toContain("wait for a job that has to finish")
     expect(core).toContain("started with the `start_process` tool")
+  })
+})
+
+describe("a person's message — who wrote it, once the root has been shared", () => {
+  const ALICE = UserId.make("gh:1")
+  const BOB = UserId.make("gh:2")
+  const speakers = {
+    owner: ALICE,
+    logins: new Map([
+      [ALICE, "alice"],
+      [BOB, "bob"],
+    ]),
+  }
+  const twoVoices = Triggers.message("first\n\nsecond", undefined, [
+    { message: "first", by: ALICE },
+    { message: "second", by: BOB },
+  ])
+
+  it("is the bare message where the root was never shared, voices or not", () => {
+    expect(buildStepPrompt(templates, { ...ctx, trigger: twoVoices })).toBe("first\n\nsecond")
+    expect(
+      buildComposerPrompt(templates, { ...ctxFor("- build: does work"), trigger: twoVoices }),
+    ).toBe("first\n\nsecond")
+  })
+
+  it("puts each writer's @login: in front of their part once it has", () => {
+    expect(buildStepPrompt(templates, { ...ctx, trigger: twoVoices, speakers })).toBe(
+      "@alice: first\n\n@bob: second",
+    )
+    expect(
+      buildComposerPrompt(templates, {
+        ...ctxFor("- build: does work"),
+        trigger: twoVoices,
+        speakers,
+      }),
+    ).toBe("@alice: first\n\n@bob: second")
+  })
+
+  it("names the owner for a message that names nobody, and a writer the host did not name by id", () => {
+    const bare = Triggers.message("too broad")
+    expect(buildStepPrompt(templates, { ...ctx, trigger: bare, speakers })).toBe(
+      "@alice: too broad",
+    )
+    const unnamed = Triggers.message("why?", undefined, [
+      { message: "why?", by: UserId.make("gh:9") },
+    ])
+    expect(buildStepPrompt(templates, { ...ctx, trigger: unnamed, speakers })).toBe("@gh:9: why?")
   })
 })

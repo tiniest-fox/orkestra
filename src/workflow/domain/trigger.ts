@@ -2,15 +2,19 @@
 
 import { Schema } from "effect"
 import { type Attachment, Attached, attachedField } from "./attachment.js"
+import { Voice } from "./trak.js"
 
 const InitialTrigger = Schema.TaggedStruct("Initial", {})
 /**
  * What the human said. Not "feedback": there is no verdict attached to it. `attachments`
  * are the files sent with it, listed in the prompt and, for an image, handed over inline.
+ * `voices` is who wrote what, where a host named anyone — see `HumanAction`'s `Chat`; the
+ * prompt names them only once the trak's root has been shared.
  */
 const MessageTrigger = Schema.TaggedStruct("Message", {
   text: Schema.String,
   attachments: Attached,
+  voices: Schema.optional(Schema.NonEmptyArray(Voice)),
 })
 /**
  * What a person answered, and whatever they wanted to say alongside.
@@ -255,8 +259,16 @@ export const overridesConversational = (t: Trigger): boolean =>
 
 export const Triggers = {
   initial: (): Trigger => InitialTrigger.make({}),
-  message: (text: string, attachments?: readonly Attachment[]): Trigger =>
-    MessageTrigger.make({ text, ...attachedField(attachments) }),
+  message: (
+    text: string,
+    attachments?: readonly Attachment[],
+    voices?: readonly [Voice, ...Voice[]],
+  ): Trigger =>
+    MessageTrigger.make({
+      text,
+      ...attachedField(attachments),
+      ...(voices === undefined ? {} : { voices }),
+    }),
   answers: (answers: readonly [string, ...string[]], note?: string): Trigger =>
     AnswersTrigger.make({ answers, note }),
   unanswered: (picks: readonly [Pick, ...Pick[]]): Trigger => UnansweredTrigger.make({ picks }),

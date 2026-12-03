@@ -10,6 +10,7 @@
 import { Schema } from "effect"
 import { type Attachment, Attached, attachedField } from "./attachment.js"
 import { PlanEdit } from "./plan-edit.js"
+import { Voice } from "./trak.js"
 
 /**
  * Take what is in front of you and move on.
@@ -31,8 +32,16 @@ const ApproveAction = Schema.TaggedStruct("Approve", {
 /**
  * Anything the human says. Resumes the step's own session; a new output follows.
  * `attachments` are the files sent with it, already in the checkout.
+ *
+ * `voices` is who wrote each part of `message`, where it joins messages that waited and
+ * any of their writers was named — `chatWith`. Absent, the whole message is the press's
+ * own, by `HumanActed.by`.
  */
-const ChatAction = Schema.TaggedStruct("Chat", { message: Schema.String, attachments: Attached })
+const ChatAction = Schema.TaggedStruct("Chat", {
+  message: Schema.String,
+  attachments: Attached,
+  voices: Schema.optional(Schema.NonEmptyArray(Voice)),
+})
 /**
  * Kept apart from Chat because answers are positional — they render numbered.
  *
@@ -123,8 +132,16 @@ export type HumanAction = Schema.Schema.Type<typeof HumanAction>
 export const Actions = {
   approve: (edits?: readonly [PlanEdit, ...PlanEdit[]]): HumanAction =>
     ApproveAction.make(edits === undefined ? {} : { edits }),
-  chat: (message: string, attachments?: readonly Attachment[]): HumanAction =>
-    ChatAction.make({ message, ...attachedField(attachments) }),
+  chat: (
+    message: string,
+    attachments?: readonly Attachment[],
+    voices?: readonly [Voice, ...Voice[]],
+  ): HumanAction =>
+    ChatAction.make({
+      message,
+      ...attachedField(attachments),
+      ...(voices === undefined ? {} : { voices }),
+    }),
   answer: (answers: readonly [string, ...string[]], note?: string): HumanAction =>
     AnswerAction.make({ answers, note }),
   replan: (reason: string): HumanAction => ReplanAction.make({ reason }),

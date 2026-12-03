@@ -955,3 +955,95 @@ describe("a sub-goal", () => {
     expect(woken).toContain("- `sub` — Accounts: Composing")
   })
 })
+
+describe("sharing a goal", () => {
+  const ALICE = UserId.make("gh:1")
+  const BOB = UserId.make("gh:2")
+  const CAROL = UserId.make("gh:3")
+
+  it("folds the last share per user, takes a user out on none, and stays shared after", () => {
+    const shared = after(
+      ...watching,
+      GoalEvents.shareChanged(BOB, "watch"),
+      GoalEvents.shareChanged(CAROL, "ask"),
+      GoalEvents.shareChanged(BOB, "drive"),
+    )
+    expect([...shared.shares]).toEqual([
+      [BOB, "drive"],
+      [CAROL, "ask"],
+    ])
+    expect(shared.shared).toBe(true)
+    const emptied = after(
+      ...watching,
+      GoalEvents.shareChanged(BOB, "ask"),
+      GoalEvents.shareChanged(BOB, "none"),
+    )
+    expect(emptied.shares.size).toBe(0)
+    expect(emptied.shared).toBe(true)
+    expect(after(...watching).shared).toBe(false)
+  })
+
+  it("moves nothing about where the goal stands", () => {
+    const before = after(...watching)
+    const shared = after(...watching, GoalEvents.shareChanged(BOB, "drive"))
+    expect(shared.state).toEqual(before.state)
+    expect(shared.owed).toEqual(before.owed)
+  })
+
+  it("keeps who pressed and who wrote, and joins the waiting writers into the chat's voices", () => {
+    const woken = [...watching, GoalEvents.trakWoke(A, "failed", 3)] as const
+    const ended = after(
+      ...woken,
+      GoalEvents.messageWaiting("k1", "also the docs", undefined, BOB),
+      GoalEvents.turnEnded(SESSION, 1, undefined),
+    )
+    expect(ended.messages[0]?.by).toBe(BOB)
+    const chat = goalChatWith(ended, "and the readme", [], ALICE)
+    expect(chat).toMatchObject({
+      message: "also the docs\n\nand the readme",
+      voices: [
+        { message: "also the docs", by: BOB },
+        { message: "and the readme", by: ALICE },
+      ],
+    })
+    expect(GoalEvents.acted(chat, ALICE)).toMatchObject({ _tag: "GoalActed", by: ALICE })
+    // With nobody named, the chat is what it always was.
+    expect(goalChatWith(after(...woken), "x")).not.toHaveProperty("voices")
+  })
+
+  it("names each writer in the composer's prompt only once the goal is shared", () => {
+    const woken = [...watching, GoalEvents.trakWoke(A, "failed", 3)] as const
+    const ended = after(
+      ...woken,
+      GoalEvents.messageWaiting("k1", "also the docs", undefined, BOB),
+      GoalEvents.turnEnded(SESSION, 1, undefined),
+    )
+    const said = after(
+      ...woken,
+      GoalEvents.messageWaiting("k1", "also the docs", undefined, BOB),
+      GoalEvents.turnEnded(SESSION, 1, undefined),
+      GoalEvents.acted(goalChatWith(ended, "and the readme", [], ALICE), ALICE),
+    )
+    const speakers = {
+      owner: ALICE,
+      logins: new Map([
+        [ALICE, "alice"],
+        [BOB, "bob"],
+      ]),
+    }
+    const named = buildGoalPrompt(templates, said, [], [said], "", speakers)
+    expect(named).toContain("@bob: also the docs\n\n@alice: and the readme")
+    const bare = buildGoalPrompt(templates, said, [], [said])
+    expect(bare).toContain("also the docs\n\nand the readme")
+    expect(bare).not.toContain("@bob")
+  })
+
+  it("reads a log written before `by` existed", () => {
+    const old = Schema.decodeUnknownSync(GoalEvent)({
+      _tag: "GoalActed",
+      action: { _tag: "Chat", message: "hello" },
+    })
+    expect(old).toMatchObject({ _tag: "GoalActed" })
+    expect(old).not.toHaveProperty("by")
+  })
+})

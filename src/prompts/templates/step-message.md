@@ -10,6 +10,18 @@
     reply, which is what every other body's heading says this is not.
 
     The files sent with it follow it as a list of paths, and render as nothing where
-    none were. }}
+    none were.
+
+    Once the trak's root has been shared, `voices` names who wrote each part as
+    `@login:` in front of it — a person's words still, and nothing else around
+    them. Unshared, the message is bare, exactly as before. }}
+{{^voices}}
 {{message}}
+{{/voices}}
+{{#voices}}
+{{#gap}}
+
+{{/gap}}
+{{#login}}@{{login}}: {{/login}}{{said}}
+{{/voices}}
 {{> attached}}

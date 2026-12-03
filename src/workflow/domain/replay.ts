@@ -58,6 +58,7 @@ import {
   type Landing,
   type ReentryCause,
   planEntryOf,
+  sharesAfter,
   slotAt,
   Mark,
   type Slot,
@@ -309,7 +310,10 @@ const replanned = (
   })
 }
 
-/** A person changing how the trak is run — the mode, a one-shot, auto-merge or its method — or who owns it. */
+/**
+ * A person changing how the trak is run — the mode, a one-shot, auto-merge or its method —
+ * who owns it, or who it is shared with.
+ */
 const settingChanged = (
   t: Trak,
   e: Extract<
@@ -322,6 +326,7 @@ const settingChanged = (
         | "AutoMergeChanged"
         | "MergeMethodPicked"
         | "OwnerChanged"
+        | "ShareChanged"
     }
   >,
 ): Trak => {
@@ -355,6 +360,14 @@ const settingChanged = (
 
     case "OwnerChanged":
       return { ...t, owner: e.to }
+
+    // `shared` never goes back: once someone else has been let in, who said what stays named.
+    case "ShareChanged":
+      return {
+        ...t,
+        shares: sharesAfter(t.shares, e.user, e.to),
+        shared: t.shared || e.to !== "none",
+      }
   }
 }
 
@@ -619,6 +632,7 @@ const recordFacts = (t: Trak, e: Exclude<Event, SetupEvent>): Trak => {
     case "AutoMergeChanged":
     case "MergeMethodPicked":
     case "OwnerChanged":
+    case "ShareChanged":
       return settingChanged(t, e)
 
     // `unheard`'s, which runs over every event after this.
@@ -649,7 +663,12 @@ const handedBack = (t: Trak): Pick<Trak, "messages" | "returned"> => ({
  */
 const unheard = (t: Trak, e: Event): Trak => {
   if (e._tag === "MessageWaiting") {
-    const waiting = { id: e.id, message: e.message, attachments: e.attachments ?? [] }
+    const waiting = {
+      id: e.id,
+      message: e.message,
+      attachments: e.attachments ?? [],
+      ...(e.by === undefined ? {} : { by: e.by }),
+    }
     return { ...t, messages: [...t.messages, waiting], returned: [] }
   }
   if (e._tag === "MessageDelivered") {

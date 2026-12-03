@@ -17,6 +17,7 @@ import { HostGit } from "../host-git.js"
 import { destinationDirty, parentCheckout, wouldConflict } from "../merge-destination.js"
 import { startDrive } from "../drive.js"
 import { pathId, refuse } from "./common.js"
+import { needs } from "../people.js"
 
 /**
  * Where a merge would put it, and whether it would go in. **Shown and confirmed,
@@ -27,6 +28,8 @@ const mergePreviewRoute = Router.get(
   "/api/traks/:id/merge",
   Effect.gen(function* () {
     const id = yield* pathId
+    const below = yield* needs({ trak: id }, "drive")
+    if (below !== undefined) return below
     const store = yield* Store
     const vcs = yield* Vcs
     const events = yield* store.events(id)
@@ -111,6 +114,8 @@ const mergePullRequestRoute = Router.post(
   "/api/traks/:id/merge-pull-request",
   Effect.gen(function* () {
     const id = yield* pathId
+    const below = yield* needs({ trak: id }, "drive")
+    if (below !== undefined) return below
     const store = yield* Store
     const events = yield* store.events(id)
     if (events.length === 0) return ServerResponse.empty({ status: 404 })
@@ -163,6 +168,8 @@ const commitAndMergeRoute = Router.post(
   "/api/traks/:id/commit-and-merge",
   Effect.gen(function* () {
     const id = yield* pathId
+    const below = yield* needs({ trak: id }, "drive")
+    if (below !== undefined) return below
     const store = yield* Store
     const events = yield* store.events(id)
     if (events.length === 0) return ServerResponse.empty({ status: 404 })

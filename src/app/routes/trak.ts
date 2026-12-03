@@ -9,8 +9,8 @@ import * as Router from "@effect/platform/HttpRouter"
 import * as ServerResponse from "@effect/platform/HttpServerResponse"
 import * as ServerRequest from "@effect/platform/HttpServerRequest"
 import { RecordsWrittenDto } from "@orkestra/shared/dto/actions"
-import { DrivingDto, NotOwnerDto } from "@orkestra/shared/dto/common"
-import type { TrakAccessDto, TrakListDto } from "@orkestra/shared/dto/trak"
+import { DrivingDto } from "@orkestra/shared/dto/common"
+import type { TrakListDto } from "@orkestra/shared/dto/trak"
 import { Lib } from "../../library/ports/library.js"
 import { handOffPending, type TrakId } from "../../workflow/domain/trak.js"
 import { replayHistory } from "../../workflow/domain/replay.js"
@@ -43,8 +43,11 @@ import { handoffFor, sandboxRebuildOf } from "../handoff.js"
 import { Reports } from "../reports.js"
 import { trakImage } from "../images.js"
 import { trakRecord, writeCorpus } from "../records.js"
-import { levelHere, levelsHere, ownershipHere, ownsHere } from "../people.js"
+import { levelsHere, ownsHere } from "../people.js"
+import { accessFor, listedPeople, ownershipFor, speakersFor, writersOn } from "../sharing.js"
+import { rootOf } from "../drive.js"
 import { heldNow, pathId, reasonPhrase, refuse } from "./common.js"
+import { needs } from "../people.js"
 import { runnerFilesNow } from "../../vcs/ports/runners.js"
 
 /** The preparation the trak is in now, or nothing where none is or no layer keeps one. */
@@ -171,9 +174,14 @@ const summaries = Effect.gen(function* () {
     const archived = yield* Effect.filter(yield* archive.parentless, (id) =>
       Effect.map(levelOf({ trak: id }), (level) => level !== undefined),
     )
+    const traks = rows.flatMap((row) => (row === undefined ? [] : [row]))
+    // Asked of the host on every list, never kept on a row: an idle row is the row its
+    // last read built, and a login is the host's to change.
+    const people = yield* listedPeople(traks.map((t) => t.sharedWith))
     const list: TrakListDto = {
-      traks: rows.flatMap((row) => (row === undefined ? [] : [row])),
+      traks,
       archived: archived.length,
+      ...(people === undefined ? {} : { people }),
     }
     return list
   })
@@ -253,7 +261,9 @@ const detailFor = (id: TrakId) =>
       runner: (yield* runnerFilesNow).runner?.description,
       seam: yield* seamOf(id),
       // Asked of who is looking, so a frame never carries it.
-      ownership: yield* ownershipHere(trak.owner),
+      ownership: yield* ownershipFor({ trak: id }, (yield* rootOf(trak)).owner),
+      // Asked of the host on each read: the log names people by id alone.
+      speakers: yield* speakersFor(yield* rootOf(trak), writersOn(events)),
       // The owner's alone: what a step asked them to connect, and why.
       owns: yield* ownsHere(trak.owner),
       // The host's to say, asked on every read: a destination it adds is offered at once.
@@ -428,9 +438,9 @@ const deployRoute = Router.get(
 )
 
 /**
- * What the viewer may do to this trak — `TrakAccessDto`. The gate in front answers 404 for a
- * trak they do not see, and this one for a trak that does not exist. The host asks it as the
- * user before serving a page of the trak's process.
+ * What the viewer may do to this trak and who else is in it — `TrakAccessDto`. The gate in
+ * front answers 404 for a trak they do not see, and this one for a trak that does not exist.
+ * The host asks it as the user before serving a page of the trak's process.
  */
 const accessRoute = Router.get(
   "/api/traks/:id/access",
@@ -438,9 +448,8 @@ const accessRoute = Router.get(
     const id = yield* pathId
     if ((yield* (yield* Store).events(id)).length === 0)
       return ServerResponse.empty({ status: 404 })
-    const level = yield* levelHere({ trak: id })
-    if (level === undefined) return ServerResponse.empty({ status: 404 })
-    const access: TrakAccessDto = { level }
+    const access = yield* accessFor({ trak: id })
+    if (access === undefined) return ServerResponse.empty({ status: 404 })
     return yield* ServerResponse.json(access)
   }).pipe(
     Effect.catchTag("StoreUndecodable", (e) =>
@@ -463,12 +472,8 @@ const wipeRoute = Router.del(
   "/api/traks/:id",
   Effect.gen(function* () {
     const id = yield* pathId
-    if ((yield* levelHere({ trak: id })) !== "owner") {
-      return yield* refuse(
-        403,
-        NotOwnerDto.make({ reason: "Only this trak's owner may forget it." }),
-      )
-    }
+    const below = yield* needs({ trak: id }, "owner")
+    if (below !== undefined) return below
     const store = yield* Store
     const drives = yield* Drives
     if (yield* drives.driving(id)) return yield* refuse(409, DrivingDto.make({}))

@@ -359,6 +359,8 @@ export const WaitingMessageDto = Schema.Struct({
   message: Schema.String,
   /** The files sent with it; absent where none were. */
   attachments: Schema.optional(Schema.Array(AttachmentDto)),
+  /** The host user id of who wrote it; absent where nobody was named — the owner. */
+  by: Schema.optional(Schema.String),
 })
 export type WaitingMessageDto = Schema.Schema.Type<typeof WaitingMessageDto>
 

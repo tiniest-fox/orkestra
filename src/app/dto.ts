@@ -173,6 +173,7 @@ import {
   AutoMergeChangedDto,
   MergeMethodPickedDto,
   OwnerChangedDto,
+  ShareChangedDto,
   SkipActionDto,
   PermitActionDto,
   OwnerAnsweredActionDto,
@@ -272,6 +273,7 @@ import {
   SpawningDto,
   type TrakDetailDto,
   type OwnershipDto,
+  type SpeakersDto,
   type HandoffDto,
   type TrakProjectionDto,
   type TrakStateDto,
@@ -444,11 +446,17 @@ const waitingDto = (m: {
   readonly id: string
   readonly message: string
   readonly attachments: readonly AttachmentDto[]
+  readonly by?: string
 }): WaitingMessageDto => ({
   id: m.id,
   message: m.message,
   ...(m.attachments.length === 0 ? {} : { attachments: m.attachments }),
+  ...(m.by === undefined ? {} : { by: m.by }),
 })
+
+/** Who a root is shared with now, as a list row names them — absent where nobody is. */
+const sharedWithField = (shares: ReadonlyMap<string, unknown>) =>
+  shares.size === 0 ? {} : { sharedWith: [...shares.keys()] }
 
 /**
  * A gate's kind as the wire names it. A `server` gate reads as an `answers` wait to
@@ -1044,6 +1052,7 @@ const toHumanActedDto = (event: Extract<Event, { readonly _tag: "HumanActed" }>)
     action: toHumanActionDto(event.action),
     ...(event.sessionId === undefined ? {} : { sessionId: event.sessionId }),
     ...toSpentDto(event.usage),
+    ...(event.by === undefined ? {} : { by: event.by }),
   })
 
 /** The reason, and the killed turn's three fields where the archive killed one. */
@@ -1199,6 +1208,8 @@ const toSettingDto = (event: SettingEvent): EventDto => {
         to: event.to,
         ...(event.from === undefined ? {} : { from: event.from }),
       })
+    case "ShareChanged":
+      return ShareChangedDto.make({ user: event.user, to: event.to })
   }
 }
 
@@ -1225,6 +1236,7 @@ const SETTINGS = [
   "AutoMergeChanged",
   "MergeMethodPicked",
   "OwnerChanged",
+  "ShareChanged",
 ] as const
 const isSetting = (event: Event): event is SettingEvent =>
   SETTINGS.some((tag) => tag === event._tag)
@@ -1241,6 +1253,7 @@ const toMessageWaitingDto = (event: Extract<Event, { readonly _tag: "MessageWait
     id: event.id,
     message: event.message,
     ...attachedField(event.attachments),
+    ...(event.by === undefined ? {} : { by: event.by }),
   })
 
 const eventBody = (event: Event): EventDto => {
@@ -1897,6 +1910,8 @@ export const toSummaryDto = ({
     ...preparingField(preparing, runner),
     ...seamField(seam),
     ...(sandboxedIn(history) ? { sandboxed: true } : {}),
+    // A child and a goal's trak are never shared on their own — their root's row says it.
+    ...(trak.parent === undefined && trak.goal === undefined ? sharedWithField(trak.shares) : {}),
   }
 }
 
@@ -2136,6 +2151,7 @@ export const toDetailDto = ({
   preparing,
   seam,
   ownership,
+  speakers,
   owns,
   runner,
   report,
@@ -2175,8 +2191,10 @@ export const toDetailDto = ({
   readonly preparing?: PreparingPhase | undefined
   /** The trak's action at the seam now — daemon memory, like `check`. */
   readonly seam?: SeamStatus | undefined
-  /** Whose it is, for a viewer who is not its owner — asked of the request, never of the log. */
+  /** Whose it is, for a viewer at watch or ask — asked of the request, never of the log. */
   readonly ownership?: OwnershipDto | undefined
+  /** Who spoke, once the root has been shared — asked of the host, never of the log. */
+  readonly speakers?: SpeakersDto | undefined
   /** Whether the viewer is the trak's owner, who alone is sent `serverRequests`. */
   readonly owns?: boolean
   /** The description of the runner the project sends work through, which a preparation names. */
@@ -2205,6 +2223,7 @@ export const toDetailDto = ({
   ...preparingField(preparing, runner),
   ...seamField(seam),
   ...(ownership === undefined ? {} : { ownership }),
+  ...(speakers === undefined ? {} : { speakers }),
   ...(owns === true ? serverRequestsOf(trak) : {}),
   ...(report === undefined
     ? {}
@@ -2871,6 +2890,7 @@ export const toGoalDto = (goal: Goal, running: boolean, parent?: Goal): GoalDto 
   ...(goal.startedAt === undefined ? {} : { startedAt: goal.startedAt }),
   ...(goal.endedAt === undefined ? {} : { endedAt: goal.endedAt }),
   dismissed: goal.dismissed,
+  ...(goal.parent === undefined ? sharedWithField(goal.shares) : {}),
 })
 
 /**
@@ -2949,11 +2969,17 @@ const goalEventBody = (e: GoalEvent): GoalEventDto | undefined => {
     case "TrakHandedOff":
       return GoalTrakHandedOffDto.make({ trak: e.trak, handOff: [...e.handOff] })
     case "GoalActed":
-      return e.action._tag === "Redraft" ? undefined : GoalActedDto.make({ action: e.action })
+      return e.action._tag === "Redraft"
+        ? undefined
+        : GoalActedDto.make({
+            action: e.action,
+            ...(e.by === undefined ? {} : { by: e.by }),
+          })
     case "GoalMessageWaiting":
     case "GoalMessageHeard":
-    // Whose the goal is shows on its screen, not in its thread.
+    // Whose the goal is, and who it is shared with, show on its screen, not in its thread.
     case "GoalOwnerChanged":
+    case "GoalShareChanged":
     // The parent's thread draws these calls as ordinary call rows, and the sub-goal's own
     // row says where it stands: no move view is keyed to them yet.
     case "SubgoalMessaged":

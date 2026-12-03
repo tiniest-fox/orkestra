@@ -27,6 +27,7 @@ import { Store } from "../../workflow/ports/store.js"
 import { replayGoal } from "../../workflow/domain/goal.js"
 import { appendSetting } from "../drive.js"
 import { pathId, refuse } from "./common.js"
+import { needs } from "../people.js"
 
 /**
  * The trak a change of setting applies to, or the refusal.
@@ -57,6 +58,8 @@ const modeRoute = Router.post(
   "/api/traks/:id/mode",
   Effect.gen(function* () {
     const id = yield* pathId
+    const below = yield* needs({ trak: id }, "drive")
+    if (below !== undefined) return below
     const request = yield* ServerRequest.schemaBodyJson(ModeRequestDto)
     const found = yield* settable(id)
     if ("refusal" in found) return found.refusal
@@ -80,6 +83,8 @@ const holdRoute = Router.post(
   "/api/traks/:id/hold",
   Effect.gen(function* () {
     const id = yield* pathId
+    const below = yield* needs({ trak: id }, "drive")
+    if (below !== undefined) return below
     const request = yield* ServerRequest.schemaBodyJson(HoldRequestDto)
     const found = yield* settable(id)
     if ("refusal" in found) return found.refusal
@@ -101,6 +106,8 @@ const skipChecksRoute = Router.post(
   "/api/traks/:id/skip-checks",
   Effect.gen(function* () {
     const id = yield* pathId
+    const below = yield* needs({ trak: id }, "drive")
+    if (below !== undefined) return below
     const request = yield* ServerRequest.schemaBodyJson(SkipChecksRequestDto)
     const found = yield* settable(id)
     if ("refusal" in found) return found.refusal
@@ -125,6 +132,8 @@ const autoMergeRoute = Router.post(
   "/api/traks/:id/auto-merge",
   Effect.gen(function* () {
     const id = yield* pathId
+    const below = yield* needs({ trak: id }, "drive")
+    if (below !== undefined) return below
     const request = yield* ServerRequest.schemaBodyJson(AutoMergeRequestDto)
     const events = yield* (yield* Store).events(id)
     if (events.length === 0) return ServerResponse.empty({ status: 404 })
@@ -154,6 +163,8 @@ const mergeMethodRoute = Router.post(
   "/api/traks/:id/merge-method",
   Effect.gen(function* () {
     const id = yield* pathId
+    const below = yield* needs({ trak: id }, "drive")
+    if (below !== undefined) return below
     const request = yield* ServerRequest.schemaBodyJson(MergeMethodRequestDto)
     const events = yield* (yield* Store).events(id)
     if (events.length === 0) return ServerResponse.empty({ status: 404 })

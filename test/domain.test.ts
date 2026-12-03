@@ -305,6 +305,8 @@ const everyEvent: Record<Event["_tag"], readonly Event[]> = {
     acted(0, Actions.replan("try something else")),
     // The off-gate shape: the route killed a turn and carries its session on the press.
     Events.humanActed(0, Actions.replan("try something else"), sid),
+    // A press a host named the presser of.
+    Events.humanActed(0, Actions.approve(), undefined, undefined, UserId.make("gh:2")),
     acted(0, Actions.skip("not worth it")),
     acted(0, Actions.answerServer(true)),
     acted(0, Actions.answerServer(false)),
@@ -370,12 +372,21 @@ const everyEvent: Record<Event["_tag"], readonly Event[]> = {
     Events.ownerChanged(undefined, UserId.make("gh:2")),
     Events.ownerChanged(UserId.make("gh:1"), UserId.make("gh:2")),
   ],
+  // Each level and the removal: who a root is shared with moves nothing either.
+  ShareChanged: [
+    Events.shareChanged(UserId.make("gh:2"), "watch"),
+    Events.shareChanged(UserId.make("gh:2"), "drive"),
+    Events.shareChanged(UserId.make("gh:2"), "none"),
+  ],
   HoldChanged: [Events.holdChanged(true), Events.holdChanged(false)],
   SkipChecksChanged: [Events.skipChecksChanged(true), Events.skipChecksChanged(false)],
   AutoMergeChanged: [Events.autoMergeChanged(true), Events.autoMergeChanged(false)],
   // The same promise as the three above: said and heard both move nothing, from
   // every state, and a delivery naming no waiting message is absorbed.
-  MessageWaiting: [Events.messageWaiting("m1", "keep the old flag working")],
+  MessageWaiting: [
+    Events.messageWaiting("m1", "keep the old flag working"),
+    Events.messageWaiting("m2", "and the docs", undefined, UserId.make("gh:2")),
+  ],
   MessageDelivered: [Events.messageDelivered("m1")],
   TurnFailed: [
     Events.turnFailed(0, sid, "exit 1: connection closed mid-response"),

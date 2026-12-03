@@ -76,6 +76,13 @@ export interface EnvironmentShape {
   }) => Effect.Effect<Either.Either<TurnCredential, string>>
   /** Tell the host the CLI failed a turn on authentication with `given`. Never fails. */
   readonly credentialRefused: (given: GivenCredential) => Effect.Effect<void>
+  /**
+   * The login the host knows each of `users` by, asked whenever a prompt names who wrote a
+   * message — never kept on a log, so a renamed person is named by their new login. A user
+   * the host does not answer for is left out, and the prompt names them by their id. An
+   * engine no host started answers none. Never fails.
+   */
+  readonly logins: (users: readonly UserId[]) => Effect.Effect<ReadonlyMap<UserId, string>>
 }
 
 /** A host user's credential a spawn ran on, by slot — what a refusal of it names. */

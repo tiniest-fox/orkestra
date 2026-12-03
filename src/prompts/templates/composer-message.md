@@ -6,8 +6,18 @@
     One thing may follow it: what a landed child sent back handed up while the
     session was open, which this run spends whether or not it was shown. It renders
     as nothing on most turns, and where it renders it restates in words the signal
-    the bareness carried — see handed-up.md. }}
+    the bareness carried — see handed-up.md.
+
+    `voices` names who wrote each part once the root is shared — see step-message.md. }}
+{{^voices}}
 {{message}}
+{{/voices}}
+{{#voices}}
+{{#gap}}
+
+{{/gap}}
+{{#login}}@{{login}}: {{/login}}{{said}}
+{{/voices}}
 {{> attached}}
 
 {{> handed-up}}

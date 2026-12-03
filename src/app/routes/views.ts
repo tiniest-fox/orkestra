@@ -17,7 +17,8 @@ import { Provider } from "../../agent/ports/provider.js"
 import { Store } from "../../workflow/ports/store.js"
 import { toViewDto, toViewResultDto } from "../dto.js"
 import { type PressRefused, Views } from "../views.js"
-import { pathId, refuse, checkoutOf } from "./common.js"
+import { checkoutOf, pathId, refuse } from "./common.js"
+import { needs } from "../people.js"
 
 /** The `:call` segment, or nothing. */
 const pathCall = Effect.map(Router.params, (params) => params["call"])
@@ -86,6 +87,8 @@ const viewCallRoute = Router.post(
   "/api/traks/:id/views/:call/call",
   Effect.gen(function* () {
     const id = yield* pathId
+    const below = yield* needs({ trak: id }, "drive")
+    if (below !== undefined) return below
     const call = yield* pathCall
     if (call === undefined || call === "") return ServerResponse.empty({ status: 400 })
     const request = yield* ServerRequest.schemaBodyJson(ViewCallRequestDto)

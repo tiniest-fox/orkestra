@@ -1803,6 +1803,44 @@ describe("TraksListPage — the git bar's way through", () => {
   })
 })
 
+describe("TraksListPage — the automatic fetch's pull", () => {
+  const pulled = { upstream: "origin/main", commits: 3, at: 70 }
+
+  it("raises a notice for a pull this page saw happen, and puts it away on Dismiss", async () => {
+    let answer = makeHostGit({ upstream: { name: "origin/main", ahead: 0, behind: 3 } })
+    server.use(
+      answers(traks),
+      forge(),
+      http.get("*/api/git", () => HttpResponse.json(answer)),
+    )
+    const queryClient = renderList()
+    const bar = await screen.findByRole("contentinfo", { name: "Project checkout" })
+    await within(bar).findByRole("button", { name: "Pull" })
+    expect(within(bar).queryByRole("status")).not.toBeInTheDocument()
+
+    // The next poll finds the engine has fast-forwarded the checkout.
+    answer = makeHostGit({ pulled })
+    await act(() => queryClient.invalidateQueries({ queryKey: queryKeys.git }))
+    const notice = await within(bar).findByRole("status")
+    expect(notice).toHaveTextContent("Pulled 3 commits from origin/main")
+
+    fireEvent.click(within(notice).getByRole("button", { name: "Dismiss" }))
+    expect(within(bar).queryByRole("status")).not.toBeInTheDocument()
+  })
+
+  it("says nothing of a pull already on the first answer", async () => {
+    server.use(
+      answers(traks),
+      forge(),
+      http.get("*/api/git", () => HttpResponse.json(makeHostGit({ pulled }))),
+    )
+    renderList()
+    const bar = await screen.findByRole("contentinfo", { name: "Project checkout" })
+    await within(bar).findByRole("button", { name: "Fetch" })
+    expect(within(bar).queryByRole("status")).not.toBeInTheDocument()
+  })
+})
+
 /** The bar with a fetch the engine failed at `at`. */
 const failed = (at: number) =>
   makeHostGit({ failure: { action: "fetch", message: "no route to host", at } })

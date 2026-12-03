@@ -56,6 +56,14 @@ export const HostGitDto = Schema.Struct({
   failure: Schema.optional(
     Schema.Struct({ action: GitActionDto, message: Schema.String, at: Schema.Number }),
   ),
+  /**
+   * The newest fast-forward the automatic fetch made: the upstream it came from, how many
+   * commits came down, and when it landed, epoch milliseconds. Absent since boot until one
+   * has. A pull a person pressed, or the update after a merge, is never here.
+   */
+  pulled: Schema.optional(
+    Schema.Struct({ upstream: Schema.String, commits: Schema.Number, at: Schema.Number }),
+  ),
 })
 export type HostGitDto = Schema.Schema.Type<typeof HostGitDto>
 

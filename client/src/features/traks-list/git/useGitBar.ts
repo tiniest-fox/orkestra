@@ -2,9 +2,11 @@
  * The git bar's data: the project checkout's status, polled, and the four presses.
  *
  * **The poll is what fetches.** `GET /api/git` starts a fetch on the engine when the last
- * one began five or more minutes ago, so this query — unconditional at `POLL_MS`, and
- * stopped by TanStack when nothing is mounted or the tab is hidden — is the whole of the
- * automatic fetch. Nothing here keeps a timer of its own.
+ * one began five or more minutes ago, and the fast-forward the engine makes after it where
+ * that is free, so this query — unconditional at `POLL_MS`, and stopped by TanStack when
+ * nothing is mounted or the tab is hidden — is the whole of the automatic fetch and pull.
+ * Nothing here keeps a timer of its own. A pull it made rises as `pulled`, for a pull
+ * this page saw happen.
  *
  * **One mutation for every press, and it spends nothing.** Each is `git` against the
  * project checkout and claims no custody, so no trak's drive refuses it and `running`
@@ -26,8 +28,8 @@ import { hostGit, pressGit } from "../../../api/git"
 import { RefusedError } from "../../../api/http"
 import type { GitActionDto, GitPressedDto, HostGitDto } from "../../../api/types"
 import { POLL_MS, queryKeys } from "../../../queryCache"
-import { gitView, pressable } from "./gitView"
-import type { GitFix, GitView, Pressed } from "./gitView"
+import { gitView, pressable, pulledNotice } from "./gitView"
+import type { GitFix, GitPulled, GitView, Pressed } from "./gitView"
 
 /** One press: the action, and whether it runs around a stash. */
 export interface GitPress {
@@ -50,6 +52,10 @@ export interface GitBar {
   readonly fix: (fix: GitFix) => void
   /** Put the risen notice away. Its title stays on the bar until another press. */
   readonly dismiss: () => void
+  /** The automatic fetch's fast-forward, while its notice is up. A problem's stands over it. */
+  readonly pulled: GitPulled | undefined
+  /** Put the pull's notice away. Nothing of it stays on the bar. */
+  readonly dismissPulled: () => void
 }
 
 /** `queryFn` injectable, so the key and the interval are reachable without React. */
@@ -108,6 +114,10 @@ export const useGitBar = (
   // The failure on the bar as the last press was made, which is what its answer's is
   // compared with. State rather than a ref, because the view is derived from it.
   const [before, setBefore] = useState<number | undefined>(undefined)
+  // The pull whose notice stays down — see `pulledNotice` — taken off the first answer.
+  // Boxed, because a page whose first answer has no pull is quiet about `undefined`.
+  const [quiet, setQuiet] = useState<{ readonly at: number | undefined } | undefined>(undefined)
+  if (quiet === undefined && status.data !== undefined) setQuiet({ at: status.data.pulled?.at })
   const action = mutation.variables?.action
   const pending = mutation.isPending ? action : undefined
   const pressed =
@@ -118,6 +128,10 @@ export const useGitBar = (
     status.data === undefined
       ? undefined
       : gitView(status.data, pressed, pending, dismissed, earnedFailure(before, mutation.data))
+  const pulled =
+    status.data === undefined || quiet === undefined
+      ? undefined
+      : pulledNotice(status.data, quiet.at)
 
   const press = (asked: GitPress): void => {
     if (view === undefined || !pressable(view, asked.action)) return
@@ -141,5 +155,9 @@ export const useGitBar = (
       resolve(fix.description)
     },
     dismiss,
+    pulled,
+    dismissPulled: () => {
+      setQuiet({ at: pulled?.at })
+    },
   }
 }

@@ -713,10 +713,11 @@ keyed on the position, so both halves have to be wrong before it loops.
 `AgentReturned` and by `ChildrenJoined`, which is what a child's composer handed up;
 `Replanned` by `HumanActed`; `Reentered` by `Reentered` — but only where it names no
 agent, since one that does splices that turn into the plan and owes the
-composer nothing — `Conflicted` by `Conflicted`, and `Recomposed` by `Recomposed`, a person sending a failed agent or composer turn back to the composer. That one marks the failed slot `failed`, so `ran` skips it on every later run and restart, and its plan stops at the plan gate whatever the mode. `decide` only ever asks the field, and a second copy of any of these in
-`decide` is two callers who can disagree. One ask stands at a time, and the one writer
-that can find another already standing — a `Replanned` landing off a gate — carries it
-inside rather than replacing it.
+composer nothing — `Conflicted` by `Conflicted`, and `Recomposed` by `Recomposed`, a person sending a failed agent or composer turn back to the composer. That one marks the failed slot `failed`, so `ran` skips it on every later run and restart; its `ReconsultWhy` carries the failure's `kind`, its `error` and the person's `note`; the composer answers it on a fresh session; and its plan stops at the plan gate whatever the mode. `decide` only ever asks the field, and a second copy of any of these in
+`decide` is two callers who can disagree. One ask stands at a time, and the two writers
+that can find another already standing — a `Replanned` landing off a gate, and a
+`Recomposed` of a failed composer turn — carry it inside as `displaced` rather than
+replacing it.
 
 **A `Raised` names a spawn as readily as an agent step**, since a hand-up is filed at
 the spawn position. Its readers — `whyView` in `domain/prompt.ts`, `raisedUnplannedWork`
@@ -725,7 +726,7 @@ and takes no gate. A hand-up therefore costs a `smart` parent no stop: that pred
 stops the step that raised, and a spawn has no gate to stop at. The re-cut plan takes the
 ordinary plan gate, which is asked about the compose run instead.
 
-**A fifth used to live here** — a plan running out where the composer said it would —
+**Another used to live here** — a plan running out where the composer said it would —
 and it is the shape to avoid rather than to copy. It was a field on the proposal, a
 predicate in `recordFacts` watching for the plan to end, a `why` carrying a copy of the
 question, and a rule in `revise` that an absent question must clear the old one or no

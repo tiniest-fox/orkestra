@@ -13,7 +13,7 @@ These spawn a real agent CLI — `claude`, or `codex` for a step whose agent nam
 | `pnpm real:compose "<desc>"` | the composer alone |
 | `pnpm real:trak "<desc>"` | the whole engine — approves on your behalf, clamps read-only |
 | `pnpm compose-lab "<desc>"` | the composer for real and every other agent answered by you, so a plan can be pushed through a raised requirement and a replan for the price of the compose turns |
-| `pnpm ork "<desc>"` | the same with nothing injected: real permissions, **writes to the directory you started in**, and you answer every gate. Needs `pnpm serve` running — it is a client, not an engine |
+| `pnpm ork "<desc>"` | the same with nothing injected: real permissions, **writes to the directory you started in**, and you answer every gate. Needs `pnpm serve` running — it is a client, not an engine. `pnpm ork recompose <id> ["<note>"]` sends a failed agent or composer turn back to the composer, which spends one compose turn |
 | `pnpm serve` | **the engine.** Every write goes through it and every surface talks to it. Free to boot and read; the acting routes spawn a real agent CLI. It also serves the built client at `/` — it says at boot whether `client/dist` is missing or older than its sources, and `pnpm --filter @orkestra/client build` is what refreshes it. Loopback and open with nothing set; `--host` binds wider and is refused unless `ORKESTRA_PASSPHRASE` is set, which puts a login in front of `/api/`. Its state is a SQLite file, `.orkestra/.database/store.sqlite` |
 | `pnpm ui` | `pnpm serve` and `pnpm client` together on the port pair the project keeps — it prints both. Its presses are listed below |
 | `pnpm smoke` | checks against the real CLI (~$0.08); `--codex` checks `codex` instead, which reports no cost |

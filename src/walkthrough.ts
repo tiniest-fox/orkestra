@@ -253,6 +253,7 @@ await Effect.runPromise(
           connection: NO_CONNECTIONS,
           credential: () => Effect.succeed(Either.right({})),
           credentialRefused: () => Effect.void,
+          logins: () => Effect.succeed(new Map()),
         }),
         // Offline, like the scripted provider beside it: a demo must not create a
         // branch in the checkout someone ran it from.

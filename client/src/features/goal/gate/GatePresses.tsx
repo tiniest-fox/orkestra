@@ -3,6 +3,9 @@
  * the table, and the refusal the last press earned beside it — the sentence a trak gate's
  * `GatePresses` draws. It draws only where the goal offers its action (`GoalDto.offers`);
  * anything else the person wants of the composer at a gate is said in the chat bar.
+ *
+ * **A viewer below `drive` gets a line in the press's place** naming who may press it, so
+ * the card says why nothing is there rather than looking unanswerable.
  */
 
 import { Check } from "lucide-react"
@@ -25,6 +28,7 @@ const GatePresses = ({
   limits,
   branch,
   merges,
+  drivers,
 }: {
   readonly ask: CardAsk
   readonly offers: GoalDto["offers"]
@@ -35,6 +39,8 @@ const GatePresses = ({
   readonly branch: string | undefined
   /** Confirm merges a sub-goal's branch into its parent's, and the press says so. */
   readonly merges: boolean
+  /** Who approves in the viewer's stead — `goalLevel`'s; `undefined` for a driver. */
+  readonly drivers: string | undefined
 }): ReactNode => {
   const take = ask._tag === "done" ? "Confirm" : "Approve"
   return (
@@ -42,6 +48,11 @@ const GatePresses = ({
       {act.said === undefined ? undefined : (
         <span role="alert" className="min-w-0 truncate text-sm text-tone-bad">
           {act.said}
+        </span>
+      )}
+      {drivers !== undefined && (
+        <span className="min-w-0 truncate text-sm text-fg-muted">
+          {`A driver ${take === "Confirm" ? "confirms" : "approves"} this — ${drivers}.`}
         </span>
       )}
       {offers.includes(take) && (

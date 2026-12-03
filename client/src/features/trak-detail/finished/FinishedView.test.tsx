@@ -79,6 +79,7 @@ const cold = (over: Partial<Forge>): Forge => ({
 const draw = (forge: Forge, moved = true): void => {
   render(
     <FinishedView
+      drives
       phone={false}
       onOpenPull={undefined}
       trak={makeDetail({
@@ -177,6 +178,7 @@ const held: WaitingDto = { step: 2, name: "pr-merged", stopped: false }
 const drawHeld = (waiting: WaitingDto | undefined, nextAsk: number | undefined): void => {
   render(
     <FinishedView
+      drives
       phone={false}
       onOpenPull={undefined}
       trak={makeDetail({
@@ -306,6 +308,7 @@ describe("a step held behind a condition", () => {
     const pressed = vi.fn<() => void>()
     render(
       <FinishedView
+        drives
         phone={false}
         onOpenPull={undefined}
         trak={makeDetail({
@@ -342,6 +345,7 @@ describe("a step held on a clock", () => {
   const drawClock = (until: number): void => {
     render(
       <FinishedView
+        drives
         phone={false}
         onOpenPull={undefined}
         trak={makeDetail({
@@ -411,6 +415,7 @@ const drawDeploy = (
 ): void => {
   render(
     <FinishedView
+      drives
       phone={false}
       onOpenPull={undefined}
       trak={makeDetail({
@@ -601,6 +606,7 @@ describe("what the composer handed up", () => {
   const drawEnded = (handUp: string | undefined): void => {
     render(
       <FinishedView
+        drives
         phone={false}
         onOpenPull={undefined}
         trak={makeDetail({
@@ -654,6 +660,7 @@ describe("a merge that did not go in", () => {
   ) => {
     render(
       <FinishedView
+        drives
         phone={false}
         onOpenPull={undefined}
         trak={makeDetail({

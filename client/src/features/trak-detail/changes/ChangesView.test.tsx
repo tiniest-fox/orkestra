@@ -49,7 +49,7 @@ const NOWHERE: Landing = {
 }
 
 const draw = (at: string, over: Partial<Changes>): void => {
-  render(<ChangesView changes={asChanges({ at, ...over })} landing={NOWHERE} bandBelow={false} />)
+  render(<ChangesView changes={asChanges({ at, ...over })} landing={NOWHERE} />)
 }
 
 describe("ChangesView", () => {
@@ -141,11 +141,7 @@ describe("ChangesView", () => {
   it("hands the picker's press back with the slice that was pressed", async () => {
     const picked = vi.fn<(at: string) => void>()
     render(
-      <ChangesView
-        changes={asChanges({ data: makeChanges(), pick: picked })}
-        landing={NOWHERE}
-        bandBelow={false}
-      />,
+      <ChangesView changes={asChanges({ data: makeChanges(), pick: picked })} landing={NOWHERE} />,
     )
 
     await userEvent.click(screen.getByRole("button", { name: "Uncommitted" }))
@@ -187,7 +183,6 @@ describe("ChangesView, on a file `.gitattributes` marks generated", () => {
         <ChangesView
           changes={asChanges({ at: "3", data: makeChanges({ at: "3", files: [collapsed] }) })}
           landing={NOWHERE}
-          bandBelow={false}
         />
       </QueryClientProvider>,
     )

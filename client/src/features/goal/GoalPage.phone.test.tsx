@@ -7,13 +7,16 @@
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { RouterProvider, createMemoryHistory, createRouter } from "@tanstack/react-router"
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { HttpResponse, http } from "msw"
 import { setupServer } from "msw/node"
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import { makeGoal, makeGoalDetail, makeHostGit, makeCliUsage, makeModels } from "../../fixtures"
 import { routeTree } from "../../routes"
+import type { TrakAccessDto } from "../../api/types"
+
+const alone: TrakAccessDto = { level: "owner", people: [], members: [] }
 
 const detail = makeGoalDetail({ goal: makeGoal({ id: "g1" }) })
 
@@ -52,6 +55,8 @@ const server = setupServer(
   http.get("*/api/health", () => HttpResponse.json({ cwd: "/repo", version: "0.0.0" })),
   // The git bar's process cell asks the project checkout's processes on every mount.
   http.get("*/api/processes", () => HttpResponse.json({ processes: [] })),
+  // Who is in the goal: an engine that serves one person, which draws nothing of sharing.
+  http.get("*/api/goals/:id/access", () => HttpResponse.json(alone)),
 )
 
 beforeAll(() => {
@@ -110,6 +115,29 @@ describe("a goal's Drop on a phone", () => {
     expect(sheet.closest("header")).toBeNull()
     fireEvent.click(within(sheet).getByRole("button", { name: "Cancel" }))
     expect(screen.queryByRole("dialog")).toBeNull()
+  })
+})
+
+describe("a goal's ⋯ on a phone, on an engine that serves one person", () => {
+  /** The owner of a root shares, but with nobody in it and nobody to let in there is no
+   *  sharing to draw: Share… would open an empty list. */
+  it("offers no Share…", async () => {
+    let asked = false
+    server.use(
+      http.get("*/api/goals/:id/access", () => {
+        asked = true
+        return HttpResponse.json(alone)
+      }),
+    )
+    renderAt("/goals/g1")
+    const options = await screen.findByRole("button", { name: "Goal options" })
+    await waitFor(() => {
+      expect(asked).toBe(true)
+    })
+    fireEvent.click(options)
+    const menu = screen.getByRole("menu")
+    expect(within(menu).getByRole("menuitem", { name: "Drop this goal" })).toBeDefined()
+    expect(within(menu).queryByRole("menuitem", { name: /Share/ })).toBeNull()
   })
 })
 

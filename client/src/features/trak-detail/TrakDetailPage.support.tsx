@@ -10,7 +10,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { RouterProvider, createMemoryHistory, createRouter } from "@tanstack/react-router"
 import { setupServer } from "msw/node"
 import { http, HttpResponse } from "msw"
-import type { TrakDetailDto } from "@orkestra/shared/dto/trak"
+import type { TrakAccessDto, TrakDetailDto } from "@orkestra/shared/dto/trak"
 import {
   makeAgentReturned,
   makeAgentStep,
@@ -32,6 +32,9 @@ import {
   makeChanges,
 } from "../../fixtures"
 import { routeTree } from "../../routes"
+
+/** The access answer an engine serving one person gives: the owner, and nobody else. */
+const ALONE: TrakAccessDto = { level: "owner", people: [], members: [] }
 
 /**
  * **The forge answers *no pull request* by default, and it is a default rather than a
@@ -73,6 +76,9 @@ export const server = setupServer(
   // A piece asks for its parent, and a case that names a parent it never draws has none.
   // Registered after every `:id/…` route above, which this pattern does not reach anyway.
   http.get("*/api/traks/:id", () => new HttpResponse(null, { status: 404 })),
+  // Who is in and what the viewer may press: an engine serving one person — nobody in it and
+  // nobody to invite — so no case draws faces, a Share press or a band unless it says so.
+  http.get("*/api/traks/:id/access", () => HttpResponse.json(ALONE)),
   // The map and the Changes tab ask the branch's changes; a case about them answers its own.
   http.get("*/api/traks/:id/changes", () => HttpResponse.json(makeChanges({ files: [] }))),
 )
@@ -90,6 +96,22 @@ afterAll(() => {
 })
 
 export const ID = "11111111-2222-4333-8444-555555555555"
+
+/** Maya owns the trak, Jun drives it, and the viewer — `u-me` — is in at `level`. */
+export const sharedAt = (level: TrakAccessDto["level"]): TrakAccessDto => ({
+  level,
+  user: level === "owner" ? "u-maya" : "u-me",
+  people: [
+    { user: "u-maya", login: "maya", name: "Maya Lin", level: "owner" },
+    { user: "u-jun", login: "jun", name: "Jun Park", level: "drive" },
+    ...(level === "owner" ? [] : [{ user: "u-me", login: "sam", name: "Sam Ode", level }]),
+  ],
+  members: level === "owner" ? [{ user: "u-ola", login: "ola", name: "Ola Berg" }] : [],
+})
+
+/** Answers the access route with `answer` — `sharedAt`, or one of a case's own. */
+export const accessIs = (answer: TrakAccessDto) =>
+  http.get("*/api/traks/:id/access", () => HttpResponse.json(answer))
 
 export const TITLE = "Add a read-only client"
 

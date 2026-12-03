@@ -11,6 +11,7 @@
  * **While the composer works the box's one control follows the draft**, as a trak's bar
  * does: with the field empty it is a stop (`StopControl`), which spends nothing and leaves
  * the goal where the turn would have ended, and once the field holds text it is the send.
+ * The stop is a driver's: an ask holder's box keeps only the send.
  */
 
 import type { ReactNode } from "react"
@@ -32,10 +33,13 @@ const GoalChatBar = ({
   goal,
   act,
   stopping,
+  stops,
 }: {
   readonly goal: GoalDto
   readonly act: GoalAct
   readonly stopping: Stopping
+  /** The viewer may stop the composer — `drive` and up. */
+  readonly stops: boolean
 }): ReactNode => {
   const [draft, setDraft] = useState("")
   const open = goal.offers.includes("Chat")
@@ -59,7 +63,7 @@ const GoalChatBar = ({
       sendLabel="Send"
       attach={act.attached}
       control={
-        goal.running && message === "" ? (
+        stops && goal.running && message === "" ? (
           <StopControl stopping={stopping} label="Stop the composer" />
         ) : undefined
       }

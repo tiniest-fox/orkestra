@@ -744,46 +744,48 @@ three would be a second icon registry.
 and every place with nothing in it — a region or a section — now go through them. The
 rest is not written; each reads tokens that now exist, so they can be taken in any order.
 
-|                                | replaces                                                                                 |
-| ------------------------------ | ---------------------------------------------------------------------------------------- |
-| ✅ `Button`                    | every inline `<button>` — `TraksListPage`, `TrakRow`                                     |
-| `Link`                         | scattered `<a>`                                                                          |
-| ✅ `Row`                       | the row shell in `TrakRow` — padding, hover, the three slots and the band below          |
-| ✅ `Skeleton`                  | the shape of missing content — three shapes, for `EmptyState` and the trak tab           |
-| ✅ `EmptyState`                | the loading, empty and unreachable branches of both pages                                |
-| ✅ `EmptySection`              | an empty section among full ones — the decisions on the trak tab                         |
-| ✅ `Field`                     | the one control you type into — the New Trak drawer and the chat bar                     |
-| ✅ `Drawer`                    | the region over the list, lifted out of `TrakDetailPage` when a second opened            |
-| ✅ `ChatBar`                   | the composer band, one copy for `new-trak` and `trak-detail` alike                       |
-| ✅ `ChatBox` · `AttachTile`    | the chat bar's box, and a file attached in it — the paperclip, the tiles, the drop edge  |
-| ✅ `TabBar` · `Tab`            | a band of flush segments, one of them lit — the shape a navigator takes                  |
-| ✅ `StepBar`                   | the drawer's navigator, one copy for a trak with a map and one without (`disabled`)      |
-| ✅ `ScreenHeader`              | the top band every drawer screen laid out for itself — trak, goal, Files, the New pages  |
-| ✅ `Section`                   | a reading surface's accent heading on a hairline — the Trak tab and the Goal tab         |
-| ✅ `Rail`                      | the strip of position marks down the pane's left edge, one copy for all three drawers    |
-| ✅ `Plate`                     | the tone-tinted leading square — `TrakMark`, `StepMark`, the navigator's position        |
-| ✅ `AppBar`                    | the bar — the mark, the word, one slot; the gate fills it once you are in, never before  |
-| ✅ `Mark`                      | the favicon redrawn — the bar, and the desktop shell's two pages                         |
-| ✅ `PhoneHeader`               | the phone's one header over the list — picture, eyebrow, name, then `waiting` and `end`  |
-| ✅ `PhoneSearch`               | search on a phone, a 44px press — the bar's door, and a host's header over a frame       |
-| ✅ `Markdown`                  | `whitespace-pre-wrap` on every string an agent wrote — messages, sections                |
-| ✅ `Figure`                    | the frame each figure drew for itself — every block of markdown that is not prose        |
-| ✅ `AnsiText`                  | the raw `<pre>` on every string a process wrote — a check output, a turn reason          |
-| ✅ `ToolCall`                  | a tool call's name-and-detail line — the drawer's transcript rows                        |
-| ✅ `Lightbox`                  | a picture or a diagram over the whole window — the first surface here to cover it        |
-| ✅ `OverflowMenu` · `MenuItem` | the finished position's own `⋯`, and the drawer header's ending                          |
-| ✅ `Confirmation`              | are-you-sure, where a modal would be — the panel's second state                          |
-| ✅ `ConfirmSheet`              | the same are-you-sure on a phone, as a bottom sheet rising from the foot                 |
-| ✅ `Switch`                    | an on/off state inside a row that is the press — the run-mode picker's hold              |
-| ✅ `ModeStrip`                 | the four run modes as one strip — New Trak's mode band, and a webhook caller's mode      |
-| ✅ `Tick`                      | a real checkbox — the pull-request picks, and deleting a clone on a host's remove        |
-| ✅ `Progress`                  | a goal's marks, landed of planned — a goal at rest; the list's banner draws its own rail |
-| ✅ `PlacePill` · `PlaceDetail` | where remote work ran — step, turn, check band, process row; local work draws nothing    |
-| ✅ `CloudDisc`                 | the 16px sandbox disc — a traks-list square's top-right, and a phone's step head         |
-| ✅ `BlockedDoor`               | a door to a new trak a host turned off — muted, its press opening the host's answer      |
-| ✅ `StartBlockNote`            | the host's answer — in that popover, and in New Trak's and New Chat's foot               |
-| `Region` · `Recess` · `Raised` | the panels in `trak-detail`                                                              |
-| `Kbd` · `Meta` · `KV` · `Icon` | `TrakIcon`, `TrakDetailsView`                                                            |
+|                                                                   | replaces                                                                                                                                   |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| ✅ `Button`                                                       | every inline `<button>` — `TraksListPage`, `TrakRow`                                                                                       |
+| `Link`                                                            | scattered `<a>`                                                                                                                            |
+| ✅ `Row`                                                          | the row shell in `TrakRow` — padding, hover, the three slots and the band below                                                            |
+| ✅ `Skeleton`                                                     | the shape of missing content — three shapes, for `EmptyState` and the trak tab                                                             |
+| ✅ `EmptyState`                                                   | the loading, empty and unreachable branches of both pages                                                                                  |
+| ✅ `EmptySection`                                                 | an empty section among full ones — the decisions on the trak tab                                                                           |
+| ✅ `Field`                                                        | the one control you type into — the New Trak drawer and the chat bar                                                                       |
+| ✅ `Drawer`                                                       | the region over the list, lifted out of `TrakDetailPage` when a second opened                                                              |
+| ✅ `ChatBar`                                                      | the composer band, one copy for `new-trak` and `trak-detail` alike                                                                         |
+| ✅ `ChatBox` · `AttachTile`                                       | the chat bar's box, and a file attached in it — the paperclip, the tiles, the drop edge                                                    |
+| ✅ `TabBar` · `Tab`                                               | a band of flush segments, one of them lit — the shape a navigator takes                                                                    |
+| ✅ `StepBar`                                                      | the drawer's navigator, one copy for a trak with a map and one without (`disabled`)                                                        |
+| ✅ `ScreenHeader`                                                 | the top band every drawer screen laid out for itself — trak, goal, Files, the New pages                                                    |
+| ✅ `Section`                                                      | a reading surface's accent heading on a hairline — the Trak tab and the Goal tab                                                           |
+| ✅ `Rail`                                                         | the strip of position marks down the pane's left edge, one copy for all three drawers                                                      |
+| ✅ `Plate`                                                        | the tone-tinted leading square — `TrakMark`, `StepMark`, the navigator's position                                                          |
+| ✅ `AppBar`                                                       | the bar — the mark, the word, one slot; the gate fills it once you are in, never before                                                    |
+| ✅ `Mark`                                                         | the favicon redrawn — the bar, and the desktop shell's two pages                                                                           |
+| ✅ `PhoneHeader`                                                  | the phone's one header over the list — picture, eyebrow, name, then `waiting` and `end`                                                    |
+| ✅ `PhoneSearch`                                                  | search on a phone, a 44px press — the bar's door, and a host's header over a frame                                                         |
+| ✅ `Markdown`                                                     | `whitespace-pre-wrap` on every string an agent wrote — messages, sections                                                                  |
+| ✅ `Figure`                                                       | the frame each figure drew for itself — every block of markdown that is not prose                                                          |
+| ✅ `AnsiText`                                                     | the raw `<pre>` on every string a process wrote — a check output, a turn reason                                                            |
+| ✅ `ToolCall`                                                     | a tool call's name-and-detail line — the drawer's transcript rows                                                                          |
+| ✅ `Lightbox`                                                     | a picture or a diagram over the whole window — the first surface here to cover it                                                          |
+| ✅ `OverflowMenu` · `MenuItem`                                    | the finished position's own `⋯`, and the drawer header's ending                                                                            |
+| ✅ `Confirmation`                                                 | are-you-sure, where a modal would be — the panel's second state                                                                            |
+| ✅ `ConfirmSheet`                                                 | the same are-you-sure on a phone, as a bottom sheet rising from the foot                                                                   |
+| ✅ `Switch`                                                       | an on/off state inside a row that is the press — the run-mode picker's hold                                                                |
+| ✅ `ModeStrip`                                                    | the four run modes as one strip — New Trak's mode band, and a webhook caller's mode                                                        |
+| ✅ `Tick`                                                         | a real checkbox — the pull-request picks, and deleting a clone on a host's remove                                                          |
+| ✅ `Progress`                                                     | a goal's marks, landed of planned — a goal at rest; the list's banner draws its own rail                                                   |
+| ✅ `PlacePill` · `PlaceDetail`                                    | where remote work ran — step, turn, check band, process row; local work draws nothing                                                      |
+| ✅ `CloudDisc`                                                    | the 16px sandbox disc — a traks-list square's top-right, and a phone's step head                                                           |
+| ✅ `BlockedDoor`                                                  | a door to a new trak a host turned off — muted, its press opening the host's answer                                                        |
+| ✅ `StartBlockNote`                                               | the host's answer — in that popover, and in New Trak's and New Chat's foot                                                                 |
+| ✅ `Avatar` · `FaceStack`                                         | a person as a monogram, and the people in an item as overlapping faces then `+n`                                                           |
+| ✅ `ShareControl` · `SharePanel` · `ShareSheet` · `LevelSegments` | who is in a trak or goal — faces and Share in a header, the list as a desk popover or a phone sheet, Watch · Ask · Drive picked by outline |
+| `Region` · `Recess` · `Raised`                                    | the panels in `trak-detail`                                                                                                                |
+| `Kbd` · `Meta` · `KV` · `Icon`                                    | `TrakIcon`, `TrakDetailsView`                                                                                                              |
 
 ## Decisions taken
 

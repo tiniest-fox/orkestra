@@ -109,7 +109,15 @@ sub-goal with `open_subgoal`{{/subgoalPlan.length}}.
 {{#said}}
 The person says:
 
+{{^voices}}
 {{said}}
+{{/voices}}
+{{#voices}}
+{{#gap}}
+
+{{/gap}}
+{{#login}}@{{login}}: {{/login}}{{said}}
+{{/voices}}
 {{#saidFiles}}{{> attached}}{{/saidFiles}}
 {{/said}}
 {{#answered}}

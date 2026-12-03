@@ -489,9 +489,25 @@ export type StepOutputDto = Schema.Schema.Type<typeof StepOutputDto>
 export const ApproveActionDto = Schema.TaggedStruct("Approve", {})
 export type ApproveActionDto = Schema.Schema.Type<typeof ApproveActionDto>
 
+/**
+ * One part of a chat and who wrote it: `by`, a host user id, or `composer`, a goal's
+ * composer, which is no person and draws no person's face. Neither reads as the owner.
+ */
+export const VoiceDto = Schema.Struct({
+  message: Schema.String,
+  by: Schema.optional(Schema.String),
+  composer: Schema.optional(Schema.Literal(true)),
+})
+export type VoiceDto = Schema.Schema.Type<typeof VoiceDto>
+
+/**
+ * `voices`, where any part names its writer, splits `message` by who wrote each part — a
+ * chat sends every message still waiting with it — and wins over the press's own `by`.
+ */
 export const ChatActionDto = Schema.TaggedStruct("Chat", {
   message: Schema.String,
   attachments: Schema.optional(Schema.Array(AttachmentDto)),
+  voices: Schema.optional(Schema.Array(VoiceDto)),
 })
 export type ChatActionDto = Schema.Schema.Type<typeof ChatActionDto>
 
@@ -802,6 +818,11 @@ export const HumanActedDto = Schema.TaggedStruct("HumanActed", {
   sessionId: Schema.optional(Schema.String),
   ...recorded,
   ...spent,
+  /**
+   * The host user id of who pressed, absent where nobody was named — the owner. Their login
+   * is `SpeakersDto`'s, asked of the host on each read rather than kept on the log.
+   */
+  by: Schema.optional(Schema.String),
 })
 /**
  * Where a turn, a check or a process ran. `Local` is the engine's own machine, and a
@@ -1228,6 +1249,20 @@ export const MessageWaitingDto = Schema.TaggedStruct("MessageWaiting", {
   message: Schema.String,
   attachments: Schema.optional(Schema.Array(AttachmentDto)),
   ...recorded,
+  /** Who wrote it — `HumanActedDto.by`'s. */
+  by: Schema.optional(Schema.String),
+  /** A goal's composer wrote it, which no person did — `VoiceDto.composer`. */
+  composer: Schema.optional(Schema.Literal(true)),
+})
+/**
+ * The owner let `user` — a host user id — into this root trak at `to`, changed their level,
+ * or took them out with `none`. Who is in now is the access answer's; a surface does not
+ * fold these.
+ */
+export const ShareChangedDto = Schema.TaggedStruct("ShareChanged", {
+  user: Schema.String,
+  to: Schema.Literal("watch", "ask", "drive", "none"),
+  ...recorded,
 })
 /**
  * The model received the waiting message `id` names. Where in the turn it was read is
@@ -1402,6 +1437,7 @@ export const EventDto = Schema.Union(
   AutoMergeChangedDto,
   MergeMethodPickedDto,
   OwnerChangedDto,
+  ShareChangedDto,
   MessageWaitingDto,
   MessageDeliveredDto,
   ChildrenSpawnedDto,

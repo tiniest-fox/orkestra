@@ -15,7 +15,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { RouterProvider, createMemoryHistory, createRouter } from "@tanstack/react-router"
 import { setupServer } from "msw/node"
 import { http, HttpResponse } from "msw"
-import type { TrakDetailDto } from "@orkestra/shared/dto/trak"
+import type { TrakAccessDto, TrakDetailDto } from "@orkestra/shared/dto/trak"
 import {
   makeAgentReturned,
   makeAgentStep,
@@ -39,8 +39,13 @@ import { routeTree } from "../../routes"
 
 const ID = "11111111-2222-4333-8444-555555555555"
 
+/** The access answer an engine serving one person gives: the owner, and nobody else. */
+const ALONE: TrakAccessDto = { level: "owner", people: [], members: [] }
+
 const server = setupServer(
   http.get("*/api/session", () => new HttpResponse(null, { status: 204 })),
+  // Who is in: nobody but the owner, so no case draws faces or Share… unless it says so.
+  http.get("*/api/traks/:id/access", () => HttpResponse.json(ALONE)),
   // The git bar, which every screen under the list draws.
   http.get("*/api/git", () => HttpResponse.json(makeHostGit())),
   // The git bar's usage cell: never read.
@@ -668,5 +673,43 @@ describe("pressing Send answers on a phone with an answer field focused", () => 
     await waitFor(() => {
       expect(hiddenNow()).toBe(false)
     })
+  })
+})
+
+describe("sharing a trak, on a phone", () => {
+  const shared: TrakAccessDto = {
+    level: "owner",
+    user: "u-maya",
+    people: [
+      { user: "u-maya", login: "maya", name: "Maya Lin", level: "owner" },
+      { user: "u-jun", login: "jun", name: "Jun Park", level: "drive" },
+    ],
+    members: [{ user: "u-ola", login: "ola", name: "Ola Berg" }],
+  }
+
+  it("puts Share… first in the owner's ⋯, with no Share press in the row, and opens the sheet", async () => {
+    server.use(
+      answers(detail()),
+      http.get("*/api/traks/:id/access", () => HttpResponse.json(shared)),
+    )
+    renderDetail()
+
+    expect(await screen.findByRole("button", { name: "Who is in" })).toBeDefined()
+    expect(screen.queryByRole("button", { name: "Share" })).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "More options" }))
+    const items = within(screen.getByRole("menu")).getAllByRole("menuitem")
+    expect(items[0]?.textContent).toBe("Share…")
+    fireEvent.click(items[0] ?? document.body)
+    expect(screen.getByRole("dialog", { name: "Share this trak" })).toBeDefined()
+  })
+
+  it("offers no Share… on an engine that serves one person", async () => {
+    server.use(answers(detail()))
+    renderDetail()
+
+    await loaded()
+    fireEvent.click(screen.getByRole("button", { name: "More options" }))
+    expect(within(screen.getByRole("menu")).queryByText("Share…")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Who is in" })).toBeNull()
   })
 })

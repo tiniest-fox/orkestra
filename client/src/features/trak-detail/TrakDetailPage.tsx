@@ -207,7 +207,13 @@ import ProcessPanel from "./processes/ProcessPanel"
 import SideBySide from "./processes/SideBySide"
 import { useHoldWideDrawer } from "../../hooks/useWideDrawer"
 import { type SidePanel, useSidePanel } from "./processes/useSidePanel"
-import { TrakBand } from "../../slots"
+import ShareControl, { sharesHere } from "../../components/ShareControl"
+import ShareSheet from "../../components/ShareSheet"
+import { sharingDrawn } from "../../format/sharing"
+import ChatWithheld from "./chat-bar/ChatWithheld"
+import DriverLine from "./cards/gate/DriverLine"
+import type { Viewer } from "./viewer"
+import { type Viewing, useViewer } from "./useViewer"
 
 /**
  * The param, without importing `routes.ts` — which imports this file. `getRouteApi`
@@ -295,7 +301,7 @@ const stoppage = (state: TrakStateDto, running: boolean): NoticeWords | undefine
  *
  * It builds the notice rather than returning the words, so the page holds one name for it
  * instead of two — `TrakFailure` needs nothing the question above does not already have.
- * None for a viewer who is not the owner: its press is a resume — see `footerBand`. The skip
+ * None for a viewer who may not drive: its press is a resume — see `footerBand`. The skip
  * rides along only where a failed effect is what stopped it — `effecting` on the state — and
  * the recompose only where a failed agent or composer turn did — `recompose` on the state.
  */
@@ -305,8 +311,9 @@ const failureAt = (
   resting: string | undefined,
   running: boolean,
   { resumption, skipping, recomposing }: FailureWays,
+  viewer: Viewer,
 ): ReactNode => {
-  const words = trak.ownership === undefined ? stoppage(trak.state, running) : undefined
+  const words = viewer.drives ? stoppage(trak.state, running) : undefined
   const skip = trak.state._tag === "Failed" && trak.state.effecting === true ? skipping : undefined
   const recompose =
     trak.state._tag === "Failed" &&
@@ -334,7 +341,8 @@ const failureAt = (
  *
  * `EmptyState` with the props it already has; `tone="working"` is what makes it move. Its
  * skeleton ghosts read as *the turns that are not here yet* once the region is genuinely
- * empty, which is what taking the whole pane makes true, so they need no suppressing.
+ * empty, which is what taking the whole pane makes true, so they need no suppressing. A
+ * viewer who may not drive reads the stopped face with no press on it.
  */
 const engineAt = (
   trak: TrakDetailDto,
@@ -342,6 +350,7 @@ const engineAt = (
   resting: string | undefined,
   running: boolean,
   resumption: Resumption,
+  viewer: Viewer,
 ): ReactNode => {
   const work = engineWork(trak.state, trak.worktree?.branch, trak.plan, trak.preparing)
   if (work === undefined || spot === undefined || spot.key !== resting) return undefined
@@ -352,7 +361,9 @@ const engineAt = (
       icon={work.icon}
       title={work.stopped}
       command={work.command}
-      action={<TrakResume words={stoppedWords} resumption={resumption} />}
+      action={
+        viewer.drives ? <TrakResume words={stoppedWords} resumption={resumption} /> : undefined
+      }
     >
       {stoppedWords.line}
     </EmptyState>
@@ -394,23 +405,33 @@ const offerFor = (
   unfinished: UnfinishedArchive,
   archiving: Archiving,
   rebuilding: Rebuilding,
-  onReport: (id: string) => void,
+  menu: MenuFacts,
 ): BandOffer => ({
+  // A viewer who may not drive is offered neither ending nor a rebuild — only the report.
   offers: {
-    abandon: archiveUnfinishedOffered(trak.state),
-    close: archiveOffered(trak.state),
+    abandon: menu.drives && archiveUnfinishedOffered(trak.state),
+    close: menu.drives && archiveOffered(trak.state),
   },
   unfinished,
   archiving,
-  rebuild: rebuildFor(trak, rebuilding),
+  rebuild: menu.drives ? rebuildFor(trak, rebuilding) : undefined,
   // At every state, wherever the host has somewhere to send it.
   report:
     trak.report === undefined
       ? undefined
       : () => {
-          onReport(trak.id)
+          menu.onReport(trak.id)
         },
 })
+
+/** What every band's menu is told beside its trak: the report's door, and the viewer's level. */
+interface MenuFacts {
+  readonly onReport: (id: string) => void
+  /** The viewer may drive — `Viewer.drives`. */
+  readonly drives: boolean
+  /** A phone owner's Share…, on the header's menu alone. `undefined` draws none. */
+  readonly onShare: (() => void) | undefined
+}
 
 /**
  * The band's Rebuild, for a trak whose checkout is in a sandbox — `handoff` on the wire —
@@ -435,7 +456,7 @@ const endingsFor = (
   ends: BandEndings,
   archiving: Archiving,
   finishing: Finishing,
-  onReport: (id: string) => void,
+  facts: MenuFacts,
 ): { readonly page: ReactNode; readonly piece: ReactNode; readonly sheet: ReactNode } => {
   const onPiece = here.id !== trak.id
   const offers = {
@@ -444,10 +465,10 @@ const endingsFor = (
       ends.unfinished.page,
       onPiece ? archiving : finishing.archiving,
       ends.rebuilds.page,
-      onReport,
+      facts,
     ),
     piece: onPiece
-      ? offerFor(here, ends.unfinished.piece, finishing.archiving, ends.rebuilds.piece, onReport)
+      ? offerFor(here, ends.unfinished.piece, finishing.archiving, ends.rebuilds.piece, facts)
       : undefined,
   }
   const menu = (band: "page" | "piece", offer: BandOffer | undefined): ReactNode =>
@@ -455,6 +476,7 @@ const endingsFor = (
       <TrakControls
         offer={offer}
         onAsk={ends.ask === undefined ? undefined : (ask) => ends.ask?.({ band, ask })}
+        onShare={band === "page" ? facts.onShare : undefined}
       />
     )
   const asked = ends.asked === undefined ? undefined : offers[ends.asked.band]
@@ -585,12 +607,22 @@ const topBands = (args: {
   readonly side: SidePanel
   /** The goal that opened the page's trak, linked on the metadata row; `undefined` for none. */
   readonly goal: GoalLinkTo | undefined
+  /**
+   * Who is looking: a viewer who may not drive gets no picker and no opener in either band,
+   * and the faces and the owner's Share press are last in the actions row — `shareFor`.
+   */
+  readonly viewing: Viewing
 }): ReactNode => {
   const onPiece = args.here.id !== args.trak.id
-  // The page's trak, not `here`: the header's presses act on the trak it names.
-  const picker = pickerFor(args.trak, args.settings.page, false)
-  const editor = openerFor(args.back, args.trak, "editor", args.openers.header.editor)
-  const terminal = openerFor(args.back, args.trak, "terminal", args.openers.header.terminal)
+  const { drives } = args.viewing.viewer
+  const share = shareFor(args.viewing, args.back)
+  // The page's trak, not `here`: the header's presses act on the trak it names. The picker
+  // and the openers act, so a viewer who may not drive gets neither — `openerFor` reads a
+  // phone's absence of them the same way.
+  const noOpeners = args.back || !drives
+  const picker = drives ? pickerFor(args.trak, args.settings.page, false) : undefined
+  const editor = openerFor(noOpeners, args.trak, "editor", args.openers.header.editor)
+  const terminal = openerFor(noOpeners, args.trak, "terminal", args.openers.header.terminal)
   const handoff = handoffFor(args.back, args.trak)
   const panel = panelOpenerFor(args.side)
   return (
@@ -605,13 +637,15 @@ const topBands = (args: {
           editor === undefined &&
           terminal === undefined &&
           handoff === undefined &&
-          panel === undefined ? undefined : (
+          panel === undefined &&
+          share === undefined ? undefined : (
             <>
               {picker}
               {editor}
               {terminal}
               {handoff}
               {panel}
+              {share}
             </>
           )
         }
@@ -624,9 +658,9 @@ const topBands = (args: {
                 name: args.here.plan?.title ?? args.here.description,
                 actions: (
                   <>
-                    {pickerFor(args.here, args.settings.piece, true)}
-                    {openerFor(args.back, args.here, "editor", args.openers.piece.editor)}
-                    {openerFor(args.back, args.here, "terminal", args.openers.piece.terminal)}
+                    {drives ? pickerFor(args.here, args.settings.piece, true) : undefined}
+                    {openerFor(noOpeners, args.here, "editor", args.openers.piece.editor)}
+                    {openerFor(noOpeners, args.here, "terminal", args.openers.piece.terminal)}
                     {handoffFor(args.back, args.here)}
                   </>
                 ),
@@ -843,6 +877,8 @@ const chatSlots = (
   },
   presses: BreakOutPresses,
   stoppingJob: StoppingJob,
+  /** Who is looking — a viewer who may not drive keeps none of the footer's presses. */
+  viewer: Viewer,
 ): {
   readonly actions: ReactNode
   readonly answering: Answering | undefined
@@ -872,7 +908,8 @@ const chatSlots = (
   // And the model and effort the position's step runs on, for the token that leads the
   // spend row — a piece's own step's at a piece, since the row is the piece's.
   const [model, effort] = [spot?.row.model, spot?.row.effort]
-  return { actions, answering, planning, footer: { ...footer, usage, model, effort } }
+  const viewed = footerOf(footer, viewer)
+  return { actions, answering, planning, footer: { ...viewed, usage, model, effort } }
 }
 
 /**
@@ -895,27 +932,16 @@ const sheetFor = (trak: TrakDetailDto, recomposing: Recomposing): ReactNode =>
  *
  * `onOpenPull` is the card's link into the side panel — `useSidePanel` says where it is.
  */
-/** The wait's skip, shut: it starts the held step, which only the owner may. */
+/** The wait's skip, shut: it starts the held step, which only a driver may. */
 const withoutSkip = (finishing: Finishing): Finishing => ({
   ...finishing,
   skipping: { ...finishing.skipping, disabled: true },
 })
 
-/**
- * The Changes surface, told whether the ownership band is drawn below it — the band then
- * pays the home indicator's inset, and the stack drops its share (`DrawerPane` names every
- * payer).
- */
+/** The Changes surface, out here for `sheetFor`'s reason. */
 const changesView = (
   changes: Pick<ReturnType<typeof useChangeSurfaces>, "tab" | "landing">,
-  trak: TrakDetailDto,
-): ReactNode => (
-  <ChangesView
-    changes={changes.tab}
-    landing={changes.landing}
-    bandBelow={trak.ownership !== undefined}
-  />
-)
+): ReactNode => <ChangesView changes={changes.tab} landing={changes.landing} />
 
 /** The gate's three slots as `chatSlots` decided them, with the models the plan's swap offers. */
 const gateOf = (
@@ -927,20 +953,57 @@ const gateOf = (
   planning: withModels(slots.planning, models),
 })
 
-/** The gate's three slots, empty: what a viewer who is not the owner is handed. */
+/** The gate's three slots, empty: what a viewer who may not drive is handed. */
 const NO_GATE = { actions: undefined, answering: undefined, planning: undefined } as const
 
 /**
- * The footer for a viewer who is not the owner, on a host with more than one user: the
- * `TrakBand` slot, which a host may fill with whose it is, at every altitude, in the chat bar's
- * place. Everything else that would start a turn gives way with it — the gate's presses,
- * the stopped notice's resume, the finished pane's doors and the wait's skip — because the
- * engine refuses each to anyone but the owner. `undefined` for the owner at the step altitude, where the chat bar is drawn,
- * and `false` at the others, where nothing is.
+ * The gate's slots for this viewer, and the line standing in their place for one who may
+ * not drive: the presses and the form are a driver's, and the engine refuses them to anyone
+ * else. The line is drawn only where a driver would have had something to press.
  */
-const footerBand = (trak: TrakDetailDto, atStep: boolean): ReactNode | undefined => {
-  if (trak.ownership !== undefined) return <TrakBand trak={trak} />
-  return atStep ? undefined : false
+const gateFor = (
+  slots: Pick<ReturnType<typeof chatSlots>, "actions" | "answering" | "planning">,
+  models: ModelsDto | undefined,
+  viewer: Viewer,
+) => {
+  const gate = gateOf(slots, models)
+  if (viewer.drives) return { ...gate, gateLine: undefined }
+  const asked =
+    gate.actions !== undefined || gate.answering !== undefined || gate.planning !== undefined
+  return { ...NO_GATE, gateLine: asked ? <DriverLine drivers={viewer.drivers} /> : undefined }
+}
+
+/**
+ * The chat bar's presses for this viewer: one who may not drive keeps the field and loses
+ * every press beside it — the stop, the cancel, Approve, File it and Recompose.
+ */
+const footerOf = (footer: ReturnType<typeof footerFor>, viewer: Viewer) =>
+  viewer.drives
+    ? footer
+    : {
+        ...footer,
+        stopping: undefined,
+        cancelling: undefined,
+        approving: undefined,
+        filing: undefined,
+        recomposing: undefined,
+        stoppingJob: undefined,
+      }
+
+/**
+ * What stands in the chat bar's place, at the step altitude only: `undefined` where the bar
+ * is drawn, and `false` at the other altitudes, where nothing is. A watcher may not chat, and
+ * an ask holder may not at a trak at rest — a chat there goes through `/reenter`, which is a
+ * driver's — so each reads `ChatWithheld` instead. Asked of the trak owning the position,
+ * which is where a chat would go.
+ */
+const footerBand = (viewer: Viewer, here: TrakDetailDto, atStep: boolean): ReactNode => {
+  if (!atStep) return false
+  if (!viewer.chats)
+    return <ChatWithheld why="watch" owner={viewer.owner} drivers={viewer.drivers} />
+  if (!viewer.drives && !modeSettable(here.state))
+    return <ChatWithheld why="rest" owner={viewer.owner} drivers={viewer.drivers} />
+  return undefined
 }
 
 const finishFor = (
@@ -949,15 +1012,64 @@ const finishFor = (
   agents: readonly AgentDto[],
   phone: boolean,
   onOpenPull: (() => void) | undefined,
+  { drives }: Viewer,
 ): ReactNode => (
   <FinishedView
     trak={trak}
-    finishing={trak.ownership === undefined ? finishing : withoutSkip(finishing)}
+    finishing={drives ? finishing : withoutSkip(finishing)}
     agents={agents}
     phone={phone}
     onOpenPull={onOpenPull}
+    drives={drives}
   />
 )
+
+/**
+ * The header's faces and Share press, or nothing on an engine that serves one person. On a
+ * phone the press is Share… in the `⋯` and the list is the page's sheet — `shareSheetFor`.
+ */
+const shareFor = ({ access, acts, open, setOpen }: Viewing, phone: boolean): ReactNode =>
+  !sharingDrawn(access) ? undefined : (
+    <ShareControl
+      access={access}
+      kind="trak"
+      phone={phone}
+      open={open}
+      onOpen={() => {
+        setOpen(true)
+      }}
+      onClose={() => {
+        setOpen(false)
+      }}
+      acts={acts}
+    />
+  )
+
+/** The phone's share sheet while it is open, drawn after the pane for `endings.sheet`'s reason. */
+const shareSheetFor = ({ access, acts, open, setOpen }: Viewing, phone: boolean): ReactNode =>
+  !phone || !open || access === undefined || !sharingDrawn(access) ? undefined : (
+    <ShareSheet
+      access={access}
+      kind="trak"
+      acts={acts}
+      onClose={() => {
+        setOpen(false)
+      }}
+    />
+  )
+
+/** What the menus are told about the viewer: the report's door, the level, and Share…. */
+const menuOf = (viewing: Viewing, onReport: (id: string) => void, phone: boolean): MenuFacts => ({
+  onReport,
+  drives: viewing.viewer.drives,
+  // A phone owner's alone: the desk's Share press is in the actions row.
+  onShare:
+    phone && sharingDrawn(viewing.access) && sharesHere(viewing.access)
+      ? () => {
+          viewing.setOpen(true)
+        }
+      : undefined,
+})
 
 /**
  * The navigator band, decided here and drawn under the header — two shapes for one job.
@@ -1365,6 +1477,8 @@ const TrakDetailPage = (): ReactNode => {
   const [side, report] = [useSidePanel(id, data, at), useReportPane(id)]
   // Both bands' endings, each keyed to its own trak, and a phone's open question.
   const ends = useBandEndings({ id, owed: data?.rebuild }, { id: at, owed: owner?.rebuild }, phone)
+  // Who is looking and what they may press, and the share list — `useViewer`.
+  const viewing = useViewer(id, data?.speakers)
 
   /** Picking a row is picking it *to read*, whichever surface you picked it from. */
   const go = (to: string): void => {
@@ -1388,12 +1502,15 @@ const TrakDetailPage = (): ReactNode => {
   /** `owner` past the load guard. It is `data` or a piece of it and neither can be missing
    *  here, which the compiler cannot see through the `??` above the hooks. */
   const here = owner ?? data
+  const { viewer } = viewing
   // Each band's ending menu, with the pane's Archive shared wherever two surfaces act on
-  // one trak — `endingsFor` carries the routing.
-  const endings = endingsFor(data, here, ends, archiving, finishing, report.open)
+  // one trak — `endingsFor` carries the routing. A phone owner's Share… leads the header's.
+  const menu = menuOf(viewing, report.open, phone)
+  const endings = endingsFor(data, here, ends, archiving, finishing, menu)
 
-  // The gate's presses, the gate's form, and the footer band — `chatSlots` places them.
-  const slots = chatSlots(here, spot, driving, gate, presses, stoppingJob)
+  // The gate's presses, the gate's form, and the footer band — `chatSlots` places them, and
+  // a viewer who may not drive keeps none of the presses.
+  const slots = chatSlots(here, spot, driving, gate, presses, stoppingJob, viewer)
 
   /** Where the trak that owns the position on screen is standing. Asked once, because both
    *  things drawn at that row and nowhere else — the stopped notice and the engine's own
@@ -1408,11 +1525,12 @@ const TrakDetailPage = (): ReactNode => {
    * is the same trak at the same position with the same press inside it. Where either
    * goes, and what it displaces, is `DrawerPane`'s.
    */
-  const engine = engineAt(here, spot, restsAt, driving, ways.resumption)
-  const failure = engine === undefined ? failureAt(here, spot, restsAt, driving, ways) : undefined
+  const engine = engineAt(here, spot, restsAt, driving, ways.resumption, viewer)
+  const failure =
+    engine === undefined ? failureAt(here, spot, restsAt, driving, ways, viewer) : undefined
 
   const chrome = chromeFor(
-    { trak: data, here, settings, endings, openers, back: phone, side, goal },
+    { trak: data, here, settings, endings, openers, back: phone, side, goal, viewing },
     { phone, bands, parent: data.id, spot, level, prev, next, onLevel: setLevel, onStep: go },
     typing.typing,
   )
@@ -1444,27 +1562,23 @@ const TrakDetailPage = (): ReactNode => {
               signal this surface has that a file in its checkout may have changed. */}
           <OfTrak images={images} views={views} trak={here} diff={diffFor(changes)}>
             <DrawerPane
-              level={level}
               trak={data}
-              bands={bands}
-              spot={spot}
-              {...(data.ownership === undefined ? gateOf(slots, models.data) : NO_GATE)}
-              failure={failure}
+              {...{ level, bands, spot, failure, engine, viewer }}
+              {...gateFor(slots, models.data, viewer)}
               // And the page's trak's, where it is resting on a position it does not own.
               // Withheld where it does: `here` is `data` there, so the two questions have the
               // same answer and drawing both would be one notice twice. Where it goes once it
               // exists is `DrawerPane`'s.
               pageFailure={
-                at === id ? undefined : failureAt(data, spot, resting, running, pageWays)
+                at === id ? undefined : failureAt(data, spot, resting, running, pageWays, viewer)
               }
               // Handed over unconditionally: `DrawerPane` draws it at the one row whose
               // `kind` is `end`, and that row exists at exactly the states `FinishedView`
               // draws anything at. One question, asked in one place — and `here` is what
               // makes it the right one on a piece's own ending row, which its column carries
               // again now that the pane's ending is not always the page's.
-              finish={finishFor(here, finishing, agents.data ?? [], phone, side.openPull)}
-              engine={engine}
-              changes={changesView(changes, data)}
+              finish={finishFor(here, finishing, agents.data ?? [], phone, side.openPull, viewer)}
+              changes={changesView(changes)}
               usage={usageOf(data, bands, children)}
               agents={agents.data ?? []}
               onPick={go}
@@ -1478,11 +1592,12 @@ const TrakDetailPage = (): ReactNode => {
               moves away from it rather than two things to talk to. It closes rather than
               disappearing whenever it is *here* and there is nothing to say — a shut bar
               with the reason in it, which is not the same as no bar. */}
-          {footerBand(data, level === "step") ?? (
+          {footerBand(viewer, here, level === "step") ?? (
             <TrakChatBar chat={chat} phone={phone} {...slots.footer} />
           )}
           {sheetFor(here, presses.recomposing)}
           {endings.sheet}
+          {shareSheetFor(viewing, phone)}
         </div>
       </div>
     </SideDrawer>

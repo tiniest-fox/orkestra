@@ -4,9 +4,9 @@
 import { Schema } from "effect"
 import { AttachmentDto, AttachmentIdsDto } from "./attachments.js"
 import { RunModeDto } from "./common.js"
-import { QuestionDto, UsageDto } from "./log.js"
+import { QuestionDto, UsageDto, VoiceDto } from "./log.js"
 import { TranscriptEntryDto, WaitingMessageDto } from "./transcript.js"
-import { OwnershipDto, TrakSummaryDto } from "./trak.js"
+import { PersonDto, SpeakersDto, TrakSummaryDto } from "./trak.js"
 
 // ============================================================================
 // Goals — a direction that outlasts any one trak, and the traks it opens
@@ -240,8 +240,11 @@ export const GoalDto = Schema.Struct({
   endedAt: Schema.optional(Schema.Number),
   /** At rest and taken off the traks list; reached only by its address after that. */
   dismissed: Schema.Boolean,
-  /** Present only where the viewer is not the owner — `OwnershipDto`. */
-  ownership: Schema.optional(OwnershipDto),
+  /**
+   * The host user ids this root goal is shared with now, on a goal that has any; their
+   * logins are the list's `people`. Absent on a sub-goal, which takes its root's.
+   */
+  sharedWith: Schema.optional(Schema.Array(Schema.String)),
 })
 export type GoalDto = Schema.Schema.Type<typeof GoalDto>
 
@@ -364,11 +367,15 @@ export const GoalTrakHandedOffDto = Schema.TaggedStruct("TrakHandedOff", {
 /** A press as the log keeps it: a chat carries the files it placed, never upload ids. */
 export const GoalActedDto = Schema.TaggedStruct("GoalActed", {
   at: Schema.optional(Schema.Number),
+  /** Who pressed, by host user id — `HumanActedDto.by`'s. */
+  by: Schema.optional(Schema.String),
   action: Schema.Union(
     ...goalPresses,
     Schema.TaggedStruct("Chat", {
       message: Schema.String,
       attachments: Schema.optional(Schema.Array(AttachmentDto)),
+      /** `ChatActionDto.voices`'s. */
+      voices: Schema.optional(Schema.Array(VoiceDto)),
     }),
   ),
 })
@@ -422,7 +429,11 @@ export const GoalEventDto = Schema.Union(
 export type GoalEventDto = Schema.Schema.Type<typeof GoalEventDto>
 
 /** `GET /api/goals`: every goal, newest first. At most one is not at rest. */
-export const GoalListDto = Schema.Struct({ goals: Schema.Array(GoalDto) })
+export const GoalListDto = Schema.Struct({
+  goals: Schema.Array(GoalDto),
+  /** Every person a goal's `sharedWith` names, asked of the host; absent where none does. */
+  people: Schema.optional(Schema.Array(PersonDto)),
+})
 export type GoalListDto = Schema.Schema.Type<typeof GoalListDto>
 
 /**
@@ -437,6 +448,8 @@ export const GoalDetailDto = Schema.Struct({
   settled: Schema.Array(TrakSummaryDto),
   subgoals: Schema.Array(GoalDto),
   transcript: Schema.Array(TranscriptEntryDto),
+  /** Who spoke, once the goal's root has been shared — `SpeakersDto`. */
+  speakers: Schema.optional(SpeakersDto),
 })
 export type GoalDetailDto = Schema.Schema.Type<typeof GoalDetailDto>
 

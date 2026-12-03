@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest"
 import { FLOOR } from "@orkestra/client/e2e/phone"
 import playwright from "@orkestra/client/playwright.config"
 import { basePath } from "@orkestra/client/src/base"
-import { TrakBand } from "@orkestra/client/src/slots.tsx"
+import { useStartBlock } from "@orkestra/client/src/slots.tsx"
 import styles from "@orkestra/client/src/styles.css?raw"
 import vite from "@orkestra/client/vite.config"
 
@@ -16,7 +16,7 @@ describe("@orkestra/client", () => {
   })
 
   it("exports a .tsx module under src/ by its path, with the extension", () => {
-    expect(TrakBand).toBeTypeOf("function")
+    expect(useStartBlock).toBeTypeOf("function")
   })
 
   it("exports the stylesheet", () => {

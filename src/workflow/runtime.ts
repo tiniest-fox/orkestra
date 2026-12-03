@@ -161,12 +161,18 @@ import {
   standingArtifact,
   type StoppedTask,
   stoppedOn,
+  type GoalId,
+  type Shares,
   type Trak,
   type TrakId,
   type UserId,
   type TrakState,
+  type Voice,
   waitUntilAt,
+  type Writer,
+  writerOf,
 } from "./domain/trak.js"
+import { loginOf, type Speakers } from "./domain/voices.js"
 import type { ResolvedServers } from "./domain/mcp-servers.js"
 import { spellLocal } from "./domain/wait-until.js"
 import { type CheckOutcome, type CheckUnits, Checks } from "./ports/checks.js"
@@ -338,6 +344,8 @@ const withTranscript = <A, E, R>(
   E,
   | Exclude<R, Transcript>
   | Store
+  | GoalStore
+  | Environment
   | Observer
   | Runs
   | Provider
@@ -351,6 +359,8 @@ const withTranscript = <A, E, R>(
     // On the live list for the length of the turn's scope, which `turn_status` reads.
     const onLive = yield* (yield* TurnTools).live({ kind: "trak", id, position })
     const store = yield* Store
+    // What naming a waiting message's writer reads, held for `record`, which takes none.
+    const told = yield* Effect.context<Store | GoalStore | Environment>()
     const observer = yield* Observer
     const runs = yield* Runs
     const provider = yield* Provider
@@ -443,8 +453,7 @@ const withTranscript = <A, E, R>(
             id,
             yield* store.events(id).pipe(Effect.orElseSucceed(() => [])),
           )
-          const steer = steerInto(prompts, provider, minted, request.cwd)
-          yield* Effect.forEach(waiting.messages, steer, { discard: true })
+          yield* Effect.provide(steerWaiting(prompts, provider, minted, request.cwd, waiting), told)
         }
         if (e._tag === "MessageDelivered" && e.key !== undefined) {
           yield* markHeard(store, locks, engineVersion, id, e.key)
@@ -1264,22 +1273,42 @@ const turnCwd = (cwd: string, attachments: readonly Attachment[], at?: CheckoutP
     images.length === 0 ? { cwd } : { cwd, images },
   )
 
-/** Hand one waiting message to the turn whose pipe `session` holds, running in `cwd`. */
+/**
+ * Hand one waiting message to the turn whose pipe `session` holds, running in `cwd`, naming
+ * its writer where `speakers` says the root has been shared.
+ */
 const steerInto =
-  (templates: Templates, provider: ProviderRegistry, session: SessionId, cwd: string) =>
+  (
+    templates: Templates,
+    provider: ProviderRegistry,
+    session: SessionId,
+    cwd: string,
+    speakers: Speakers | undefined,
+  ) =>
   (m: {
     readonly id: string
     readonly message: string
     readonly attachments: readonly Attachment[]
+    readonly by?: UserId
+    readonly composer?: true
   }) =>
-    Effect.flatMap(steeredMessage(templates, m.id, m.message, m.attachments, cwd), (steered) =>
-      provider.steer(session, steered),
+    Effect.flatMap(
+      steeredMessage(
+        templates,
+        m.id,
+        m.message,
+        m.attachments,
+        cwd,
+        undefined,
+        speakers === undefined ? undefined : loginOf(speakers, writerOf(m)),
+      ),
+      (steered) => provider.steer(session, steered),
     )
 
 /**
  * A person's message as a running turn is handed it: the words with the `steered`
  * template's list of their files after them, and the images among those files read out
- * of the checkout at `cwd`.
+ * of the checkout at `cwd`. `login` names the writer, once the root has been shared.
  */
 export const steeredMessage = (
   templates: Templates,
@@ -1288,13 +1317,183 @@ export const steeredMessage = (
   attachments: readonly Attachment[],
   cwd: string,
   at?: CheckoutPlace,
+  login?: string,
 ): Effect.Effect<SteeredMessage> =>
   Effect.gen(function* () {
-    if (attachments.length === 0) return { key, text: said }
-    const text = render(templates, "steered", { message: said, ...attachedView(attachments) })
+    if (attachments.length === 0 && login === undefined) return { key, text: said }
+    const text = render(templates, "steered", {
+      message: said,
+      login,
+      ...attachedView(attachments),
+    })
     const images = yield* promptImages(cwd, attachments, at)
     return { key, text, ...(images.length === 0 ? {} : { images }) }
   })
+
+/** A trak or a goal, as a root is found from it. */
+type RootItem = { readonly trak: TrakId } | { readonly goal: GoalId }
+
+/**
+ * The trak or goal an item takes its people from, and who that is: the top of a child
+ * trak's parents, a goal's trak's goal, and a sub-goal's top goal — or the item itself,
+ * where nothing is above it. Only a root is shared, and everything under it inherits the
+ * root's shares on read rather than carrying a copy, so a share reaches it at once.
+ */
+export interface Root {
+  readonly item: RootItem
+  readonly owner: UserId | undefined
+  readonly shares: Shares
+  /** Whether the root has ever been shared with anyone — `Trak.shared`. */
+  readonly shared: boolean
+}
+
+/** How far up `rootOfItem` climbs before it stops at what it has: far deeper than any spawn. */
+const ROOT_CLIMB = 64
+
+const rootOfGoal = (
+  goal: Goal,
+  climbed: number,
+): Effect.Effect<Root, StoreFailed | StoreUndecodable, GoalStore> =>
+  Effect.gen(function* () {
+    const self: Root = {
+      item: { goal: goal.id },
+      owner: goal.owner,
+      shares: goal.shares,
+      shared: goal.shared,
+    }
+    const above = goal.parent?.goal
+    if (above === undefined || climbed >= ROOT_CLIMB) return self
+    const parent = replayGoal(above, yield* (yield* GoalStore).events(above))
+    return parent === undefined ? self : yield* rootOfGoal(parent, climbed + 1)
+  })
+
+const rootOfTrak = (
+  trak: Trak,
+  climbed: number,
+): Effect.Effect<Root, StoreFailed | StoreUndecodable, Store | GoalStore> =>
+  Effect.gen(function* () {
+    const self: Root = {
+      item: { trak: trak.id },
+      owner: trak.owner,
+      shares: trak.shares,
+      shared: trak.shared,
+    }
+    if (climbed >= ROOT_CLIMB) return self
+    if (trak.goal !== undefined) {
+      const goal = replayGoal(trak.goal, yield* (yield* GoalStore).events(trak.goal))
+      return goal === undefined ? self : yield* rootOfGoal(goal, climbed + 1)
+    }
+    if (trak.parent === undefined) return self
+    const events = yield* (yield* Store).events(trak.parent.id)
+    return events.length === 0
+      ? self
+      : yield* rootOfTrak(replayHistory(trak.parent.id, events), climbed + 1)
+  })
+
+/**
+ * `Root` for a trak or a goal, read off its log and the logs above it. An item whose log is
+ * empty is its own root, with nobody in it.
+ */
+export const rootOfItem = (
+  item: RootItem,
+): Effect.Effect<Root, StoreFailed | StoreUndecodable, Store | GoalStore> =>
+  Effect.gen(function* () {
+    if ("trak" in item) {
+      const events = yield* (yield* Store).events(item.trak)
+      return events.length === 0
+        ? { item, owner: undefined, shares: new Map(), shared: false }
+        : yield* rootOfTrak(replayHistory(item.trak, events), 0)
+    }
+    const goal = replayGoal(item.goal, yield* (yield* GoalStore).events(item.goal))
+    return goal === undefined
+      ? { item, owner: undefined, shares: new Map(), shared: false }
+      : yield* rootOfGoal(goal, 0)
+  })
+
+/** `rootOfItem` for a trak already replayed. */
+export const rootOf = (trak: Trak) => rootOfTrak(trak, 0)
+
+/**
+ * Who a prompt for `trak` or `goal` names, or `undefined` where its root has never been
+ * shared — the prompt is then what it always was. `writers` are the users the messages it
+ * carries name. A root that cannot be read names nobody, with a warning: a prompt that does
+ * not name its writers is cheaper than a turn that does not run.
+ */
+const speakersOf = (
+  root: Effect.Effect<Root, StoreFailed | StoreUndecodable, Store | GoalStore>,
+  writers: readonly (UserId | undefined)[],
+): Effect.Effect<Speakers | undefined, never, Store | GoalStore | Environment> =>
+  Effect.gen(function* () {
+    const read = yield* Effect.either(root)
+    if (read._tag === "Left") {
+      yield* Effect.logWarning(`a prompt names nobody: ${read.left.reason}`)
+      return undefined
+    }
+    if (!read.right.shared) return undefined
+    const { owner, shares } = read.right
+    const users = [...new Set([owner, ...shares.keys(), ...writers])].filter(
+      (u): u is UserId => u !== undefined,
+    )
+    return { owner, logins: yield* (yield* Environment).logins(users) }
+  })
+
+/**
+ * `speakers` for a prompt built for `trak` on `trigger`, as a field that is left off where
+ * nobody is to be named — asked only for a person's message, the one body that names them.
+ */
+const speakersField = (trak: Trak, trigger: Trigger) =>
+  Effect.map(
+    trigger._tag === "Message"
+      ? speakersOf(rootOf(trak), writersIn(voicesOf(trigger), []))
+      : Effect.succeed(undefined),
+    (speakers) => (speakers === undefined ? {} : { speakers }),
+  )
+
+/**
+ * The login a message steered into a running turn of `item` names its writer `by` with, or
+ * `undefined` where the root has never been shared, or the writer is a goal's composer, and
+ * the message goes bare.
+ */
+export const writerLogin = (item: RootItem, by: Writer | undefined) =>
+  typeof by === "object"
+    ? Effect.succeed(undefined)
+    : Effect.map(speakersOf(rootOfItem(item), [by]), (speakers) =>
+        speakers === undefined ? undefined : loginOf(speakers, by),
+      )
+
+/** The speakers a goal turn answering a person names, or `undefined` for any other turn. */
+const goalSpeakers = (goal: Goal) =>
+  goal.owed?._tag === "Said"
+    ? speakersOf(rootOfGoal(goal, 0), writersIn(goal.owed.voices, []))
+    : Effect.succeed(undefined)
+
+/** Hand every message waiting on `trak` to the turn whose pipe `session` holds. */
+const steerWaiting = (
+  templates: Templates,
+  provider: ProviderRegistry,
+  session: SessionId,
+  cwd: string,
+  trak: Trak,
+) =>
+  Effect.gen(function* () {
+    if (trak.messages.length === 0) return
+    const speakers = yield* speakersOf(rootOf(trak), writersIn(undefined, trak.messages))
+    const steer = steerInto(templates, provider, session, cwd, speakers)
+    yield* Effect.forEach(trak.messages, steer, { discard: true })
+  })
+
+/** The writers a chat's voices and the messages waiting beside it name. */
+const writersIn = (
+  voices: readonly Voice[] | undefined,
+  waiting: readonly { readonly by?: UserId }[],
+): readonly (UserId | undefined)[] => [
+  ...(voices ?? []).map((v) => v.by),
+  ...waiting.map((m) => m.by),
+]
+
+/** The voices a trigger carries, where it is a person's message. */
+const voicesOf = (trigger: Trigger): readonly Voice[] | undefined =>
+  trigger._tag === "Message" ? trigger.voices : undefined
 
 /**
  * `work` with the trak at `phase` for its length — see `Preparation`. As it is with no
@@ -2159,6 +2358,7 @@ export const Compose = Effect.fn("Compose")(function* (
       now: yield* Clock.currentTimeMillis,
       deployed: lib.deploy !== undefined,
       stopped: stoppedOn(trak, resumeFrom),
+      ...(yield* speakersField(trak, trigger)),
     }),
     ...(yield* turnCwd(
       inProject?.path ?? workdir(trak),
@@ -2417,8 +2617,7 @@ const SpawnStep = Effect.fn("SpawnStep")(function* (
   cmd: Extract<Command, { _tag: "SpawnStep" }>,
   setupGate: SetupGate | undefined,
 ) {
-  const lib = yield* Lib
-  const prompts = yield* Prompts
+  const [lib, prompts] = yield* Effect.all([Lib, Prompts])
   const { stepDef, agent: declared } = yield* turnAt(lib, trak, cmd.step)
   // `ComposerOutputFor` refuses this shape at decode, and a top-level trak cannot
   // land between the plan being accepted and the step starting — its own `merged`
@@ -2476,6 +2675,7 @@ const SpawnStep = Effect.fn("SpawnStep")(function* (
       processTools: turnTools.server !== undefined,
       stopped: stoppedOn(trak, resumeFrom),
       servers: listed.names,
+      ...(yield* speakersField(trak, trigger)),
     }),
     ...(yield* turnCwd(workdir(trak), turnAttachments(trak, trigger, resumeFrom))),
     // The entry carries a model only where a person picked it on New Chat, so a plan
@@ -4693,6 +4893,7 @@ const goalSteering = (
     const provider = yield* Provider
     const locks = yield* Locks
     const prompts = yield* Prompts
+    const told = yield* Effect.context<Store | GoalStore | Environment>()
     return (e: ProviderEvent): Effect.Effect<void> =>
       Effect.gen(function* () {
         if (e._tag === "MessageDelivered" && e.key !== undefined) {
@@ -4700,11 +4901,27 @@ const goalSteering = (
         }
         if (e._tag !== "Spawned") return
         const log = yield* goals.events(goal.id).pipe(Effect.orElseSucceed(() => []))
+        const messages = replayGoal(goal.id, log)?.messages ?? []
+        const speakers =
+          messages.length === 0
+            ? undefined
+            : yield* Effect.provide(
+                speakersOf(rootOfGoal(goal, 0), writersIn(undefined, messages)),
+                told,
+              )
         yield* Effect.forEach(
-          replayGoal(goal.id, log)?.messages ?? [],
+          messages,
           (m) =>
             Effect.flatMap(
-              steeredMessage(prompts, m.id, m.message, m.attachments, cwd, at),
+              steeredMessage(
+                prompts,
+                m.id,
+                m.message,
+                m.attachments,
+                cwd,
+                at,
+                speakers === undefined ? undefined : loginOf(speakers, writerOf(m)),
+              ),
               (steered) => provider.steer(sessionId, steered),
             ),
           { discard: true },
@@ -4806,8 +5023,9 @@ export const ComposeGoal = Effect.fn("ComposeGoal")(function* (
     tools === undefined ? undefined : inProject === undefined ? tools.here : tools.reached.tools
   const goalTools = own === undefined ? {} : { [GOAL_TOOLS]: own }
   const servers = yield* sessionServers(goal.owner, goalTools, note)
+  const said = yield* goalSpeakers(goal)
   const request: SessionRequest = {
-    prompt: buildGoalPrompt(prompts, goal, traks, yield* everyGoal(goals), lib.goals),
+    prompt: buildGoalPrompt(prompts, goal, traks, yield* everyGoal(goals), lib.goals, said),
     ...(images.length === 0 ? {} : { images }),
     cwd,
     model: lib.models.composer,

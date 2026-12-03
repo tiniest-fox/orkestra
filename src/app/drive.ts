@@ -89,6 +89,7 @@ import {
   type TrakState,
   type Wait,
   waitingAt,
+  type Writer,
 } from "../workflow/domain/trak.js"
 import { replayHistory } from "../workflow/domain/replay.js"
 import {
@@ -135,8 +136,10 @@ export {
 } from "../workflow/runtime.js"
 // A person's message framed for a running turn, its files listed and its images read —
 // for `holdMessage` here and the goal's `holdGoalMessage`, which steer as the runtime does.
-import { steeredMessage } from "../workflow/runtime.js"
-export { steeredMessage }
+import { type Root, rootOf, rootOfItem, steeredMessage, writerLogin } from "../workflow/runtime.js"
+// Reads the routes need of the runtime, through the one file that may import it: who a
+// root is shared with drives nothing.
+export { type Root, rootOf, rootOfItem, steeredMessage, writerLogin }
 import { Feed, Frame } from "../workflow/ports/feed.js"
 import { Ids } from "../workflow/ports/ids.js"
 import type { LeaseRow } from "../workflow/ports/leases.js"
@@ -1272,15 +1275,24 @@ export const holdMessage = (
   message: string,
   attachments: readonly Attachment[] | undefined,
   cwd: string,
+  by?: Writer,
 ) =>
   Effect.gen(function* () {
     const key = randomUUID()
-    yield* record(id, Events.messageWaiting(key, message, attachments))
+    yield* record(id, Events.messageWaiting(key, message, attachments, by))
     const turn = yield* (yield* Runs).inFlight(id)
     if (turn !== undefined) {
       // By the id the turn was requested under, which is what its pipe is held by —
       // the record's `sessionId` is the one the provider announced.
-      const steered = yield* steeredMessage(yield* Prompts, key, message, attachments ?? [], cwd)
+      const steered = yield* steeredMessage(
+        yield* Prompts,
+        key,
+        message,
+        attachments ?? [],
+        cwd,
+        undefined,
+        yield* writerLogin({ trak: id }, by),
+      )
       yield* (yield* Provider).steer(turn.minted ?? turn.sessionId, steered)
     }
     yield* (yield* Drives).sayWaiting(id)

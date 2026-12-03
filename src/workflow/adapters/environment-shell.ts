@@ -146,6 +146,7 @@ export const ShellEnvironmentLayer = (
         connection: NO_CONNECTIONS,
         credential: () => Effect.succeed(Either.right({})),
         credentialRefused: () => Effect.void,
+        logins: () => Effect.succeed(new Map()),
       }
       return shape
     }),

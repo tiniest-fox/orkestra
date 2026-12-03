@@ -233,6 +233,7 @@ const FinishedView = ({
   agents,
   phone,
   onOpenPull,
+  drives,
 }: {
   readonly trak: TrakDetailDto
   readonly finishing: Finishing
@@ -243,6 +244,11 @@ const FinishedView = ({
   readonly phone: boolean
   /** The card's link into the side panel's Pull request tab — `PullRequestHeader`. */
   readonly onOpenPull: (() => void) | undefined
+  /**
+   * Whether the viewer may drive the trak — `Viewer.drives`. Without it the pane draws the
+   * ending and none of its presses: merging, closing and both doors are a driver's.
+   */
+  readonly drives: boolean
 }): ReactNode => {
   // Before the guard below, because the rules of hooks are not a branch in the render.
   const [picked, setPicked] = useState<readonly Picked[]>([])
@@ -291,8 +297,8 @@ const FinishedView = ({
   // pane above it still had ticks on it. It offers both doors now, so the same one answer
   // turns the ticks on there as well: a merged trak with a pull request can have a failing
   // check ticked and sent back, which `controls.ts` records as taken knowingly.
-  // Withheld from a viewer who is not the owner: both doors start a turn.
-  const picking = changesOffered(trak.state) && trak.ownership === undefined
+  // Withheld from a viewer who may not drive: both doors start a turn.
+  const picking = changesOffered(trak.state) && drives
   // A child's message to its parent, drawn only where there is one: a child that ended
   // with nothing to say upward gets the pane every other trak has.
   const handUp = handedUp(trak.log)
@@ -304,9 +310,10 @@ const FinishedView = ({
   const { onDeploy, deployed, deploy } = deployOf(trak, finishing)
 
   return (
-    // `pt-4` and not `py-4`: the band at the foot pays the bottom. `min-h-full` is what
-    // lets the band's `mt-auto` put it on the scroller's bottom edge under a short card.
-    <div className="flex min-h-full flex-col gap-4 px-4 pt-4">
+    // `pt-4` and not `py-4` where the acts band at the foot pays the bottom; a viewer who
+    // may not drive has no band, and the pane pays it. `min-h-full` is what lets the band's `mt-auto` put it on
+    // the scroller's bottom edge under a short card.
+    <div className={`flex min-h-full flex-col gap-4 px-4 ${drives ? "pt-4" : "py-4"}`}>
       <div className="flex flex-col gap-1.5">
         <p className="text-lg leading-6 text-fg">{lead}</p>
         {under !== undefined && <p className="text-base text-fg-muted">{under}</p>}
@@ -350,41 +357,41 @@ const FinishedView = ({
       <Overridden names={summary.overrode} />
       {handUp !== undefined && <HandedUp text={handUp} />}
       <OpenedElsewhere log={trak.log} />
-      <FinishedActs
-        cell={cellFor(trak, standing, moved, finishing.pull)}
-        doors={picking}
-        merged={standing === "merged" || trak.landed !== undefined}
-        moved={moved}
-        waiting={trak.waiting !== undefined}
-        instead={instead}
-        destination={into?.name}
-        // Withheld while a pull request exists: this is the local `git merge-tree` answer
-        // about the daemon's own checkout, it labels a press that is no longer drawn, and
-        // it is a different comparison from the forge's — which is the one that is true of
-        // the pull request.
-        conflicts={forge ? undefined : finishing.preview?.conflicts}
-        // Resolved from the wire rather than named here: `format/glyph.ts` carries what a
-        // surface holding its own agent-name-to-mark map cost the last time one did.
-        askGlyph={agentGlyph(agents, GENERIC_AGENT)}
-        merge={finishing.merge}
-        pull={finishing.pull}
-        pullMerging={finishing.pullMerging}
-        methodPick={finishing.methodPick}
-        autoMerge={autoMergeOf(trak, finishing)}
-        // The plate above holds the press's own refusal where it holds the files, so the
-        // band does not say it twice. A failure on the plate leaves the band its own.
-        refusedAbove={refusal !== undefined && refusal.said === undefined}
-        archiving={finishing.archiving}
-        changes={finishing.changes}
-        picked={picked}
-        onRemove={(key) => {
-          setPicked((held) => removePick(held, key))
-        }}
-        onClear={() => {
-          setPicked([])
-        }}
-        phone={phone}
-      />
+      {drives && (
+        <FinishedActs
+          cell={cellFor(trak, standing, moved, finishing.pull)}
+          doors={picking}
+          merged={standing === "merged" || trak.landed !== undefined}
+          moved={moved}
+          waiting={trak.waiting !== undefined}
+          instead={instead}
+          destination={into?.name}
+          // Withheld while a pull request exists: this is the local `git merge-tree` answer
+          // about the daemon's own checkout, it labels a press that is no longer drawn, and
+          // it is a different comparison from the forge's — which is the one that is true of
+          // the pull request.
+          conflicts={forge ? undefined : finishing.preview?.conflicts}
+          // Resolved from the wire rather than named here: `format/glyph.ts` carries what a
+          // surface holding its own agent-name-to-mark map cost the last time one did.
+          askGlyph={agentGlyph(agents, GENERIC_AGENT)}
+          merge={finishing.merge}
+          pull={finishing.pull}
+          pullMerging={finishing.pullMerging}
+          methodPick={finishing.methodPick}
+          autoMerge={autoMergeOf(trak, finishing)}
+          // The plate above holds the press's own refusal where it holds the files, so the
+          // band does not say it twice. A failure on the plate leaves the band its own.
+          refusedAbove={refusal !== undefined && refusal.said === undefined}
+          archiving={finishing.archiving}
+          changes={finishing.changes}
+          picked={picked}
+          onRemove={(key) => {
+            setPicked((held) => removePick(held, key))
+          }}
+          onClear={() => setPicked([])}
+          phone={phone}
+        />
+      )}
     </div>
   )
 }

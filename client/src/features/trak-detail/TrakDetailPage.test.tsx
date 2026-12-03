@@ -56,6 +56,8 @@ import {
   working,
   finished,
   previews,
+  accessIs,
+  sharedAt,
 } from "./TrakDetailPage.support"
 
 /**
@@ -299,17 +301,77 @@ describe("the map, and the rail beside it", () => {
   })
 })
 
-describe("a trak somebody else owns", () => {
-  // The band itself is a host's to draw and test. The gates are public, and hold
-  // whatever the slot draws.
-  it("drops the gate's press and the chat bar, and the public slot draws no band", async () => {
-    server.use(emptyList, answers(parked({ ownership: { owner: "alice" } })))
+describe("a trak shared with others", () => {
+  it("draws no faces, no Share and no band on an engine that serves one person", async () => {
+    server.use(emptyList, answers(parked()))
     renderDetail()
 
-    expect(await screen.findByText("Proposed 2 steps")).toBeDefined()
-    expect(screen.queryByRole("region", { name: "Ownership" })).toBeNull()
-    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull()
+    expect(await screen.findByRole("button", { name: "Approve" })).toBeDefined()
+    expect(screen.queryByRole("button", { name: "Who is in" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Share" })).toBeNull()
+    expect(screen.queryByText(/You’re watching/)).toBeNull()
+    expect(screen.queryByText(/A driver approves this/)).toBeNull()
+    expect(screen.getByRole("textbox")).toBeDefined()
+  })
+
+  it("draws the owner's faces and Share press in the header", async () => {
+    server.use(emptyList, answers(parked()), accessIs(sharedAt("owner")))
+    renderDetail()
+
+    expect(await screen.findByRole("button", { name: "Who is in" })).toBeDefined()
+    expect(screen.getByRole("img", { name: "In it: @maya, @jun" })).toBeDefined()
+    fireEvent.click(screen.getByRole("button", { name: "Share" }))
+    expect(screen.getByRole("dialog", { name: "Share this trak" })).toBeDefined()
+  })
+
+  it("draws a watcher the band in the chat bar's place, and no press on the gate", async () => {
+    server.use(emptyList, answers(parked()), accessIs(sharedAt("watch")))
+    renderDetail()
+
+    const band = await screen.findByText(/You’re watching/)
+    expect(band.textContent).toBe(
+      "You’re watching @maya’s trak. To chat with the agent, ask them to let you ask.",
+    )
+    expect(within(band).getByText("@maya’s").tagName).toBe("STRONG")
     expect(screen.queryByRole("textbox")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull()
+    // Faces, and no Share: only the owner changes who is in.
+    expect(screen.getByRole("button", { name: "Who is in" })).toBeDefined()
+    expect(screen.queryByRole("button", { name: "Share" })).toBeNull()
+  })
+
+  it("draws an ask holder the drivers in Approve's place, and keeps the chat bar", async () => {
+    server.use(emptyList, answers(parked()), accessIs(sharedAt("ask")))
+    renderDetail()
+
+    expect(await screen.findByText("A driver approves this — @maya or @jun.")).toBeDefined()
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull()
+    expect(screen.getByRole("textbox")).toBeDefined()
+  })
+
+  it("draws an ask holder at a trak at rest the band, since only a driver opens it again", async () => {
+    server.use(
+      emptyList,
+      answers(finished()),
+      previews({ into: "main" }),
+      accessIs(sharedAt("ask")),
+    )
+    renderDetail()
+
+    expect(
+      await screen.findByText("This trak is at rest. A driver can open it again — @maya or @jun."),
+    ).toBeDefined()
+    expect(screen.queryByRole("textbox")).toBeNull()
+    expect(screen.queryByRole("button", { name: /^Merge/ })).toBeNull()
+  })
+
+  it("draws a drive holder every press, and the faces with no Share", async () => {
+    server.use(emptyList, answers(parked()), accessIs(sharedAt("drive")))
+    renderDetail()
+
+    expect(await screen.findByRole("button", { name: "Who is in" })).toBeDefined()
+    expect(screen.getByRole("button", { name: "Approve" })).toBeDefined()
+    expect(screen.queryByRole("button", { name: "Share" })).toBeNull()
   })
 })
 
@@ -1371,7 +1433,16 @@ describe("a step asking its owner to connect a server", () => {
   it("shows anyone else a wait on the owner, naming no server and quoting no reason", async () => {
     server.use(
       emptyList,
-      answers(requested({ serverRequests: undefined, ownership: { owner: "ann" } })),
+      answers(requested({ serverRequests: undefined })),
+      accessIs({
+        level: "drive",
+        user: "u-me",
+        people: [
+          { user: "u-ann", login: "ann", name: "Ann", level: "owner" },
+          { user: "u-me", login: "sam", name: "Sam", level: "drive" },
+        ],
+        members: [],
+      }),
     )
     renderDetail()
 

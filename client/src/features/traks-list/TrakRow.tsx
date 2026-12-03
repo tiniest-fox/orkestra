@@ -56,6 +56,10 @@
  * `ModeBadge` sits on its corner with the run mode's mark — on this row and not on a band's
  * pieces.
  *
+ * **A shared root wears the faces of the people it is shared with after its title** —
+ * `FaceStack`, three on a desk and two on a phone before a `+n`. The logins come from the
+ * list's `people`; a surface that passes none draws no faces.
+ *
  * **The whole row is the click target, through one link.** The title's `::after`
  * covers the row, so hovering anywhere is hovering the link and the tint is telling
  * the truth — a row that lit up and did nothing when clicked would be worse than no
@@ -70,7 +74,9 @@ import type { ReactNode } from "react"
 import { Link } from "@tanstack/react-router"
 import { Target } from "lucide-react"
 import Row from "../../components/Row"
-import type { AgentDto, TrakSummaryDto } from "../../api/types"
+import type { AgentDto, PersonDto, TrakSummaryDto } from "../../api/types"
+import FaceStack from "../../components/FaceStack"
+import { facesShown, sharedLogins } from "./faces"
 import { withoutWorktree } from "../../format/paths"
 import { latestActivity } from "../../format/transcriptRows"
 import { rungMerged, type Rungs } from "./pullRung"
@@ -87,6 +93,19 @@ import { rowWords } from "./waitingRow"
 /** What a screen that never asks the forge looks its rows up in: no rung for any of them. */
 const UNASKED_RUNGS: Rungs = new Map()
 
+/**
+ * What the live log would draw last, in the log's own words — `latestActivity`. The
+ * checkout comes off each path first, so a background job's command reads from its verb
+ * rather than from ninety characters of worktree prefix.
+ */
+const activityOf = (trak: TrakSummaryDto) =>
+  trak.activity === undefined
+    ? undefined
+    : latestActivity(
+        trak.activity.map((entry) => withoutWorktree(entry, trak.worktreePath)),
+        trak.envelope,
+      )
+
 const TrakRow = ({
   trak,
   band,
@@ -94,6 +113,7 @@ const TrakRow = ({
   agents,
   phone,
   stacked,
+  people,
 }: {
   readonly trak: TrakSummaryDto
   readonly band: readonly TrakSummaryDto[]
@@ -109,6 +129,8 @@ const TrakRow = ({
   readonly phone: boolean
   /** A drawer is open over the list, so the band draws one piece per row — `TrakBand`. */
   readonly stacked: boolean
+  /** Who a shared root's `sharedWith` names — the list's `people`. Absent draws no faces. */
+  readonly people?: readonly PersonDto[] | undefined
 }): ReactNode => {
   const asked = rungs ?? UNASKED_RUNGS
   const rung = asked.get(trak.id)
@@ -123,16 +145,7 @@ const TrakRow = ({
   const action = trak.waiting === undefined ? rowAction(trak.state) : undefined
   const name = trak.title ?? trak.description
   const collapsed = band.length > 0
-  // What the live log would draw last, in the log's own words — `latestActivity`. The
-  // checkout comes off each path first, so a background job's command reads from its verb
-  // rather than from ninety characters of worktree prefix.
-  const activity =
-    trak.activity === undefined
-      ? undefined
-      : latestActivity(
-          trak.activity.map((entry) => withoutWorktree(entry, trak.worktreePath)),
-          trak.envelope,
-        )
+  const activity = activityOf(trak)
 
   return (
     <Row
@@ -194,6 +207,11 @@ const TrakRow = ({
         >
           {name}
         </Link>
+        <FaceStack
+          logins={sharedLogins(trak.sharedWith, people)}
+          max={facesShown(phone)}
+          size="sm"
+        />
       </span>
 
       {!collapsed && trak.instruction !== undefined && (

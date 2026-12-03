@@ -270,6 +270,7 @@ const layers = Layer.mergeAll(
     connection: NO_CONNECTIONS,
     credential: () => Effect.succeed(Either.right({})),
     credentialRefused: () => Effect.void,
+    logins: () => Effect.succeed(new Map()),
   }),
   // Offline, like the scripted provider beside it: the walkthrough must not
   // create a branch in the checkout someone ran it from.

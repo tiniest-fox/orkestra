@@ -16,9 +16,9 @@
  */
 
 import type { ReactNode } from "react"
-import { avatarHue, initials } from "./people"
+import { avatarHue, initials } from "../format/people"
 
-/** The three the pane uses: a comment, the stack, and the head of a reviewer's block. */
+/** Three sizes: a face in a stack or on a bubble, the review stack, and a person in a list. */
 const BOX: Record<"sm" | "md" | "lg", string> = {
   sm: "size-4 text-2xs",
   md: "size-5 text-2xs",
@@ -28,9 +28,12 @@ const BOX: Record<"sm" | "md" | "lg", string> = {
 const Avatar = ({
   who,
   size = "md",
+  monogram = false,
 }: {
   readonly who: string
   readonly size?: "sm" | "md" | "lg"
+  /** One letter rather than two — for a face that overlaps its neighbor, which hides a second. */
+  readonly monogram?: boolean
 }): ReactNode => {
   const hue = String(avatarHue(who))
   return (
@@ -44,7 +47,7 @@ const Avatar = ({
         color: `color-mix(in oklab, hsl(${hue} 65% 45%) 60%, var(--color-fg))`,
       }}
     >
-      {initials(who)}
+      {monogram ? initials(who).slice(0, 1) : initials(who)}
     </span>
   )
 }

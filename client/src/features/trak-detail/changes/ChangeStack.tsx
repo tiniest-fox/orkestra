@@ -9,8 +9,7 @@
  * scroller and its ordinal, `src/app/push.ts · 1 of 26`. It covers a line of code at
  * every scroll position; that is the option's cost and it is admitted. The scroller
  * reserves 64px plus the home indicator's inset at its end so the last card does not
- * sit under it — the inset only where nothing is drawn below the surface: under the
- * ownership band, the band pays it, and the reservation and the pill drop it.
+ * sit under it, since nothing is drawn below the surface to pay it.
  *
  * **Each file is the same bordered card the desk draws, on 8px of canvas** — without
  * that inset the borders butt together and twenty-six cards read as one continuous
@@ -32,18 +31,11 @@ import { useChangeReading } from "./useChangeReading"
 /**
  * The scroller's reservation at its end, and where the pill floats: the pill's 64px and 12px,
  * plus `safe-b` on both, because the pill rides `safe-b` higher on an installed phone and the
- * two must move together. Under the ownership band (`bandBelow`), which pays the inset, both
- * drop it.
+ * two must move together.
  */
 const ROOM = {
-  band: {
-    reserve: "pb-16",
-    pill: "pointer-events-none absolute inset-x-0 bottom-3 flex justify-center px-3",
-  },
-  own: {
-    reserve: "pb-[calc(--spacing(16)+var(--spacing-safe-b))]",
-    pill: "pointer-events-none absolute inset-x-0 bottom-[calc(--spacing(3)+var(--spacing-safe-b))] flex justify-center px-3",
-  },
+  reserve: "pb-[calc(--spacing(16)+var(--spacing-safe-b))]",
+  pill: "pointer-events-none absolute inset-x-0 bottom-[calc(--spacing(3)+var(--spacing-safe-b))] flex justify-center px-3",
 }
 
 const ChangeStack = ({
@@ -54,7 +46,6 @@ const ChangeStack = ({
   landing,
   onLanded,
   lead,
-  bandBelow,
 }: {
   readonly trak: string
   /** The slice showing, which a collapsed file's card reads its patch from. */
@@ -67,7 +58,6 @@ const ChangeStack = ({
   /** What scrolls away above the cards — the slice picker, handed in because the picker
    *  is `ChangesView`'s at both widths and only this layout puts it in the scroller. */
   readonly lead: ReactNode
-  readonly bandBelow: boolean
 }): ReactNode => {
   const { at, box, hold, measure, go, folded, fold } = useChangeReading(files, landing, onLanded)
   const [index, setIndex] = useState(false)
@@ -88,7 +78,7 @@ const ChangeStack = ({
       >
         {lead}
 
-        <div className={`flex flex-col gap-2 p-2 ${ROOM[bandBelow ? "band" : "own"].reserve}`}>
+        <div className={`flex flex-col gap-2 p-2 ${ROOM.reserve}`}>
           {files.map((file) =>
             file.omitted === "generated" ? (
               <GeneratedFile
@@ -123,7 +113,7 @@ const ChangeStack = ({
           which is what keeps it a control over the page instead of a scrap of the page —
           `bg-fg text-canvas` flips with the scheme, so it stays the opposite of the ground. */}
       {shown !== undefined && (
-        <div className={ROOM[bandBelow ? "band" : "own"].pill}>
+        <div className={ROOM.pill}>
           <button
             type="button"
             aria-haspopup="dialog"

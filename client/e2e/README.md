@@ -24,8 +24,8 @@ the standing check on the phone layout. Its cases _measure_: touch targets again
 happy-dom can see none of that, which is why those claims live here and not in a
 `*.phone.test.tsx`.
 
-**What only a host's build draws is not measured here.** The ownership band and a host's
-rail come from slots whose public defaults draw nothing, so a case about either fails here;
+**What only a host's build draws is not measured here.** A host's rail comes from slots
+whose public defaults draw nothing, so a case about it fails here;
 a host's own build measures them. The helpers a phone spec shares are in `phone.ts`.
 
 It runs on GitHub on every push and pull request, and **not in `verify`**. It was in

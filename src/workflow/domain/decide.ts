@@ -45,6 +45,10 @@ import {
   type Trak,
   type TrakId,
   TrakState,
+  type UserId,
+  type Voice,
+  voiceOf,
+  writerOf,
 } from "./trak.js"
 import { type Trigger, Triggers } from "./trigger.js"
 
@@ -578,17 +582,29 @@ const speakAt = (kind: HumanGate): HumanAction["_tag"] => {
 /**
  * What a person says at a gate, with everything still waiting said first — the
  * waiting messages are older, and one chat is one turn. Their files go with it, in
- * the same order.
+ * the same order. `by` is who is saying `message`.
+ *
+ * **Who wrote each part rides as `voices` wherever any writer was named**, so the prompt
+ * can name each of them once the trak is shared; with nobody named the chat is as it was.
  */
 export const chatWith = (
   t: Trak,
   message?: string,
   attachments: readonly Attachment[] = [],
-): HumanAction =>
-  Actions.chat(
-    [...t.messages.map((m) => m.message), ...(message === undefined ? [] : [message])].join("\n\n"),
+  by?: UserId,
+): HumanAction => {
+  const said: readonly Voice[] = [
+    ...t.messages.map((m) => voiceOf(m.message, writerOf(m))),
+    ...(message === undefined ? [] : [voiceOf(message, by)]),
+  ]
+  const [first, ...rest] = said
+  const named = said.some((v) => writerOf(v) !== undefined)
+  return Actions.chat(
+    said.map((v) => v.message).join("\n\n"),
     [...t.messages.flatMap((m) => m.attachments), ...attachments],
+    named && first !== undefined ? [first, ...rest] : undefined,
   )
+}
 
 /**
  * The chat a parked trak owes itself: the messages nobody read, sent at the gate it
@@ -662,6 +678,7 @@ type Inert = Extract<
       | "AutoMergeChanged"
       | "MergeMethodPicked"
       | "OwnerChanged"
+      | "ShareChanged"
       | "ChildRefiled"
       | "MessageWaiting"
       | "MessageDelivered"
@@ -679,6 +696,7 @@ const movesNothing = (e: Event): e is Inert =>
   e._tag === "AutoMergeChanged" ||
   e._tag === "MergeMethodPicked" ||
   e._tag === "OwnerChanged" ||
+  e._tag === "ShareChanged" ||
   e._tag === "ChildRefiled" ||
   e._tag === "MessageWaiting" ||
   e._tag === "MessageDelivered" ||
@@ -1751,7 +1769,7 @@ const onProposalAction = (t: Trak, action: HumanAction): Decision => {
         commands: [
           Command.Compose({
             description: t.description,
-            trigger: Triggers.message(action.message, action.attachments),
+            trigger: Triggers.message(action.message, action.attachments, action.voices),
           }),
         ],
       })
@@ -2046,7 +2064,7 @@ const onHumanAction = (
         : keepStep(i)
 
     case "Chat":
-      return enterStep(t, p, i, Triggers.message(action.message, action.attachments))
+      return enterStep(t, p, i, Triggers.message(action.message, action.attachments, action.voices))
 
     case "AnswerQuestions":
       return enterStep(t, p, i, Triggers.answers(action.answers, action.note))

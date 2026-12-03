@@ -29,10 +29,16 @@ const ChatTab = ({
   detail,
   act,
   phone,
+  viewer,
+  drivers,
 }: {
   readonly detail: GoalDetailDto
   readonly act: GoalAct
   readonly phone: boolean
+  /** The viewer's host user id, whose own messages say *You* — `TrakAccessDto.user`. */
+  readonly viewer: string | undefined
+  /** Who presses a gate in the viewer's stead — `goalLevel`'s; `undefined` for a driver. */
+  readonly drivers: string | undefined
 }): ReactNode => {
   const { goal, log } = detail
   const thread = threadOf(log, detail.transcript)
@@ -75,6 +81,7 @@ const ChatTab = ({
                         }
                         merge={doneMergeOf(goal)}
                         phone={phone}
+                        drivers={drivers}
                       />
                     </section>
                   </li>
@@ -92,8 +99,15 @@ const ChatTab = ({
                 </MoveRow>
               )
             case "Line":
-              // oxlint-disable-next-line react/no-array-index-key -- the thread is append-only
-              return <ThreadLine key={i} words={lineWords(item.event, goal, log)} />
+              return (
+                <ThreadLine
+                  // oxlint-disable-next-line react/no-array-index-key -- the thread is append-only
+                  key={i}
+                  words={lineWords(item.event, goal, log)}
+                  speakers={detail.speakers}
+                  viewer={viewer}
+                />
+              )
           }
         })}
       </ol>

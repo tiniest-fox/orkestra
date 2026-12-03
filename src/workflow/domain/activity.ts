@@ -58,6 +58,7 @@ const touchedBy = (e: Event): boolean =>
   e._tag === "AutoMergeChanged" ||
   e._tag === "MergeMethodPicked" ||
   e._tag === "OwnerChanged" ||
+  e._tag === "ShareChanged" ||
   e._tag === "MessageWaiting"
 
 /** A person's press, or a turn that finished — answered, or failed. */

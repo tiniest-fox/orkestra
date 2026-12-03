@@ -37,6 +37,31 @@ import { splitTurns, stepTurns, type Turn } from "./turns"
 import type { Answering } from "../useAnswer"
 import type { Stopping } from "../useStop"
 import TurnsView from "./TurnsView"
+import { viewerOf } from "../viewer"
+
+/** A viewer on an engine that serves one person: every press, and no faces. */
+const ALONE = viewerOf(undefined, undefined)
+
+/** Sam looking at Maya's trak, which she shared with Sam and Jun. */
+const SHARED = viewerOf(
+  {
+    level: "drive",
+    user: "u-sam",
+    people: [
+      { user: "u-maya", login: "maya", name: "Maya Lin", level: "owner" },
+      { user: "u-sam", login: "sam", name: "Sam Ode", level: "drive" },
+    ],
+    members: [],
+  },
+  {
+    owner: "u-maya",
+    people: [
+      { user: "u-maya", login: "maya", name: "Maya Lin" },
+      { user: "u-sam", login: "sam", name: "Sam Ode" },
+      { user: "u-jun", login: "jun", name: "Jun Park" },
+    ],
+  },
+)
 
 /**
  * The position these turns belong to, as `rows.ts` would have built it. What the pane
@@ -110,7 +135,7 @@ const composerRun = (
   render(
     <TurnsView
       handOffBase={undefined}
-      viewer={{}}
+      viewer={ALONE}
       planning={undefined}
       agents={[]}
       row={rowOf(splitTurns(entries, log), 0, "compose")}
@@ -122,12 +147,12 @@ const composerRun = (
   )
 }
 
-const view = (log: readonly EventDto[], entries = transcript): void => {
+const view = (log: readonly EventDto[], entries = transcript, viewer = ALONE): void => {
   const turns = stepTurns(splitTurns(entries, log), 3)
   render(
     <TurnsView
       handOffBase={undefined}
-      viewer={{}}
+      viewer={viewer}
       planning={undefined}
       agents={[]}
       row={rowOf(turns, 3, "step")}
@@ -168,7 +193,7 @@ const drawn = (
   return render(
     <TurnsView
       handOffBase={undefined}
-      viewer={{}}
+      viewer={ALONE}
       planning={undefined}
       agents={[]}
       row={rowOf(stepTurns(splitTurns(entries, log), 3), 3, "step")}
@@ -310,7 +335,7 @@ describe("TurnsView", () => {
     render(
       <TurnsView
         handOffBase={undefined}
-        viewer={{}}
+        viewer={ALONE}
         planning={undefined}
         agents={[]}
         row={rowOf(turns, 3, "step")}
@@ -342,7 +367,7 @@ describe("TurnsView", () => {
     render(
       <TurnsView
         handOffBase={undefined}
-        viewer={{}}
+        viewer={ALONE}
         planning={undefined}
         agents={[]}
         row={rowOf(turns, 3, "step")}
@@ -480,7 +505,7 @@ describe("TurnsView, on the paths a call names", () => {
     render(
       <TurnsView
         handOffBase={undefined}
-        viewer={{}}
+        viewer={ALONE}
         planning={undefined}
         agents={[]}
         row={rowOf(stepTurns(splitTurns(entries, log), 3), 3, "step")}
@@ -535,7 +560,7 @@ describe("TurnsView, on a position that ran more than once", () => {
     render(
       <TurnsView
         handOffBase={undefined}
-        viewer={{}}
+        viewer={ALONE}
         planning={undefined}
         agents={[]}
         row={rowOf(turns, 3, "step")}
@@ -559,7 +584,7 @@ describe("TurnsView, on a position that ran more than once", () => {
     render(
       <TurnsView
         handOffBase={undefined}
-        viewer={{}}
+        viewer={ALONE}
         planning={undefined}
         agents={[]}
         row={rowOf(turns, 3, "step")}
@@ -586,7 +611,7 @@ describe("TurnsView, on a position that ran more than once", () => {
     const { container } = render(
       <TurnsView
         handOffBase={undefined}
-        viewer={{}}
+        viewer={ALONE}
         planning={undefined}
         agents={[]}
         row={rowOf(turns, 3, "step")}
@@ -620,7 +645,7 @@ describe("TurnsView, on a transcript the engine did not position", () => {
     render(
       <TurnsView
         handOffBase={undefined}
-        viewer={{}}
+        viewer={ALONE}
         planning={undefined}
         agents={[]}
         row={rowOf(stepTurns(splitTurns(transcript, []), 3), 3, "step")}
@@ -650,7 +675,7 @@ describe("TurnsView, on a transcript the engine did not position", () => {
     render(
       <TurnsView
         handOffBase={undefined}
-        viewer={{}}
+        viewer={ALONE}
         planning={undefined}
         agents={[]}
         row={rowOf(stepTurns(splitTurns(stale, log), 3), 3, "step")}
@@ -746,7 +771,7 @@ describe("TurnsView, on the outputs that are not a document", () => {
     render(
       <TurnsView
         handOffBase={undefined}
-        viewer={{}}
+        viewer={ALONE}
         planning={undefined}
         agents={[]}
         row={rowOf(turns, 3, "step")}
@@ -950,7 +975,7 @@ describe("TurnsView, on the composer's runs and the checks over a step", () => {
     render(
       <TurnsView
         handOffBase={undefined}
-        viewer={{}}
+        viewer={ALONE}
         planning={undefined}
         agents={[]}
         row={rowOf(turns, 3, "step")}
@@ -992,7 +1017,7 @@ const withRun = (log: readonly EventDto[], run: CheckRunDto | undefined): void =
   render(
     <TurnsView
       handOffBase={undefined}
-      viewer={{}}
+      viewer={ALONE}
       planning={undefined}
       row={rowOf(stepTurns(splitTurns(transcript, log), 3), 3, "step")}
       log={log}
@@ -1094,7 +1119,7 @@ describe("TurnsView, on a check that came back non-zero", () => {
     render(
       <TurnsView
         handOffBase={undefined}
-        viewer={{}}
+        viewer={ALONE}
         planning={undefined}
         row={rowOf(stepTurns(splitTurns(transcript, log), 3), 3, "step")}
         log={log}
@@ -1258,7 +1283,7 @@ describe("TurnsView, on a position that dropped the same way twice", () => {
     render(
       <TurnsView
         handOffBase={undefined}
-        viewer={{}}
+        viewer={ALONE}
         planning={undefined}
         agents={[]}
         row={rowOf(turns, 3, "step")}
@@ -1335,7 +1360,7 @@ const withCancel = (
   render(
     <TurnsView
       handOffBase={undefined}
-      viewer={{}}
+      viewer={ALONE}
       planning={undefined}
       row={rowOf(stepTurns(splitTurns(transcript, log), 3), 3, "step")}
       log={log}
@@ -1380,7 +1405,7 @@ describe("TurnsView, on ending a check and on the record the two presses leave",
     render(
       <TurnsView
         handOffBase={undefined}
-        viewer={{}}
+        viewer={ALONE}
         planning={undefined}
         row={rowOf(stepTurns(splitTurns(transcript, log), 3), 3, "step")}
         log={log}
@@ -1415,5 +1440,79 @@ describe("TurnsView, on ending a check and on the record the two presses leave",
     expect(screen.getByText("verify did not run. This step was accepted without it.")).toBeDefined()
     expect(screen.getByText("done")).toBeDefined()
     expect(gate().hasAttribute("disabled")).toBe(true)
+  })
+})
+
+/** A person's chat at the step, by `by` — or by nobody named, which is the owner. */
+const chatBy = (by: string | undefined): EventDto =>
+  makeHumanActed({
+    step: 3,
+    action: { _tag: "Chat", message: "use a copy instead" },
+    ...(by === undefined ? {} : { by }),
+  })
+
+describe("who wrote and who approved, on a shared trak", () => {
+  const second: TranscriptEntryDto[] = [
+    ...transcript,
+    makeSession({ id: "s-b", position: 3 }),
+    makeTool({ name: "Edit", kind: "Edit", detail: "a.ts", position: 3 }),
+    ok,
+  ]
+
+  it("puts the writer's login and face on a person's message", () => {
+    view([filed("first go"), chatBy("u-jun"), filed("second go")], second, SHARED)
+    expect(screen.getByText("@jun")).toBeDefined()
+    expect(screen.getByRole("img", { name: "jun" })).toBeDefined()
+  })
+
+  it("says You on the viewer's own, and the owner's on a message that names nobody", () => {
+    view([filed("first go"), chatBy("u-sam"), filed("second go")], second, SHARED)
+    expect(screen.getByText("You")).toBeDefined()
+    cleanup()
+    view([filed("first go"), chatBy(undefined), filed("second go")], second, SHARED)
+    expect(screen.getByText("@maya")).toBeDefined()
+  })
+
+  it("draws one bubble per voice where several people's messages went as one chat", () => {
+    const voiced = makeHumanActed({
+      step: 3,
+      action: {
+        _tag: "Chat",
+        message: "one\n\ntwo",
+        voices: [
+          { message: "one", by: "u-jun" },
+          { message: "two", by: "u-sam" },
+        ],
+      },
+    })
+    view([filed("first go"), voiced, filed("second go")], second, SHARED)
+    expect(screen.getByText("@jun")).toBeDefined()
+    expect(screen.getByText("You")).toBeDefined()
+  })
+
+  it("draws no face on a trak never shared", () => {
+    view([filed("first go"), chatBy("u-jun"), filed("second go")], second)
+    expect(screen.getByText("use a copy instead")).toBeDefined()
+    expect(screen.queryByText("@jun")).toBeNull()
+  })
+
+  it("heads the approved document with who approved it and when", () => {
+    const at = new Date(2026, 11, 3, 14, 5).getTime()
+    view(
+      [filed("done"), makeHumanActed({ step: 3, action: { _tag: "Approve" }, by: "u-jun", at })],
+      transcript,
+      SHARED,
+    )
+    expect(screen.getByText("Approved by @jun · 14:05")).toBeDefined()
+    cleanup()
+    view(
+      [filed("done"), makeHumanActed({ step: 3, action: { _tag: "Approve" }, by: "u-sam", at })],
+      transcript,
+      SHARED,
+    )
+    expect(screen.getByText("Approved by You · 14:05")).toBeDefined()
+    cleanup()
+    view([filed("done"), makeHumanActed({ step: 3, action: { _tag: "Approve" }, by: "u-jun", at })])
+    expect(screen.queryByText(/Approved by/)).toBeNull()
   })
 })

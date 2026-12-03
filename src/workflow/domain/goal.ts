@@ -25,7 +25,25 @@ import { SessionId } from "../../agent/types/session.js"
 import { Usage } from "../../agent/types/usage.js"
 import { render, type Templates } from "../../prompts/index.js"
 import { applyEvent } from "./replay.js"
-import { emptyTrak, GoalId, RunMode, type Trak, TrakId, type TrakState, UserId } from "./trak.js"
+import {
+  emptyTrak,
+  GoalId,
+  RunMode,
+  type Shares,
+  sharesAfter,
+  ShareTo,
+  type Trak,
+  TrakId,
+  type TrakState,
+  UserId,
+  Voice,
+  voiceOf,
+  type Writer,
+  type Written,
+  writerOf,
+  writtenBy,
+} from "./trak.js"
+import { type Speakers, voicesView } from "./voices.js"
 import type { Event } from "./event.js"
 import { type Attachment, Attached, attachedField, attachedView } from "./attachment.js"
 import { Document } from "./outputs/artifact.js"
@@ -157,6 +175,8 @@ const AnswerOnce = Schema.transformOrFail(
 const GoalChat = Schema.TaggedStruct("Chat", {
   message: Schema.NonEmptyTrimmedString,
   attachments: Attached,
+  /** Who wrote each part, where any writer was named — a trak's `Chat` `voices`. */
+  voices: Schema.optional(Schema.NonEmptyArray(Voice)),
 })
 
 /** What a person may press on a goal. Which are offered where is `goalOffers`. */
@@ -442,7 +462,12 @@ const TrakHandedOff = Schema.TaggedStruct("TrakHandedOff", {
   step: Schema.Number,
   handOff: Schema.NonEmptyArray(Schema.String),
 })
-const GoalActed = Schema.TaggedStruct("GoalActed", { ...recorded, action: GoalAction })
+/** `by` is the host user who pressed, as on a trak's `HumanActed`. */
+const GoalActed = Schema.TaggedStruct("GoalActed", {
+  ...recorded,
+  action: GoalAction,
+  by: Schema.optional(UserId),
+})
 /**
  * A person wrote to the composer while a turn ran or was owed — a trak's `MessageWaiting`.
  * The running turn reads it, the next turn to start reads it, or it is the chat the goal
@@ -453,6 +478,9 @@ const GoalMessageWaiting = Schema.TaggedStruct("GoalMessageWaiting", {
   id: Schema.String,
   message: Schema.String,
   attachments: Attached,
+  by: Schema.optional(UserId),
+  /** The parent goal's composer wrote it, through `message_subgoal` — `COMPOSER`. */
+  composer: Schema.optional(Schema.Literal(true)),
 })
 /** The composer read a waiting message, by the provider's own report of it. */
 const GoalMessageHeard = Schema.TaggedStruct("GoalMessageHeard", {
@@ -494,6 +522,17 @@ const GoalOwnerChanged = Schema.TaggedStruct("GoalOwnerChanged", {
   to: UserId,
 })
 
+/**
+ * The owner of this root goal let `user` in at `to`, changed their level, or took them out
+ * with `none` — a trak's `ShareChanged`. Every trak and sub-goal under the goal reads the
+ * goal's shares.
+ */
+const GoalShareChanged = Schema.TaggedStruct("GoalShareChanged", {
+  ...recorded,
+  user: UserId,
+  to: ShareTo,
+})
+
 export const GoalEvent = Schema.Union(
   GoalStarted,
   GoalAsked,
@@ -526,6 +565,7 @@ export const GoalEvent = Schema.Union(
   GoalDropped,
   GoalSettingsChanged,
   GoalOwnerChanged,
+  GoalShareChanged,
 )
 export type GoalEvent = Schema.Schema.Type<typeof GoalEvent>
 
@@ -630,9 +670,16 @@ export const GoalEvents = {
     TrakWoke.make({ trak, kind, since }),
   trakHandedOff: (trak: TrakId, step: number, handOff: readonly [string, ...string[]]): GoalEvent =>
     TrakHandedOff.make({ trak, step, handOff }),
-  acted: (action: GoalAction): GoalEvent => GoalActed.make({ action }),
-  messageWaiting: (id: string, message: string, attachments?: readonly Attachment[]): GoalEvent =>
-    GoalMessageWaiting.make({ id, message, ...attachedField(attachments) }),
+  acted: (action: GoalAction, by?: UserId): GoalEvent =>
+    GoalActed.make({ action, ...(by === undefined ? {} : { by }) }),
+  messageWaiting: (
+    id: string,
+    message: string,
+    attachments?: readonly Attachment[],
+    by?: Writer,
+  ): GoalEvent =>
+    GoalMessageWaiting.make({ id, message, ...attachedField(attachments), ...writtenBy(by) }),
+  shareChanged: (user: UserId, to: ShareTo): GoalEvent => GoalShareChanged.make({ user, to }),
   messageHeard: (id: string): GoalEvent => GoalMessageHeard.make({ id }),
   paused: (held: readonly TrakId[], subgoals: readonly GoalId[] = []): GoalEvent =>
     GoalPaused.make({ held, ...(subgoals.length === 0 ? {} : { subgoals }) }),
@@ -675,7 +722,11 @@ export type GoalTrigger = Data.TaggedEnum<{
   Filed: {}
   /** The person approved a plan an old log proposed. */
   Approved: {}
-  Said: { readonly message: string; readonly attachments?: readonly Attachment[] | undefined }
+  Said: {
+    readonly message: string
+    readonly attachments?: readonly Attachment[] | undefined
+    readonly voices?: readonly Voice[] | undefined
+  }
   /** The person's answers, each beside the question it answers, where the escalation is known. */
   Answered: {
     readonly questions: readonly Question[]
@@ -751,7 +802,7 @@ export interface ActionRequest {
 }
 
 /** A message waiting for the composer: `id` is the key its delivery is reported by. */
-export interface GoalMessage {
+export interface GoalMessage extends Written {
   readonly id: string
   readonly message: string
   readonly attachments: readonly Attachment[]
@@ -828,6 +879,10 @@ export interface Goal {
    * the goal's first event, and changed by `GoalOwnerChanged`.
    */
   readonly owner: UserId | undefined
+  /** Who this goal is shared with — a trak's `Trak.shares`, folded from `GoalShareChanged`. */
+  readonly shares: Shares
+  /** Whether it has ever been shared — `Trak.shared`. */
+  readonly shared: boolean
 }
 
 type Opening = Extract<GoalEvent, { readonly _tag: "GoalStarted" | "GoalAsked" }>
@@ -870,6 +925,8 @@ const fresh = (id: GoalId, first: Opening): Goal => ({
   dismissed: false,
   logged: 1,
   owner: first.owner,
+  shares: new Map(),
+  shared: false,
 })
 
 /**
@@ -939,14 +996,21 @@ export const goalChatWith = (
   goal: Goal,
   message?: string,
   attachments: readonly Attachment[] = [],
-): GoalAction =>
-  GoalChat.make({
-    message: [
-      ...goal.messages.map((m) => m.message),
-      ...(message === undefined ? [] : [message]),
-    ].join("\n\n"),
+  by?: Writer,
+): GoalAction => {
+  const said: readonly Voice[] = [
+    ...goal.messages.map((m) => voiceOf(m.message, writerOf(m))),
+    ...(message === undefined ? [] : [voiceOf(message, by)]),
+  ]
+  const [first, ...rest] = said
+  return GoalChat.make({
+    message: said.map((v) => v.message).join("\n\n"),
     ...attachedField([...goal.messages.flatMap((m) => m.attachments), ...attachments]),
+    ...(first !== undefined && said.some((v) => writerOf(v) !== undefined)
+      ? { voices: [first, ...rest] }
+      : {}),
   })
+}
 
 /** A `GoalMessageWaiting` as the goal holds it, with no files where it was sent none. */
 const waitingOf = (
@@ -955,6 +1019,7 @@ const waitingOf = (
   id: e.id,
   message: e.message,
   attachments: e.attachments ?? [],
+  ...writtenBy(writerOf(e)),
 })
 
 /**
@@ -1240,8 +1305,17 @@ export const applyGoalEvent = (goal: Goal, event: GoalEvent): Goal => {
         : { ...goal, spec: { ...goal.spec, limits: event.limits } }
     case "GoalOwnerChanged":
       return { ...goal, owner: event.to }
+    case "GoalShareChanged":
+      return sharedWith(goal, event.user, event.to)
   }
 }
+
+/** A `GoalShareChanged` applied: `shared` never goes back — `Trak.shared`'s rule. */
+const sharedWith = (goal: Goal, user: UserId, to: ShareTo): Goal => ({
+  ...goal,
+  shares: sharesAfter(goal.shares, user, to),
+  shared: goal.shared || to !== "none",
+})
 
 /**
  * The goal a log adds up to. `undefined` for a log that does not open with `GoalStarted`
@@ -1326,6 +1400,7 @@ export const buildGoalPrompt = (
   traks: readonly TrakStanding[],
   goals: readonly Goal[],
   rules = "",
+  speakers?: Speakers,
 ): string => {
   const owed = goal.owed ?? GoalTrigger.Woken()
   const { spec } = goal
@@ -1370,6 +1445,7 @@ export const buildGoalPrompt = (
     started: owed._tag === "Started" && spec !== undefined,
     approved: owed._tag === "Approved",
     said: owed._tag === "Said" ? owed.message : undefined,
+    voices: owed._tag === "Said" ? voicesView(owed.message, owed.voices, speakers) : undefined,
     // Each list in an object of its own, so the one `attached` partial reads whichever
     // section it is rendered inside.
     askedFiles: attachedView(goal.attachments),

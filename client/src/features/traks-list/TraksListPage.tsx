@@ -230,6 +230,7 @@ const TraksListPage = (): ReactNode => {
         goals={goals.data.goals.filter((g) => !g.dismissed)}
         open={open}
         phone={phone}
+        people={goals.data.people}
         onDismiss={dismissal.dismiss}
         dismissing={dismissal.dismissing}
       />
@@ -306,6 +307,7 @@ const TraksListPage = (): ReactNode => {
         stacked={stacked}
         rail={rail}
         trakOff={off.trak}
+        people={data.people}
       />
     </Page>
   )

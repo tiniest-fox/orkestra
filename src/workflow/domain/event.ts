@@ -22,10 +22,13 @@ import {
   Parent,
   ReentryCause,
   RunMode,
+  ShareTo,
   StopCause,
   StoppedTask,
   TrakId,
   UserId,
+  type Writer,
+  writtenBy,
 } from "./trak.js"
 
 /**
@@ -276,6 +279,10 @@ const ServerRequested = Schema.TaggedStruct("ServerRequested", {
  *
  * `usage` rides that one press too, read off the same record and for `Stopped`'s
  * reason: the kill destroys the turn's own count. Absent on a press at a gate.
+ *
+ * `by` is the host user who pressed — only ever the user id, since a login is asked of the
+ * host whenever it is shown. Absent where nobody was named, and on the chat the engine
+ * sends itself at a gate (`heldChat`), whose voices carry their own.
  */
 const HumanActed = Schema.TaggedStruct("HumanActed", {
   ...recorded,
@@ -283,6 +290,7 @@ const HumanActed = Schema.TaggedStruct("HumanActed", {
   action: HumanAction,
   sessionId: Schema.optional(SessionId),
   ...spent,
+  by: Schema.optional(UserId),
 })
 /**
  * Every check the step declared exited zero. `ran` names them in the order they
@@ -1100,6 +1108,18 @@ const OwnerChanged = Schema.TaggedStruct("OwnerChanged", {
 })
 
 /**
+ * The owner of this root trak let `user` in at `to`, changed their level, or took them out
+ * with `none`. Replay folds the last one per user into `Trak.shares`, and everything under
+ * the root reads the root's. Only the owner appends one, and only on a root. Moves nothing,
+ * for `ModeChanged`'s reason.
+ */
+const ShareChanged = Schema.TaggedStruct("ShareChanged", {
+  ...recorded,
+  user: UserId,
+  to: ShareTo,
+})
+
+/**
  * A human declared this trak over, without it having worked out.
  *
  * The second way a trak comes to rest, and the one that has to be *said* — a
@@ -1286,6 +1306,10 @@ const MessageWaiting = Schema.TaggedStruct("MessageWaiting", {
   id: Schema.String,
   message: Schema.String,
   attachments: Attached,
+  /** The host user who wrote it — `HumanActed.by`'s. */
+  by: Schema.optional(UserId),
+  /** A goal's composer wrote it, through `message_trak` — `COMPOSER`. Never with `by`. */
+  composer: Schema.optional(Schema.Literal(true)),
 })
 
 /**
@@ -1335,6 +1359,7 @@ export const Event = Schema.Union(
   AutoMergeChanged,
   MergeMethodPicked,
   OwnerChanged,
+  ShareChanged,
   MessageWaiting,
   MessageDelivered,
   ChildrenSpawned,
@@ -1618,13 +1643,23 @@ export const Events = {
       reason: ask.reason,
       ...(usage === undefined ? {} : { usage }),
     }),
-  /** `sessionId` and `usage` only for a press that killed a turn — see `HumanActed`. */
-  humanActed: (step: number, action: HumanAction, sessionId?: SessionId, usage?: Usage): Event =>
+  /**
+   * `sessionId` and `usage` only for a press that killed a turn, and `by` only where a host
+   * named who pressed — see `HumanActed`.
+   */
+  humanActed: (
+    step: number,
+    action: HumanAction,
+    sessionId?: SessionId,
+    usage?: Usage,
+    by?: UserId,
+  ): Event =>
     HumanActed.make({
       step,
       action,
       ...(sessionId === undefined ? {} : { sessionId }),
       ...(usage === undefined ? {} : { usage }),
+      ...(by === undefined ? {} : { by }),
     }),
   // `skipped` is an exact optional, absent where the checks ran — `workCommitted`'s
   // hand-building, for its reason.
@@ -1823,8 +1858,13 @@ export const Events = {
   mergeMethodPicked: (method: MergeMethod): Event => MergeMethodPicked.make({ method }),
   ownerChanged: (from: UserId | undefined, to: UserId): Event =>
     OwnerChanged.make({ to, ...(from === undefined ? {} : { from }) }),
-  messageWaiting: (id: string, message: string, attachments?: readonly Attachment[]): Event =>
-    MessageWaiting.make({ id, message, ...attachedField(attachments) }),
+  messageWaiting: (
+    id: string,
+    message: string,
+    attachments?: readonly Attachment[],
+    by?: Writer,
+  ): Event => MessageWaiting.make({ id, message, ...attachedField(attachments), ...writtenBy(by) }),
+  shareChanged: (user: UserId, to: ShareTo): Event => ShareChanged.make({ user, to }),
   messageDelivered: (id: string): Event => MessageDelivered.make({ id }),
   childrenSpawned: (step: number, ids: readonly [TrakId, ...TrakId[]]): Event =>
     ChildrenSpawned.make({ step, ids }),

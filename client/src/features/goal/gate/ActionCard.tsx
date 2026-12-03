@@ -29,12 +29,15 @@ const ActionCard = ({
   live,
   offers,
   act,
+  drivers,
 }: {
   readonly request: GoalActionRequestDto
   /** The goal stands at this request now. */
   readonly live: boolean
   readonly offers: GoalDto["offers"]
   readonly act: GoalAct
+  /** Who reports in the viewer's stead — `goalLevel`'s; `undefined` for a driver. */
+  readonly drivers: string | undefined
 }): ReactNode => {
   const [open, setOpen] = useState(false)
   const [note, setNote] = useState("")
@@ -88,6 +91,10 @@ const ActionCard = ({
               Done
             </Button>
           </>
+        ) : live && drivers !== undefined ? (
+          <span className="min-w-0 truncate text-sm text-fg-muted">
+            {`A driver reports this — ${drivers}.`}
+          </span>
         ) : undefined
       }
     >

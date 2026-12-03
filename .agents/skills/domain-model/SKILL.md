@@ -93,6 +93,21 @@ spawn's child and a handed-off trak take the owner of the trak they came from, a
 and a goal a trak's agent opens take their opener's. Absent is nobody named — every
 trak an engine nobody hosts writes, and every log written before the field existed.
 
+**`Trak.shares` and `Goal.shares` are who a root is shared with**, folded from
+`ShareChanged` and `GoalShareChanged` — the last per user wins, and `to: none` removes them —
+and moved by nothing in `decide`, like `ModeChanged`. Only a root carries them: a trak under
+a goal or a spawn's parent, and a sub-goal, read the root's through `rootOfItem` in
+`runtime.ts`, never a copy, so a share reaches everything under it on the next read.
+`Trak.shared` and `Goal.shared` turn on at the first share that is not `none` and never turn
+off; from then on a prompt puts the writer's `@login:` in front of each person's message.
+
+**`by` on `HumanActed`, `MessageWaiting`, `GoalActed` and `GoalMessageWaiting` is the host
+user who pressed, and only the user id** — a login is asked of the host whenever a prompt or
+a screen shows one. A new event a person's press writes takes `by` too. A message a goal's
+composer sends through `message_trak` or `message_subgoal` is written with `composer: true`
+and never `by`, so nothing names a person in front of it; a person's message with neither
+is the owner's.
+
 **A message sent off a gate moves nothing either, and is the one thing a park may owe.**
 `MessageWaiting` puts it on `Trak.messages` and `MessageDelivered` — written by the turn
 whose provider reported the model reading it — takes it off. Whatever is still there when

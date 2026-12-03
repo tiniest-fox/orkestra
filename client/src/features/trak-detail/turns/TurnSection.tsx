@@ -42,6 +42,7 @@ import TurnRows from "./TurnRows"
 import TurnSpent from "../tokens/TurnSpent"
 import type { TurnSpend } from "../tokens/usage"
 import WhyRan from "./output/WhyRan"
+import type { Viewer } from "../viewer"
 
 /** What this turn asked its owner: the request with its answers, or a wait on the owner. */
 const AskedCard = ({
@@ -61,6 +62,10 @@ const AskedCard = ({
     />
   )
 
+/** What a filed card's header says: that the work was filed, or which attempt this is. */
+const attemptHead = (filed: Filed): string =>
+  filed.of === 1 ? "Filed its work" : `Attempt ${String(filed.nth)} of ${String(filed.of)}`
+
 const TurnSection = ({
   turn,
   nth,
@@ -77,9 +82,11 @@ const TurnSection = ({
   actions,
   answering,
   atGate,
+  approved,
   cancelling,
   stopJob,
   live = false,
+  viewer,
 }: {
   /** The transcript this turn wrote. Absent where only the log knows the turn ran. */
   readonly turn: Turn | undefined
@@ -169,6 +176,11 @@ const TurnSection = ({
    */
   readonly atGate: MarkDto | undefined
   /**
+   * Who approved what this turn filed — `ApprovedBand`, handed to the same section `atGate`
+   * is and required for its reason.
+   */
+  readonly approved: ReactNode
+  /**
    * The press that ends the check running over what this turn filed, where the page
    * offers one. Handed to the same section `actions` is, and required down to the strip
    * with `undefined` spelled out, for `atGate`'s reason.
@@ -191,6 +203,8 @@ const TurnSection = ({
    * question about the live turn and nowhere else.
    */
   readonly live?: boolean
+  /** Who is looking, for the face on the message that caused this turn — `WhyRan`. */
+  readonly viewer: Viewer
 }): ReactNode => {
   // Last of the five, and over the smallest list: the four above drop entries, and this
   // one rewrites what is left. Before the grouping, so a call nested inside a delegation
@@ -238,7 +252,7 @@ const TurnSection = ({
         // where a pause was dropped either — `withoutEndedPauses` carries what that costs.
         <ol className="flex min-w-0 flex-col gap-2">
           <TurnHead turn={turn} nth={nth} />
-          {why === undefined ? undefined : <WhyRan why={why} />}
+          {why === undefined ? undefined : <WhyRan why={why} viewer={viewer} />}
           <TurnRows rows={rows} live={live} stopJob={stopJob} />
           {ended}
           {stamp}
@@ -252,17 +266,14 @@ const TurnSection = ({
           actions={actions}
           answering={answering}
           atGate={atGate}
+          approved={approved}
           cancelling={cancelling}
           // Every section's own, unlike the two above it: what a person answered belongs to
           // the ask they answered, and a position that asked twice has two settled cards
           // with different answers on them. `filed.ts` did the pairing.
           answered={filed.answered}
           permitted={filed.permitted}
-          head={
-            filed.of === 1
-              ? "Filed its work"
-              : `Attempt ${String(filed.nth)} of ${String(filed.of)}`
-          }
+          head={attemptHead(filed)}
           superseded={filed.nth < filed.of}
         />
       )}

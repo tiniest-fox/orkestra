@@ -49,7 +49,7 @@
  */
 
 import { useState, type ReactNode } from "react"
-import type { AgentDto, TrakSummaryDto } from "../../api/types"
+import type { AgentDto, PersonDto, TrakSummaryDto } from "../../api/types"
 import ArchivedHeader from "./ArchivedHeader"
 import ForgeHold from "./ForgeHold"
 import { withHold } from "./hold"
@@ -72,6 +72,7 @@ const TrakSections = ({
   stacked,
   rail,
   trakOff,
+  people,
 }: {
   /** The live traks — every row the page has. */
   readonly traks: readonly TrakSummaryDto[]
@@ -91,6 +92,8 @@ const TrakSections = ({
   readonly rail: boolean
   /** Passed through to `NothingOpen`: the host's answer where New Trak's door is off. */
   readonly trakOff: StartBlock | undefined
+  /** Passed through to every row — who a shared root's faces are. */
+  readonly people: readonly PersonDto[] | undefined
 }): ReactNode => {
   // Keyed by section rather than by position, so the lid follows its section as an empty
   // one is dropped and the list re-flows under it.
@@ -146,6 +149,7 @@ const TrakSections = ({
                   agents={agents}
                   phone={phone}
                   stacked={stacked}
+                  people={people}
                 />
               ))}
               <IdleRows rows={idle} rungs={rungs} phone={phone} />

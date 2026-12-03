@@ -32,7 +32,6 @@ const draw = (omitted?: number): void => {
       landing={undefined}
       onLanded={() => {}}
       lead={undefined}
-      bandBelow={false}
     />,
   )
 }

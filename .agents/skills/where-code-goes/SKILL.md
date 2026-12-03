@@ -46,7 +46,10 @@ one left out serves the old config until the next call that is in it.
 
 **Who sees, presses or reads a trak or a goal is asked of `People`** (`src/app/people.ts`).
 A new question of that kind is a method on `PeopleShape`, and `PublicPeopleLayer` answers
-everything for the one person `pnpm ui` serves.
+everything for the one person `pnpm ui` serves. `levels` answers the viewer's **level** on
+each item, or unseen, and `people` every person the host lists — empty on one person's
+engine, which is what draws no sharing anywhere. `accessFor` in `src/app/sharing.ts` builds
+the access answer, `TrakAccessDto`, from both and the root's shares.
 
 - **`agent/`, `library/` and `vcs/` must not import from `workflow/`.** If one needs a
   `TrakId`, the boundary was fake — say so rather than working around it.
@@ -289,6 +292,12 @@ parameter or a body is not checked. A per-goal route lives under `/api/goals/:id
 router outside `goals.ts` that serves one adds `Router.use(goalGate)` itself, as
 `trak-mcp.ts` does. A route that lists or searches traks or goals filters by `People.levels` before
 it builds a row or takes a cap, as `GET /api/traks/archived` does.
+
+**A route that presses on a trak or a goal goes through the level gate as well**, `needs` in
+`src/app/people.ts`, after the item is known and before anything is appended: a chat needs
+`ask`, a share or the owner's own sign-in `owner`, and every other press `drive`. The
+audience check lets in a watcher, so a press route without `needs` is one any watcher can
+make, and nothing else refuses it.
 
 `src/app/dto.ts` is also required to be **total** — no `throw`. A mapper that needs a
 runtime guard to satisfy a domain constructor is reporting that the request Schema is too

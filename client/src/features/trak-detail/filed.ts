@@ -335,7 +335,8 @@ export type Asked =
  * request per asking turn, and the owner's detail lists a step's requests oldest first.
  * Placed by `turnEndings`, for `filedByTurn`'s reason.
  *
- * **Anyone else's detail carries no requests**, and `ownership` names the owner instead.
+ * **Anyone else's detail carries no requests**, and `owner` — the owner's login, off the
+ * access answer — names whose answer it waits on instead.
  * The log's `OwnerAsked` names no server and quotes no reason, so the newest ask, while
  * the position is `parked` on it, is drawn as a wait on the owner and says nothing more.
  * An earlier ask was answered, and a reader with no request to draw it from has no record
@@ -345,7 +346,7 @@ export const askedByTurn = (
   log: readonly EventDto[],
   step: number,
   turns: number,
-  viewer: Pick<TrakDetailDto, "serverRequests" | "ownership">,
+  viewer: Pick<TrakDetailDto, "serverRequests"> & { readonly owner?: string | undefined },
   parked: boolean,
 ): readonly (Asked | undefined)[] => {
   const mine = (viewer.serverRequests ?? []).filter((r) => r.step === step)
@@ -356,12 +357,27 @@ export const askedByTurn = (
     k += 1
     const request = mine[k - 1]
     if (request !== undefined) return { _tag: "Request", request }
-    const owner = viewer.ownership?.owner
+    const { owner } = viewer
     return parked && n === ends.length - 1 && owner !== undefined
       ? { _tag: "Owner", owner }
       : undefined
   })
   return Array.from({ length: Math.max(turns, ended.length) }, (_, i) => ended[i])
+}
+
+/**
+ * Who approved what a step filed and when — the newest `Approve` at `step`, or `undefined`
+ * where nobody pressed one there: a gate the mode took writes none. A composer gate records
+ * a nominal `step: 0`, so this is asked of a step's position only.
+ */
+export const approvedAt = (
+  log: readonly EventDto[],
+  step: number,
+): { readonly by: string | undefined; readonly at: number | undefined } | undefined => {
+  const press = log.findLast(
+    (e) => e._tag === "HumanActed" && e.step === step && e.action._tag === "Approve",
+  )
+  return press?._tag === "HumanActed" ? { by: press.by, at: press.at } : undefined
 }
 
 /**
@@ -470,6 +486,15 @@ export type Why =
       readonly _tag: "Said"
       readonly text: string
       readonly attachments: readonly AttachmentDto[]
+      /** Who wrote it — the press's `by`, or its first voice's. Absent names the owner. */
+      readonly by?: string | undefined
+      /** A goal's composer wrote it, which no person did. */
+      readonly composer?: true | undefined
+      /**
+       * Each voice's own part, where the engine sent several people's messages as one
+       * chat — drawn as one bubble each, so each wears its writer's face. Absent for one.
+       */
+      readonly parts?: Extract<HumanAction, { _tag: "Chat" }>["voices"]
     }
   | { readonly _tag: "Restarted" }
   | { readonly _tag: "Filing" }
@@ -514,8 +539,18 @@ export const whyRan = (log: readonly EventDto[], step: number, turn: number): Wh
     // Both shapes: a turn killed for it is an ending and a cause, as a restart is; a
     // parked conversation asked to file is a cause alone.
     if (e._tag === "FilingAsked" && e.step === step) pending = { _tag: "Filing" }
-    if (e._tag === "HumanActed" && e.step === step && e.action._tag === "Chat")
-      pending = { _tag: "Said", text: e.action.message, attachments: e.action.attachments ?? [] }
+    if (e._tag === "HumanActed" && e.step === step && e.action._tag === "Chat") {
+      const voices = e.action.voices ?? []
+      const first = voices[0]
+      pending = {
+        _tag: "Said",
+        text: e.action.message,
+        attachments: e.action.attachments ?? [],
+        by: first === undefined ? e.by : first.by,
+        composer: first?.composer,
+        parts: voices.length > 1 ? voices : undefined,
+      }
+    }
   }
 
   return pending

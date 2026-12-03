@@ -43,6 +43,7 @@ import WaitingMessages from "./turns/output/WaitingMessages"
 import Reattaching from "./turns/output/Reattaching"
 import PreparingLine from "./turns/output/PreparingLine"
 import SeamLine from "./turns/output/SeamLine"
+import { faceFor, type Viewer } from "./viewer"
 
 /**
  * Both notices as one block, above a pane that is not a transcript — the ending's, and the
@@ -109,10 +110,16 @@ const ShellLines = ({ spot }: { readonly spot: Spot }): ReactNode => {
   )
 }
 
-const Waiting = ({ messages }: { readonly messages: readonly WaitingMessageDto[] }): ReactNode =>
+const Waiting = ({
+  messages,
+  viewer,
+}: {
+  readonly messages: readonly WaitingMessageDto[]
+  readonly viewer: Viewer
+}): ReactNode =>
   messages.length === 0 ? undefined : (
     <div className="flex min-w-0 flex-col px-4 pb-4">
-      <WaitingMessages messages={messages} />
+      <WaitingMessages messages={messages} faces={(m) => faceFor(viewer, m)} />
     </div>
   )
 
@@ -130,6 +137,8 @@ const StepPane = ({
   cancelling,
   stopJob,
   waiting,
+  viewer,
+  gateLine,
   onPick,
 }: {
   /** The selected position. Its turns can be empty — see `DrawerPane`. */
@@ -162,6 +171,16 @@ const StepPane = ({
    * row it belongs to.
    */
   readonly waiting: readonly WaitingMessageDto[]
+  /**
+   * Who is looking — the page's `viewerOf`, for whose answer an ask waits on and the faces
+   * a message and an approval wear. Required, for `handOffBase`'s reason.
+   */
+  readonly viewer: Viewer
+  /**
+   * Who can answer the gate, for a viewer who may not — `DriverLine`, in the presses' place
+   * and under the same row guard: drawn below the card at the live gate row alone.
+   */
+  readonly gateLine: ReactNode
   /** Where the continues notice sends a reader — the drawer's own pick, passed down. */
   readonly onPick: (key: string) => void
 }): ReactNode => {
@@ -176,7 +195,7 @@ const StepPane = ({
       <>
         <Notices page={pageFailure} />
         {engine}
-        <Waiting messages={waiting} />
+        <Waiting messages={waiting} viewer={viewer} />
       </>
     )
 
@@ -190,7 +209,7 @@ const StepPane = ({
       <>
         <Notices page={pageFailure} own={failure} />
         {finish}
-        <Waiting messages={waiting} />
+        <Waiting messages={waiting} viewer={viewer} />
       </>
     )
 
@@ -206,79 +225,78 @@ const StepPane = ({
           The agent has not run at this position.
         </EmptyState>
         {spot !== undefined && <ShellLines spot={spot} />}
-        <Waiting messages={waiting} />
+        <Waiting messages={waiting} viewer={viewer} />
       </>
     )
 
   return (
-    <>
-      <div className="flex min-w-0 flex-col gap-2 px-4 py-4">
-        {/* The page's own, over a log that is not its own: the tail of that log is where a
+    <div className="flex min-w-0 flex-col gap-2 px-4 py-4">
+      {/* The page's own, over a log that is not its own: the tail of that log is where a
           reader would take it for the piece's ending, and the press on it is not the
           piece's. The position's own notice goes to `TurnsView`'s tail slot instead, which
           is where the trak it is about ends. */}
-        {pageFailure}
-        {/* At the head of the turns, because it is about all of them: this position's
+      {pageFailure}
+      {/* At the head of the turns, because it is about all of them: this position's
           conversation began somewhere else. Not drawn over the empty shell — with no
           turn there is no session to compare, so the notice has nothing it may claim. */}
-        {spot.row.continues !== undefined && (
-          <ContinuesNotice continues={spot.row.continues} carried={carried(spot)} onGo={onPick} />
-        )}
-        <TurnsView
-          // **A position's pane is that position's, down to what is typed into it.** React
-          // keeps a component's state at the same place in the tree, so without this the
-          // answer form below is one instance shared by every position the drawer steps
-          // through — and at a spawn, the next position is another trak's gate, with fields
-          // already holding the answers meant for this one. Keyed to the position rather than
-          // to the trak because the two rows either side of a move are two asks whichever
-          // traks they belong to.
-          key={spot.key}
-          failure={failure}
-          agents={agents}
-          handOffBase={handOffBase}
-          row={spot.row}
-          log={spot.trak.log}
-          viewer={spot.trak}
-          // The piece's own checkout at a piece's step, for the reason `log` is the piece's: a
-          // path in its transcript is under the directory *it* ran in, and the parent's root
-          // would take nothing off.
-          worktree={spot.trak.worktree?.path}
-          // **Two facts, and a duration needs both.** Custody says something is driving this
-          // trak at all — the piece's own, not the parent's, since a child's step runs under
-          // the child's drive — and it is what keeps a crashed `AgentWorking` from ticking
-          // forever. The row's status says this is the position that drive is standing at, and
-          // it is what keeps a position a reader scrolled back to from ticking: every other
-          // row has ended, whatever its last line looks like. Either one alone counts up
-          // somewhere it should not.
-          running={spot.trak.custody.holder !== undefined && spot.row.status === "running"}
-          // **The piece's own, for the reason `log` is.** A child's step runs its own checks
-          // under its own drive, and the parent's memory holds a run at a position only it
-          // numbers. Whether this one is *this* position's is `TurnsView`'s to ask.
-          check={spot.trak.check}
-          // **The row's status, and nothing about whose trak it is.** Both slots were
-          // additionally narrowed to `spot.trak.id === trak.id`, because they were built from
-          // the page's own state and would have pressed at the parent's position from a
-          // piece's card. The page builds them from `spot.trak` now, so the second question is
-          // answered before it gets here — and this one is still needed: `state` says a trak
-          // is at a gate and only the *live* row is it, which is what keeps a press off an
-          // earlier run of a re-composed trak.
-          // **The row's gate mark takes no such guard, and that is the difference between
-          // the two.** The slots are a press on offer now, which belongs to the live row
-          // alone; `row.atGate` is why the row is already behind, so it belongs to the row
-          // wherever the reader is standing. `rows.ts` has settled it.
-          actions={spot.row.status === "gate" ? actions : undefined}
-          answering={spot.row.status === "gate" ? answering : undefined}
-          planning={spot.row.status === "gate" ? planning : undefined}
-          cancelling={cancelling}
-          stopJob={stopJob}
-        />
-        {/* After everything the position has drawn, in the column's own gap. */}
-        <SeamLine {...seamAt(spot)} />
-        <Reattaching reattaching={reattachingAt(spot)} />
-        <PreparingLine preparing={preparingAt(spot)} />
-        <WaitingMessages messages={waiting} />
-      </div>
-    </>
+      {spot.row.continues !== undefined && (
+        <ContinuesNotice continues={spot.row.continues} carried={carried(spot)} onGo={onPick} />
+      )}
+      <TurnsView
+        // **A position's pane is that position's, down to what is typed into it.** React
+        // keeps a component's state at the same place in the tree, so without this the
+        // answer form below is one instance shared by every position the drawer steps
+        // through — and at a spawn, the next position is another trak's gate, with fields
+        // already holding the answers meant for this one. Keyed to the position rather than
+        // to the trak because the two rows either side of a move are two asks whichever
+        // traks they belong to.
+        key={spot.key}
+        failure={failure}
+        agents={agents}
+        handOffBase={handOffBase}
+        row={spot.row}
+        log={spot.trak.log}
+        viewer={{ ...viewer, serverRequests: spot.trak.serverRequests }}
+        // The piece's own checkout at a piece's step, for the reason `log` is the piece's: a
+        // path in its transcript is under the directory *it* ran in, and the parent's root
+        // would take nothing off.
+        worktree={spot.trak.worktree?.path}
+        // **Two facts, and a duration needs both.** Custody says something is driving this
+        // trak at all — the piece's own, not the parent's, since a child's step runs under
+        // the child's drive — and it is what keeps a crashed `AgentWorking` from ticking
+        // forever. The row's status says this is the position that drive is standing at, and
+        // it is what keeps a position a reader scrolled back to from ticking: every other
+        // row has ended, whatever its last line looks like. Either one alone counts up
+        // somewhere it should not.
+        running={spot.trak.custody.holder !== undefined && spot.row.status === "running"}
+        // **The piece's own, for the reason `log` is.** A child's step runs its own checks
+        // under its own drive, and the parent's memory holds a run at a position only it
+        // numbers. Whether this one is *this* position's is `TurnsView`'s to ask.
+        check={spot.trak.check}
+        // **The row's status, and nothing about whose trak it is.** Both slots were
+        // additionally narrowed to `spot.trak.id === trak.id`, because they were built from
+        // the page's own state and would have pressed at the parent's position from a
+        // piece's card. The page builds them from `spot.trak` now, so the second question is
+        // answered before it gets here — and this one is still needed: `state` says a trak
+        // is at a gate and only the *live* row is it, which is what keeps a press off an
+        // earlier run of a re-composed trak.
+        // **The row's gate mark takes no such guard, and that is the difference between
+        // the two.** The slots are a press on offer now, which belongs to the live row
+        // alone; `row.atGate` is why the row is already behind, so it belongs to the row
+        // wherever the reader is standing. `rows.ts` has settled it.
+        actions={spot.row.status === "gate" ? actions : undefined}
+        answering={spot.row.status === "gate" ? answering : undefined}
+        planning={spot.row.status === "gate" ? planning : undefined}
+        cancelling={cancelling}
+        stopJob={stopJob}
+      />
+      {spot.row.status === "gate" ? gateLine : undefined}
+      {/* After everything the position has drawn, in the column's own gap. */}
+      <SeamLine {...seamAt(spot)} />
+      <Reattaching reattaching={reattachingAt(spot)} />
+      <PreparingLine preparing={preparingAt(spot)} />
+      <WaitingMessages messages={waiting} faces={(m) => faceFor(viewer, m)} />
+    </div>
   )
 }
 

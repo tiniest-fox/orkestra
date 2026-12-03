@@ -60,6 +60,7 @@ const hostListing = (listed: Ref.Ref<readonly DeclaredServer[]>): Layer.Layer<En
     connection: { ...NO_CONNECTIONS, servers: () => Effect.map(Ref.get(listed), Either.right) },
     credential: () => Effect.succeed(Either.right({})),
     credentialRefused: () => Effect.void,
+    logins: () => Effect.succeed(new Map()),
   })
 
 /** A turn that hangs until the test has called `request_server` as `call`, then reads its answer. */

@@ -46,6 +46,7 @@ const ArtifactCard = ({
   head,
   actions,
   atGate,
+  approved,
   superseded = false,
   run,
   cancelling,
@@ -66,6 +67,11 @@ const ArtifactCard = ({
    * press that *was*. `HeldBand` is `UnattendedBand`'s mirror.
    */
   readonly atGate: MarkDto | undefined
+  /**
+   * Who approved this document and when, where the root was shared — `ApprovedBand`, built
+   * by `TurnsView`. Required, `undefined` spelled out, for `atGate`'s reason.
+   */
+  readonly approved: ReactNode
   /**
    * An earlier attempt at this position, kept but folded.
    *
@@ -109,7 +115,7 @@ const ArtifactCard = ({
       // The strip first, directly under the header; the warrant
       // under it, against the body it is about.
       band={
-        run === undefined && atGate === undefined ? undefined : (
+        run === undefined && atGate === undefined && approved === undefined ? undefined : (
           <>
             {run === undefined ? undefined : (
               <GateStrip
@@ -129,6 +135,7 @@ const ArtifactCard = ({
             ) : (
               <UnattendedBand why={atGate} />
             )}
+            {approved}
           </>
         )
       }

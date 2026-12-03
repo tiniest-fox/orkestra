@@ -43,13 +43,10 @@ const STACK_UNDER_PX = 672
 const ChangesView = ({
   changes,
   landing,
-  bandBelow,
 }: {
   readonly changes: Changes
   /** A file to open the diff at, asked for by a change map's Open in Changes. */
   readonly landing: Landing
-  /** Whether the ownership band is drawn below — `ChangeStack` then leaves it the inset. */
-  readonly bandBelow: boolean
 }): ReactNode => {
   const { id, slices, at, pick, data, isError, error } = changes
   const box = useRef<HTMLDivElement>(null)
@@ -114,7 +111,6 @@ const ChangesView = ({
           landing={landing.path}
           onLanded={landing.drop}
           lead={picker}
-          bandBelow={bandBelow}
         />
       ) : (
         <>

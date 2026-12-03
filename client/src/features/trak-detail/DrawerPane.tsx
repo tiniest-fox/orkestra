@@ -43,6 +43,15 @@ import StepPane from "./StepPane"
 import TrakDetailsView from "./TrakDetailsView"
 import TrakMap from "./family/map/TrakMap"
 import type { TrakUsage } from "./tokens/usage"
+import type { Viewer } from "./viewer"
+
+/** Who pays the home indicator's inset under the pane, by altitude — see the pane's class. */
+const INSET: Readonly<Record<Level, string>> = {
+  step: "",
+  map: " pb-safe-b",
+  trak: " pb-safe-b",
+  changes: "",
+}
 
 /** A stable empty list, for every row that draws no waiting message. */
 const NONE_WAITING: TrakDetailDto["messages"] = []
@@ -89,6 +98,8 @@ const DrawerPane = ({
   onPick,
   cancelling,
   stopJob,
+  viewer,
+  gateLine,
 }: {
   readonly level: Level
   /**
@@ -218,6 +229,10 @@ const DrawerPane = ({
    */
   readonly cancelling: Stopping | undefined
   readonly stopJob?: StoppingJob
+  /** Who is looking and what they may press — the page's `viewerOf`, threaded to the turns. */
+  readonly viewer: Viewer
+  /** Who can answer the gate, for a viewer who may not — built by the page, placed by `StepPane`. */
+  readonly gateLine: ReactNode
 }): ReactNode => {
   const box = useRef<HTMLDivElement>(null)
   /**
@@ -270,15 +285,12 @@ const DrawerPane = ({
       //
       // **Every altitude has exactly one payer of the home-indicator inset**, or a phone's
       // last row ends under the indicator — the inset is 0 everywhere else, so nothing
-      // here moves on desktop. For a viewer who is not the owner — `trak.ownership`, the
-      // page's trak's — the ownership band below the pane pays it at every altitude
-      // (`pb-foot`, the `TrakBand` slot), and nothing above it does — `ChangeStack` drops its
-      // share too. Otherwise: at `step` the chat bar below the pane pays it (`pb-foot`,
-      // `TrakChatBar`); at `changes` the surface's own chrome does (`ChangeStack`'s
+      // here moves on desktop. At `step` the chat bar below the pane pays it (`pb-foot`,
+      // `TrakChatBar`), or the band drawn in its place for a viewer who may not chat there
+      // (`pb-foot`, `ChatWithheld`); at `changes` the surface's own chrome does (`ChangeStack`'s
       // reservation and `ChangeSheet`), which is why paying here too would push its pill
       // 34px high. At `map` and `trak` nothing is drawn below the pane, so the pane pays
-      // (`pb-safe-b`). `ChangeSheet` pays its own under the band too, since it covers the
-      // screen. A surface added to this switch has to name its payer.
+      // (`pb-safe-b`). A surface added to this switch has to name its payer.
       //
       // **No `overscroll-behavior`, and do not add one back.** This carried
       // `overscroll-contain`, explained as what kept the list still when a reader ran off
@@ -286,9 +298,7 @@ const DrawerPane = ({
       // inside it, and this pane is only ever inside one. Measured at a transcript's end
       // with 600 more wheeled in: the page holds at 0 either way. `Rail` carried the same
       // class on the same mistaken grounds and lost it in the same change.
-      className={`min-h-0 min-w-0 flex-1 overflow-y-auto bg-canvas${
-        trak.ownership === undefined && (level === "map" || level === "trak") ? " pb-safe-b" : ""
-      }`}
+      className={`min-h-0 min-w-0 flex-1 overflow-y-auto bg-canvas${INSET[level]}`}
     >
       {/* Which of the four things this position gets, and in what order they are tried, is
           `StepPane`'s — everything here is built by the page and placed there. */}
@@ -298,11 +308,7 @@ const DrawerPane = ({
           actions={actions}
           answering={answering}
           planning={planning}
-          failure={failure}
-          pageFailure={pageFailure}
-          finish={finish}
-          engine={engine}
-          agents={agents}
+          {...{ failure, pageFailure, finish, engine, agents }}
           // The page's trak's, not the piece's: a hand-off is refused on a child, so the
           // only card that draws the branch is on the page's own plan. Where a hand-off
           // goes to a goal, the engine names the goal and sends no branch.
@@ -312,6 +318,8 @@ const DrawerPane = ({
           cancelling={cancelling}
           stopJob={stopJob}
           waiting={waitingAt(here, spot, bands)}
+          viewer={viewer}
+          gateLine={gateLine}
           onPick={onPick}
         />
       )}

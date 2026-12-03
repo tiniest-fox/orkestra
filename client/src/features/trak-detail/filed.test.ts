@@ -360,7 +360,7 @@ describe("the server a turn asked its owner for", () => {
 
   it("shows anyone else only whose answer the parked ask waits on, and no earlier ask", () => {
     const log = [makeOwnerAsked({ step: 3 }), returned(3, "first"), makeOwnerAsked({ step: 3 })]
-    const theirs = { ownership: { owner: "ann" } }
+    const theirs = { owner: "ann" }
     expect(askedByTurn(log, 3, 3, theirs, true)).toEqual([
       undefined,
       undefined,

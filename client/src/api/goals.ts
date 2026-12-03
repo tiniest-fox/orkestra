@@ -6,6 +6,7 @@ import {
   GoalDetailDto as GoalDetailSchema,
   GoalListDto as GoalListSchema,
 } from "@orkestra/shared/dto/goals"
+import { TrakAccessDto as AccessSchema } from "@orkestra/shared/dto/trak"
 import { withAttachments } from "./attachments"
 import { get, post } from "./http"
 import type {
@@ -15,11 +16,14 @@ import type {
   GoalListDto,
   GoalSettingsDto,
   RunModeDto,
+  ShareRequestDto,
+  TrakAccessDto,
 } from "./types"
 
 const decodeGoals = Schema.decodeUnknownSync(GoalListSchema)
 const decodeGoal = Schema.decodeUnknownSync(GoalDetailSchema)
 const decodeCreated = Schema.decodeUnknownSync(CreatedSchema)
+const decodeAccess = Schema.decodeUnknownSync(AccessSchema)
 
 const goalPath = (id: string): string => `/api/goals/${encodeURIComponent(id)}`
 
@@ -101,4 +105,17 @@ export const dropGoal = async (id: string, reason: string): Promise<void> => {
  */
 export const setGoalSettings = async (id: string, settings: GoalSettingsDto): Promise<void> => {
   await post(`${goalPath(id)}/settings`, settings)
+}
+
+/** `GET /api/goals/:id/access`. Free: `TrakAccessDto`, the trak route's answer, for a goal. */
+export const goalAccess = async (id: string): Promise<TrakAccessDto> =>
+  decodeAccess(await get(`${goalPath(id)}/access`))
+
+/**
+ * `POST /api/goals/:id/share`. Free: one `GoalShareChanged` on the root goal's log, which
+ * every trak and sub-goal under it takes. The trak route's refusals, and `409 AtRest` once
+ * the goal is at rest.
+ */
+export const shareGoal = async (id: string, share: ShareRequestDto): Promise<void> => {
+  await post(`${goalPath(id)}/share`, share)
 }

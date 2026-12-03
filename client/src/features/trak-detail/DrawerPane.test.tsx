@@ -34,6 +34,7 @@ import {
   makeTrakCreated,
 } from "../../fixtures"
 import DrawerPane from "./DrawerPane"
+import { viewerOf } from "./viewer"
 import { familyBands, walk } from "./family/family"
 import { NOTHING, type TrakUsage } from "./tokens/usage"
 
@@ -97,6 +98,8 @@ const paneAt = (key: string): void => {
   const spot = walk(bands).find((s) => s.key === key)
   render(
     <DrawerPane
+      viewer={viewerOf(undefined, undefined)}
+      gateLine={undefined}
       agents={[]}
       changes={undefined}
       usage={NO_USAGE}
@@ -134,6 +137,8 @@ const appended = (
     const bands = familyBands(grown, noChildren, [], NOW)
     return (
       <DrawerPane
+        viewer={viewerOf(undefined, undefined)}
+        gateLine={undefined}
         agents={[]}
         changes={undefined}
         usage={NO_USAGE}
@@ -284,6 +289,8 @@ describe("DrawerPane, on whose decisions a card carries", () => {
     const spot = walk(bands).find((s) => s.key === key)
     render(
       <DrawerPane
+        viewer={viewerOf(undefined, undefined)}
+        gateLine={undefined}
         agents={[]}
         changes={undefined}
         usage={NO_USAGE}
@@ -364,6 +371,8 @@ describe("DrawerPane, on which position may count up", () => {
     const bands = familyBands(working, noChildren, [], NOW)
     render(
       <DrawerPane
+        viewer={viewerOf(undefined, undefined)}
+        gateLine={undefined}
         agents={[]}
         changes={undefined}
         usage={NO_USAGE}
@@ -457,6 +466,8 @@ describe("DrawerPane, on an ask that is live on a piece", () => {
     const bands = familyBands(parent, new Map([["child-1", piece]]), [], NOW)
     render(
       <DrawerPane
+        viewer={viewerOf(undefined, undefined)}
+        gateLine={undefined}
         agents={[]}
         changes={undefined}
         usage={NO_USAGE}
@@ -579,6 +590,8 @@ describe("DrawerPane, on the gates the engine took", () => {
     const bands = familyBands(on, noChildren, [], NOW)
     render(
       <DrawerPane
+        viewer={viewerOf(undefined, undefined)}
+        gateLine={undefined}
         agents={[]}
         changes={undefined}
         usage={NO_USAGE}
@@ -669,6 +682,8 @@ describe("DrawerPane, on a message nobody has read", () => {
     const spots = walk(bands)
     render(
       <DrawerPane
+        viewer={viewerOf(undefined, undefined)}
+        gateLine={undefined}
         agents={[]}
         changes={undefined}
         usage={NO_USAGE}

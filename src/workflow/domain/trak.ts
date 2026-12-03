@@ -51,6 +51,77 @@ export const UserId = Schema.NonEmptyTrimmedString.pipe(Schema.brand("UserId"))
 export type UserId = Schema.Schema.Type<typeof UserId>
 
 /**
+ * How far a person a root trak or root goal is shared with may go: `watch` reads, `ask`
+ * also chats with the agent, and `drive` also presses everything the owner does but share.
+ * Ordered weakest first.
+ */
+export const ShareLevel = Schema.Literal("watch", "ask", "drive")
+export type ShareLevel = Schema.Schema.Type<typeof ShareLevel>
+
+/**
+ * A goal's composer as the writer of a message — what `message_trak` and `message_subgoal`
+ * send through the doors a person's chat takes. No person wrote it, so no prompt names a
+ * person in front of it.
+ */
+export const COMPOSER = { composer: true } as const
+
+/** Who wrote a message: a host user, or a goal's composer. */
+export type Writer = UserId | typeof COMPOSER
+
+/**
+ * A message's writer as a log records it: `by`, a host user, or `composer`. Neither, on a
+ * message a person sent before `by` existed or on an engine serving one person, reads as
+ * the owner.
+ */
+export interface Written {
+  readonly by?: UserId
+  readonly composer?: true
+}
+
+/** The fields a message `writer` wrote records — none where nobody was named. */
+export const writtenBy = (writer: Writer | undefined): Written =>
+  writer === undefined ? {} : typeof writer === "string" ? { by: writer } : COMPOSER
+
+/** `writtenBy` read back. */
+export const writerOf = (written: {
+  readonly by?: UserId | undefined
+  readonly composer?: true | undefined
+}): Writer | undefined => (written.composer === true ? COMPOSER : written.by)
+
+/**
+ * One part of a chat: what was written, and who wrote it — `Written`'s. A chat that sends
+ * several waiting messages at once carries one per message, so the prompt can name each
+ * writer.
+ */
+export const Voice = Schema.Struct({
+  message: Schema.String,
+  by: Schema.optional(UserId),
+  composer: Schema.optional(Schema.Literal(true)),
+})
+export type Voice = Schema.Schema.Type<typeof Voice>
+
+/** `message` as one part of a chat, by `writer`. */
+export const voiceOf = (message: string, writer: Writer | undefined): Voice => ({
+  message,
+  ...writtenBy(writer),
+})
+
+/** A share event's new level for one person; `none` takes them out. */
+export const ShareTo = Schema.Literal("watch", "ask", "drive", "none")
+export type ShareTo = Schema.Schema.Type<typeof ShareTo>
+
+/** Who a root is shared with, by host user id. */
+export type Shares = ReadonlyMap<UserId, ShareLevel>
+
+/** `shares` with one `ShareChanged` or `GoalShareChanged` applied: the last per user wins. */
+export const sharesAfter = (shares: Shares, user: UserId, to: ShareTo): Shares => {
+  const next = new Map(shares)
+  if (to === "none") next.delete(user)
+  else next.set(user, to)
+  return next
+}
+
+/**
  * Where a child trak came from: which trak spawned it, at which position, and
  * how deep it now is.
  *
@@ -716,8 +787,11 @@ export const StoppedTask = Schema.Struct({
 })
 export type StoppedTask = Schema.Schema.Type<typeof StoppedTask>
 
-/** One message a person sent that is still to be read. `id` is what its delivery names. */
-export interface WaitingMessage {
+/**
+ * One message a person or a goal's composer sent that is still to be read. `id` is what its
+ * delivery names; who wrote it is `Written`'s.
+ */
+export interface WaitingMessage extends Written {
   readonly id: string
   readonly message: string
   readonly attachments: readonly Attachment[]
@@ -1096,6 +1170,18 @@ export interface Trak {
    * Changed by `OwnerChanged`, which only an old log carries. Routed on by nothing in `decide`.
    */
   readonly owner: UserId | undefined
+  /**
+   * Who this trak is shared with, folded from its `ShareChanged` events. Read only on a
+   * root: a child trak and a goal's trak take their root's on read, and a share request on
+   * one is refused. Routed on by nothing in `decide`.
+   */
+  readonly shares: Shares
+  /**
+   * Whether this trak has ever been shared with anyone — true from the first share granted
+   * and never false again, even once every share is removed. What turns on naming who spoke
+   * in the agent's prompt and on the conversation.
+   */
+  readonly shared: boolean
 }
 
 /**
@@ -1914,6 +2000,8 @@ export const emptyTrak = (id: TrakId): Trak => ({
   goal: undefined,
   goalBranch: undefined,
   owner: undefined,
+  shares: new Map(),
+  shared: false,
 })
 
 /**

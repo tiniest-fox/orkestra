@@ -79,7 +79,11 @@
 //   DELETE /api/traks/:id            forget one, the owner's alone · DELETE /api/traks
 //                                   forgets all of the presser's own, or all of them for
 //                                   a caller who names nobody
-//   GET  /api/traks/:id/access       TrakAccessDto — what the viewer may do to the trak
+//   GET  /api/traks/:id/access       TrakAccessDto — what the viewer may do to the trak, and
+//                                   who else is in it
+//   POST /api/traks/:id/share        body ShareRequestDto → the owner lets a person into a root
+//                                   trak at a level, or out; 204. 403 not the owner, 422 not a
+//                                   root, the owner, or a person the host does not list
 //   GET  /api/traks/:id/record       how it went, as markdown
 //   GET  /api/traks/:id/image?path=  a picture out of that trak's own checkout
 //   GET  /api/traks/:id/changes?at=  what the work did to the files — all, uncommitted,
@@ -152,9 +156,10 @@
 //                                   where it would have ended; 409 NothingToStop
 //   POST /api/goals/:id/dismiss      a goal at rest off the traks list; 409 while it is going
 //   POST /api/goals/:id/{pause,resume}  holds on the goal's live traks, on or off.
-//                                   On a host with two or more users, every route
-//                                   under /api/goals/:id answers 404 to anyone but the
-//                                   owner — `goalGate` in `goals.ts`
+//                                   Every route under /api/goals/:id answers 404 to a viewer
+//                                   who does not see the goal — `goalGate` in `goals.ts`
+//   GET  /api/goals/:id/access       TrakAccessDto — what the viewer may do to the goal
+//   POST /api/goals/:id/share        the trak share route's, on a root goal
 //   POST /api/goals/:id/drop         body DropGoalRequestDto → its turn killed, nothing more asked
 //   GET  /api/goals/:id/tools        the composer's tools as MCP lists them
 //   POST /api/goals/:id/tools/:name  one tool call, forwarded by `orkestra goal-tools`
@@ -208,6 +213,7 @@ import { goalRoutes } from "./goals.js"
 import { trakMcpRoutes } from "./trak-mcp.js"
 import { trakToolRoutes } from "./trak-tools.js"
 import { actionRoutes } from "./routes/actions.js"
+import { goalShareRoutes, shareRoutes } from "./routes/share.js"
 import { attachmentRoutes } from "./routes/attachments.js"
 import { trakGate } from "./routes/common.js"
 import { changeRoutes } from "./routes/changes.js"
@@ -262,6 +268,7 @@ export const apiRouter = <E = never, R = never>(options: ApiOptions<E, R> = {}) 
     trakRoutes
       .pipe(
         Router.concat(actionRoutes),
+        Router.concat(shareRoutes),
         Router.concat(attachmentRoutes),
         Router.concat(stopRoutes),
         Router.concat(settingRoutes),
@@ -280,6 +287,7 @@ export const apiRouter = <E = never, R = never>(options: ApiOptions<E, R> = {}) 
       )
       .pipe(
         Router.concat(goalRoutes),
+        Router.concat(goalShareRoutes),
         Router.concat(trakToolRoutes),
         Router.concat(trakMcpRoutes),
         Router.concat(reportRoutes),

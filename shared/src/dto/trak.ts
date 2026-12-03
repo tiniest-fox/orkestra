@@ -389,6 +389,18 @@ export const PreparingPhaseDto = Schema.Union(
 )
 export type PreparingPhaseDto = Schema.Schema.Type<typeof PreparingPhaseDto>
 
+/**
+ * A person the host lists: `user` is the host user id a share names, `login` what a face
+ * and an `@` show, and `name` the display name. Only the host knows the last two, so they
+ * are asked of it on every read and never kept on a log.
+ */
+export const PersonDto = Schema.Struct({
+  user: Schema.String,
+  login: Schema.String,
+  name: Schema.String,
+})
+export type PersonDto = Schema.Schema.Type<typeof PersonDto>
+
 export const TrakSummaryDto = Schema.Struct({
   id: Schema.String,
   description: Schema.String,
@@ -620,6 +632,12 @@ export const TrakSummaryDto = Schema.Struct({
   deploy: Schema.optional(DeployDto),
   /** The trak's checkout is in a sandbox, by the place its last `WorktreeReady` recorded. */
   sandboxed: Schema.optional(Schema.Literal(true)),
+  /**
+   * The host user ids this root trak is shared with now, on a root that has any; their
+   * logins are the list's `people`. Absent on a child and a goal's trak, which take their
+   * root's.
+   */
+  sharedWith: Schema.optional(Schema.Array(Schema.String)),
 })
 export type TrakSummaryDto = Schema.Schema.Type<typeof TrakSummaryDto>
 
@@ -635,6 +653,8 @@ export type TrakSummaryDto = Schema.Schema.Type<typeof TrakSummaryDto>
 export const TrakListDto = Schema.Struct({
   traks: Schema.Array(TrakSummaryDto),
   archived: Schema.Number,
+  /** Every person a row's `sharedWith` names, asked of the host; absent where none does. */
+  people: Schema.optional(Schema.Array(PersonDto)),
 })
 export type TrakListDto = Schema.Schema.Type<typeof TrakListDto>
 
@@ -1002,24 +1022,65 @@ export const ReportOfferDto = Schema.Struct({ destination: Schema.optional(Schem
 export type ReportOfferDto = Schema.Schema.Type<typeof ReportOfferDto>
 
 /**
- * Whose a trak or goal is, sent only to a viewer who is not its owner on a host with more
- * than one user: every press that would start a turn is refused to them. `owner` is the
- * owner's login. Asked per request, of who is looking, so it never rides a frame.
+ * What a viewer may do with a trak or goal they see, strongest first: `owner` presses
+ * everything and alone shares; `drive` presses everything but share; `ask` reads and chats
+ * with the agent; `watch` reads.
  */
-export const OwnershipDto = Schema.Struct({
-  owner: Schema.String,
-})
-export type OwnershipDto = Schema.Schema.Type<typeof OwnershipDto>
+export const AccessLevelDto = Schema.Literal("owner", "drive", "ask", "watch")
+export type AccessLevelDto = Schema.Schema.Type<typeof AccessLevelDto>
+
+/** A level a share grants, and `none`, which takes the person out. */
+export const ShareToDto = Schema.Literal("watch", "ask", "drive", "none")
+export type ShareToDto = Schema.Schema.Type<typeof ShareToDto>
+
+/** A person in a trak or goal, at their level — the owner at `owner`, first. */
+export const SharedPersonDto = Schema.Struct({ ...PersonDto.fields, level: AccessLevelDto })
+export type SharedPersonDto = Schema.Schema.Type<typeof SharedPersonDto>
 
 /**
- * `GET /api/traks/:id/access`: what the viewer may do to a trak they see. `owner` presses
- * everything; `manage` and `view` are a sharer's, and no trak is shared yet. A trak the
- * viewer does not see is a 404, as a missing one is.
+ * `GET /api/traks/:id/access` and `GET /api/goals/:id/access`: what the viewer may do to an
+ * item they see, and who else is in it. An item the viewer does not see is a 404, as a
+ * missing one is.
+ *
+ * - `user` is the viewer's host user id, absent where the host named nobody.
+ * - `root` names the root trak or goal the item takes its people from, absent where the
+ *   item is its own root. Only a root is shared: the share routes refuse anything else.
+ * - `people` is the root's owner and everyone it is shared with, each at their level;
+ *   empty where the host lists nobody.
+ * - `members` is the org's other people, who could be let in — sent to the owner alone,
+ *   and empty on an engine that serves one person, where nothing about sharing is drawn.
  */
 export const TrakAccessDto = Schema.Struct({
-  level: Schema.Literal("owner", "manage", "view"),
+  level: AccessLevelDto,
+  user: Schema.optional(Schema.String),
+  root: Schema.optional(
+    Schema.Union(Schema.Struct({ trak: Schema.String }), Schema.Struct({ goal: Schema.String })),
+  ),
+  people: Schema.Array(SharedPersonDto),
+  members: Schema.Array(PersonDto),
 })
 export type TrakAccessDto = Schema.Schema.Type<typeof TrakAccessDto>
+
+/** `POST /api/traks/:id/share` and `POST /api/goals/:id/share`: `user`, a host user id, at `to`. */
+export const ShareRequestDto = Schema.Struct({
+  user: Schema.NonEmptyTrimmedString,
+  to: ShareToDto,
+})
+export type ShareRequestDto = Schema.Schema.Type<typeof ShareRequestDto>
+
+/**
+ * Who spoke on a trak or goal whose root has ever been shared — present from the first
+ * share and on after every share is removed, absent on one never shared. `owner` is the
+ * root owner's host user id, who wrote every message and press that names nobody — never a
+ * message marked `composer`, which a goal's composer wrote and no person did — and
+ * `people` names each user the item's log, its root's owner and its root's shares name.
+ * Asked of the host on each read, so a frame never carries it.
+ */
+export const SpeakersDto = Schema.Struct({
+  owner: Schema.optional(Schema.String),
+  people: Schema.Array(PersonDto),
+})
+export type SpeakersDto = Schema.Schema.Type<typeof SpeakersDto>
 
 /**
  * One MCP server a step asked the trak's owner to connect, at `step`: the server, the
@@ -1134,8 +1195,8 @@ export const TrakDetailDto = Schema.Struct({
    * moving between polls by `SeamStatusFrameDto`.
    */
   seam: Schema.optional(SeamStatusDto),
-  /** Present only where the viewer is not the owner — `OwnershipDto`. */
-  ownership: Schema.optional(OwnershipDto),
+  /** Who spoke, once the trak's root has been shared — `SpeakersDto`. */
+  speakers: Schema.optional(SpeakersDto),
   /**
    * Every MCP server a step asked the owner to connect, oldest first — sent only to the
    * owner, and absent where none was asked. Asked of who is looking, so a frame never

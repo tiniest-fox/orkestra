@@ -24,6 +24,9 @@ import {
   makeModels,
 } from "../../fixtures"
 import { routeTree } from "../../routes"
+import type { TrakAccessDto } from "../../api/types"
+
+const alone: TrakAccessDto = { level: "owner", people: [], members: [] }
 
 const listing: TrakListDto = { traks: [], archived: 0 }
 
@@ -38,6 +41,8 @@ const server = setupServer(
   http.get("*/api/traks", () => HttpResponse.json(listing)),
   // The git bar's process cell asks the project checkout's processes on every mount.
   http.get("*/api/processes", () => HttpResponse.json({ processes: [] })),
+  // Who is in the goal: an engine that serves one person, which draws nothing of sharing.
+  http.get("*/api/goals/:id/access", () => HttpResponse.json(alone)),
   // The header asks which terminals and editors the machine has; none is the default.
   http.get("*/api/openers", () => new HttpResponse(null, { status: 204 })),
   // A landed trak's row asks the forge, which could not be asked by default.
@@ -1379,5 +1384,120 @@ describe("a landed trak's Archive", () => {
     const panel = screen.getByRole("dialog", { name: "Archive this trak?" })
     expect(within(panel).getByText(/Only what was merged from it stays\./)).toBeInTheDocument()
     expect(within(panel).queryByText(/Nothing on that branch is kept/)).toBeNull()
+  })
+})
+
+const maya = { user: "gh:1", login: "maya", name: "Maya Okafor" }
+const jun = { user: "gh:2", login: "jun", name: "Jun Park" }
+const sam = { user: "gh:3", login: "sam", name: "Sam Reyes" }
+const lee = { user: "gh:4", login: "lee", name: "Lee Chen" }
+
+const at = (level: TrakAccessDto["level"]): TrakAccessDto => ({
+  level,
+  user: sam.user,
+  people: [
+    { ...maya, level: "owner" },
+    { ...jun, level: "drive" },
+    { ...sam, level },
+  ],
+  members: [],
+})
+
+const shared = (detail: GoalDetailDto, access: TrakAccessDto, traks = listing): void => {
+  serving(detail, traks)
+  server.use(http.get(`*/api/goals/${detail.goal.id}/access`, () => HttpResponse.json(access)))
+}
+
+const planGate = makeGoalDetail({
+  goal: atPlan,
+  log: [{ _tag: "PlanProposed", call: "p1", traks: atPlan.plan }],
+})
+
+describe("a shared goal", () => {
+  it("draws no faces and no Share on an engine that serves one person", async () => {
+    serving(planGate, {
+      traks: [makeTrak({ id: "t1", title: "Index the logs" })],
+      archived: 0,
+      people: [],
+    })
+    renderAt("/goals/g1")
+    await screen.findByRole("region", { name: "Approve the plan" })
+    await screen.findByRole("link", { name: "Index the logs" })
+    expect(screen.queryByRole("button", { name: "Who is in" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Share" })).toBeNull()
+    expect(screen.queryByRole("img", { name: /^In it:/ })).toBeNull()
+  })
+
+  it("draws the faces in the head, and Share for its owner on a desk", async () => {
+    shared(planGate, { ...at("owner"), user: maya.user, people: at("ask").people })
+    renderAt("/goals/g1")
+    const header = await head()
+    expect(
+      await within(header).findByRole("img", { name: "In it: @maya, @jun, @sam" }),
+    ).toBeVisible()
+    expect(within(header).getByRole("button", { name: "Share" })).toBeInTheDocument()
+  })
+
+  it("puts a watcher's band where the chat bar was, with no presses", async () => {
+    shared(planGate, at("watch"))
+    renderAt("/goals/g1")
+    const band = await screen.findByText(/To chat with the composer, ask them to let you ask/)
+    expect(band).toHaveTextContent("You're watching @maya's goal.")
+    expect(screen.queryByRole("textbox", { name: "Message the composer" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Goal options" })).toBeNull()
+  })
+
+  it("names the drivers where Approve would be to an ask holder, who keeps the chat", async () => {
+    shared(planGate, at("ask"))
+    renderAt("/goals/g1")
+    const card = await screen.findByRole("region", { name: "Approve the plan" })
+    expect(
+      await within(card).findByText("A driver approves this — @maya or @jun."),
+    ).toBeInTheDocument()
+    expect(within(card).queryByRole("button", { name: "Approve" })).toBeNull()
+    expect(screen.getByRole("textbox", { name: "Message the composer" })).toBeInTheDocument()
+  })
+
+  it("wears each person's face on their bubble, and the viewer's as You", async () => {
+    const goal = makeGoal({ id: "g1", state: { _tag: "Watching" }, offers: ["Chat"] })
+    shared(
+      makeGoalDetail({
+        goal,
+        log: [
+          { _tag: "GoalActed", at: 1, by: jun.user, action: { _tag: "Chat", message: "split it" } },
+          { _tag: "GoalActed", at: 2, by: sam.user, action: { _tag: "Chat", message: "and test" } },
+        ],
+        speakers: { owner: maya.user, people: [maya, jun, sam] },
+      }),
+      at("ask"),
+    )
+    renderAt("/goals/g1")
+    await userEvent.click(await screen.findByRole("button", { name: "Chat" }))
+    expect(await screen.findByText("@jun")).toBeInTheDocument()
+    expect(screen.getByText("You")).toBeInTheDocument()
+  })
+})
+
+describe("a shared root on the list", () => {
+  it("draws a shared root goal's faces on its banner, and a shared row's with +n", async () => {
+    const goal = makeGoal({ id: "g1", sharedWith: [jun.user, sam.user] })
+    const goals: GoalListDto = { goals: [goal], people: [jun, sam] }
+    serving(makeGoalDetail({ goal }), {
+      traks: [
+        makeTrak({
+          id: "t1",
+          title: "Index the logs",
+          sharedWith: [jun.user, sam.user, lee.user, "gh:9"],
+        }),
+      ],
+      archived: 0,
+      people: [jun, sam, lee],
+    })
+    server.use(http.get("*/api/goals", () => HttpResponse.json(goals)))
+    renderAt("/")
+    expect(await screen.findByRole("img", { name: "In it: @jun, @sam" })).toBeInTheDocument()
+    const row = await screen.findByRole("img", { name: "In it: @jun, @sam, @lee, @gh:9" })
+    expect(row).toHaveTextContent("+1")
   })
 })

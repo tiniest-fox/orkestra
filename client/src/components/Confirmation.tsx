@@ -53,11 +53,17 @@
  * **`sheet` is the third home: `ConfirmSheet`, a phone's bottom sheet.** The same parts at
  * the sheet's width — the refusal above the presses, Cancel on the left and the press filling
  * the rest of the row, both at the phone's 44px touch floor.
+ *
+ * **A press that is not destructive is `primary`**, with no warning glyph by the heading:
+ * sending a failed turn back to the composer spends, and takes a typed note as `field`
+ * under the sentence, but deletes nothing a person could want back. The panel sits on
+ * `surface`, away from any error plate, so the rule against a primary press on one does not
+ * reach it.
  */
 
 import type { ReactNode } from "react"
 import { useLayoutEffect, useRef } from "react"
-import { TriangleAlert } from "lucide-react"
+import { type LucideIcon, TriangleAlert } from "lucide-react"
 import Button from "./Button"
 
 export interface ConfirmationProps {
@@ -72,6 +78,12 @@ export interface ConfirmationProps {
   readonly onConfirm: () => void
   /** One line saying what will happen. */
   readonly children: ReactNode
+  /** `danger` where the press deletes something, `primary` where it only spends. */
+  readonly tone?: "danger" | "primary"
+  /** A control under the sentence — a note sent with the press. */
+  readonly field?: ReactNode
+  /** The press's glyph, where it has one. */
+  readonly icon?: LucideIcon
 }
 
 const Confirmation = ({
@@ -84,6 +96,9 @@ const Confirmation = ({
   onConfirm,
   sheet = false,
   children,
+  tone = "danger",
+  field,
+  icon,
 }: ConfirmationProps & {
   /** Laid out for `ConfirmSheet` rather than for a panel. */
   readonly sheet?: boolean
@@ -97,8 +112,9 @@ const Confirmation = ({
   const confirm = (
     <Button
       ref={confirmPress}
-      variant="danger"
+      variant={tone}
       size={sheet ? "md" : "sm"}
+      icon={icon}
       busy={busy}
       disabled={disabled}
       block={sheet}
@@ -110,14 +126,17 @@ const Confirmation = ({
   return (
     <div className={sheet ? "flex flex-col gap-3 px-gutter pb-3" : "flex w-72 flex-col gap-2 p-2"}>
       <div className={sheet ? "flex items-start gap-2" : "flex items-center gap-1.5"}>
-        <TriangleAlert
-          size={sheet ? 16 : 13}
-          className={sheet ? "mt-0.5 shrink-0 text-tone-bad" : "text-tone-bad"}
-          aria-hidden
-        />
+        {tone === "danger" && (
+          <TriangleAlert
+            size={sheet ? 16 : 13}
+            className={sheet ? "mt-0.5 shrink-0 text-tone-bad" : "text-tone-bad"}
+            aria-hidden
+          />
+        )}
         <span className="text-base font-medium text-fg">{heading}</span>
       </div>
       <p className="text-sm text-fg-muted">{children}</p>
+      {field}
       {said !== undefined && (
         <span role="alert" className="text-sm text-tone-bad">
           {said}

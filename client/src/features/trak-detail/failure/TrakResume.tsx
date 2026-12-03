@@ -13,17 +13,83 @@
  * `--color-tone-bad` sit two hex digits apart, so a primary button on an error plate is the
  * one-colour-two-labels collision `styles.css` warns about — and a way out of a stuck trak
  * is not the drawer asking a question.
+ *
+ * **Where a failed turn can be recomposed, the two presses share the row and neither cost
+ * is drawn**: Restart's line beside two presses would read as about both, and Recompose's
+ * waits in its confirmation. On a phone the two split the row in half.
  */
 
 import type { ReactNode } from "react"
 import { RotateCcw } from "lucide-react"
 import Button from "../../../components/Button"
-import type { NoticeWords } from "../../../format/failure"
+import type { NoticeWords, RecomposeWords } from "../../../format/failure"
+import { usePhone } from "../../../hooks/usePhone"
+import TrakRecompose from "./TrakRecompose"
 import type { Resumption } from "./useResume"
+import type { FailedRecomposing } from "./useRecomposeFailed"
+
+/** The recompose a failed turn offers beside its restart. */
+export interface RecomposeOffer {
+  readonly words: RecomposeWords
+  readonly recomposing: FailedRecomposing
+}
+
+const Restart = ({
+  words,
+  resumption,
+  block,
+}: {
+  readonly words: NoticeWords
+  readonly resumption: Resumption
+  readonly block: boolean
+}): ReactNode => (
+  <Button
+    size="sm"
+    variant="quiet"
+    icon={RotateCcw}
+    block={block}
+    busy={resumption.isPending}
+    disabled={resumption.disabled}
+    onClick={resumption.resume}
+  >
+    {words.press}
+  </Button>
+)
+
+const Alert = ({ said }: { readonly said: string | undefined }): ReactNode =>
+  said === undefined ? undefined : (
+    <span role="alert" className="text-sm text-tone-bad">
+      {said}
+    </span>
+  )
+
+const WithRecompose = ({
+  words,
+  resumption,
+  offer,
+}: {
+  readonly words: NoticeWords
+  readonly resumption: Resumption
+  readonly offer: RecomposeOffer
+}): ReactNode => {
+  const phone = usePhone()
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <div className={phone ? "grid grid-cols-2 gap-2" : "flex items-center gap-2"}>
+        <Restart words={words} resumption={resumption} block={phone} />
+        <TrakRecompose words={offer.words} recomposing={offer.recomposing} phone={phone} />
+      </div>
+      <Alert said={resumption.said} />
+      {/* A refusal with the confirmation shut — the press landed nowhere to say it. */}
+      {offer.recomposing.asking ? undefined : <Alert said={offer.recomposing.said} />}
+    </div>
+  )
+}
 
 const TrakResume = ({
   words,
   resumption,
+  recompose,
 }: {
   /** What the press is called and what it costs — `failureWords` or `stoppedWords`. */
   readonly words: NoticeWords
@@ -31,29 +97,21 @@ const TrakResume = ({
    *  rather than the page's own trak — `useResume` carries why nothing here may
    *  auto-fire. */
   readonly resumption: Resumption
-}): ReactNode => (
-  <div className="flex min-w-0 flex-col gap-1.5">
-    {/* Above nothing: the press is the last thing on the plate, so what it costs is
-        read beside it rather than under it. */}
-    <div className="flex items-center gap-2">
-      <Button
-        size="sm"
-        variant="quiet"
-        icon={RotateCcw}
-        busy={resumption.isPending}
-        disabled={resumption.disabled}
-        onClick={resumption.resume}
-      >
-        {words.press}
-      </Button>
-      <span className="min-w-0 text-sm text-fg-subtle">{words.says}</span>
+  /** Where a failed agent or composer turn stopped it, and `undefined` everywhere else. */
+  readonly recompose?: RecomposeOffer | undefined
+}): ReactNode =>
+  recompose === undefined ? (
+    <div className="flex min-w-0 flex-col gap-1.5">
+      {/* Above nothing: the press is the last thing on the plate, so what it costs is
+          read beside it rather than under it. */}
+      <div className="flex items-center gap-2">
+        <Restart words={words} resumption={resumption} block={false} />
+        <span className="min-w-0 text-sm text-fg-subtle">{words.says}</span>
+      </div>
+      <Alert said={resumption.said} />
     </div>
-    {resumption.said === undefined ? undefined : (
-      <span role="alert" className="text-sm text-tone-bad">
-        {resumption.said}
-      </span>
-    )}
-  </div>
-)
+  ) : (
+    <WithRecompose words={words} resumption={resumption} offer={recompose} />
+  )
 
 export default TrakResume

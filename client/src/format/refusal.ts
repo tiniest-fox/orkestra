@@ -44,6 +44,11 @@ export const refusalSaid = (refusal: RefusalDto): string => {
       return "Nothing is holding that trak, so there is no wait to skip."
     case "NoFailedEffect":
       return "That trak is not stopped on a failed effect, so there is nothing to skip."
+    case "NotRecomposable":
+      return "Only a failed agent or composer turn can go back to the composer."
+    // Git's own account of why the checkout could not be put back.
+    case "EditsKept":
+      return `Nothing was sent: the failed turn’s edits could not be dropped. ${refusal.why}`
     // Deliberately about what is *running* rather than about the position: this is also
     // what a stop, or a filing asked mid-turn, pressed in the instant before the turn is
     // recorded earns, where the screen says an agent is working and the answer is to

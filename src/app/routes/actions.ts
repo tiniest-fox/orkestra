@@ -1,5 +1,5 @@
-// Starting a trak and acting on one: create, act, resume and its preview, close, abandon,
-// reenter and run-now. Takes `@orkestra/shared/dto/actions`. Every one that moves a trak
+// Starting a trak and acting on one: create, act, resume and its preview, recompose, close,
+// abandon, reenter and run-now. Takes `@orkestra/shared/dto/actions`. Every one that moves a trak
 // drives it through `app/drive.ts`.
 
 import { Effect, Either } from "effect"
@@ -11,6 +11,7 @@ import {
   ActRequestDto,
   CreatedDto,
   CreateTrakRequestDto,
+  RecomposeRequestDto,
   ReenterRequestDto,
   ResumeRequestDto,
 } from "@orkestra/shared/dto/actions"
@@ -22,6 +23,7 @@ import {
   NotParkedDto,
   NotWaitingDto,
   NoFailedEffectDto,
+  NotRecomposableDto,
   NothingToStopDto,
   PlanRefusedDto,
   ProposalMovedDto,
@@ -43,6 +45,7 @@ import {
   atRest,
   effectFailedAt,
   firstUnrun,
+  recomposeAt,
   type Trak,
   waitingAt,
 } from "../../workflow/domain/trak.js"
@@ -63,6 +66,7 @@ import {
   holdMessage,
   ENDING,
   proposalRefusal,
+  recomposeDrive,
   reenterDrive,
   skipFailedEffect,
   skipWait,
@@ -424,6 +428,43 @@ const resumeRoute = Router.post(
 )
 
 /**
+ * Send a failed agent or composer turn back to the composer instead of retrying it: the
+ * failed step's uncommitted edits are dropped, the entry is marked failed so nothing runs
+ * it again, and the composer plans the rest on a fresh session, told the failure and the
+ * person's `note`. The plan it lands stops at the plan gate on every mode.
+ *
+ * Refused before the drive where `recomposeAt` names nothing, so a merge, git, setup,
+ * effect or engine failure keeps its own remedy; asked again under the drive's key, where
+ * a press that raced this one has moved the trak. Answers once the discard is settled —
+ * see `Drives.recompose`.
+ *
+ * 404 unknown id · 403 not the owner · 409 not a failed turn · 409 the edits could not be
+ * dropped · 409 already driving.
+ */
+const recomposeRoute = Router.post(
+  "/api/traks/:id/recompose",
+  Effect.gen(function* () {
+    const id = yield* pathId
+    const request = yield* ServerRequest.schemaBodyJson(RecomposeRequestDto)
+
+    const store = yield* Store
+    const events = yield* store.events(id)
+    if (events.length === 0) return ServerResponse.empty({ status: 404 })
+
+    const trak = replayHistory(id, events)
+    const notOwner = yield* ownerOnly(trak.owner)
+    if (notOwner !== undefined) return notOwner
+    if (recomposeAt(trak) === undefined) return yield* refuse(409, NotRecomposableDto.make({}))
+
+    const note = request.note?.trim()
+    const outcome = yield* recomposeDrive(id, note === "" ? undefined : note)
+    if (outcome === "busy") return yield* refuse(409, DrivingDto.make({}))
+    if (Either.isLeft(outcome)) return yield* refuse(409, outcome.left)
+    return yield* ServerResponse.json({ id } satisfies CreatedDto, { status: 202 })
+  }),
+)
+
+/**
  * Archive a finished trak: the checkout goes, and so do the branch, its recorded
  * base ref and the branch's copy on the forge — whatever is on them. On the way,
  * the engine asks GitHub once whether the branch's pull request merged; the
@@ -701,6 +742,7 @@ export const actionRoutes = Router.empty.pipe(
   createRoute,
   actRoute,
   resumeRoute,
+  recomposeRoute,
   closeRoute,
   resumePreviewRoute,
   abandonRoute,

@@ -1243,6 +1243,16 @@ export interface Slot {
   readonly skipped: boolean
   readonly skipNote: string | undefined
   /**
+   * A person sent this position's failed turn back to the composer — see `Recomposed`.
+   *
+   * **It counts as run**, which is the whole of what it is for: `ran` answers yes, so
+   * the composer's ask lands after the entry rather than on it, the next run and a later
+   * restart both start past it, and the plan keeps the entry as a record of what failed.
+   * A turn that failed before its CLI minted a session leaves the slot with nothing else
+   * to say it ran.
+   */
+  readonly failed: boolean
+  /**
    * The traks a spawn position created, in plan order — empty for an agent
    * turn, and for a spawn whose ids never reached the log.
    *
@@ -1408,6 +1418,7 @@ export const noSlot: Slot = {
   filings: 0,
   skipped: false,
   skipNote: undefined,
+  failed: false,
   children: [],
   ambiguity: undefined,
   checkFailures: undefined,
@@ -1449,7 +1460,7 @@ export const ran = (t: Trak, i: number, entry: Step | undefined): boolean => {
   // question, and a narrower one than `iterations`: a conversational step that has
   // only replied in prose never bumps that counter, and a spawn position never
   // returns at all. Both ran; both stay.
-  return slot.session !== undefined || slot.skipped || slot.children.length > 0
+  return slot.session !== undefined || slot.skipped || slot.failed || slot.children.length > 0
 }
 
 /**
@@ -1515,6 +1526,29 @@ export const effectFailedAt = (t: Trak): number | undefined =>
   t.state._tag === "Failed" && t.state.kind === "project" && t.failedFrom?._tag === "Effecting"
     ? t.failedFrom.step
     : undefined
+
+/**
+ * Where a person may send this failed trak back to the composer: the step whose turn
+ * failed, `"composer"` for the composer's own turn, and `undefined` everywhere else.
+ *
+ * **A turn's failure alone** — `agent`, the envelope never decoded, and `provider`, the
+ * CLI or the API went — and only where the trak failed in that turn. Git, setup, a merge,
+ * an effect and the engine keep their own remedies: a composer handed *a branch already
+ * exists* plans against the machine rather than the work.
+ */
+export const recomposeAt = (t: Trak): number | "composer" | undefined =>
+  recomposeFrom(t.state, t.failedFrom)
+
+/** `recomposeAt`, for a reader holding the state and `failedFrom` rather than the trak. */
+export const recomposeFrom = (
+  state: TrakState,
+  failedFrom: TrakState | undefined,
+): number | "composer" | undefined => {
+  if (state._tag !== "Failed") return undefined
+  if (state.kind !== "agent" && state.kind !== "provider") return undefined
+  if (failedFrom?._tag === "AgentWorking") return failedFrom.step
+  return failedFrom?._tag === "Composing" ? "composer" : undefined
+}
 
 /**
  * The pending wait where it is one the engine answers itself — `merged` or

@@ -161,6 +161,7 @@ import {
   QuestionOptionDto,
   RecordedDto,
   ReplanActionDto,
+  RecomposedDto,
   RestartedDto,
   StopRequestedDto,
   StoppedDto,
@@ -365,6 +366,7 @@ import { activeAt, leftSince, mayIdle, touchedAt } from "../workflow/domain/acti
 import {
   asGate,
   atRest,
+  recomposeFrom,
   type AutoMerge,
   type Mark,
   nextCheckedPosition,
@@ -537,9 +539,20 @@ export const toStateDto = (state: TrakState, failedFrom?: TrakState): TrakStateD
         ...(state.kind === "project" && failedFrom?._tag === "Effecting"
           ? { effecting: true as const }
           : {}),
+        ...recomposeField(state, failedFrom),
       })
     }
   }
+}
+
+/** Which recompose a failed trak offers, as the wire names it — nothing where it offers none. */
+const recomposeField = (
+  state: TrakState,
+  failedFrom: TrakState | undefined,
+): { readonly recompose?: "step" | "composer" } => {
+  const at = recomposeFrom(state, failedFrom)
+  if (at === undefined) return {}
+  return { recompose: at === "composer" ? "composer" : "step" }
 }
 
 // ============================================================================
@@ -1262,6 +1275,12 @@ const toMessageWaitingDto = (event: Extract<Event, { readonly _tag: "MessageWait
     ...(event.composer === undefined ? {} : { composer: event.composer }),
   })
 
+const toRecomposedDto = (event: Extract<Event, { readonly _tag: "Recomposed" }>) =>
+  RecomposedDto.make({
+    ...(event.step === undefined ? {} : { step: event.step }),
+    ...(event.note === undefined ? {} : { note: event.note }),
+  })
+
 const eventBody = (event: Event): EventDto => {
   if (isSetupEvent(event)) return toSetupDto(event)
   if (isSetting(event)) return toSettingDto(event)
@@ -1327,6 +1346,8 @@ const eventBody = (event: Event): EventDto => {
     }
     case "Restarted":
       return RestartedDto.make(toEndingFields(event))
+    case "Recomposed":
+      return toRecomposedDto(event)
     case "StopRequested":
     case "Stopped":
     case "FilingAsked":

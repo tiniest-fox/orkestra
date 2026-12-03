@@ -416,6 +416,27 @@ describe("codexNormalizer — a failed turn", () => {
   })
 })
 
+describe("codexNormalizer — a turn signed in with nothing the provider takes", () => {
+  const lines = fixture("unauthorized.captured.jsonl")
+  const errorsOf = (read: readonly string[]) => eventsOf(read).filter((e) => e._tag === "ApiError")
+
+  it("fails as `auth` on the error that ends the retries, and not on the retries before it", () => {
+    // Nine `Reconnecting… n/5` errors carry `willRetry: true` and write nothing.
+    expect(errorsOf(lines)).toEqual([
+      expect.objectContaining({ kind: "auth" }),
+      expect.objectContaining({ kind: "auth" }),
+    ])
+  })
+
+  it("fails as `auth` on a failed `turn/completed` carrying the 401 alone", () => {
+    const ending = lines.filter((line) => !line.includes('"method":"error"'))
+    const errors = errorsOf(ending)
+    expect(errors).toHaveLength(1)
+    expect(errors[0]).toMatchObject({ kind: "auth" })
+    expect(errors[0]?._tag === "ApiError" ? errors[0].message : "").toContain("401 Unauthorized")
+  })
+})
+
 describe("codexNormalizer — a turn cut off by a signal", () => {
   it("ends with whatever arrived and no answer, which is what a killed turn leaves", () => {
     const events = eventsOf(fixture("sigkill.captured.jsonl"))

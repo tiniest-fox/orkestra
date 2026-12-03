@@ -64,6 +64,8 @@ const provider = (
     resumeFor: () => undefined,
     sessionFileFor: () => undefined,
     signInFileFor: () => undefined,
+    signIn: () => Effect.void,
+    settleSession: () => Effect.void,
     resumeLineFor: () => undefined,
     credentials: [],
     gatesCommandsFor: () => false,

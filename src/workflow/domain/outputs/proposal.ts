@@ -325,7 +325,7 @@ export interface Compose {
 }
 
 /**
- * Which of the four asked the composer again, and what to tell it.
+ * What asked the composer again, and what to tell it.
  *
  * Lives here rather than on the `Trak` because it ends up on the entry: it is a fact
  * about that run, written down when the run lands, and reading it back is how any
@@ -403,6 +403,24 @@ export type ReconsultWhy =
    * same thing whether it is refused before the plan is approved or after.
    */
   | { readonly _tag: "Refused"; readonly step: number; readonly reason: string }
+  /**
+   * A person sent a failed turn back to the composer rather than retrying it. `step` is
+   * the entry whose turn failed, absent where the composer's own turn did; `kind` and
+   * `error` are the failure as the trak recorded it, and `note` is what the person added,
+   * absent where they added nothing.
+   *
+   * `displaced` is the ask the failed composer turn was answering, for `Replanned`'s
+   * reason: its corrections live nowhere else. Absent where a step failed, because the
+   * plan answering any earlier ask had already begun.
+   */
+  | {
+      readonly _tag: "Recomposed"
+      readonly step?: number | undefined
+      readonly kind: "agent" | "provider"
+      readonly error: string
+      readonly note?: string | undefined
+      readonly displaced?: ReconsultWhy | undefined
+    }
   | {
       readonly _tag: "Conflicted"
       readonly paths: readonly [string, ...string[]]

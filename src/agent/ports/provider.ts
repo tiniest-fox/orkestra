@@ -245,10 +245,23 @@ export interface CliProviderSpec {
   readonly sessionFile: (cwd: string, sessionId: SessionId) => string | undefined
   /**
    * Override 15: the file under its home the CLI signs in through, or `undefined` for a
-   * CLI handed its sign-in as a variable. An engine whose turns run in a sandbox never
-   * writes a credential there, so it refuses a turn on a CLI that names one.
+   * CLI handed its sign-in as a variable. An engine whose turns run in a sandbox writes
+   * it there only through `signInWrite`, and refuses a turn it cannot write it for.
    */
   readonly signInFile: string | undefined
+  /**
+   * Override 18: how a turn handed a token signs in from a home of its own, written from that
+   * token — or `undefined` for a CLI with no such command, whose turn no sandbox runs.
+   */
+  readonly signInWrite: SignInWrite | undefined
+  /**
+   * Override 19: where the CLI files a session under a name the id alone does not give —
+   * `under` its home, the file matching the shell pattern `named(sessionId)` — or `undefined`
+   * where it files it at `sessionFile` itself. In a sandbox the engine moves it to
+   * `sessionFile` after every turn, before copying it back, so the copy back and a resume's
+   * copy in name one file, and the CLI must find a session there.
+   */
+  readonly sessionFiled: SessionFiled | undefined
   /**
    * Override 16: the command a person types to pick `sessionId` up themselves, in the
    * directory the session ran in — the handoff line a surface offers beside its terminal.
@@ -261,6 +274,35 @@ export interface CliProviderSpec {
    * such hook, whose turn the engine starts only once setup has ended.
    */
   readonly setupGate: SetupGateDelivery
+}
+
+/**
+ * How a turn whose `SessionRequest.signIn` carries `variable` signs in: from a home of its
+ * own, `turns/<sessionId>` under the home directory of the machine it runs on, which the
+ * variable `home` names to every spawn of the turn. Each of `shared` — under the home
+ * directory too — is linked into it by its last name, so what outlives a turn is kept where
+ * every turn finds it. Before the turn the CLI's own command, `args` after the CLI's command,
+ * writes the sign-in file there from the token on stdin — never on its command line, which
+ * any process on the machine can read — and the home is removed once the turn has ended. One
+ * home per turn — keyed by the session, on which no two turns run at once — so no turn signs
+ * in with, or finds, another's token, whoever owns it.
+ *
+ * `refused` reads what the command printed on a failure, and says whether the CLI turned
+ * the token itself down — the one failure that is the token's, and that the host is told of.
+ */
+export interface SignInWrite {
+  readonly variable: string
+  readonly args: readonly string[]
+  readonly home: string
+  readonly turns: string
+  readonly shared: readonly string[]
+  readonly refused: (output: string) => boolean
+}
+
+/** See `CliProviderSpec.sessionFiled`. */
+export interface SessionFiled {
+  readonly under: string
+  readonly named: (sessionId: SessionId) => string
 }
 
 /** See `CliProviderSpec.setupGate`. */
@@ -333,6 +375,23 @@ export interface ProviderAdapter {
   readonly sessionFile?: CliProviderSpec["sessionFile"]
   /** The spec's `signInFile`; absent where there is no CLI and so no file. */
   readonly signInFile?: string
+  /**
+   * Sign `req`'s turn in through the spec's `signInWrite`, where `req` runs, from the token
+   * `req.signIn` carries, for as long as the scope lives — see `SignInWrite`. Where `req`
+   * carries no token, nothing is written and the turn signs in as it always did, or, where
+   * `required`, fails saying why. A write that fails fails with `kind: "auth"` only where
+   * the CLI turned the token down. Absent where there is no CLI.
+   */
+  readonly signIn?: (
+    req: SessionRequest,
+    required: boolean,
+  ) => Effect.Effect<void, ProviderFailed, Scope.Scope>
+  /**
+   * Move the session `sessionId` to `sessionFile` where `req` ran, through the spec's
+   * `sessionFiled`. Never fails: a move that does not happen is logged, and the copy back
+   * finds no file. Absent where there is no CLI.
+   */
+  readonly settleSession?: (req: SessionRequest, sessionId: SessionId) => Effect.Effect<void>
   /** The spec's `resumeLine`; absent where there is no CLI for a person to run. */
   readonly resumeLine?: CliProviderSpec["resumeLine"]
   /** The spec's `credentials`; absent where there is no CLI and so nothing it signs in with. */
@@ -370,6 +429,20 @@ export interface ProviderRegistry {
   readonly sessionFileFor: (model: string, cwd: string, sessionId: SessionId) => string | undefined
   /** The file the adapter `model` selects signs in through; `undefined` where none does. */
   readonly signInFileFor: (model: string) => string | undefined
+  /**
+   * The adapter `req.model` selects moving the session to its `sessionFile` where `req` ran —
+   * see `ProviderAdapter.settleSession`. Nothing where none files a session elsewhere.
+   */
+  readonly settleSession: (req: SessionRequest, sessionId: SessionId) => Effect.Effect<void>
+  /**
+   * The adapter `req.model` selects signing `req`'s turn in from a home of its own — see
+   * `ProviderAdapter.signIn`. Where none can, nothing happens, or, where `required`, it fails
+   * saying why.
+   */
+  readonly signIn: (
+    req: SessionRequest,
+    required: boolean,
+  ) => Effect.Effect<void, ProviderFailed, Scope.Scope>
   /**
    * The command a person runs to resume `sessionId`, from the adapter `model` selects —
    * `undefined` where none does, or it has no CLI for a person to run.

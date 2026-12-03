@@ -170,13 +170,22 @@ const kindWords = (state: Failed): Omit<FailureWords, "press"> => {
   switch (state.kind) {
     case "provider":
       return { ...providerWords(state.apiKind), says: AGAIN }
+    // The composer's own turn reads as the composer's: it planned nothing, so *the work*
+    // and *what it said above* are not there to point at.
     case "agent":
-      return {
-        chip: "the agent gave up",
-        head: "the agent gave up",
-        line: "It stopped on the work rather than on the way it was being run. What it said above is the reason — running it again unchanged usually lands here twice.",
-        says: AGAIN,
-      }
+      return state.recompose === "composer"
+        ? {
+            chip: "the composer gave up",
+            head: "the composer gave up",
+            line: "It stopped on the plan rather than on the way it was being run. Running it again on the same conversation usually lands here twice.",
+            says: AGAIN,
+          }
+        : {
+            chip: "the agent gave up",
+            head: "the agent gave up",
+            line: "It stopped on the work rather than on the way it was being run. What it said above is the reason — running it again unchanged usually lands here twice.",
+            says: AGAIN,
+          }
     case "worktree":
       return {
         chip: "checkout failed",
@@ -324,3 +333,30 @@ export const stoppedWords: FailureWords = {
   press: "Resume",
   says: PICKS_UP,
 }
+
+/** What the recompose beside a failure's restart says: the press, and its confirmation. */
+export interface RecomposeWords {
+  /** On the plate, with the ellipsis that says a confirmation follows. */
+  readonly press: string
+  readonly heading: string
+  /** What it costs, as the confirmation's one line. */
+  readonly says: string
+  /** The confirmation's own press. */
+  readonly send: string
+  readonly placeholder: string
+}
+
+/**
+ * The recompose's words, keyed on whose turn failed. A failed composer turn has no step
+ * edits to drop — a step's are committed at its boundary — so its line says less.
+ */
+export const recomposeWords = (at: "step" | "composer"): RecomposeWords => ({
+  press: "Recompose…",
+  heading: "Send the rest of the plan back to the composer?",
+  says:
+    at === "composer"
+      ? "Starts the composer again on a fresh session. The new plan stops for you."
+      : "Drops this turn’s edits and sends the rest of the plan back to the composer on a fresh session. The new plan stops for you.",
+  send: "Recompose",
+  placeholder: "Anything the composer should know — optional",
+})

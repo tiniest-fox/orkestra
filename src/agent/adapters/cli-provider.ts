@@ -14,6 +14,7 @@ import type {
   Provider,
   ProviderAdapter,
   SessionLog,
+  SignInWrite,
 } from "../ports/provider.js"
 import type { Dialogue } from "../types/dialogue.js"
 import { McpFailed, ProcessFailed, ProviderFailed } from "../types/errors.js"
@@ -734,6 +735,198 @@ const signedIn = (
 }
 
 /**
+ * Makes the turn's own home under `$HOME` — resolved where the command runs, which the
+ * engine cannot read for a sandbox — links each shared path into it, names it in the
+ * variable the CLI reads its home from, and runs the command there. Owner-only, as the
+ * sign-in file in it is. Its arguments: the home, the variable, the count of shared paths,
+ * those paths, then the command.
+ */
+const IN_TURN_HOME = `set -e
+home="$HOME/$1"; name="$2"; n="$3"; shift 3
+umask 077
+mkdir -p "$home"
+while [ "$n" -gt 0 ]; do
+  mkdir -p "$HOME/$1"
+  ln -sfn "$HOME/$1" "$home/\${1##*/}"
+  shift; n=$((n - 1))
+done
+export "$name=$home"
+exec "$@"`
+
+/** Removes the turn's home, its sign-in with it, and never a shared path it only links. */
+const REMOVE_TURN_HOME = `rm -rf "$HOME/$1"`
+
+/**
+ * Moves every file under `$HOME/$1` matching the pattern `$2` to `$HOME/$3`, where it is not
+ * there already. A missing directory is nothing to move.
+ */
+const SETTLE_SESSION = `set -e
+target="$HOME/$3"
+[ -d "$HOME/$1" ] || exit 0
+find "$HOME/$1" -type f -name "$2" ! -path "$target" | while IFS= read -r found; do
+  mkdir -p "\${target%/*}"
+  mv -f "$found" "$target"
+done`
+
+/** The spec's `signInWrite` where `req` carries its token, with the token; else `undefined`. */
+const turnSignIn = (spec: CliProviderSpec, req: SessionRequest) => {
+  const write = spec.signInWrite
+  const token = write === undefined ? undefined : req.signIn?.env[write.variable]
+  return write === undefined || token === undefined ? undefined : { write, token }
+}
+
+/** The turn's home, relative to `$HOME` where it runs. */
+const turnHome = (write: SignInWrite, req: SessionRequest): string =>
+  `${write.turns}/${req.sessionId}`
+
+/**
+ * The CLI with `args`, run in the turn's own home where `req` signs in from one, and as
+ * they are otherwise — every spawn of a turn, the re-ask's too, which keeps the session id.
+ */
+const inTurnHome = (
+  spec: CliProviderSpec,
+  req: SessionRequest,
+  args: readonly string[],
+): Pick<ProcessSpec, "command" | "args"> => {
+  const command = spec.command
+  const own = turnSignIn(spec, req)
+  if (own === undefined) return { command, args }
+  const { write } = own
+  return {
+    command: "sh",
+    args: [
+      "-c",
+      IN_TURN_HOME,
+      "sh",
+      turnHome(write, req),
+      write.home,
+      String(write.shared.length),
+      ...write.shared,
+      command,
+      ...args,
+    ],
+  }
+}
+
+/** A turn's arguments: the prompt last where the CLI takes it there. */
+const promptArgs = (spec: CliProviderSpec, argv: readonly string[], prompt: string) =>
+  spec.promptDelivery._tag === "LastArg" ? [...argv, prompt] : argv
+
+/** A short spawn where `req` runs, read to its exit. */
+const ranBeside = (
+  proc: ProcessShape,
+  req: SessionRequest,
+  spec: Pick<ProcessSpec, "command" | "args" | "env" | "stdin"> &
+    Partial<Pick<ProcessSpec, "credentials" | "withhold">>,
+) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const spawned = yield* proc.spawn({
+        ...spec,
+        cwd: req.cwd,
+        holdStdin: false,
+        ...(req.allowedOnHost === true ? { allowedOnHost: true as const } : {}),
+        ...(req.inProject === true ? { inProject: true as const } : {}),
+      })
+      // Before `exited`: an unread stdout pauses the child once its buffer fills.
+      yield* Stream.runDrain(spawned.lines).pipe(Effect.ignore)
+      return yield* spawned.exited
+    }),
+  )
+
+/**
+ * `ProviderAdapter.signIn`: the spec's `signInWrite` command, run in the turn's own home
+ * where the turn runs and in its environment, the token on stdin and never on argv; and the
+ * home removed when the scope closes, whatever the turn did. A removal that fails is logged:
+ * the turn's outcome stands.
+ *
+ * A failed write is `auth` only where the spec reads the CLI's own refusal of the token in
+ * what it printed. A home it cannot write or a full disk exits the same way and says nothing
+ * about the token, so it carries no kind and the host is not told the token was refused.
+ */
+const signInWith =
+  (spec: CliProviderSpec, proc: ProcessShape): NonNullable<ProviderAdapter["signIn"]> =>
+  (req, required) =>
+    Effect.gen(function* () {
+      const failed = (reason: string, refused = false): ProviderFailed =>
+        new ProviderFailed({ provider: spec.name, reason, ...(refused ? { kind: "auth" } : {}) })
+      const own = turnSignIn(spec, req)
+      if (own === undefined) {
+        if (!required) return
+        const file = spec.signInFile === undefined ? "" : ` through ~/${spec.signInFile}, a file,`
+        const wanted = spec.signInWrite?.variable ?? "token"
+        return yield* failed(
+          `${spec.name} signs in${file} and the host handed this turn no ${wanted} to write it from — so a turn on ${req.model} cannot run under this project's runner. Give this agent a model that is not ${spec.name}'s, or give the host a ${spec.name} access token for this turn's owner.`,
+        )
+      }
+      const { write, token } = own
+      const home = turnHome(write, req)
+      yield* Effect.addFinalizer(() =>
+        ranBeside(proc, req, {
+          command: "sh",
+          args: ["-c", REMOVE_TURN_HOME, "sh", home],
+          // The turn's own, so `$HOME` is the one the home was made under.
+          ...signedIn(spec, req),
+          stdin: undefined,
+        }).pipe(
+          Effect.flatMap((ex) =>
+            ex.code === 0
+              ? Effect.void
+              : Effect.fail(`exit ${ex.code ?? ex.signal ?? "?"}: ${ex.stderr.trim()}`),
+          ),
+          Effect.catchAll((e) =>
+            Effect.logWarning(
+              `${spec.name}: the turn's home ~/${home} was not removed: ${typeof e === "string" ? e : e.reason}`,
+            ),
+          ),
+        ),
+      )
+      const could = (e: ProcessFailed) =>
+        failed(`${spec.name} could not write its sign-in: ${e.reason}`)
+      const ex = yield* ranBeside(proc, req, {
+        ...inTurnHome(spec, req, write.args),
+        ...signedIn(spec, req),
+        stdin: `${token}\n`,
+      }).pipe(Effect.mapError(could))
+      if (ex.code === 0) return
+      return yield* failed(
+        `${spec.name} ${write.args.join(" ")} exited ${ex.code ?? ex.signal ?? "?"}: ${ex.stderr.trim().slice(0, 400)}`,
+        write.refused(ex.stderr),
+      )
+    })
+
+/**
+ * `ProviderAdapter.settleSession`: the session moved to `sessionFile` where `req` ran, in
+ * the turn's environment, so `$HOME` is the turn's. After the turn, when the CLI has exited
+ * and no longer writes the file. A move that fails is logged, and the copy back finds
+ * nothing to copy, as for a session that was never written.
+ */
+const settleSessionWith =
+  (spec: CliProviderSpec, proc: ProcessShape): NonNullable<ProviderAdapter["settleSession"]> =>
+  (req, sessionId) => {
+    const filed = spec.sessionFiled
+    const file = spec.sessionFile(req.cwd, sessionId)
+    if (filed === undefined || file === undefined) return Effect.void
+    return ranBeside(proc, req, {
+      command: "sh",
+      args: ["-c", SETTLE_SESSION, "sh", filed.under, filed.named(sessionId), file],
+      ...signedIn(spec, req),
+      stdin: undefined,
+    }).pipe(
+      Effect.flatMap((ex) =>
+        ex.code === 0
+          ? Effect.void
+          : Effect.fail(`exit ${ex.code ?? ex.signal ?? "?"}: ${ex.stderr.trim()}`),
+      ),
+      Effect.catchAll((e) =>
+        Effect.logWarning(
+          `${spec.name}: session ${sessionId} was not moved to ~/${file}: ${typeof e === "string" ? e : e.reason}`,
+        ),
+      ),
+    )
+  }
+
+/**
  * What the adapter repeats of its spec: where the session lives, the file the CLI signs in
  * through, and whether it holds a command while setup runs.
  */
@@ -773,8 +966,7 @@ export const makeCliProvider = (
           const dialogue = delivery._tag === "Dialogue" ? delivery.dialogue(req, prompt) : undefined
           const held = spec.promptDelivery._tag === "StreamJson" || dialogue !== undefined
           const spawned = yield* proc.spawn({
-            command: spec.command,
-            args: spec.promptDelivery._tag === "LastArg" ? [...argv, prompt] : argv,
+            ...inTurnHome(spec, req, promptArgs(spec, argv, prompt)),
             cwd: req.cwd,
             ...signedIn(spec, req),
             stdin: stdinFor(spec, prompt, req.images ?? [], dialogue),
@@ -891,6 +1083,8 @@ export const makeCliProvider = (
       steer,
       mcp,
       attend,
+      signIn: signInWith(spec, proc),
+      settleSession: settleSessionWith(spec, proc),
       ...filesOf(spec),
     }
   })

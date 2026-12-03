@@ -259,6 +259,33 @@ describe("the registry, given both specs with Claude first", () => {
   })
 })
 
+describe("a codex turn handed an access token", () => {
+  const TOKEN = "eyJhbGciOiJSUzI1NiJ9.access-token.signature"
+  const signedIn = req({ signIn: { env: { CODEX_ACCESS_TOKEN: TOKEN }, withhold: [] } })
+
+  it("runs the app server in the turn's own home, with the token on no command line", async () => {
+    const { collected, spawns } = await outcome(signedIn)
+    expect(collected.filter((e) => e._tag === "Left")).toEqual([])
+    expect(spawns.map((s) => s.command)).toEqual(["sh"])
+    const args = spawns[0]?.args ?? []
+    expect(args.slice(3, 8)).toEqual([
+      `.codex/turns/${signedIn.sessionId}`,
+      "CODEX_HOME",
+      "1",
+      ".codex/sessions",
+      "codex",
+    ])
+    expect(args.slice(8)).toEqual(["app-server"])
+    expect(args.join(" ")).not.toContain(TOKEN)
+  })
+
+  it("runs it as it always did where the turn carries no token", async () => {
+    const { spawns } = await outcome(req())
+    expect(spawns.map((s) => s.command)).toEqual(["codex"])
+    expect(spawns[0]?.args).toEqual(["app-server"])
+  })
+})
+
 // ============================================================================
 // The dialogue, down a pipe the harness holds and then closes
 // ============================================================================

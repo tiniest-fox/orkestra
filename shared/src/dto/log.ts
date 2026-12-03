@@ -308,7 +308,7 @@ export const StepDto = Schema.Union(AgentStepDto, SpawnStepDto, ProposedComposeD
 export type StepDto = Schema.Schema.Type<typeof StepDto>
 
 /**
- * Why the composer was asked again — one of exactly five, and absent on the first.
+ * Why the composer was asked again — one of exactly six, and absent on the first.
  *
  * `Refused` is the engine declining to start the step at `step`: its agent writes and
  * the branch — this trak's, or its parent's — merged after the plan was accepted.
@@ -322,7 +322,10 @@ export type StepDto = Schema.Schema.Type<typeof StepDto>
  * **`Replanned` may carry the ask it `displaced`** — a recompose pressed mid-turn that
  * landed after the turn ended, on a step that had already sent the plan back. One ask
  * stands and the other rides inside it, so a surface drawing the entry says both were
- * asked. The type is written out because the schema refers to itself: `Schema.suspend`
+ * asked. `Recomposed` — a person sending a failed turn back rather than retrying it —
+ * carries the failure, the person's `note`, and the ask a failed composer turn was
+ * answering as `displaced`; `step` is absent where the composer's own turn failed.
+ * The type is written out because the schema refers to itself: `Schema.suspend`
  * needs the answer before it can be derived.
  */
 export type ReconsultWhyDto =
@@ -350,6 +353,14 @@ export type ReconsultWhyDto =
       readonly paths: readonly [string, ...string[]]
       readonly into?: string | undefined
     }
+  | {
+      readonly _tag: "Recomposed"
+      readonly step?: number | undefined
+      readonly kind: "agent" | "provider"
+      readonly error: string
+      readonly note?: string | undefined
+      readonly displaced?: ReconsultWhyDto | undefined
+    }
 export const ReconsultWhyDto: Schema.Schema<ReconsultWhyDto> = Schema.Union(
   Schema.TaggedStruct("Raised", {
     step: Schema.Number,
@@ -372,6 +383,15 @@ export const ReconsultWhyDto: Schema.Schema<ReconsultWhyDto> = Schema.Union(
   Schema.TaggedStruct("Conflicted", {
     paths: Schema.NonEmptyArray(Schema.String),
     into: Schema.optional(Schema.String),
+  }),
+  Schema.TaggedStruct("Recomposed", {
+    step: Schema.optional(Schema.Number),
+    kind: Schema.Literal("agent", "provider"),
+    error: Schema.String,
+    note: Schema.optional(Schema.String),
+    displaced: Schema.optional(
+      Schema.suspend((): Schema.Schema<ReconsultWhyDto> => ReconsultWhyDto),
+    ),
   }),
 )
 
@@ -1113,6 +1133,16 @@ export const RestartedDto = Schema.TaggedStruct("Restarted", {
   ...recorded,
 })
 /**
+ * A person sent a failed turn back to the composer rather than retrying it. `step` is the
+ * entry whose turn failed — drawn as failed from here on — and absent where the composer's
+ * own turn did; `note` is what the person added.
+ */
+export const RecomposedDto = Schema.TaggedStruct("Recomposed", {
+  step: Schema.optional(Schema.Number),
+  note: Schema.optional(Schema.String),
+  ...recorded,
+})
+/**
  * A person pressed Stop on the turn in flight, before anything was killed — the trak
  * moves to `Stopping`. `Stopped`'s fields, for its reasons: this is the interrupted
  * turn's ending on a log written since the event existed, and `Stopped` after it
@@ -1397,6 +1427,7 @@ export const EventDto = Schema.Union(
   ChangesDroppedDto,
   TurnFailedDto,
   RestartedDto,
+  RecomposedDto,
   StopRequestedDto,
   StoppedDto,
   FilingAskedDto,

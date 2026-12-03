@@ -32,6 +32,7 @@ import {
   makeSpawned,
   makeTool,
   makeTrakCreated,
+  makeTurnFailed,
 } from "../../fixtures"
 import {
   server,
@@ -375,6 +376,42 @@ describe("a trak shared with others", () => {
 })
 
 describe("the plan gate", () => {
+  /**
+   * A composer whose first turn failed and was recomposed: two runs on two sessions, one
+   * compose entry. The run that failed landed nothing, so the entry's gate is the run that
+   * answered the recompose — paired by order instead, position 0 drew the failure and no
+   * plan to approve.
+   */
+  it("draws the recomposed composer's plan and its press, after the turn it replaced", async () => {
+    const failedTurn = parked().log
+    server.use(
+      emptyList,
+      answers(
+        parked({
+          log: [
+            failedTurn[0] ?? makeTrakCreated(),
+            makeTurnFailed({ sessionId: "s-failed", reason: "exit 1: connection closed" }),
+            { _tag: "Recomposed" },
+            ...failedTurn.slice(1),
+          ],
+          // Stamped as the engine stamps every line, which is what files the failed run
+          // under the composer at all — its `TurnFailed` names no step to place it by.
+          transcript: [
+            makeSpawned({ pid: 99, position: "composer" }),
+            makeSession({ id: "s-failed", position: "composer" }),
+            makeSpawned({ pid: 100, position: "composer" }),
+            makeSession({ id: "s-plan", position: "composer" }),
+            makeTool({ name: "Glob", kind: "Glob", detail: "**/*.ts", position: "composer" }),
+          ],
+        }),
+      ),
+    )
+    renderDetail()
+
+    expect(await screen.findByRole("button", { name: "Approve" })).toBeDefined()
+    expect(screen.getByText("Proposed 2 steps")).toBeDefined()
+  })
+
   it("puts the press in the proposal card's own header, at the gate", async () => {
     server.use(emptyList, answers(parked()))
     renderDetail()

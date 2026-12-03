@@ -3,8 +3,9 @@
 
     A PARTIAL RATHER THAN A RUN OF BLOCKS IN reconsult.md, because it renders twice
     on one turn: once for the ask that stands, and once more, from inside its own
-    Replanned block, for the ask a person's recompose displaced when it landed after
-    the turn it meant to interrupt had already sent the plan back. `displaced` is a
+    Replanned or Recomposed block, for the ask a person's press displaced — a replan
+    that landed after the turn it meant to interrupt had already sent the plan back,
+    or a recompose of a composer turn that failed while answering one. `displaced` is a
     whole view of that inner reason, and stepping into it is what makes the reason tag
     below read the inner one — the outer Replanned's and a displaced Refused's share
     the key, and a flat spread would have one silently win. NO TAG MAY BE SPELLED
@@ -271,3 +272,52 @@ this.
 Nothing merges on its own afterwards: when your plan runs out, the person is asked
 again.
 {{/isConflicted}}
+{{#isRecomposed}}
+{{#recomposedAt}}
+The turn at `{{recomposedAt}}` failed, and a person sent the rest of the plan back to
+you instead of running it again.
+{{/recomposedAt}}
+{{^recomposedAt}}
+Your own last turn failed before it returned a plan, and a person asked for it again
+on a fresh session instead of resuming the one that failed.
+{{/recomposedAt}}
+{{#failedByAgent}}
+The agent never filed an answer the engine could read, however many times it was asked:
+{{/failedByAgent}}
+{{^failedByAgent}}
+The agent's command line or its provider failed — this says nothing about the work:
+{{/failedByAgent}}
+
+```
+{{failure}}
+```
+{{#hasRecomposeNote}}
+
+They added:
+
+{{recomposeNote}}
+{{/hasRecomposeNote}}
+
+{{#recomposedAt}}
+Whatever that turn changed and had not committed is gone: the checkout is back at the
+last commit, and everything before `{{recomposedAt}}` ran and is on the branch.
+`{{recomposedAt}}` stays in the plan as failed and will not run again.
+{{/recomposedAt}}
+{{^isDisplaced}}
+What is being asked is the rest of the plan, from here, in a way that gets past this
+failure. A step you plan starts on a fresh session, so the same agent again is a fair
+answer where the conversation itself was what broke. You cannot change the model an
+agent runs on: where the failure is the model or its provider, a different agent is
+the way around it.
+{{/isDisplaced}}
+{{#isDisplaced}}
+It was standing when the press above landed, and the failure it describes still
+stands.
+{{/isDisplaced}}
+{{#hasDisplaced}}
+
+{{#displaced}}
+{{> reconsult-why}}
+{{/displaced}}
+{{/hasDisplaced}}
+{{/isRecomposed}}

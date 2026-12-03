@@ -103,7 +103,7 @@ import Drawer from "../../components/Drawer"
 import { MarkdownLinks } from "../../components/Markdown"
 import Rail, { SLIDE } from "../../components/Rail"
 import EmptyState from "../../components/EmptyState"
-import { failureWords, type NoticeWords, stoppedWords } from "../../format/failure"
+import { failureWords, type NoticeWords, recomposeWords, stoppedWords } from "../../format/failure"
 import { runInterrupted } from "../../format/interrupted"
 import {
   archiveOffered,
@@ -117,6 +117,7 @@ import {
   holdOffered,
   modeSettable,
   planAwaitsApproval,
+  failedRecomposeOffered,
   recomposeOffered,
   restartOffered,
   skipChecksOffered,
@@ -157,8 +158,8 @@ import { type Finishing, useFinishing } from "./finished/useFinishing"
 import { useParent } from "./family/useParent"
 import type { Recomposing } from "./chat-bar/useRecompose"
 import { type BreakOutPresses, useBreakOut } from "./chat-bar/useBreakOut"
-import { type Resumption, useResume } from "./failure/useResume"
-import { type EffectSkipping, useSkipEffects } from "./failure/useSkipEffects"
+import type { Resumption } from "./failure/useResume"
+import { type FailureWays, useFailureWays } from "./failure/useFailureWays"
 import { useSendChat } from "./chat-bar/useSendChat"
 import { type PickerSettings, usePickerSettings } from "./run-mode/usePickerSettings"
 import { type OpenerBand, type OpenerHandles, useOpeners } from "./openers/useOpeners"
@@ -300,22 +301,28 @@ const stoppage = (state: TrakStateDto, running: boolean): NoticeWords | undefine
  *
  * It builds the notice rather than returning the words, so the page holds one name for it
  * instead of two — `TrakFailure` needs nothing the question above does not already have.
- * None for a viewer who may not drive: its press is a resume. The skip rides along only
- * where a failed effect is what stopped it — `effecting` on the state.
+ * None for a viewer who may not drive: its press is a resume — see `footerBand`. The skip
+ * rides along only where a failed effect is what stopped it — `effecting` on the state — and
+ * the recompose only where a failed agent or composer turn did — `recompose` on the state.
  */
 const failureAt = (
   trak: TrakDetailDto,
   spot: Spot | undefined,
   resting: string | undefined,
   running: boolean,
-  resumption: Resumption,
-  skipping: EffectSkipping,
+  { resumption, skipping, recomposing }: FailureWays,
   viewer: Viewer,
 ): ReactNode => {
   const words = viewer.drives ? stoppage(trak.state, running) : undefined
   const skip = trak.state._tag === "Failed" && trak.state.effecting === true ? skipping : undefined
+  const recompose =
+    trak.state._tag === "Failed" &&
+    trak.state.recompose !== undefined &&
+    failedRecomposeOffered(trak.state, running)
+      ? { words: recomposeWords(trak.state.recompose), recomposing }
+      : undefined
   return words !== undefined && spot !== undefined && spot.key === resting ? (
-    <TrakFailure words={words} resumption={resumption} skipping={skip} />
+    <TrakFailure words={words} resumption={resumption} skipping={skip} recompose={recompose} />
   ) : undefined
 }
 
@@ -1430,13 +1437,14 @@ const TrakDetailPage = (): ReactNode => {
   // and not the page's: at a spawn's piece the pane, its presses, its preview, its forge
   // and its deploy are all the piece's.
   const finishing = useFinishing(at, driving, owner, branchMoved(owner?.log ?? []))
-  // The presses on the notice — resume, and the skip a failed effect adds — for the trak
-  // owning the position on screen, which is how a stopped piece of a spawn is picked back up.
-  const ways = [useResume(at, driving), useSkipEffects(at, driving)] as const
+  // The presses on the notice — resume, the skip a failed effect adds and the recompose a
+  // failed turn adds — for the trak owning the position on screen, which is how a stopped
+  // piece of a spawn is picked back up.
+  const ways = useFailureWays(at, driving)
   // And the page's own trak's, for the notice heading the pane where the position it rests on
   // belongs to a piece. Two of each acting hook, for the second `useArchive`'s reason — never
   // about the same trak, since the page's notice is built only off a position not its own.
-  const pageWays = [useResume(id, running), useSkipEffects(id, running)] as const
+  const pageWays = useFailureWays(id, running)
   // The header's own Archive, for the position where `finishing.archiving` is ending a
   // *piece*: the menu speaks for the trak the page is of at every position, so one shared
   // hook would put *Archive this trak* in a header naming the parent and archive a child
@@ -1517,9 +1525,9 @@ const TrakDetailPage = (): ReactNode => {
    * is the same trak at the same position with the same press inside it. Where either
    * goes, and what it displaces, is `DrawerPane`'s.
    */
-  const engine = engineAt(here, spot, restsAt, driving, ways[0], viewer)
+  const engine = engineAt(here, spot, restsAt, driving, ways.resumption, viewer)
   const failure =
-    engine === undefined ? failureAt(here, spot, restsAt, driving, ...ways, viewer) : undefined
+    engine === undefined ? failureAt(here, spot, restsAt, driving, ways, viewer) : undefined
 
   const chrome = chromeFor(
     { trak: data, here, settings, endings, openers, back: phone, side, goal, viewing },
@@ -1562,7 +1570,7 @@ const TrakDetailPage = (): ReactNode => {
               // same answer and drawing both would be one notice twice. Where it goes once it
               // exists is `DrawerPane`'s.
               pageFailure={
-                at === id ? undefined : failureAt(data, spot, resting, running, ...pageWays, viewer)
+                at === id ? undefined : failureAt(data, spot, resting, running, pageWays, viewer)
               }
               // Handed over unconditionally: `DrawerPane` draws it at the one row whose
               // `kind` is `end`, and that row exists at exactly the states `FinishedView`

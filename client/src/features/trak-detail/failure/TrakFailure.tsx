@@ -39,6 +39,9 @@
  * **And so is a remake that left the uncommitted changes behind**: the ref holding them is
  * drawn whole under the line, selectable in one press and wrapping at any width.
  *
+ * **A failed agent or composer turn gets a second press beside the first**, `TrakRecompose`:
+ * it sends the rest of the plan back to the composer rather than run the turn again.
+ *
  * **A failed effect gets a second press**, `EffectSkip`, under the first: a skip goes on to
  * the next step without the effect, where a restart runs it again.
  *
@@ -56,7 +59,7 @@ import Button from "../../../components/Button"
 import type { NoticeWords, RunnerWords } from "../../../format/failure"
 import { Shell } from "../turns/output/FailedNotice"
 import EffectSkip from "./EffectSkip"
-import TrakResume from "./TrakResume"
+import TrakResume, { type RecomposeOffer } from "./TrakResume"
 import type { Resumption } from "./useResume"
 import type { EffectSkipping } from "./useSkipEffects"
 
@@ -101,6 +104,7 @@ const TrakFailure = ({
   words,
   resumption,
   skipping,
+  recompose,
 }: {
   /** What stopped it and what the press costs — `failureWords` or `stoppedWords`. */
   readonly words: NoticeWords
@@ -110,6 +114,8 @@ const TrakFailure = ({
   readonly resumption: Resumption
   /** The skip, where a failed effect stopped the trak, and `undefined` at every other failure. */
   readonly skipping: EffectSkipping | undefined
+  /** The recompose, where a failed agent or composer turn stopped the trak. */
+  readonly recompose?: RecomposeOffer | undefined
 }): ReactNode => (
   <Shell icon={<CircleSlash size={11} />} head={words.head}>
     <p className="text-base leading-5 text-fg-muted">{words.line}</p>
@@ -130,7 +136,7 @@ const TrakFailure = ({
       </code>
     )}
     <div className="mt-1 flex min-w-0 flex-col gap-2">
-      <TrakResume words={words} resumption={resumption} />
+      <TrakResume words={words} resumption={resumption} recompose={recompose} />
       {skipping === undefined ? undefined : <EffectSkip skipping={skipping} />}
     </div>
   </Shell>

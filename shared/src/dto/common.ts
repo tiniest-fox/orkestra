@@ -112,6 +112,17 @@ export const NotWaitingDto = Schema.TaggedStruct("NotWaiting", {})
 /** No failed effect is what stopped this trak, so there is no effect to skip. */
 export const NoFailedEffectDto = Schema.TaggedStruct("NoFailedEffect", {})
 /**
+ * A recompose refused because the trak is not stopped on a failed agent or composer turn —
+ * a merge, git, setup, an effect or the engine failed, or it is not failed at all.
+ * Nothing was appended.
+ */
+export const NotRecomposableDto = Schema.TaggedStruct("NotRecomposable", {})
+/**
+ * A recompose refused because the failed turn's uncommitted edits could not be discarded.
+ * `why` is git's account. Nothing was appended, and the trak is still failed.
+ */
+export const EditsKeptDto = Schema.TaggedStruct("EditsKept", { why: Schema.String })
+/**
  * There is no agent turn running here for an interruption to reach.
  *
  * **Two ways to earn it, which is why the sentence says *running* rather than *is an
@@ -220,6 +231,8 @@ export const RefusalDto = Schema.Union(
   BranchNotMovedDto,
   NotWaitingDto,
   NoFailedEffectDto,
+  NotRecomposableDto,
+  EditsKeptDto,
   NothingToStopDto,
   OnManualDto,
   ArchivedDto,

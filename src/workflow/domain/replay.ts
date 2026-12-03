@@ -59,6 +59,7 @@ import {
   type ReentryCause,
   planEntryOf,
   sharesAfter,
+  recomposeAt,
   slotAt,
   Mark,
   type Slot,
@@ -308,6 +309,37 @@ const replanned = (
     _tag: "Replanned",
     step,
     reason,
+    ...(standing === undefined ? {} : { displaced: standing }),
+  })
+}
+
+/**
+ * A person's recompose of a failed turn, as the facts it leaves: the failed entry marked
+ * as run, and the ask carrying the failure and their note. Nothing where `recomposeAt`
+ * names no position — `decide` stands still there too.
+ *
+ * **The mark lands first**, for `replanned`'s reason one door over: a turn that failed
+ * before its CLI minted a session leaves an empty slot, `firstUnrun` names the failed
+ * entry as the join, and `asked` would write the ask over it.
+ *
+ * **A failed composer turn leaves its session behind**: the compose this asks for starts
+ * a fresh one, and a pointer still naming the old one is what a later retry of that
+ * compose would resume — the conversation this press exists to leave.
+ */
+const recomposed = (t: Trak, note: string | undefined): Trak => {
+  const at = recomposeAt(t)
+  if (at === undefined || t.state._tag !== "Failed") return t
+  const { kind, error } = t.state
+  if (kind !== "agent" && kind !== "provider") return t
+  const standing = at === "composer" ? t.reconsult?.why : undefined
+  const marked =
+    at === "composer" ? { ...t, composerSession: undefined } : withSlot(t, at, { failed: true })
+  return asked(marked, {
+    _tag: "Recomposed",
+    ...(at === "composer" ? {} : { step: at }),
+    kind,
+    error,
+    ...(note === undefined ? {} : { note }),
     ...(standing === undefined ? {} : { displaced: standing }),
   })
 }
@@ -569,6 +601,10 @@ const recordFacts = (t: Trak, e: Exclude<Event, SetupEvent>): Trak => {
     case "Merged":
     case "ChangesDropped":
       return t
+
+    // A person sent a failed turn to the composer — see `recomposed`.
+    case "Recomposed":
+      return recomposed(t, e.note)
 
     // The composer is asked from the refused position — the first unrun, since the
     // turn never began — and the reason rides along for its prompt.

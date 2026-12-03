@@ -221,6 +221,29 @@ const finishingCases = (inRepo: InRepo): void => {
       expect(step.files.map((f) => f.path)).toEqual(["docs.md"])
     })
   })
+  it("discarding puts the checkout back to its last commit, ignored files and the branch untouched", async () => {
+    await inRepo(async ({ vcs, run }) => {
+      const worktree = await run(vcs.createWorktree("t1"))
+      writeFileSync(join(worktree.path, "flag.ts"), "export const json = true\n")
+      const sha = kept(await run(vcs.commitWork(worktree, "add a flag")))
+      writeFileSync(join(worktree.path, "flag.ts"), "half-written\n")
+      writeFileSync(join(worktree.path, "scratch.ts"), "never committed\n")
+      mkdirSync(join(worktree.path, ".orkestra", ".trak"), { recursive: true })
+      writeFileSync(join(worktree.path, ".orkestra", ".trak", "trak.md"), "# paperwork\n")
+
+      await run(vcs.discardWork(worktree))
+      // A second run over a clean checkout is a no-op, as a restart would make it.
+      await run(vcs.discardWork(worktree))
+
+      expect(readFileSync(join(worktree.path, "flag.ts"), "utf8")).toBe(
+        "export const json = true\n",
+      )
+      expect(existsSync(join(worktree.path, "scratch.ts"))).toBe(false)
+      expect(existsSync(join(worktree.path, ".orkestra", ".trak", "trak.md"))).toBe(true)
+      expect(await run(vcs.dirty(worktree))).toEqual([])
+      expect(await run(vcs.branchTip("t1"))).toBe(sha)
+    })
+  })
 }
 
 /**

@@ -317,6 +317,8 @@ const LabProviderLayer = Layer.effect(
       resumeFor: real.resumeFor,
       sessionFileFor: real.sessionFileFor,
       signInFileFor: real.signInFileFor,
+      signIn: real.signIn,
+      settleSession: real.settleSession,
       resumeLineFor: real.resumeLineFor,
       credentials: real.credentials,
       run: (req: SessionRequest) =>
@@ -555,6 +557,11 @@ const whyLine = (why: ReconsultWhy): string =>
     Match.tag(
       "Conflicted",
       (w) => `conflicted → ${w.into ?? "a detached HEAD"} — ${w.paths.join(" · ")}`,
+    ),
+    Match.tag(
+      "Recomposed",
+      (w) =>
+        `recomposed @ ${w.step ?? "composer"} — ${w.kind}: ${w.error}${w.note === undefined ? "" : ` · ${w.note}`}${w.displaced === undefined ? "" : ` (over: ${whyLine(w.displaced)})`}`,
     ),
     Match.exhaustive,
   )

@@ -37,6 +37,7 @@ import {
   handOffPending,
   pendingWait,
   planEntryOf,
+  recomposeAt,
   slotAt,
   type Failure,
   type Gate,
@@ -708,22 +709,25 @@ const movesNothing = (e: Event): e is Inert =>
 // decide
 // ============================================================================
 
+/**
+ * Nothing to compose against yet: the composer reads the repository, so it reads the
+ * trak's own checkout like every step after it.
+ */
+const onTrakCreated = (t: Trak, e: Event): Decision =>
+  t.state._tag === "Preparing"
+    ? Decision.Advance({ next: TrakState.Preparing(), commands: [Command.SetupWorktree()] })
+    : unexpected(e, t.state)
+
 export const decide = (t: Trak, e: Event): Decision => {
   if (movesNothing(e)) return reparked(t)
   // After `Stopping`: a turn that ended by asking while a stop raced it still opens the
   // `server` gate, decided against the step the stop was ending.
   if (t.state._tag === "Stopping" && endsTurn(e)) return decide(stoppedTurn(t, t.state), e)
   if (e._tag === "ServerRequested") return onServerRequested(t, e)
+  if (e._tag === "Recomposed") return onRecomposed(t)
   switch (e._tag) {
     case "TrakCreated":
-      // Nothing to compose against yet: the composer reads the repository, so it
-      // reads the trak's own checkout like every step after it.
-      return t.state._tag === "Preparing"
-        ? Decision.Advance({
-            next: TrakState.Preparing(),
-            commands: [Command.SetupWorktree()],
-          })
-        : unexpected(e, t.state)
+      return onTrakCreated(t, e)
 
     case "ComposerReturned":
       return t.state._tag === "Composing" ? onComposerOutput(t, e.output) : unexpected(e, t.state)
@@ -992,6 +996,18 @@ const onRestarted = (t: Trak, e: Extract<Event, { readonly _tag: "Restarted" }>)
   }
   return restartFrom(t, position)
 }
+
+/**
+ * A person sent a failed turn back to the composer: a fresh plan for the rest, on a fresh
+ * session. `recordFacts` has already marked the failed entry as run and written the ask.
+ *
+ * **Never `unexpected` and never the retry**: where `recomposeAt` names no position the
+ * trak stands where it is, for `Replan`'s reason off a gate — two presses race, and the
+ * second must not settle a healthy trak `Failed{engine}`. The route refuses it there
+ * first, and `recordFacts` filed nothing for it.
+ */
+const onRecomposed = (t: Trak): Decision =>
+  recomposeAt(t) === undefined ? reparked(t) : compose(t, Triggers.reconsulted())
 
 /**
  * A human interrupted the turn in flight, to say something else. Never `unexpected`,

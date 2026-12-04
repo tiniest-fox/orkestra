@@ -28,7 +28,7 @@ jobs:
       - uses: actions/checkout@v7
 
       # node and pnpm come from mise.toml, so the versions live in one place.
-      - uses: jdx/mise-action@v4
+      - uses: jdx/mise-action@v5
 
       # The engine commits with plain `git commit`, and a runner has no identity of its own.
       - name: Give the runner a git identity
@@ -69,7 +69,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: jdx/mise-action@v4
+      - uses: jdx/mise-action@v5
 
       - name: Give the runner a git identity
         run: |

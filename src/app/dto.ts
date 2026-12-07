@@ -162,6 +162,7 @@ import {
   RecordedDto,
   ReplanActionDto,
   RecomposedDto,
+  RetitledDto,
   ModelSwitchedDto,
   RestartedDto,
   StopRequestedDto,
@@ -1372,6 +1373,8 @@ const eventBody = (event: Event): EventDto => {
     case "HandedOff":
     case "GoalOpened":
       return toOpenedDto(event)
+    case "Retitled":
+      return RetitledDto.make({ title: event.title })
     case "ChildLanded":
       return toChildLandedDto(event)
     case "ChildRefiled":

@@ -665,7 +665,7 @@ const runEffects = (i: number): Decision =>
  * Three are read later — the mode and a hold at the next gate, see `attention.ts`; a
  * skip by the next `RunChecks`. A landed child coming back again is folded by
  * `recordFacts` and ends on its own schedule. A message waiting or heard changes
- * `Trak.messages` alone. A stop of auto-merge changes `Trak.autoMerge` alone, and is read
+ * `Trak.messages` alone, and a retitle the plan's title alone. A stop of auto-merge changes `Trak.autoMerge` alone, and is read
  * by the forge sweep and the goal's watcher; a person turning it on or off changes it too,
  * and turning it off clears `Trak.resolving`, which the next gate reads. Setup starting
  * or passing changes `Trak.setup` alone: the work already went on beside it. Never `unexpected`: each may arrive in any state a person can
@@ -691,6 +691,7 @@ type Inert = Extract<
       | "SetupStarted"
       | "SetupPassed"
       | "GoalOpened"
+      | "Retitled"
   }
 >
 
@@ -708,7 +709,8 @@ const movesNothing = (e: Event): e is Inert =>
   e._tag === "AutoMergeStopped" ||
   e._tag === "SetupStarted" ||
   e._tag === "SetupPassed" ||
-  e._tag === "GoalOpened"
+  e._tag === "GoalOpened" ||
+  e._tag === "Retitled"
 
 // ============================================================================
 // decide

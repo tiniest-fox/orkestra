@@ -524,12 +524,12 @@ export const childPlan = (c: Child): Proposal => {
  * still files immediately and gates like any other step. There is no per-agent say in
  * it, because there is nothing here for one to be a property of.
  *
- * **The title is the request verbatim**, which is a wart taken knowingly. A row
- * renders `title ?? description`, so the list reads character-for-character as it
- * would with no plan at all, and the first composer turn — a reconsult over what a
- * step raised, or a re-cut — rewrites it. The alternatives were asking a person for a short
- * title in the form, and making `Plan.title` optional across the domain; both cost
- * more than the wart.
+ * **The title starts as the request verbatim.** The agent's `name_chat` call replaces it
+ * with a short one through a `Retitled` event, and so does any later composer turn — a
+ * reconsult over what a step raised, or a re-cut. An agent that never calls it leaves the
+ * request, which reads character-for-character as a row with no plan at all. The
+ * alternatives were asking a person for a short title in the form, and making
+ * `Plan.title` optional across the domain; both cost more.
  *
  * `model` is New Chat's pick, and absent for every other door: the entry then runs on
  * the agent file's own. See `AgentStep.model`.

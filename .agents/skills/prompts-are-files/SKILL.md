@@ -196,10 +196,10 @@ project has a check that keeps a pass; the process tools; and the read tools —
 `read_transcript`, `read_events`, `engine_log` and `snapshot_logs` — which
 `src/app/read-tools.ts` answers. A goal's composer is offered every read tool but
 `snapshot_logs` beside its own, on its own route, in any goal state and under no permit.
-**`generic` is the one agent also offered `open_goal`**, the one engine tool that acts:
-`offersEngineTools` in `src/workflow/runtime.ts` decides it by the engine's own name, so no
-project file is read.
-There is no per-agent `tools:` key: once a second role needs `open_goal`, every agent gets it.
+**`generic` is the one agent also offered the engine tools that act** — `open_goal`, and
+`name_chat`, which retitles the trak: `offersEngineTools` in `src/workflow/runtime.ts`
+decides it by the engine's own name, so no project file is read.
+There is no per-agent `tools:` key: once a second role needs one, every agent gets it.
 **`request_server` is offered by what the host lists, never by an agent file**: a step
 turn of a trak with an owner gets it where the host's list holds an `Offered` server the
 owner has not declined at that position — `requestable` in `src/workflow/runtime.ts` — and a
@@ -232,9 +232,10 @@ description and every result key it renders say "you", never "this trak". Its
 arguments are a `Schema.Struct`:
 Claude Code loads no tool from a server where one tool's input schema has no top-level
 `type: object`, and `inputSchemaOf` gives one only to the empty struct. What a call answers is a key `trak/tool-result.md` renders, and every
-tool shares that template: reuse a key only where it means the same thing. A tool that
-writes keys the write on the call id the CLI sends, as `open_goal` does, so a retried
-call answers with what the first one did instead of writing twice. An argument is the
+tool shares that template: reuse a key only where it means the same thing. A tool whose
+write must happen once keys it on the call id the CLI sends, as `open_goal` does, so a
+retried call answers with what the first one did instead of writing twice; `name_chat`
+needs no key, because a second write of the same title changes nothing. An argument is the
 agent's string, not a route parameter, so it may hold a `/`: check an id against
 `Store.list()` before it reaches a path.
 

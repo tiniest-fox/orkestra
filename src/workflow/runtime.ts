@@ -3244,9 +3244,10 @@ export const offeredChecks = (lib: Library, trak: Trak, agent: Agent): readonly 
 }
 
 /**
- * Whether an agent is offered `open_goal`, the one engine tool that acts — it starts a goal,
- * which spends. Only the engine's `generic` agent, decided by its name: the name is the
- * engine's, so no project's fleet is read to answer it. The read tools are every agent's.
+ * Whether an agent is offered the engine tools that act: `open_goal`, which starts a goal and
+ * spends, and `name_chat`, which retitles the trak. Only the engine's `generic` agent, decided
+ * by its name: the name is the engine's, so no project's fleet is read to answer it. The read
+ * tools are every agent's.
  */
 export const offersEngineTools = (agent: Agent): boolean => agent.name === GENERIC
 

@@ -676,13 +676,15 @@ describe("buildStepPrompt — the entry a trak was opened with", () => {
   const prompt = (t: typeof trak, index: number): string =>
     buildStepPrompt(templates, { ...ctx, agent: generic, step: answer, trak: t, index })
 
-  it("tells a New Chat the chat rule, and an Ask on the same trak nothing of it", () => {
+  it("tells a New Chat the chat rule and to name the chat, and an Ask on the same trak neither", () => {
     const chat = { ...trak, plan: proposal("Chat", [answer]) }
     const asked = { ...trak, plan: proposal("Chat", [answer, answer]) }
     const opened = prompt(chat, 0)
     expect(opened).toContain(CHAT_RULE)
+    expect(opened).toContain("call `name_chat`")
     expect(opened).not.toContain("{{")
     expect(prompt(asked, 1)).not.toContain(CHAT_RULE)
+    expect(prompt(asked, 1)).not.toContain("name_chat")
     expect(prompt(asked, 1)).toContain("do whatever the user asks of you")
   })
 

@@ -1,8 +1,8 @@
 /**
  * The presses a stopped trak's notice holds — restart, the skip a failed effect adds, the
- * recompose a failed turn adds and the model switch a step whose CLI could not run adds — keyed to one trak, read from one place. An aggregator
- * in `useBreakOut`'s shape rather than a hook of its own: each of the four keeps its own
- * mutation, custody and refusal.
+ * recompose a failed turn adds and the model switch a step whose CLI could not run adds —
+ * keyed to one trak, read from one place. An aggregator in `useBreakOut`'s shape rather
+ * than a hook of its own: each of the four keeps its own mutation, custody and refusal.
  */
 
 import { type FailedRecomposing, useRecomposeFailed } from "./useRecomposeFailed"

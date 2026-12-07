@@ -236,8 +236,8 @@ const failedAt = (log: readonly EventDto[], step: number): boolean => {
         break
       // Listed rather than defaulted, so a new event that names a step has to say here
       // whether it answers a failure. None of these does: a restart, a model switch or a
-      // stop is the trak being driven, an archive that names the step it killed a turn at is the
-      // trak being ended, and the rest are facts beside it.
+      // stop is the trak being driven, an archive that names the step it killed a turn at
+      // is the trak being ended, and the rest are facts beside it.
       case "Abandoned":
       case "ChecksCancelled":
       case "ChildLanded":

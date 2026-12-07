@@ -129,6 +129,21 @@ export const fileTree = <F extends Pathed>(files: readonly F[]): readonly TreeNo
   return walk(root, 0)
 }
 
+const filesOf = <F extends Pathed>(nodes: readonly TreeNode<F>[]): readonly F[] =>
+  nodes.flatMap((branch) => (branch.kind === "dir" ? filesOf(branch.children) : [branch.file]))
+
+/**
+ * The files in the order the tree lists them, top to bottom — the one order the Changes
+ * tab draws its cards, its outline and its phone sheet in, so they cannot disagree.
+ *
+ * **Not the wire's order.** The engine sorts by path in code units, where `src/a.ts` comes
+ * before `src/b/c.ts`; the tree puts `b/` first. The cards are moved to the tree rather
+ * than the tree to the cards, because a folder's files split around its subfolders is not
+ * an order a reader can predict.
+ */
+export const treeOrder = <F extends Pathed>(files: readonly F[]): readonly F[] =>
+  filesOf(fileTree(files))
+
 const flatten = (nodes: readonly TreeNode<FileChangeDto>[], out: IndexRow[]): void => {
   for (const branch of nodes) {
     if (branch.kind === "dir") {
@@ -145,14 +160,7 @@ const flatten = (nodes: readonly TreeNode<FileChangeDto>[], out: IndexRow[]): vo
   }
 }
 
-/**
- * Every row of the index, in the tree's own order.
- *
- * **That is not the order the diff draws its cards in.** Those follow the order the wire
- * sent, which is git's own sort, where a directory and the files beside it interleave. At
- * a handful of files the two read the same; on a wide branch they diverge, and only a real
- * trak will say whether that is disorienting.
- */
+/** Every row of the index, in the tree's own order — `treeOrder`'s, which the cards share. */
 export const indexRows = (files: readonly FileChangeDto[]): readonly IndexRow[] => {
   const rows: IndexRow[] = []
   flatten(fileTree(files), rows)

@@ -167,6 +167,29 @@ describe("ChangesView", () => {
   })
 })
 
+describe("ChangesView, its index beside its cards", () => {
+  it("lists the files in the index in the order the diff draws their cards", () => {
+    // In the order the engine sends them — `parseUnifiedDiff` sorts by path, so a file
+    // beside a directory (`src/a.ts`) comes before the files inside it (`src/b/c.ts`). Both
+    // lists draw folders before the files beside them, so `c.ts` leads.
+    const paths = ["src/a.ts", "src/b/c.ts", "src/d.ts"]
+    draw(ALL, {
+      data: makeChanges({ files: paths.map((path) => makeFileChange({ path })) }),
+    })
+
+    const index = screen.getByRole("navigation", { name: "Files changed" })
+    const outline = within(index)
+      .getAllByRole("button")
+      .map((row) => row.textContent)
+    const cards = screen
+      .getAllByRole("region")
+      .map((card) => card.getAttribute("aria-label")?.split("/").at(-1))
+
+    expect(cards).toEqual(["c.ts", "a.ts", "d.ts"])
+    expect(outline).toEqual(cards)
+  })
+})
+
 describe("ChangesView, on a file `.gitattributes` marks generated", () => {
   it("opens a generated file folded with its counts, and draws the patch it asks for", async () => {
     // A step's slice, which is never stale, so the primed answer is the one the card reads

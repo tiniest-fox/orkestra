@@ -213,6 +213,9 @@ export const providerContract = (p: ProviderUnderTest): void => {
         // the harness looks, so a classification the failure does not carry is one
         // the engine cannot record and no surface can ever name.
         expect(failures[0]?.kind).toBe(inBand?.errorKind)
+        // Only `auth` is a CLI that cannot run as it is signed in; a rate limit is not
+        // fixed by another model.
+        expect(failures[0]?.cannotRun).toBe(inBand?.errorKind === "auth" ? "signed_out" : undefined)
       },
       p.timeoutMs + 5000,
     )

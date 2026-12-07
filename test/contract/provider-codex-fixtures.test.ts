@@ -328,7 +328,9 @@ describe("a codex turn handed an API key", () => {
       }),
     )
     const failures = collected.flatMap((e) => (e._tag === "Left" ? [e.left] : []))
-    expect(failures).toEqual([expect.objectContaining({ kind: "auth" })])
+    // `auth` for the host, which marks the key refused; `signed_out` for the person, who
+    // is offered another model.
+    expect(failures).toEqual([expect.objectContaining({ kind: "auth", cannotRun: "signed_out" })])
     expect(failures[0]?.reason).toContain("invalid_api_key")
   })
 })

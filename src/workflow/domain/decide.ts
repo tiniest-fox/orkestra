@@ -2,7 +2,7 @@
 // No Effect in the signature — it cannot fail, await, or perform I/O.
 
 import { Data } from "effect"
-import type { ApiErrorKind } from "../../agent/types/provider-event.js"
+import type { ApiErrorKind, CannotRun } from "../../agent/types/provider-event.js"
 import type { CommitSha } from "../../vcs/index.js"
 import {
   approvedInAdvance,
@@ -38,6 +38,7 @@ import {
   pendingWait,
   planEntryOf,
   recomposeAt,
+  switchModelAt,
   slotAt,
   type Failure,
   type Gate,
@@ -222,12 +223,15 @@ export const Decision = Data.taggedEnum<Decision>()
 const awaitHuman = (next: TrakState, ...actions: readonly HumanAction["_tag"][]): Decision =>
   Decision.Await({ next, awaiting: AwaitReason.Human({ actions }) })
 
-/** `apiKind` is the provider's own classification, and absent everywhere else. */
+/**
+ * `apiKind` is the provider's own classification, and absent everywhere else; so is
+ * `beside.cannotRun`, which only a `TurnFailed` carries.
+ */
 const fail = (
   error: string,
   kind: Failure,
   apiKind?: ApiErrorKind,
-  beside?: FailedBeside,
+  beside?: FailedBeside & { readonly cannotRun?: CannotRun | undefined },
   setup?: string,
 ): Decision =>
   Decision.Settle({
@@ -235,6 +239,7 @@ const fail = (
       error,
       kind,
       apiKind,
+      ...(beside?.cannotRun === undefined ? {} : { cannotRun: beside.cannotRun }),
       ...besideOf(beside),
       ...(setup === undefined ? {} : { setup }),
     }),
@@ -725,6 +730,7 @@ export const decide = (t: Trak, e: Event): Decision => {
   if (t.state._tag === "Stopping" && endsTurn(e)) return decide(stoppedTurn(t, t.state), e)
   if (e._tag === "ServerRequested") return onServerRequested(t, e)
   if (e._tag === "Recomposed") return onRecomposed(t)
+  if (e._tag === "ModelSwitched") return onModelSwitched(t, e.step)
   switch (e._tag) {
     case "TrakCreated":
       return onTrakCreated(t, e)
@@ -1008,6 +1014,18 @@ const onRestarted = (t: Trak, e: Extract<Event, { readonly _tag: "Restarted" }>)
  */
 const onRecomposed = (t: Trak): Decision =>
   recomposeAt(t) === undefined ? reparked(t) : compose(t, Triggers.reconsulted())
+
+/**
+ * A person moved a step whose CLI could not run onto another model: the step runs again,
+ * `Initial`, in the new session `recordFacts` left room for by dropping the old one. Not
+ * `Interrupted`, whose prompt says to carry on from where the turn left off — false of a
+ * conversation that has not started.
+ *
+ * Never `unexpected`, for `onRecomposed`'s reason: where `switchModelAt` names another step
+ * or none, two presses raced, and the trak stands where it is.
+ */
+const onModelSwitched = (t: Trak, step: number): Decision =>
+  switchModelAt(t) === step ? work(step, Triggers.initial()) : reparked(t)
 
 /**
  * A human interrupted the turn in flight, to say something else. Never `unexpected`,

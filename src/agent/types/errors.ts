@@ -1,7 +1,7 @@
 // types: the failure vocabulary of this module.
 
 import { Data } from "effect"
-import type { ApiErrorKind } from "./provider-event.js"
+import type { ApiErrorKind, CannotRun } from "./provider-event.js"
 import type { RunnerFailure } from "./runner-failure.js"
 
 export class ElicitFailed extends Data.TaggedError("ElicitFailed")<{
@@ -20,6 +20,8 @@ export class ProviderFailed extends Data.TaggedError("ProviderFailed")<{
   readonly provider: string
   readonly reason: string
   readonly kind?: ApiErrorKind
+  /** Why the CLI could not run, where it is a cause another model fixes — see `CannotRun`. */
+  readonly cannotRun?: CannotRun
   /** The runner verb that failed under the CLI, carried up from `ProcessFailed`. */
   readonly runner?: RunnerFailure
   /** The runners-only guard's refusal of the CLI's spawn, carried up from `ProcessFailed`. */
@@ -47,10 +49,15 @@ export class ProviderFailed extends Data.TaggedError("ProviderFailed")<{
  * the runtime, which leaves the trak stopped rather than failed. A `gone` on any later
  * connection — the reattach after a drop — is absent here: that turn ran under this engine,
  * and its failure carries its reason and its spend.
+ *
+ * `missing` is present where the command does not exist where it ran: a spawn that failed
+ * `ENOENT` in a working directory that does exist, or an exit of 127, the shell's answer
+ * for a command it could not find. It rides up as `ProviderFailed.cannotRun`.
  */
 export class ProcessFailed extends Data.TaggedError("ProcessFailed")<{
   readonly command: string
   readonly reason: string
+  readonly missing?: true
   readonly runner?: RunnerFailure
   readonly runnersOnly?: string
   readonly carried?: string

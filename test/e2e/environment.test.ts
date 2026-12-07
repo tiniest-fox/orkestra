@@ -47,6 +47,8 @@ describe("a project with an env script", () => {
           expectState(trak, "Failed")
           if (trak.state._tag !== "Failed") return
           expect(trak.state.error).toContain("mise: ruby 3.3.0 is not installed")
+          // Not a CLI that could not run: another model would fail the same way.
+          expect(trak.state.cannotRun).toBeUndefined()
           expect(yield* logTags(id)).toEqual(["TrakCreated", "WorktreeReady", "TurnFailed"])
           // No session: nothing was spawned, so there is nothing to resume.
           expect(trak.composerSession).toBeUndefined()

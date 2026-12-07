@@ -162,6 +162,7 @@ import {
   RecordedDto,
   ReplanActionDto,
   RecomposedDto,
+  ModelSwitchedDto,
   RestartedDto,
   StopRequestedDto,
   StoppedDto,
@@ -314,7 +315,7 @@ import {
   UsageReadDto,
   UsageUnavailableStateDto,
 } from "@orkestra/shared/dto/usage"
-import type { ApiErrorKind } from "../agent/types/provider-event.js"
+import type { ApiErrorKind, CannotRun } from "../agent/types/provider-event.js"
 import type { RunnerFailure } from "../agent/types/runner-failure.js"
 import type { McpResult, McpView } from "../agent/types/mcp.js"
 import { noEstimate, type Usage } from "../agent/types/usage.js"
@@ -531,6 +532,7 @@ export const toStateDto = (state: TrakState, failedFrom?: TrakState): TrakStateD
         error: state.error,
         kind: state.kind,
         ...(state.apiKind === undefined ? {} : { apiKind: state.apiKind }),
+        ...(state.cannotRun === undefined ? {} : { cannotRun: state.cannotRun }),
         ...(archiving === undefined ? {} : { archiving }),
         ...toRunnerField(state.runner),
         ...(state.runnersOnly === undefined ? {} : { runnersOnly: state.runnersOnly }),
@@ -953,6 +955,7 @@ interface TurnFailedFields {
   step?: number
   sessionId?: string
   apiKind?: ApiErrorKind
+  cannotRun?: CannotRun
   runner?: RunnerFailure
 }
 
@@ -1281,6 +1284,21 @@ const toRecomposedDto = (event: Extract<Event, { readonly _tag: "Recomposed" }>)
     ...(event.note === undefined ? {} : { note: event.note }),
   })
 
+/**
+ * `apiKind` and `cannotRun` go with the ending, and they are the half a restart takes away:
+ * the state moves off `Failed` and the log becomes the only record that this turn was
+ * interrupted rather than merely stopped. Exact-optional like the rest — absent is *nobody
+ * said*, never `unclassified`.
+ */
+const toTurnFailedDto = (event: Extract<Event, { readonly _tag: "TurnFailed" }>) => {
+  const fields: TurnFailedFields = toRunnerField(event.runner)
+  if (event.step !== undefined) fields.step = event.step
+  if (event.sessionId !== undefined) fields.sessionId = event.sessionId
+  if (event.apiKind !== undefined) fields.apiKind = event.apiKind
+  if (event.cannotRun !== undefined) fields.cannotRun = event.cannotRun
+  return TurnFailedDto.make({ ...fields, reason: event.reason, ...toSpentDto(event.usage) })
+}
+
 const eventBody = (event: Event): EventDto => {
   if (isSetupEvent(event)) return toSetupDto(event)
   if (isSetting(event)) return toSettingDto(event)
@@ -1333,21 +1351,14 @@ const eventBody = (event: Event): EventDto => {
       return toWorkCommittedDto(event)
     case "WorktreeRemoved":
       return WorktreeRemovedDto.make(event.sha === undefined ? {} : { sha: event.sha })
-    case "TurnFailed": {
-      // `apiKind` goes with them, and it is the half a restart takes away: the state moves
-      // off `Failed` and the log becomes the only record that this turn was interrupted
-      // rather than merely stopped. Exact-optional like the rest — absent is *nobody
-      // said*, never `unclassified`.
-      const fields: TurnFailedFields = toRunnerField(event.runner)
-      if (event.step !== undefined) fields.step = event.step
-      if (event.sessionId !== undefined) fields.sessionId = event.sessionId
-      if (event.apiKind !== undefined) fields.apiKind = event.apiKind
-      return TurnFailedDto.make({ ...fields, reason: event.reason, ...toSpentDto(event.usage) })
-    }
+    case "TurnFailed":
+      return toTurnFailedDto(event)
     case "Restarted":
       return RestartedDto.make(toEndingFields(event))
     case "Recomposed":
       return toRecomposedDto(event)
+    case "ModelSwitched":
+      return ModelSwitchedDto.make({ step: event.step, model: event.model, from: event.from })
     case "StopRequested":
     case "Stopped":
     case "FilingAsked":

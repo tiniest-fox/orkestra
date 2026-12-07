@@ -5,6 +5,7 @@ import { Schema } from "effect"
 import {
   ApiErrorKindDto,
   AutoMergeDto,
+  CannotRunDto,
   EventDto,
   ParentDto,
   PlaceDto,
@@ -126,6 +127,12 @@ export const FailedStateDto = Schema.TaggedStruct("Failed", {
   error: Schema.String,
   kind: Schema.Literal("agent", "provider", "worktree", "archive", "merge", "project", "engine"),
   apiKind: Schema.optional(ApiErrorKindDto),
+  /**
+   * Why the turn's CLI could not run, where it is a cause another model fixes. Present
+   * only on a `provider` failure; a step's (`recompose: "step"`) may be moved onto another
+   * model, and the composer's may not.
+   */
+  cannotRun: Schema.optional(CannotRunDto),
   /**
    * After a merge, after a close, or while abandoning — off `failedFrom`, which the wire
    * does not carry. Absent on every other kind. One kind rather than three, because the

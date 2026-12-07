@@ -1070,6 +1070,11 @@ const explain = (refusal: RefusalDto): string => {
       return "only a failed agent or composer turn can go back to the composer — `pnpm ork resume` retries anything else."
     case "EditsKept":
       return `nothing was sent: the failed turn's edits could not be dropped: ${refusal.why}`
+    // The terminal has no switch verb; written because the switch is exhaustive.
+    case "NotSwitchable":
+      return "only a step whose CLI could not run can move to another model — `pnpm ork resume` retries anything else."
+    case "ModelRefused":
+      return `not switched: ${refusal.why}`
     // The terminal has no stop verb, so nothing here can earn this — it is written
     // because the switch is exhaustive, and because a refusal with no words is worse
     // than one nobody sees.

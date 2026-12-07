@@ -256,6 +256,13 @@ export const RecomposeRequestDto = Schema.Struct({
 export type RecomposeRequestDto = Schema.Schema.Type<typeof RecomposeRequestDto>
 
 /**
+ * Start a failed step over on another model, where its CLI could not run. `model` is a name
+ * `models.yaml` lists, spelled as an agent writes it, on another CLI than the failed one.
+ */
+export const SwitchModelRequestDto = Schema.Struct({ model: Schema.String })
+export type SwitchModelRequestDto = Schema.Schema.Type<typeof SwitchModelRequestDto>
+
+/**
  * Start a trak. The description is the whole request.
  *
  * `agent` is the one thing beside it, and absent is the ordinary case: no agent named

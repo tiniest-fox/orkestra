@@ -45,6 +45,8 @@ const RAN_IN_CHECKOUT: Readonly<Record<Event["_tag"], boolean>> = {
   Restarted: false,
   // Runs nothing: the discard before it puts the checkout back to its last commit.
   Recomposed: false,
+  // Runs nothing, for `Recomposed`'s reason: the discard came first.
+  ModelSwitched: false,
   StopRequested: false,
   Stopped: false,
   FilingAsked: false,

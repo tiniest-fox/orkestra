@@ -4,7 +4,7 @@
 // here is a shape every stored trak must keep round-tripping.
 
 import { Array as Arr, Schema } from "effect"
-import { ApiErrorKind } from "../../agent/types/provider-event.js"
+import { ApiErrorKind, CannotRun } from "../../agent/types/provider-event.js"
 import { Place } from "../../agent/types/place.js"
 import { RunnerFailure } from "../../agent/types/runner-failure.js"
 import { SessionId } from "../../agent/types/session.js"
@@ -713,6 +713,10 @@ const WorktreeRemoved = Schema.TaggedStruct("WorktreeRemoved", {
  * a non-zero exit, a projection that could not be written — and on every log written
  * before the field existed.
  *
+ * `cannotRun` says the CLI could not run at all, for a cause another model fixes — see
+ * `CannotRun`. It is a third axis rather than a kind of `apiKind`: an in-band 401 carries
+ * both. Absent on every other failure, and on every log written before the field existed.
+ *
  * `unfetched` says the turn answered and its sandbox then could not be reached for the
  * fetch of its branch, for the whole reattach window: the answer is dropped, since no trak
  * moves on without its turn's commits, and a restart fetches them before it starts anything.
@@ -725,6 +729,7 @@ const TurnFailed = Schema.TaggedStruct("TurnFailed", {
   sessionId: Schema.optional(SessionId),
   reason: Schema.String,
   apiKind: Schema.optional(ApiErrorKind),
+  cannotRun: Schema.optional(CannotRun),
   /** The runner verb that failed under the turn's spawn — a sandbox that would not start. */
   runner: Schema.optional(RunnerFailure),
   /** The runners-only guard's refusal, where it refused the spawn — see `ProcessFailed`. */
@@ -931,6 +936,33 @@ const Recomposed = Schema.TaggedStruct("Recomposed", {
   ...recorded,
   step: Schema.optional(Schema.Number),
   note: Schema.optional(Schema.String),
+})
+
+/**
+ * A person moved a step whose CLI could not run onto another model, and started it over.
+ *
+ * **The third answer to a `Failed`, beside `Restarted` and `Recomposed`**, and only to one
+ * `switchModelAt` names: the step's turn failed with `cannotRun`. `recordFacts` writes
+ * `model` onto the step's entry, so `modelAt` and `effortAt` read the pick, and a later
+ * step continuing this one's conversation follows it through `mintedAt`. It drops the
+ * entry's `continues` and the slot's session: a conversation never moves to another CLI,
+ * so the step starts a new one, and `decide` spawns it `Initial`.
+ *
+ * Its own event rather than a model on `Restarted`, which ends every kind of stop — crash
+ * recovery included — and rather than a plan edit followed by `Restarted`, which a crash
+ * between the two would split.
+ *
+ * **The failed turn's uncommitted edits are already gone when this is appended**, as for
+ * `Recomposed`: the route discards them and appends in one uninterruptible step, so the
+ * new conversation starts from the last commit.
+ *
+ * `from` is the model the failed turn ran on, for the surfaces; nothing routes on it.
+ */
+const ModelSwitched = Schema.TaggedStruct("ModelSwitched", {
+  ...recorded,
+  step: Schema.Number,
+  model: Schema.String,
+  from: Schema.String,
 })
 
 /**
@@ -1350,6 +1382,7 @@ export const Event = Schema.Union(
   TurnFailed,
   Restarted,
   Recomposed,
+  ModelSwitched,
   StopRequested,
   Stopped,
   FilingAsked,
@@ -1786,12 +1819,14 @@ export const Events = {
     usage?: Usage,
     apiKind?: ApiErrorKind,
     beside?: FailedBeside,
+    cannotRun?: CannotRun,
   ): Event =>
     TurnFailed.make({
       ...(step === undefined ? {} : { step }),
       ...(sessionId === undefined ? {} : { sessionId }),
       ...(usage === undefined ? {} : { usage }),
       ...(apiKind === undefined ? {} : { apiKind }),
+      ...(cannotRun === undefined ? {} : { cannotRun }),
       ...besideOf(beside),
       reason,
     }),
@@ -1825,6 +1860,8 @@ export const Events = {
       ...(step === undefined ? {} : { step }),
       ...(note === undefined ? {} : { note }),
     }),
+  modelSwitched: (step: number, model: string, from: string): Event =>
+    ModelSwitched.make({ step, model, from }),
   // All exact optionals again, and **the first two required parameters**, which is the
   // one way this differs from `restarted`. A stop reads the turn it is ending off the run
   // record *before* the interruption clears it, so the caller is the only thing that can

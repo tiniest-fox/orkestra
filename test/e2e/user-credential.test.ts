@@ -130,6 +130,7 @@ describe("a turn the host will not run", () => {
           const parked = yield* owned(id, "x")
           expectState(parked, "Failed")
           expect(parked.state._tag === "Failed" ? parked.state.error : "").toContain(REFUSAL)
+          expect(parked.state).toMatchObject({ kind: "provider", cannotRun: "host_refused" })
           expect(yield* logTags(id)).toEqual(["TrakCreated", "WorktreeReady", "TurnFailed"])
           expect(parked.composerSession).toBeUndefined()
           expect(composerRuns(yield* agentLog)).toEqual([])

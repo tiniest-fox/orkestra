@@ -4,6 +4,7 @@
 // let `decide` decide the new state. `replayHistory` and `advance` both go through it,
 // so a trak's stored state and its replayed state cannot disagree.
 
+import { Array as Arr, Struct } from "effect"
 import type { SessionId } from "../../agent/types/session.js"
 import type { CommitSha } from "../../vcs/index.js"
 import { type Event, isSetupEvent, type SetupEvent } from "./event.js"
@@ -61,6 +62,7 @@ import {
   sharesAfter,
   recomposeAt,
   slotAt,
+  switchModelAt,
   Mark,
   type Slot,
   type Trak,
@@ -345,6 +347,24 @@ const recomposed = (t: Trak, note: string | undefined): Trak => {
 }
 
 /**
+ * A person's model switch on a step whose CLI could not run, as the facts it leaves: the
+ * pick on the step's entry, the entry's `continues` dropped, and the slot's session gone.
+ * Nothing where `switchModelAt` names another step or none — `decide` stands still there.
+ *
+ * **The session goes because a conversation never moves to another CLI**: a session the
+ * failed turn filed was minted on the old model, and one the entry borrowed through
+ * `continues` was minted on the borrowed entry's. Without either, `mintedAt` stops at this
+ * entry, so `modelAt` and `effortAt` read the pick, and the spawn mints a new session.
+ */
+const modelSwitched = (t: Trak, step: number, model: string): Trak => {
+  if (switchModelAt(t) !== step || t.plan === undefined) return t
+  const steps = Arr.map(t.plan.steps, (s, i) =>
+    i !== step || isSpawn(s) || isCompose(s) ? s : { ...Struct.omit(s, "continues"), model },
+  )
+  return withSlot({ ...t, plan: { ...t.plan, steps } }, step, { session: undefined })
+}
+
+/**
  * A person changing how the trak is run — the mode, a one-shot, auto-merge or its method —
  * who owns it, or who it is shared with.
  */
@@ -605,6 +625,10 @@ const recordFacts = (t: Trak, e: Exclude<Event, SetupEvent>): Trak => {
     // A person sent a failed turn to the composer — see `recomposed`.
     case "Recomposed":
       return recomposed(t, e.note)
+
+    // A person moved a step that could not run onto another model — see `modelSwitched`.
+    case "ModelSwitched":
+      return modelSwitched(t, e.step, e.model)
 
     // The composer is asked from the refused position — the first unrun, since the
     // turn never began — and the reason rides along for its prompt.

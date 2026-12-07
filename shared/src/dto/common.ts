@@ -123,6 +123,18 @@ export const NotRecomposableDto = Schema.TaggedStruct("NotRecomposable", {})
  */
 export const EditsKeptDto = Schema.TaggedStruct("EditsKept", { why: Schema.String })
 /**
+ * A model switch refused because the trak is not stopped on a step whose CLI could not run —
+ * not installed, signed out, handed no credential or refused one by the host. Every other
+ * failure, the composer's included, keeps Restart and Recompose. Nothing was appended.
+ */
+export const NotSwitchableDto = Schema.TaggedStruct("NotSwitchable", {})
+/**
+ * A model switch refused because of the model picked: `models.yaml` does not list it, or it
+ * runs on the CLI that just could not run. `why` is the engine's sentence, naming the model
+ * and what was wrong with it. Nothing was appended.
+ */
+export const ModelRefusedDto = Schema.TaggedStruct("ModelRefused", { why: Schema.String })
+/**
  * There is no agent turn running here for an interruption to reach.
  *
  * **Two ways to earn it, which is why the sentence says *running* rather than *is an
@@ -233,6 +245,8 @@ export const RefusalDto = Schema.Union(
   NoFailedEffectDto,
   NotRecomposableDto,
   EditsKeptDto,
+  NotSwitchableDto,
+  ModelRefusedDto,
   NothingToStopDto,
   OnManualDto,
   ArchivedDto,

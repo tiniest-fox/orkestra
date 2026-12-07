@@ -32,6 +32,7 @@ import {
 import type { Ambiguity } from "../src/workflow/domain/outputs/ambiguity.js"
 import type { Decided } from "../src/workflow/domain/outputs/decided.js"
 import {
+  continuesFrom,
   isCompose,
   proposal as makeProposal,
   type Proposal,
@@ -46,6 +47,7 @@ import {
   firstUnrun,
   handOffPending,
   mintedAt,
+  modelAt,
   noSlot,
   pendingWait,
   type RunMode,
@@ -62,6 +64,7 @@ import {
 } from "../src/workflow/domain/trak.js"
 import { BranchName, CommitSha, WorktreePath } from "../src/vcs/index.js"
 import { Triggers } from "../src/workflow/domain/trigger.js"
+import { library } from "./support/library.js"
 
 const id = TrakId.make("t1")
 const sid = SessionId.make("00000000-0000-4000-8000-000000000000")
@@ -355,6 +358,8 @@ const everyEvent: Record<Event["_tag"], readonly Event[]> = {
   // With a note and without, and for the composer: refused by the route everywhere
   // `recomposeAt` names nothing, and held total over a log that holds one anyway.
   Recomposed: [Events.recomposed(undefined), Events.recomposed(1, "try another agent")],
+  // Refused by the route everywhere `switchModelAt` names nothing, and held total anyway.
+  ModelSwitched: [Events.modelSwitched(1, "haiku", "opus")],
   // The shape the route files, and the one it refuses to. `stopRoute` will not append a
   // stop without a run record behind it — a session it cannot name is a redirection that
   // reaches a fresh conversation — but the schema decodes one, so `decide` and `replay`
@@ -6204,6 +6209,81 @@ describe("a message nobody has read", () => {
     const putAway = applyEvent(over, Events.worktreeRemoved()).trak
     expect(putAway.state._tag).toBe("Abandoned")
     expect([putAway.messages, putAway.returned]).toEqual([[], ["keep --json"]])
+  })
+})
+
+describe("switching a failed step's model", () => {
+  const lib = library()
+  const sid3 = SessionId.make("00000000-0000-4000-8000-000000000003")
+  /**
+   * Step 2 borrows step 1's conversation and fails signed out, after its CLI announced a
+   * session. Step 3 continues step 2's; step 4 continues nothing.
+   */
+  const signedOutAt2: readonly Event[] = [
+    Events.trakCreated("d", undefined, "auto"),
+    ready,
+    accept(
+      makeProposal("d", [
+        { agent: "design", instruction: "design it" },
+        { agent: "work", instruction: "build it", continues: "1-design" },
+        { agent: "review", instruction: "review it", continues: "2-work" },
+        { agent: "plan", instruction: "plan the next" },
+      ]),
+    ),
+    mayStart(1),
+    ...filed(1, artifact("designed")),
+    ...keptStep(1),
+    mayStart(2),
+    Events.turnFailed(2, sid3, "Invalid API key", undefined, "auth", undefined, "signed_out"),
+  ]
+
+  it("runs the step again from its brief, on the pick, in a conversation of its own", () => {
+    const failedTrak = replayHistory(id, signedOutAt2)
+    expect(failedTrak.state).toMatchObject({ _tag: "Failed", cannotRun: "signed_out" })
+    expect(slotAt(failedTrak, 2).session).toBe(sid3)
+    expect(modelAt(failedTrak, 2, lib)).toBe("opus")
+
+    const { trak, decision } = applyEvent(failedTrak, Events.modelSwitched(2, "haiku", "opus"))
+    expect(decision).toStrictEqual(
+      Decision.Advance({
+        next: TrakState.AgentWorking({ step: 2 }),
+        commands: [Command.SpawnStep({ step: 2, trigger: Triggers.initial() })],
+      }),
+    )
+    expect(slotAt(trak, 2).session).toBeUndefined()
+    const entry = trak.plan?.steps[2]
+    expect(entry === undefined ? "none" : continuesFrom(entry)).toBeUndefined()
+    expect(modelAt(trak, 2, lib)).toBe("haiku")
+    expect(trak.failedFrom).toBeUndefined()
+  })
+
+  it("carries the pick to a later step continuing it, and to no other", () => {
+    const ran = replayHistory(id, [
+      ...signedOutAt2,
+      Events.modelSwitched(2, "haiku", "opus"),
+      Events.agentReturned(2, sid2, artifact("built")),
+    ])
+    expect(mintedAt(ran, 3)).toBe(2)
+    expect(modelAt(ran, 3, lib)).toBe("haiku")
+    expect(modelAt(ran, 4, lib)).toBe("opus")
+  })
+
+  it("stands still and changes nothing where the failure is not one the CLI could not run", () => {
+    const rateLimited = replayHistory(id, [
+      ...signedOutAt2.slice(0, -1),
+      Events.turnFailed(2, sid3, "usage limit reached", undefined, "rate_limit"),
+    ])
+    const { trak, decision } = applyEvent(rateLimited, Events.modelSwitched(2, "haiku", "opus"))
+    expect(decision).toStrictEqual(Decision.Settle({ next: rateLimited.state }))
+    expect(trak.plan).toStrictEqual(rateLimited.plan)
+    expect(slotAt(trak, 2).session).toBe(sid3)
+  })
+
+  it("stands still where it names another step than the one that failed", () => {
+    const failedTrak = replayHistory(id, signedOutAt2)
+    const { trak, decision } = applyEvent(failedTrak, Events.modelSwitched(3, "haiku", "opus"))
+    expect(decision).toStrictEqual(Decision.Settle({ next: failedTrak.state }))
+    expect(trak.plan).toStrictEqual(failedTrak.plan)
   })
 })
 

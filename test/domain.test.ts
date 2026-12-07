@@ -417,6 +417,7 @@ const everyEvent: Record<Event["_tag"], readonly Event[]> = {
   ChildrenSpawned: [Events.childrenSpawned(0, [kid])],
   HandedOff: [Events.handedOff(0, BranchName.make("main"), [kid])],
   GoalOpened: [Events.goalOpened(0, GoalId.make("goal-1"))],
+  Retitled: [Events.retitled("Fix the login page")],
   ChildLanded: [
     Events.childLanded({
       step: 0,
@@ -3820,6 +3821,41 @@ describe("a step whose artifact is not owed on the first turn", () => {
     // Step 1 is not conversational, so a reply there is a reply at a gate — and
     // the gate it returns to is step 0's, which is where the human last stood.
     expect(trak.state).toEqual(TrakState.AwaitingHuman({ step: 1, kind: "approval" }))
+  })
+})
+
+describe("replayHistory — a retitle", () => {
+  const opened = [create, ready, accept(proposal(2))]
+  const titleOf = (log: readonly Event[]) => replayHistory(id, log).plan?.title
+
+  it("keeps the plan's own title where no agent named the chat", () => {
+    expect(titleOf(opened)).toBe("do the thing")
+  })
+
+  it("replaces the title, and a second call replaces it again", () => {
+    expect(titleOf([...opened, Events.retitled("Login fix")])).toBe("Login fix")
+    expect(titleOf([...opened, Events.retitled("Login fix"), Events.retitled("Login page")])).toBe(
+      "Login page",
+    )
+  })
+
+  it("moves nothing, and leaves a trak with no plan without one", () => {
+    const before = replayHistory(id, opened)
+    expect(applyEvent(before, Events.retitled("Login fix")).trak.state).toEqual(before.state)
+    expect(replayHistory(id, [create, ready, Events.retitled("Login fix")]).plan).toBe(undefined)
+  })
+
+  it("gives way to a later composer turn's own title", () => {
+    const scope = { text: "the admin view is out of scope", source: "stated" } as const
+    const recut = [
+      ...opened,
+      Events.retitled("Login fix"),
+      ...filed(1, makeArtifact({ Summary: "first" }, [scope])),
+      acted(1, Actions.approve()),
+      ...keptStep(1),
+      accept(makeProposal("the work, re-cut", [{ agent: "a1", instruction: "Do it." }]), sid2),
+    ]
+    expect(titleOf(recut)).toBe("the work, re-cut")
   })
 })
 

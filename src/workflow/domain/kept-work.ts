@@ -62,6 +62,7 @@ const RAN_IN_CHECKOUT: Readonly<Record<Event["_tag"], boolean>> = {
   ChildrenSpawned: false,
   HandedOff: false,
   GoalOpened: false,
+  Retitled: false,
   // A child merged into this checkout, and the fetch after it may have failed.
   ChildLanded: true,
   ChildRefiled: false,

@@ -1,6 +1,6 @@
 // The engine tools a turn is offered, called through the route its `orkestra trak-tools`
-// server forwards to: the read tools, which every agent's turn is offered, and `open_goal`,
-// which a `generic` turn alone is, and every other agent's is refused. Every answer is
+// server forwards to: the read tools, which every agent's turn is offered, and `open_goal`
+// and `name_chat`, which a `generic` turn alone is, and every other agent's is refused. Every answer is
 // redacted of the secret values the engine holds, and reads only what `People.readable` allows.
 //
 // The turn is held open with `onPromptAfter`, as `check-tool.test.ts` holds it: a call
@@ -257,12 +257,24 @@ const heldRequest = (log: Effect.Effect<AgentLog>, agent: string) =>
     l.requests.find((r) => new RegExp(`artifact named \`\\d+-${agent}\``).test(r.prompt)),
   )
 
+/** The trak's title as its log replays, and the tag of the last event on it. */
+const titled = (id: TrakId) =>
+  Effect.gen(function* () {
+    const log = yield* (yield* Store).events(id)
+    return { title: replayHistory(id, log).plan?.title, last: log.at(-1)?._tag }
+  })
+
 describe("a generic turn's engine tools", () => {
-  it("lists the read tools and open_goal, and hands the session the server", async () => {
+  it("lists the read tools, open_goal and name_chat, and hands the session the server", async () => {
     await flow(GENERIC, (flowId, release, _drafted, log) =>
       Effect.gen(function* () {
         const id = yield* intoTurn(flowId, GENERIC)
-        expect(yield* listed(id)).toEqual([...PROCESS_TOOLS, ...READ_TOOL_NAMES, "open_goal"])
+        expect(yield* listed(id)).toEqual([
+          ...PROCESS_TOOLS,
+          ...READ_TOOL_NAMES,
+          "open_goal",
+          "name_chat",
+        ])
         yield* finish(id, release)
         expect((yield* heldRequest(log, "generic"))?.mcpServers).toEqual({
           "orkestra-trak": trakToolsServer(id),
@@ -351,6 +363,28 @@ describe("a generic turn's engine tools", () => {
   })
 })
 
+describe("a generic turn naming its chat", () => {
+  it("names the chat, and a second call renames it, each surviving a replay", async () => {
+    await flow(GENERIC, (flowId, release) =>
+      Effect.gen(function* () {
+        const id = yield* intoTurn(flowId, GENERIC)
+        const named = yield* tool(id, "name_chat", { title: "Login fix" })
+        expect(named.isError).toBe(false)
+        expect(named.text).toContain("Named this chat “Login fix”")
+        expect(yield* titled(id)).toEqual({ title: "Login fix", last: "Retitled" })
+
+        yield* tool(id, "name_chat", { title: "Login page" })
+        expect((yield* titled(id)).title).toBe("Login page")
+
+        const blank = yield* tool(id, "name_chat", { title: "   " })
+        expect(blank.isError).toBe(true)
+        expect((yield* titled(id)).title).toBe("Login page")
+        yield* finish(id, release)
+      }).pipe(Effect.orDie),
+    )
+  })
+})
+
 describe("the same tools over the trak's MCP route", () => {
   it("initialize, list every tool with an object schema, call one, and refuse an unknown name", async () => {
     await flow(GENERIC, (flowId, release) =>
@@ -372,7 +406,12 @@ describe("the same tools over the trak's MCP route", () => {
         expect(notified.status).toBe(202)
 
         const tools = yield* mcpTools(id)
-        expect(tools.map(nameOf)).toEqual([...PROCESS_TOOLS, ...READ_TOOL_NAMES, "open_goal"])
+        expect(tools.map(nameOf)).toEqual([
+          ...PROCESS_TOOLS,
+          ...READ_TOOL_NAMES,
+          "open_goal",
+          "name_chat",
+        ])
         // Claude Code drops every tool of a server where one schema lacks this.
         for (const t of tools) expect(t.inputSchema).toMatchObject({ type: "object" })
 
@@ -411,7 +450,7 @@ describe("the same tools over the trak's MCP route", () => {
 })
 
 describe("another agent's turn", () => {
-  it("is listed the read tools and not open_goal, which it is refused, and is handed the server", async () => {
+  it("is listed the read tools and neither open_goal nor name_chat, each refused, and is handed the server", async () => {
     await flow("work", (flowId, release, _drafted, log) =>
       Effect.gen(function* () {
         const id = yield* intoTurn(flowId, "work")
@@ -420,6 +459,10 @@ describe("another agent's turn", () => {
         expect(refused.isError).toBe(true)
         expect(refused.text).toContain("`open_goal` is not one of the tools offered")
         expect(yield* goals).toEqual([])
+        const unnamed = yield* tool(id, "name_chat", { title: "Login fix" })
+        expect(unnamed.isError).toBe(true)
+        expect(unnamed.text).toContain("`name_chat` is not one of the tools offered")
+        expect((yield* titled(id)).last).not.toBe("Retitled")
         const list = yield* tool(id, "list_traks", {})
         expect(list.isError).toBe(false)
         expect(list.text).toContain("`other-trak`")

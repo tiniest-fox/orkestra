@@ -1329,6 +1329,10 @@ export const appendSetting = (id: TrakId, event: Event) =>
 export const noteGoalOpened = (id: TrakId, step: number, goal: GoalId) =>
   Effect.asVoid(record(id, Events.goalOpened(step, goal)))
 
+/** Record the title New Chat's agent named its chat with through `name_chat`. Moves nothing. */
+export const noteRetitled = (id: TrakId, title: string) =>
+  Effect.asVoid(record(id, Events.retitled(title)))
+
 /**
  * Keep a message a person sent while the trak was not at a gate, and try to deliver it.
  *

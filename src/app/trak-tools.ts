@@ -2,7 +2,7 @@
 // forwards. `run_check`, for every step where the project has a check that keeps a pass,
 // whose work is `runCheckForTurn`'s; the process tools, for every turn, over the trak's
 // `HostedProcesses`; the read tools, for every turn, which `read-tools.ts` answers; and
-// `open_goal`, for the agent `offersEngineTools` names; and `request_server`, for a turn
+// `open_goal` and `name_chat`, for the agent `offersEngineTools` names; and `request_server`, for a turn
 // whose owner has an offered server to connect. This file reads the call and words the
 // answer.
 //
@@ -41,6 +41,7 @@ import { TurnTools } from "../workflow/ports/turn-tools.js"
 import {
   CheckCall,
   offeredChecks,
+  noteRetitled,
   offersEngineTools,
   RUN_CHECK,
   runCheckForTurn,
@@ -91,6 +92,7 @@ const argumentsFor = (offered: readonly string[]) =>
  */
 const ENGINE_TOOLS = {
   open_goal: Schema.Struct({ asked: Schema.NonEmptyTrimmedString }),
+  name_chat: Schema.Struct({ title: Schema.NonEmptyTrimmedString }),
 } as const
 
 type EngineTool = keyof typeof ENGINE_TOOLS
@@ -257,6 +259,11 @@ const requestServer = (
 const ENGINE_MOVES = {
   open_goal: (caller: Trak, args: unknown, call: string | undefined) =>
     withArgs(ENGINE_TOOLS.open_goal, args, (a) => openGoal(caller, a.asked, call)),
+  // No guard on a second call: each renames the chat again, and a later plan's title wins.
+  name_chat: (caller: Trak, args: unknown) =>
+    withArgs(ENGINE_TOOLS.name_chat, args, (a) =>
+      Effect.as(noteRetitled(caller.id, a.title), did({ namedChat: a.title })),
+    ),
 } satisfies Record<EngineTool, unknown>
 
 /** How many lines of a log a start that did not come up answers with, and `process_logs`. */

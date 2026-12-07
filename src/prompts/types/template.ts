@@ -157,6 +157,7 @@ export const TEMPLATE_NAMES = [
   "trak/tool-engine_log",
   "trak/tool-snapshot_logs",
   "trak/tool-open_goal",
+  "trak/tool-name_chat",
   "trak/tool-request_server",
   "trak/tool-process_status",
   "trak/tool-start_process",

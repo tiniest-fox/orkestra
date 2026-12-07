@@ -1318,6 +1318,11 @@ export const GoalOpenedDto = Schema.TaggedStruct("GoalOpened", {
   goal: Schema.String,
   ...recorded,
 })
+/** The trak's title became `title` — New Chat's agent naming its chat. */
+export const RetitledDto = Schema.TaggedStruct("Retitled", {
+  title: Schema.String,
+  ...recorded,
+})
 /** One child came back. `sha` is absent when it changed no files. */
 export const ChildLandedDto = Schema.TaggedStruct("ChildLanded", {
   step: Schema.Number,
@@ -1463,6 +1468,7 @@ export const EventDto = Schema.Union(
   ChildrenSpawnedDto,
   HandedOffDto,
   GoalOpenedDto,
+  RetitledDto,
   ChildLandedDto,
   ChildRefiledDto,
   ChildrenJoinedDto,

@@ -554,6 +554,11 @@ const recordFacts = (t: Trak, e: Exclude<Event, SetupEvent>): Trak => {
     case "GoalOpened":
       return withSlot(t, e.step, { goalOpened: e.goal })
 
+    // The plan's title alone. A trak with no plan has no title to change, and a later
+    // composer turn's plan carries its own, so the last of the two on the log wins.
+    case "Retitled":
+      return t.plan === undefined ? t : { ...t, plan: { ...t.plan, title: e.title } }
+
     // Facts only: neither `decisions` nor `artifacts` moves here. See
     // `ChildrenJoined`, which is the one moment the batch enters both.
     case "ChildLanded":

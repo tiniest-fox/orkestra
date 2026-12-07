@@ -784,6 +784,17 @@ const HandedOff = Schema.TaggedStruct("HandedOff", {
   ids: Schema.optional(Schema.NonEmptyArray(TrakId)),
 })
 /**
+ * The trak's title became `title`, which `applyEvent` folds into `Plan.title`. New Chat's
+ * agent writes it through `name_chat` — the opening plan's title is the request word for
+ * word until it does. A trak with no plan keeps none, and a later composer turn's plan
+ * carries its own title and replaces this one. It moves nothing, so `decide` takes it as
+ * it takes a change of mode.
+ */
+const Retitled = Schema.TaggedStruct("Retitled", {
+  ...recorded,
+  title: Schema.NonEmptyTrimmedString,
+})
+/**
  * The goal a finish's proposal started as, written once it has started.
  *
  * What makes the start happen once: the goal's watcher opens a goal for a slot whose
@@ -1398,6 +1409,7 @@ export const Event = Schema.Union(
   ChildrenSpawned,
   HandedOff,
   GoalOpened,
+  Retitled,
   ChildLanded,
   ChildRefiled,
   ChildrenJoined,
@@ -1910,6 +1922,7 @@ export const Events = {
   /** A goal's trak's hand-off: nothing named, the descriptions are the goal's. See `HandedOff`. */
   handedToGoal: (step: number): Event => HandedOff.make({ step }),
   goalOpened: (step: number, goal: GoalId): Event => GoalOpened.make({ step, goal }),
+  retitled: (title: string): Event => Retitled.make({ title }),
   // `sha`, `artifact` and `handUp` are exact optionals — absent when the child
   // changed no files, when it filed nothing, and when it handed nothing up.
   childLanded: (l: Landed): Event =>

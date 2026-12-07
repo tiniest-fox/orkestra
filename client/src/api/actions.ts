@@ -211,6 +211,19 @@ export const recompose = async (id: string, note: string): Promise<void> => {
 }
 
 /**
+ * `POST /api/traks/:id/switch-model`. **Spends an agent turn**, on the picked model.
+ *
+ * A failed step whose CLI could not run, started over on `model` — one `models.yaml` lists,
+ * on another CLI — in a new conversation, from its full brief. The failed turn's uncommitted
+ * edits are dropped. Refused with `NotSwitchable` on any other failure, `ModelRefused` for
+ * the model, `EditsKept` where git would not drop the edits, and `Driving` on a second press.
+ * Answers `202` with the id the caller already has, so this returns nothing.
+ */
+export const switchModel = async (id: string, model: string): Promise<void> => {
+  await post(`${trakPath(id)}/switch-model`, { model })
+}
+
+/**
  * `GET /api/traks/:id/merge`. Free — a replay and one `git branch --show-current`.
  *
  * **Where a merge would go, which is a fact about somebody else's checkout.** A host merge

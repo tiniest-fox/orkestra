@@ -1104,6 +1104,13 @@ export const ApiErrorKindDto = Schema.Literal(
   "unclassified",
 )
 /**
+ * Why the turn's CLI could not run at all, which is `CannotRun` in
+ * `src/agent/types/provider-event.ts`, spelled out here for `ApiErrorKindDto`'s reason and
+ * carried by the same two shapes. These are the failures another model fixes, and the only
+ * ones a step's model may be switched from. Absent is *nobody said*.
+ */
+export const CannotRunDto = Schema.Literal("missing", "signed_out", "no_credential", "host_refused")
+/**
  * A turn the engine wrote an ending for. `apiKind` rides beside `reason` — what the
  * provider called it, beside what it said.
  *
@@ -1117,6 +1124,7 @@ export const TurnFailedDto = Schema.TaggedStruct("TurnFailed", {
   sessionId: Schema.optional(Schema.String),
   reason: Schema.String,
   apiKind: Schema.optional(ApiErrorKindDto),
+  cannotRun: Schema.optional(CannotRunDto),
   runner: Schema.optional(RunnerFailureDto),
   ...spent,
   ...recorded,
@@ -1140,6 +1148,17 @@ export const RestartedDto = Schema.TaggedStruct("Restarted", {
 export const RecomposedDto = Schema.TaggedStruct("Recomposed", {
   step: Schema.optional(Schema.Number),
   note: Schema.optional(Schema.String),
+  ...recorded,
+})
+/**
+ * A person moved a step whose CLI could not run onto another model: `model` is the pick,
+ * `from` the model the failed turn ran on. The step starts over in a new conversation on
+ * the pick, from the last commit.
+ */
+export const ModelSwitchedDto = Schema.TaggedStruct("ModelSwitched", {
+  step: Schema.Number,
+  model: Schema.String,
+  from: Schema.String,
   ...recorded,
 })
 /**
@@ -1428,6 +1447,7 @@ export const EventDto = Schema.Union(
   TurnFailedDto,
   RestartedDto,
   RecomposedDto,
+  ModelSwitchedDto,
   StopRequestedDto,
   StoppedDto,
   FilingAskedDto,

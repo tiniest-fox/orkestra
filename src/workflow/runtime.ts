@@ -180,7 +180,6 @@ import { EngineVersion } from "./ports/engine-version.js"
 import {
   declaredServers,
   Environment,
-  EnvironmentFailed,
   type GivenCredential,
   type TurnCredential,
 } from "./ports/environment.js"
@@ -1008,6 +1007,13 @@ const reportRefused =
  */
 class TurnLeft extends Data.TaggedError("TurnLeft")<{ readonly reason: string }> {}
 
+/**
+ * The host would hand the trak's owner no credential for the turn's model — its `Left`, in
+ * its own words. Kept apart from an `env.sh` that failed, which another model does not fix:
+ * this one settles the trak `cannotRun: host_refused`.
+ */
+class HostRefused extends Data.TaggedError("HostRefused")<{ readonly reason: string }> {}
+
 const orRecordFailure =
   (step: number | undefined, announced: Ref.Ref<SessionId | undefined>, usage: Ref.Ref<Metering>) =>
   <R>(effect: Effect.Effect<Event, ProviderFailed, R>): Effect.Effect<Event, TurnLeft, R> =>
@@ -1028,6 +1034,7 @@ const orRecordFailure =
           // made. See `ProviderFailed`.
           e.kind,
           e,
+          e.cannotRun,
         )
       }),
     )
@@ -1118,7 +1125,7 @@ const readyFor = (
     // On the server wherever the checkout is not in a sandbox: no runner file, or a trak
     // placed on the host.
     const credential = yield* credentialFor(trak.owner, model, !(yield* underRunner(trak.id)))
-    if (credential._tag === "Left") return yield* new EnvironmentFailed({ reason: credential.left })
+    if (credential._tag === "Left") return yield* new HostRefused({ reason: credential.left })
     return { env, credential: credential.right }
   }).pipe(
     Effect.mapError((e) =>
@@ -1129,6 +1136,7 @@ const readyFor = (
         undefined,
         undefined,
         "runnersOnly" in e ? e : undefined,
+        e._tag === "HostRefused" ? "host_refused" : undefined,
       ),
     ),
     Effect.either,

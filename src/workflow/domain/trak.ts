@@ -2,7 +2,7 @@
 
 import type { Attachment } from "./attachment.js"
 import { Data, Schema } from "effect"
-import type { ApiErrorKind } from "../../agent/types/provider-event.js"
+import type { ApiErrorKind, CannotRun } from "../../agent/types/provider-event.js"
 import type { RunnerFailure } from "../../agent/types/runner-failure.js"
 import type { SessionId } from "../../agent/types/session.js"
 import { agentNamed } from "../../library/logic/resolve.js"
@@ -677,6 +677,9 @@ export type TrakState = Data.TaggedEnum<{
    * in-band error for, and on a log written before the field existed — so a
    * reader must treat it as *nobody said* rather than as `unclassified`.
    *
+   * `cannotRun` is the third: the turn's CLI could not run at all, for a cause another
+   * model fixes — see `CannotRun` and `switchModelAt`. Absent on every other failure.
+   *
    * `runner` is the runner verb the failure came from, off the event — a sandbox the
    * provider's limit would not start, or a verb that exited — so a surface can lead with
    * its sentence. Absent on every failure no runner caused, and with no runner file.
@@ -697,6 +700,7 @@ export type TrakState = Data.TaggedEnum<{
     readonly error: string
     readonly kind: Failure
     readonly apiKind: ApiErrorKind | undefined
+    readonly cannotRun?: CannotRun
     readonly runner?: RunnerFailure
     readonly runnersOnly?: string
     readonly carried?: string
@@ -1538,6 +1542,22 @@ export const effectFailedAt = (t: Trak): number | undefined =>
  */
 export const recomposeAt = (t: Trak): number | "composer" | undefined =>
   recomposeFrom(t.state, t.failedFrom)
+
+/**
+ * The step a person may move onto another model, from this failed trak: the step whose turn
+ * failed because its CLI could not run — `cannotRun` — and `undefined` everywhere else.
+ *
+ * **A step's turn alone.** The composer runs on the library's composer model and has no
+ * plan entry to hold a pick, and a rate limit, a server error or an `env.sh` that failed is
+ * not fixed by another model.
+ */
+export const switchModelAt = (t: Trak): number | undefined =>
+  t.state._tag === "Failed" &&
+  t.state.kind === "provider" &&
+  t.state.cannotRun !== undefined &&
+  t.failedFrom?._tag === "AgentWorking"
+    ? t.failedFrom.step
+    : undefined
 
 /** `recomposeAt`, for a reader holding the state and `failedFrom` rather than the trak. */
 export const recomposeFrom = (

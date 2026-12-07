@@ -6,7 +6,13 @@ import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises"
 import { homedir, tmpdir } from "node:os"
 import { basename, dirname, join } from "node:path"
 import { Deferred, Effect, type Layer, Ref, type Scope, Stream } from "effect"
-import { Process, type ProcessShape, type ProcessSpec, type Spawned } from "../ports/process.js"
+import {
+  Process,
+  type Exited,
+  type ProcessShape,
+  type ProcessSpec,
+  type Spawned,
+} from "../ports/process.js"
 import type {
   CliProviderSpec,
   McpWire,
@@ -38,10 +44,23 @@ const spawnFailed = (provider: string, e: ProcessFailed): ProviderFailed =>
   new ProviderFailed({
     provider,
     reason: e.reason,
+    ...(e.missing === true ? { cannotRun: "missing" as const } : {}),
     ...(e.runner === undefined ? {} : { runner: e.runner }),
     ...(e.runnersOnly === undefined ? {} : { runnersOnly: e.runnersOnly }),
     ...(e.carried === undefined ? {} : { carried: e.carried }),
     ...(e.gone === undefined ? {} : { gone: e.gone }),
+  })
+
+/**
+ * A CLI that exited non-zero before it answered, as the failure. 127 is the shell's
+ * *command not found* — under a runner, the CLI is not installed in the sandbox — so it is
+ * `missing`.
+ */
+const exitFailed = (command: string, ex: Exited): ProcessFailed =>
+  new ProcessFailed({
+    command,
+    ...(ex.code === 127 ? { missing: true as const } : {}),
+    reason: `exit ${ex.code ?? "?"}${ex.signal === undefined ? "" : ` (${ex.signal})`}: ${ex.stderr.trim().slice(0, 400)}`,
   })
 
 /**
@@ -83,7 +102,16 @@ const failOnApiError = (
         Stream.make(event),
         // The kind rides with the sentence. It is the only thing downstream can branch
         // on without re-reading the provider's prose, and after this the event is gone.
-        Stream.fail(new ProviderFailed({ provider, reason: event.message, kind: event.kind })),
+        // An `auth` refusal is also a CLI that cannot run as it is signed in: another
+        // model, on another CLI, is the remedy a person is offered for it.
+        Stream.fail(
+          new ProviderFailed({
+            provider,
+            reason: event.message,
+            kind: event.kind,
+            ...(event.kind === "auth" ? { cannotRun: "signed_out" as const } : {}),
+          }),
+        ),
       )
     : Stream.make(event)
 
@@ -891,7 +919,11 @@ const signInWith =
   (req, required) =>
     Effect.gen(function* () {
       const failed = (reason: string, refused = false): ProviderFailed =>
-        new ProviderFailed({ provider: spec.name, reason, ...(refused ? { kind: "auth" } : {}) })
+        new ProviderFailed({
+          provider: spec.name,
+          reason,
+          ...(refused ? { kind: "auth", cannotRun: "signed_out" } : {}),
+        })
       if (signsInPiped(spec, req)) return
       const own = turnSignIn(spec, req)
       if (own === undefined) {
@@ -900,9 +932,11 @@ const signInWith =
         const wanted = [spec.signInWrite?.variable, spec.signInPiped]
           .filter((name) => name !== undefined)
           .join(" or ")
-        return yield* failed(
-          `${spec.name} signs in${file} and the host handed this turn no ${wanted === "" ? "token" : wanted} to sign it in with — so a turn on ${req.model} cannot run under this project's runner. Give this agent a model that is not ${spec.name}'s, or give the host a ${spec.name} credential for this turn's owner.`,
-        )
+        return yield* new ProviderFailed({
+          provider: spec.name,
+          cannotRun: "no_credential",
+          reason: `${spec.name} signs in${file} and the host handed this turn no ${wanted === "" ? "token" : wanted} to sign it in with — so a turn on ${req.model} cannot run under this project's runner. Give this agent a model that is not ${spec.name}'s, or give the host a ${spec.name} credential for this turn's owner.`,
+        })
       }
       const { write, token } = own
       const home = turnHome(write, req)
@@ -1080,12 +1114,7 @@ export const makeCliProvider = (
             // reverse. Once our own result frame is in hand, `is_error` on it —
             // which `failOnApiError` already acts on — is the only verdict.
             if ((yield* Ref.get(end)).answered) return
-            return yield* Effect.fail(
-              new ProcessFailed({
-                command: spec.command,
-                reason: `exit ${ex.code ?? "?"}${ex.signal === undefined ? "" : ` (${ex.signal})`}: ${ex.stderr.trim().slice(0, 400)}`,
-              }),
-            )
+            return yield* Effect.fail(exitFailed(spec.command, ex))
           })
 
           // The side file after the exit, so it is whole — and after a clean one, since

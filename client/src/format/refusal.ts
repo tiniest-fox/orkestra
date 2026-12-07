@@ -49,6 +49,11 @@ export const refusalSaid = (refusal: RefusalDto): string => {
     // Git's own account of why the checkout could not be put back.
     case "EditsKept":
       return `Nothing was sent: the failed turn’s edits could not be dropped. ${refusal.why}`
+    case "NotSwitchable":
+      return "Only a step whose CLI could not run can move to another model."
+    // The engine's sentence: it names the model and what is wrong with it.
+    case "ModelRefused":
+      return `Not switched: ${refusal.why}`
     // Deliberately about what is *running* rather than about the position: this is also
     // what a stop, or a filing asked mid-turn, pressed in the instant before the turn is
     // recorded earns, where the screen says an agent is working and the answer is to

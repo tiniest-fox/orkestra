@@ -406,6 +406,7 @@ describe("a CLI that signs in through a file, under a runner, whose token is tur
           expect(done.state).toMatchObject({ _tag: "Failed", kind: "provider" })
           const error = done.state._tag === "Failed" ? done.state.error : ""
           expect(error).toContain("failed to decode agent identity JWT")
+          expect(done.state).toMatchObject({ cannotRun: "signed_out" })
           expect(stepRuns(yield* agentLog)).toEqual([])
           expect((yield* Ref.get(heard)).refused).toEqual([HANDED.given])
           expect(turnsLeft(home)).toEqual([])
@@ -426,6 +427,7 @@ describe("a CLI that signs in through a file, under a runner, whose token is tur
           expect(done.state).toMatchObject({ _tag: "Failed", kind: "provider" })
           const error = done.state._tag === "Failed" ? done.state.error : ""
           expect(error).toContain("No space left on device")
+          expect(done.state).not.toHaveProperty("cannotRun")
           expect(stepRuns(yield* agentLog)).toEqual([])
           expect((yield* Ref.get(heard)).refused).toEqual([])
         }),
@@ -558,7 +560,11 @@ describe("a CLI that signs in through a file, handed no token", () => {
       (id, agentLog) =>
         Effect.gen(function* () {
           const done = yield* createAndStart(id, "Add a --json flag")
-          expect(done.state).toMatchObject({ _tag: "Failed", kind: "provider" })
+          expect(done.state).toMatchObject({
+            _tag: "Failed",
+            kind: "provider",
+            cannotRun: "no_credential",
+          })
           const error = done.state._tag === "Failed" ? done.state.error : ""
           expect(error).toContain("codex signs in through ~/.codex/auth.json, a file,")
           expect(error).toContain(

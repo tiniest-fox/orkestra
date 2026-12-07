@@ -1,6 +1,6 @@
-// Starting a trak and acting on one: create, act, resume and its preview, recompose, close,
-// abandon, reenter and run-now. Takes `@orkestra/shared/dto/actions`. Every one that moves a trak
-// drives it through `app/drive.ts`.
+// Starting a trak and acting on one: create, act, resume and its preview, recompose,
+// switch-model, close, abandon, reenter and run-now. Takes `@orkestra/shared/dto/actions`.
+// Every one that moves a trak drives it through `app/drive.ts`.
 
 import { Effect, Either } from "effect"
 import * as Router from "@effect/platform/HttpRouter"
@@ -14,6 +14,7 @@ import {
   RecomposeRequestDto,
   ReenterRequestDto,
   ResumeRequestDto,
+  SwitchModelRequestDto,
 } from "@orkestra/shared/dto/actions"
 import {
   AtRestDto,
@@ -24,12 +25,15 @@ import {
   NotWaitingDto,
   NoFailedEffectDto,
   NotRecomposableDto,
+  NotSwitchableDto,
+  ModelRefusedDto,
   NothingToStopDto,
   PlanRefusedDto,
   ProposalMovedDto,
   AttachmentRefusedDto,
   BelowLevelDto,
 } from "@orkestra/shared/dto/common"
+import { splitModel } from "../../agent/logic/qualified-model.js"
 import { SessionId } from "../../agent/types/session.js"
 import { agentNamed } from "../../library/logic/resolve.js"
 import { Lib } from "../../library/ports/library.js"
@@ -45,7 +49,9 @@ import {
   atRest,
   effectFailedAt,
   firstUnrun,
+  modelAt,
   recomposeAt,
+  switchModelAt,
   type Trak,
   waitingAt,
 } from "../../workflow/domain/trak.js"
@@ -68,6 +74,7 @@ import {
   proposalRefusal,
   recomposeDrive,
   reenterDrive,
+  switchModelDrive,
   skipFailedEffect,
   skipWait,
   startDrive,
@@ -465,6 +472,70 @@ const recomposeRoute = Router.post(
 )
 
 /**
+ * Start a failed step whose CLI could not run over on another model: the failed turn's
+ * uncommitted edits are dropped, the pick is written on the step's entry, and the step runs
+ * again in a new conversation, from its full brief. Restart keeps the old model and
+ * session; Recompose throws the step's place in the plan away.
+ *
+ * Refused before the drive where `switchModelAt` names no step, where `models.yaml` does not
+ * list the model, and where the model runs on the CLI that could not run; the step is asked
+ * again under the drive's key. Answers once the discard is settled — see
+ * `Drives.switchModel`.
+ *
+ * 404 unknown id · 403 below drive · 409 not a step that could not run · 409 the model
+ * refused · 409 the edits could not be dropped · 409 already driving.
+ */
+const switchModelRoute = Router.post(
+  "/api/traks/:id/switch-model",
+  Effect.gen(function* () {
+    const id = yield* pathId
+    const request = yield* ServerRequest.schemaBodyJson(SwitchModelRequestDto)
+
+    const store = yield* Store
+    const events = yield* store.events(id)
+    if (events.length === 0) return ServerResponse.empty({ status: 404 })
+
+    const trak = replayHistory(id, events)
+    const below = yield* needs({ trak: id }, "drive")
+    if (below !== undefined) return below
+    const step = switchModelAt(trak)
+    const lib = yield* Lib
+    // No model where the step's agent file went while the trak ran: there is then no CLI to
+    // say the pick is not on, and the spawn refuses the step whatever it runs on.
+    const from = step === undefined ? undefined : modelAt(trak, step, lib)
+    if (step === undefined || from === undefined) {
+      return yield* refuse(409, NotSwitchableDto.make({}))
+    }
+    const why = pickRefusal(request.model, from, lib.models.allowed)
+    if (why !== undefined) return yield* refuse(409, ModelRefusedDto.make({ why }))
+
+    const outcome = yield* switchModelDrive(id, step, request.model, from)
+    if (outcome === "busy") return yield* refuse(409, DrivingDto.make({}))
+    if (Either.isLeft(outcome)) return yield* refuse(409, outcome.left)
+    return yield* ServerResponse.json({ id } satisfies CreatedDto, { status: 202 })
+  }),
+)
+
+/**
+ * Why `model` cannot replace `from` on a step whose CLI could not run, or `undefined` where
+ * it can. The CLI is the model's `<cli>/` qualifier, and a bare name is the first CLI's —
+ * the grammar `models.yaml` writes them in — so a pick on the same CLI fails the same way.
+ */
+const pickRefusal = (
+  model: string,
+  from: string,
+  allowed: readonly string[],
+): string | undefined => {
+  if (!allowed.includes(model)) {
+    return `no model \`${model}\` is listed in models.yaml: one of ${allowed.join(", ")}`
+  }
+  const cli = splitModel(from).provider
+  return splitModel(model).provider === cli
+    ? `\`${model}\` runs on the same CLI as \`${from}\`, which could not run: pick a model on another`
+    : undefined
+}
+
+/**
  * Archive a finished trak: the checkout goes, and so do the branch, its recorded
  * base ref and the branch's copy on the forge — whatever is on them. On the way,
  * the engine asks GitHub once whether the branch's pull request merged; the
@@ -743,6 +814,7 @@ export const actionRoutes = Router.empty.pipe(
   actRoute,
   resumeRoute,
   recomposeRoute,
+  switchModelRoute,
   closeRoute,
   resumePreviewRoute,
   abandonRoute,

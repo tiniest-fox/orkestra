@@ -24,6 +24,7 @@ import { cliProviderLayer, makeCliProvider } from "../../src/agent/adapters/cli-
 import { answerOf } from "../../src/agent/logic/answer.js"
 import { claudePromptLine, claudeStopTaskLine } from "../../src/agent/providers/claude/argv.js"
 import { claudeSpec } from "../../src/agent/providers/claude/index.js"
+import { NodeProcessLayer } from "../../src/agent/adapters/process-node.js"
 import { providerContract } from "./provider.js"
 
 const fixture = (name: string): readonly string[] =>
@@ -145,6 +146,10 @@ describe("a connection that drops mid-reply", () => {
     expect(failures[0]?._tag === "ProviderFailed" ? failures[0].kind : undefined).toBe(
       "interrupted",
     )
+    // A dropped connection is not fixed by another model.
+    expect(
+      failures[0]?._tag === "ProviderFailed" ? failures[0].cannotRun : "elicit",
+    ).toBeUndefined()
     expect(failures[0]?.reason).toContain("Connection closed mid-response")
   })
 
@@ -157,6 +162,84 @@ describe("a connection that drops mid-reply", () => {
       "I have read the file and am part-way through",
       "API Error: Connection closed mid-response. The response above may be incomplete.",
     ])
+  })
+})
+
+// ============================================================================
+// A CLI that cannot run: what the failure says about why
+// ============================================================================
+
+/** A `Process` whose every spawn prints `lines` and exits `code`, as `stderr` says. */
+const exitingWith = (
+  code: number,
+  stderr: string,
+  lines: readonly string[] = [],
+): Layer.Layer<Process> =>
+  Layer.succeed(Process, {
+    spawn: () =>
+      Effect.succeed({
+        pid: 4243,
+        lines: Stream.fromIterable(lines),
+        exited: Effect.succeed({ code, signal: undefined, stderr }),
+        send: () => Effect.void,
+        endInput: Effect.void,
+      }),
+    isAlive: () => Effect.succeed(false),
+    kill: () => Effect.void,
+    startTime: () => Effect.succeed(undefined),
+    killExec: () => Effect.void,
+  } satisfies ProcessShape)
+
+/** The failures a turn on `layer` ends with. */
+const failuresOn = (layer: Layer.Layer<Provider>): Promise<readonly ProviderFailed[]> =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const provider = yield* Provider
+      const collected = yield* Stream.runCollect(Stream.either(provider.run(req("anything"))))
+      return [...collected].flatMap((e) => (e._tag === "Left" ? [e.left] : []))
+    }).pipe(Effect.provide(layer)),
+  )
+
+describe("a CLI that cannot run", () => {
+  it("is missing where its binary is not installed on this machine", async () => {
+    const spec = { ...claudeSpec, command: "orkestra-no-such-cli" }
+    const failures = await failuresOn(cliProviderLayer(spec).pipe(Layer.provide(NodeProcessLayer)))
+    expect(failures).toEqual([expect.objectContaining({ cannotRun: "missing" })])
+  })
+
+  it("is missing where the shell it ran under exits 127", async () => {
+    const layer = cliProviderLayer(claudeSpec).pipe(
+      Layer.provide(exitingWith(127, "sh: 1: claude: not found")),
+    )
+    const failures = await failuresOn(layer)
+    expect(failures).toEqual([expect.objectContaining({ cannotRun: "missing" })])
+    expect(failures[0]?.reason).toContain("claude: not found")
+  })
+
+  /** Claude's in-band error: a `result` line saying `is_error`, and a clean exit. */
+  const inBand = (result: string) =>
+    cliProviderLayer(claudeSpec).pipe(
+      Layer.provide(
+        exitingWith(0, "", [JSON.stringify({ type: "result", is_error: true, result })]),
+      ),
+    )
+
+  it("is signed out where the API answers 401, which stays `auth` for the host", async () => {
+    const failures = await failuresOn(inBand("API Error: 401 Invalid bearer token"))
+    expect(failures).toEqual([expect.objectContaining({ kind: "auth", cannotRun: "signed_out" })])
+  })
+
+  it("says nothing of why where the API answers a server error", async () => {
+    const failures = await failuresOn(inBand("API Error: 503 Service Unavailable"))
+    expect(failures).toEqual([expect.objectContaining({ kind: "server" })])
+    expect(failures[0]?.cannotRun).toBeUndefined()
+  })
+
+  it("says nothing of why where the CLI exits non-zero any other way", async () => {
+    const layer = cliProviderLayer(claudeSpec).pipe(Layer.provide(exitingWith(1, "panic")))
+    const failures = await failuresOn(layer)
+    expect(failures).toHaveLength(1)
+    expect(failures[0]?.cannotRun).toBeUndefined()
   })
 })
 

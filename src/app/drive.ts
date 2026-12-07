@@ -68,6 +68,7 @@ import {
   EditsKeptDto,
   NotAtRestDto,
   NotRecomposableDto,
+  NotSwitchableDto,
   type RefusalDto,
 } from "@orkestra/shared/dto/common"
 import { Provider } from "../agent/ports/provider.js"
@@ -80,6 +81,7 @@ import {
   atRest,
   effectFailedAt,
   recomposeAt,
+  switchModelAt,
   slotAt,
   type Trak,
   type GoalId,
@@ -411,6 +413,23 @@ export interface DrivesShape {
   readonly recompose: (
     id: TrakId,
     note: string | undefined,
+  ) => Effect.Effect<"busy" | Either.Either<void, RefusalDto>>
+  /**
+   * Start a step whose CLI could not run over on another model: the failed turn's
+   * uncommitted edits discarded through `Vcs.discardWork`, then `ModelSwitched` appended,
+   * as one through `advanceAfter` on the drive and under the trak's key, for `recompose`'s
+   * reasons — the new conversation starts from the last commit, and cannot be handed edits
+   * it did not make.
+   *
+   * Answers as `recompose` does: `busy` where the key is taken, a refusal where
+   * `switchModelAt` no longer names `step` or git would not discard — nothing appended —
+   * and right otherwise. The model is the route's to check, against the library.
+   */
+  readonly switchModel: (
+    id: TrakId,
+    step: number,
+    model: string,
+    from: string,
   ) => Effect.Effect<"busy" | Either.Either<void, RefusalDto>>
   /**
    * Ask a resting trak's condition again. The script runs on a fiber of its own,
@@ -945,6 +964,60 @@ const recomposingWith =
       return yield* Deferred.await(answer)
     })
 
+/**
+ * `DrivesShape.switchModel`, given the layer's `begin` and `one` — `recomposingWith`'s
+ * shape, and for its reasons.
+ */
+const switchingModelWith =
+  (
+    store: StoreShape,
+    begin: (id: TrakId, drive: Drive) => Effect.Effect<"started" | "busy">,
+    one: (id: TrakId, turn: Turn) => Drive,
+  ): DrivesShape["switchModel"] =>
+  (id, step, model, from) =>
+    Effect.gen(function* () {
+      const answer = yield* Deferred.make<Either.Either<void, RefusalDto>>()
+      const say = (said: Either.Either<void, RefusalDto>) => Deferred.succeed(answer, said)
+      const turn: Turn = () =>
+        Effect.gen(function* () {
+          const trak = replayHistory(id, yield* store.events(id))
+          const chosen = Effect.gen(function* () {
+            if (switchModelAt(trak) !== step) {
+              return yield* Effect.as(say(Either.left(NotSwitchableDto.make({}))), undefined)
+            }
+            if (trak.worktree !== undefined) {
+              const discarded = yield* Effect.either((yield* Vcs).discardWork(trak.worktree))
+              if (Either.isLeft(discarded)) {
+                const why = `${discarded.left.op}: ${discarded.left.reason}`
+                return yield* Effect.as(say(Either.left(EditsKeptDto.make({ why }))), undefined)
+              }
+            }
+            return yield* Effect.as(
+              say(Either.right(undefined)),
+              Events.modelSwitched(step, model, from),
+            )
+          })
+          return (yield* advanceAfter(id, chosen)) ?? trak
+        })
+      const drive = Effect.ensuring(one(id, turn), say(Either.left(DrivingDto.make({}))))
+      if ((yield* begin(id, drive)) === "busy") return "busy" as const
+      return yield* Deferred.await(answer)
+    })
+
+/**
+ * The drives that answer once their first step is settled — `reenter`, `recompose` and
+ * `switchModel` — over the layer's `begin` and `one`.
+ */
+const answeredDrives = (
+  store: StoreShape,
+  begin: (id: TrakId, drive: Drive) => Effect.Effect<"started" | "busy">,
+  one: (id: TrakId, turn: Turn) => Drive,
+): Pick<DrivesShape, "reenter" | "recompose" | "switchModel"> => ({
+  reenter: reenteringWith(store, begin, one),
+  recompose: recomposingWith(store, begin, one),
+  switchModel: switchingModelWith(store, begin, one),
+})
+
 const sayingWaiting =
   (
     store: StoreShape,
@@ -1103,8 +1176,6 @@ export const DrivesLayer = Layer.scoped(
       startIfStill(id, event, (t) => stillHeldAt(t, step))
 
     const sayWaiting = sayingWaiting(store, begin, one)
-    const reenter = reenteringWith(store, begin, one)
-    const recompose = recomposingWith(store, begin, one)
 
     const here = (id: TrakId) => FiberMap.has(map, id)
     const driving = (id: TrakId) =>
@@ -1127,8 +1198,7 @@ export const DrivesLayer = Layer.scoped(
       driving,
       running,
       sayWaiting,
-      reenter,
-      recompose,
+      ...answeredDrives(store, begin, one),
       letGo: (id: TrakId) => Effect.andThen(FiberMap.remove(map, id), setups.stop(id)),
       leaseMoved: (id: TrakId) =>
         Effect.flatMap(copies.leaseMoved(id), (taken) => (taken ? setups.stop(id) : Effect.void)),
@@ -1166,6 +1236,10 @@ export const startDrive = (id: TrakId, event: ChooseEvent) =>
 /** `DrivesShape.recompose`, for the route that sends a failed turn back to the composer. */
 export const recomposeDrive = (id: TrakId, note: string | undefined) =>
   Effect.flatMap(Drives, (drives) => drives.recompose(id, note))
+
+/** `DrivesShape.switchModel`, for the route that starts a step that could not run over on another model. */
+export const switchModelDrive = (id: TrakId, step: number, model: string, from: string) =>
+  Effect.flatMap(Drives, (drives) => drives.switchModel(id, step, model, from))
 
 /** `DrivesShape.reenter`, for the two doors that re-enter a trak on someone's word. */
 export const reenterDrive = (id: TrakId, event: (moved: BranchMoved | undefined) => Event) =>

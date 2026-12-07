@@ -478,19 +478,20 @@ and nowhere near the persister. Three rules, and that file follows them:
 the mutation, so `isPending` covers the refetch and the button below stays disabled
 across the gap instead of flickering enabled with stale data behind it.
 
-**An action hook starts a drive, and most of them spend real money.** Twenty-eight exist —
+**An action hook starts a drive, and most of them spend real money.** Twenty-nine exist —
 `useCreateTrak`, `useApprove`, `useAnswer`, `usePermit`, `useAnswerServer`, `useSendChat`, `useResume`, `useSkipWait`,
 `useMerge`, `useCommitAndMerge`, `useMergePullRequest`, `useArchive`, `useReenter`, `useArchiveUnfinished`,
 `useStop`, `useStopJob`, `useFile`, `useRecompose`, `useSetMode`, `useSetHold`,
 `useSkipChecks`, `useSetAutoMerge`, `useChooseOpener`, `useOpenCheckout`, `useOpenProjectCheckout`, `useProcessPress`,
-`useRebuildSandbox` and `useRecomposeFailed`, the failure notice's recompose —
-and a hook that POSTs to `/act`,
-`/resume`, `/run-now`, `/reenter`, `/file` or `/recompose` spawns a `claude`, the same spend as `pnpm
-ork`, from a button. `useBreakOut` is not a twenty-ninth: it is `useStop`, `useFile` and `useRecompose`
+`useRebuildSandbox`, `useRecomposeFailed`, the failure notice's recompose, and
+`useSwitchModel`, its model switch — and a hook that POSTs to `/act`,
+`/resume`, `/run-now`, `/reenter`, `/file`, `/recompose` or `/switch-model` spawns a `claude`, the same spend as `pnpm
+ork`, from a button. `useBreakOut` is not a thirtieth: it is `useStop`, `useFile` and `useRecompose`
 read from one place, so a caller cannot hand custody to a hook that must not have it —
 and `usePickerSettings` is the same shape over `useSetMode`, `useSetHold`,
 `useSkipChecks` and `useSetAutoMerge`, the four that take no custody at all, and
-`useFailureWays` over `useResume`, `useSkipEffects` and `useRecomposeFailed`.
+`useFailureWays` over `useResume`, `useSkipEffects`, `useRecomposeFailed` and
+`useSwitchModel`.
 
 **`useMerge`, `useCommitAndMerge`, `useArchive`, `useArchiveUnfinished` and `useStop` spend
 nothing and are under the same contract**, which is the thing not to get wrong: the rules

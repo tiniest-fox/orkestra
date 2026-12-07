@@ -5,7 +5,11 @@
 // all three, so each turn declares its own precondition.
 
 import { Chunk, Effect, Layer, Ref, Stream } from "effect"
-import { type ApiErrorKind, ProviderEvent } from "../../src/agent/types/provider-event.js"
+import {
+  type ApiErrorKind,
+  type CannotRun,
+  ProviderEvent,
+} from "../../src/agent/types/provider-event.js"
 import { McpAnswer, type McpRequest, type McpTool } from "../../src/agent/types/mcp.js"
 import { Provider } from "../../src/agent/ports/provider.js"
 import { ProviderFailed } from "../../src/agent/types/errors.js"
@@ -49,6 +53,8 @@ export interface Turn {
     readonly sessionStarted: boolean
     /** The in-band classification, where the CLI reported one — see `ProviderFailed.kind`. */
     readonly kind?: ApiErrorKind
+    /** Why the CLI could not run, where it is a cause another model fixes. */
+    readonly cannotRun?: CannotRun
     /** The rejoined command is gone from its sandbox — see `ProviderFailed.gone`. */
     readonly gone?: true
   }
@@ -257,12 +263,26 @@ export const refusesSignInOn = (pattern: RegExp, label = "refused sign-in"): Tur
   crash: { reason: "Invalid API key · Please run /login", sessionStarted: false, kind: "auth" },
 })
 
+/** The CLI unable to run at all, for `cannotRun`, before it made a session. */
+export const cannotRunOn = (
+  pattern: RegExp,
+  cannotRun: CannotRun,
+  reason: string,
+  label = "cannot run",
+): Turn => ({
+  label,
+  when: (r) => pattern.test(r.prompt),
+  reply: "",
+  crash: { reason, sessionStarted: false, cannotRun },
+})
+
 /** The failure a crashing turn ends on, with its in-band kind where it has one. */
 const crashed = (crash: NonNullable<Turn["crash"]>): ProviderFailed =>
   new ProviderFailed({
     provider: "scripted",
     reason: crash.reason,
     ...(crash.kind === undefined ? {} : { kind: crash.kind }),
+    ...(crash.cannotRun === undefined ? {} : { cannotRun: crash.cannotRun }),
     ...(crash.gone === undefined ? {} : { gone: crash.gone }),
   })
 

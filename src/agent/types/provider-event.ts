@@ -43,6 +43,24 @@ export const ApiErrorKind = Schema.Literal(
 export type ApiErrorKind = Schema.Schema.Type<typeof ApiErrorKind>
 
 /**
+ * Why a turn's CLI could not run at all, where it is one of the causes another model fixes:
+ * the binary is `missing`, the CLI is `signed_out`, the host handed a sandboxed turn
+ * `no_credential` to sign in with, or the host refused the owner a credential for the model
+ * (`host_refused`).
+ *
+ * **Beside `ApiErrorKind`, never inside it.** That says what the API answered, and three of
+ * these are not an API answer. An in-band 401 carries both: `auth`, which tells the host the
+ * credential it handed was refused, and `signed_out`, which offers the person another model.
+ *
+ * Set only from a structured fact — an `ENOENT`, an exit of 127, an `auth` kind, a missing
+ * token, a host's `Left` — and never from the CLI's English. Absent is *nobody said*.
+ *
+ * A `Schema` for `ApiErrorKind`'s reason: it is stored on `TurnFailed` and `TrakState.Failed`.
+ */
+export const CannotRun = Schema.Literal("missing", "signed_out", "no_credential", "host_refused")
+export type CannotRun = Schema.Schema.Type<typeof CannotRun>
+
+/**
  * What a tool call *did*, as a closed set — the part of a call worth showing a person
  * watching a trak, and the only part three coding-agent CLIs agree on.
  *

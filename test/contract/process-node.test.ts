@@ -4,7 +4,7 @@
 import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Effect, Stream } from "effect"
+import { Effect, Either, Stream } from "effect"
 import { describe, expect, it } from "vitest"
 import {
   NodeProcessLayer,
@@ -49,6 +49,16 @@ const readAfterExit = Effect.scoped(
   }),
 )
 
+/** Spawn `command` in `cwd`, and whatever came of it. */
+const spawnIn = (command: string, cwd: string) =>
+  Effect.flatMap(Process, (p) =>
+    Effect.scoped(
+      Effect.either(
+        p.spawn({ command, args: [], cwd, env: {}, stdin: undefined, holdStdin: false }),
+      ),
+    ),
+  ).pipe(Effect.provide(NodeProcessLayer))
+
 describe("Process: node", () => {
   it("delivers every line of a process that exited before its output was read", async () => {
     // A turn whose agent printed its whole reply and exited before the provider pulled
@@ -57,5 +67,14 @@ describe("Process: node", () => {
       readAfterExit.pipe(Effect.provide(NodeProcessLayer), Effect.orDie),
     )
     expect(lines).toEqual(["one", "two", "three"])
+  }, 20_000)
+
+  it("says a command that is not installed is missing, and a checkout that went is not", async () => {
+    // Node answers both with `spawn … ENOENT`. Only the first is a CLI another model fixes.
+    const here = mkdtempSync(join(tmpdir(), "process-node-"))
+    const missing = await Effect.runPromise(spawnIn("orkestra-no-such-cli", here))
+    expect(Either.isLeft(missing) ? missing.left.missing : "spawned").toBe(true)
+    const gone = await Effect.runPromise(spawnIn("sh", join(here, "gone")))
+    expect(Either.isLeft(gone) ? gone.left.missing : "spawned").toBeUndefined()
   }, 20_000)
 })

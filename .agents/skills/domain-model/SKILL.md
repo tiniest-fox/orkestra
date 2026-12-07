@@ -59,7 +59,7 @@ expressed. If a transition won't fit, the transition is wrong — don't add a ca
 **`Failed`** is where a trak stops *until a human says otherwise*: it keeps its
 worktree, records `kind` (`agent` · `provider` · `worktree` · `archive` · `merge` · `project` · `engine`), and
 carries `failedFrom` so `Restarted` can re-issue the command for the position it failed
-at. At an `agent` or `provider` failure of a step or the composer, `Recomposed` is the other way out — `recomposeAt` says where. `project` is the odd one — a script the project wrote, declared under an agent's
+at. At an `agent` or `provider` failure of a step or the composer, `Recomposed` is the other way out — `recomposeAt` says where. At a step's `provider` failure carrying `cannotRun`, `ModelSwitched` is a third — `switchModelAt` says where: it writes the pick onto the step's entry, drops the entry's `continues` and the slot's session, because a conversation never moves to another CLI, and `decide` spawns the step `Initial`. `project` is the odd one — a script the project wrote, declared under an agent's
 `effects:`, could not do what it says — and it exists so an unauthenticated `gh` does not
 read as the agent giving up on work nobody has complained about.
 

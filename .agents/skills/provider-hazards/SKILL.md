@@ -54,6 +54,14 @@ made every interruption, usage limit and expired token read as *provider failed*
 where nothing was reported in-band, and absent must stay distinguishable from
 `unclassified`.
 
+**`ProviderFailed.cannotRun` is the other classification, and the only thing that offers
+a person another model.** It says the CLI could not run at all — `missing`, `signed_out`,
+`no_credential`, `host_refused` — and sits beside `kind`, not inside it: an in-band 401 is
+both `auth` and `signed_out`. Set it only from a structured fact — an `ENOENT`, an exit of
+127, an `auth` kind, a missing token, a host's `Left` — never from the CLI's English. A
+provider whose cannot-run sites leave it off fails silently: its step draws the error plate
+and offers no model switch.
+
 Only for *our* turn — see below.
 
 ## One invocation is not one turn

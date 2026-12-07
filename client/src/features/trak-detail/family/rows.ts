@@ -370,7 +370,7 @@ export const entryMark = (
  * `3-experiment` — rebuilt here because `continues` is written in that vocabulary and
  * the wire carries the plan, not the keys.
  */
-const keyFor = (entry: EntryDto, i: number): string =>
+export const keyFor = (entry: EntryDto, i: number): string =>
   `${String(i)}-${entry.type === "agent" ? entry.agent : entry.type}`
 
 /**

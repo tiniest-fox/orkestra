@@ -25,6 +25,7 @@ import type {
 } from "../../api/types"
 
 type HumanAction = Extract<EventDto, { _tag: "HumanActed" }>["action"]
+type TurnFailed = Extract<EventDto, { readonly _tag: "TurnFailed" }>
 
 /**
  * What a position filed, in log order.
@@ -470,6 +471,8 @@ export const composerEnvelopesIn = (
  * - `HumanActed` with a `Chat` — a person typed something, and it resumed the session
  * - `Restarted` — a turn was cut off and somebody picked it back up
  * - `FilingAsked` — a person asked the step for what it has, and it was re-entered to file
+ * - `ModelSwitched` — the step's CLI could not run, and a person moved it to another model.
+ *   The cause rides along off the `TurnFailed` that opened the window.
  *
  * `Approve` and `Skip` are deliberately not causes: both move the trak *past* this
  * position, so a turn cannot follow them here.
@@ -498,6 +501,13 @@ export type Why =
     }
   | { readonly _tag: "Restarted" }
   | { readonly _tag: "Filing" }
+  | {
+      readonly _tag: "Switched"
+      readonly from: string
+      readonly to: string
+      /** Why the CLI could not run, off the failed turn. Absent where it said nothing. */
+      readonly cannotRun: TurnFailed["cannotRun"]
+    }
 
 /**
  * The cause of the `n`th turn at a position, counting from zero.
@@ -528,6 +538,7 @@ export const whyRan = (log: readonly EventDto[], step: number, turn: number): Wh
   const to = ends[turn] ?? log.length
 
   let pending: Why | undefined
+  let cannotRun: TurnFailed["cannotRun"]
   // From the boundary itself rather than past it. A `Restarted` is the only ending that is
   // also a cause — it closes the turn it interrupted and is the reason for the one after —
   // so the window that skipped it drew the restart nowhere. The ending that *shuts* this
@@ -536,6 +547,9 @@ export const whyRan = (log: readonly EventDto[], step: number, turn: number): Wh
   for (const e of log.slice(from, to)) {
     if (e._tag === "CheckFailed" && e.step === step) pending = { _tag: "CheckFailed", name: e.name }
     if (e._tag === "Restarted") pending = { _tag: "Restarted" }
+    if (e._tag === "TurnFailed" && e.step === step) cannotRun = e.cannotRun
+    if (e._tag === "ModelSwitched" && e.step === step)
+      pending = { _tag: "Switched", from: e.from, to: e.model, cannotRun }
     // Both shapes: a turn killed for it is an ending and a cause, as a restart is; a
     // parked conversation asked to file is a cause alone.
     if (e._tag === "FilingAsked" && e.step === step) pending = { _tag: "Filing" }
@@ -568,6 +582,8 @@ export const whyRan = (log: readonly EventDto[], step: number, turn: number): Wh
 export interface Ending {
   readonly reason: string
   readonly apiKind: Extract<EventDto, { readonly _tag: "TurnFailed" }>["apiKind"]
+  /** Why the turn's CLI could not run, where that is what ended it. */
+  readonly cannotRun?: TurnFailed["cannotRun"]
   /** The runner verb under the turn's spawn, where one failed — a sandbox that would not start. */
   readonly runner?: Extract<EventDto, { readonly _tag: "TurnFailed" }>["runner"]
 }
@@ -595,6 +611,7 @@ const endedByTurn = (
     const e = log[i]
     if (e?._tag !== "TurnFailed") return undefined
     const ending: Ending = { reason: e.reason, apiKind: e.apiKind }
+    if (e.cannotRun !== undefined) Object.assign(ending, { cannotRun: e.cannotRun })
     return e.runner === undefined ? ending : Object.assign(ending, { runner: e.runner })
   })
   return Array.from({ length: Math.max(turns, ended.length) }, (_, i) => ended[i])

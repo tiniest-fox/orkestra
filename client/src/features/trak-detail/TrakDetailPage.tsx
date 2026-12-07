@@ -103,7 +103,17 @@ import Drawer from "../../components/Drawer"
 import { MarkdownLinks } from "../../components/Markdown"
 import Rail, { SLIDE } from "../../components/Rail"
 import EmptyState from "../../components/EmptyState"
-import { failureWords, type NoticeWords, recomposeWords, stoppedWords } from "../../format/failure"
+import {
+  cannotRunWords,
+  failureWords,
+  type NoticeWords,
+  recomposeWords,
+  stoppedWords,
+} from "../../format/failure"
+import { qualifierOf } from "../../format/modelName"
+import { switchOffer } from "./failure/modelSwitch"
+import type { SwitchModelOffer } from "./failure/TrakResume"
+import type { ModelSwitching } from "./failure/useSwitchModel"
 import { runInterrupted } from "../../format/interrupted"
 import {
   archiveOffered,
@@ -118,6 +128,7 @@ import {
   modeSettable,
   planAwaitsApproval,
   failedRecomposeOffered,
+  modelSwitchOffered,
   recomposeOffered,
   restartOffered,
   skipChecksOffered,
@@ -273,9 +284,15 @@ const bandsOf = (
  * about `TrakStateDto` and nothing else, which is what keeps its switches a fact about the
  * wire.
  */
-const stoppage = (state: TrakStateDto, running: boolean): NoticeWords | undefined => {
+const stoppage = (
+  state: TrakStateDto,
+  running: boolean,
+  model: string | undefined,
+): NoticeWords | undefined => {
   if (state._tag === "Failed")
-    return restartOffered(state, running) ? failureWords(state) : undefined
+    return restartOffered(state, running)
+      ? failureWords(state, model === undefined ? undefined : qualifierOf(model))
+      : undefined
   return runInterrupted(state, running) ? stoppedWords : undefined
 }
 
@@ -310,10 +327,11 @@ const failureAt = (
   spot: Spot | undefined,
   resting: string | undefined,
   running: boolean,
-  { resumption, skipping, recomposing }: FailureWays,
+  { resumption, skipping, recomposing, switching }: FailureWays,
   viewer: Viewer,
+  models: ModelsDto | undefined,
 ): ReactNode => {
-  const words = viewer.drives ? stoppage(trak.state, running) : undefined
+  const words = viewer.drives ? stoppage(trak.state, running, spot?.row.model) : undefined
   const skip = trak.state._tag === "Failed" && trak.state.effecting === true ? skipping : undefined
   const recompose =
     trak.state._tag === "Failed" &&
@@ -322,8 +340,37 @@ const failureAt = (
       ? { words: recomposeWords(trak.state.recompose), recomposing }
       : undefined
   return words !== undefined && spot !== undefined && spot.key === resting ? (
-    <TrakFailure words={words} resumption={resumption} skipping={skip} recompose={recompose} />
+    <TrakFailure
+      words={words}
+      resumption={resumption}
+      skipping={skip}
+      recompose={recompose}
+      switchModel={switchFor(trak, spot, running, switching, models)}
+    />
   ) : undefined
+}
+
+/**
+ * The model switch a step whose CLI could not run adds to its notice, or `undefined`. The
+ * failed CLI is read off the model the position's row says its turn ran on — the engine's
+ * resolution, on the wire — and the cause is the state's. None while the model list has
+ * not answered, or where it lists nothing on another CLI.
+ */
+const switchFor = (
+  trak: TrakDetailDto,
+  spot: Spot | undefined,
+  running: boolean,
+  switching: ModelSwitching,
+  models: ModelsDto | undefined,
+): SwitchModelOffer | undefined => {
+  const { state } = trak
+  const from = spot?.row.model
+  if (state._tag !== "Failed" || state.cannotRun === undefined || from === undefined)
+    return undefined
+  if (!modelSwitchOffered(state, running) || spot?.row.kind !== "step") return undefined
+  const cause = cannotRunWords(state.cannotRun, qualifierOf(from)).cause
+  const offer = switchOffer(trak.plan?.steps ?? [], trak.log, spot.row.at, from, cause, models)
+  return offer === undefined ? undefined : { offer, from, switching }
 }
 
 /**
@@ -1526,8 +1573,9 @@ const TrakDetailPage = (): ReactNode => {
    * goes, and what it displaces, is `DrawerPane`'s.
    */
   const engine = engineAt(here, spot, restsAt, driving, ways.resumption, viewer)
-  const failure =
-    engine === undefined ? failureAt(here, spot, restsAt, driving, ways, viewer) : undefined
+  const failed = (t: TrakDetailDto, rests: string | undefined, run: boolean, w: FailureWays) =>
+    failureAt(t, spot, rests, run, w, viewer, models.data)
+  const failure = engine === undefined ? failed(here, restsAt, driving, ways) : undefined
 
   const chrome = chromeFor(
     { trak: data, here, settings, endings, openers, back: phone, side, goal, viewing },
@@ -1569,9 +1617,7 @@ const TrakDetailPage = (): ReactNode => {
               // Withheld where it does: `here` is `data` there, so the two questions have the
               // same answer and drawing both would be one notice twice. Where it goes once it
               // exists is `DrawerPane`'s.
-              pageFailure={
-                at === id ? undefined : failureAt(data, spot, resting, running, pageWays, viewer)
-              }
+              pageFailure={at === id ? undefined : failed(data, resting, running, pageWays)}
               // Handed over unconditionally: `DrawerPane` draws it at the one row whose
               // `kind` is `end`, and that row exists at exactly the states `FinishedView`
               // draws anything at. One question, asked in one place — and `here` is what

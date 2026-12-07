@@ -25,7 +25,7 @@
 
 // oxlint-disable-next-line eslint/no-restricted-imports -- the node layer every Process is built over
 import { spawn as nodeSpawn } from "node:child_process"
-import { readFileSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import { createInterface } from "node:readline"
 import { Deferred, Effect, Layer, Stream } from "effect"
 import { spawnEnv } from "../logic/spawn-env.js"
@@ -67,6 +67,22 @@ const writeInput = (stdin: NodeJS.WritableStream, spec: ProcessSpec): void => {
   }
 }
 
+/**
+ * Whether a spawn's `error` says the command is not installed. Node reports a working
+ * directory that does not exist as the same `ENOENT`, so the directory is looked at: a
+ * checkout that went is not a CLI another model would fix.
+ */
+const notFound = (e: NodeJS.ErrnoException, cwd: string): boolean =>
+  e.code === "ENOENT" && existsSync(cwd)
+
+/** The spawn's `error`, as the failure — `missing` where `notFound` says so. */
+const spawnFailed = (spec: ProcessSpec, e: NodeJS.ErrnoException): ProcessFailed =>
+  new ProcessFailed({
+    command: spec.command,
+    reason: e.message,
+    ...(notFound(e, spec.cwd) ? { missing: true as const } : {}),
+  })
+
 const spawnProcess = (spec: ProcessSpec): Effect.Effect<Spawned, ProcessFailed> =>
   Effect.async<Spawned, ProcessFailed>((resume) => {
     const child = nodeSpawn(spec.command, [...spec.args], {
@@ -81,7 +97,7 @@ const spawnProcess = (spec: ProcessSpec): Effect.Effect<Spawned, ProcessFailed> 
     })
 
     child.once("error", (e) => {
-      resume(Effect.fail(new ProcessFailed({ command: spec.command, reason: e.message })))
+      resume(Effect.fail(spawnFailed(spec, e)))
     })
 
     child.once("spawn", () => {

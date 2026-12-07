@@ -34,9 +34,9 @@ export const IDLE_AFTER_MS = 3 * 24 * 60 * 60 * 1000
  * interrupted trak to the top of the list after a crash. The cost is accepted and it is
  * small: you resume a failure and it stays where it was in `Errors`. Nothing but a
  * person's press ever writes a stop, and the gate it opens is one they are standing at.
- * A change of mode, a hold, a skip, a check ended, a wait skipped, a recompose and a
- * press asking the step to file count for the same reason: only a person writes one — as only a
- * person writes a message that waits.
+ * A change of mode, a hold, a skip, a check ended, a wait skipped, a recompose, a model
+ * switched and a press asking the step to file count for the same reason: only a person
+ * writes one — as only a person writes a message that waits.
  */
 const touchedBy = (e: Event): boolean =>
   e._tag === "TrakCreated" ||
@@ -48,6 +48,7 @@ const touchedBy = (e: Event): boolean =>
   (e._tag === "Reentered" && e.cause === undefined) ||
   e._tag === "WaitSkipped" ||
   e._tag === "Recomposed" ||
+  e._tag === "ModelSwitched" ||
   e._tag === "StopRequested" ||
   e._tag === "Stopped" ||
   e._tag === "FilingAsked" ||

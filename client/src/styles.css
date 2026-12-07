@@ -402,6 +402,24 @@
    * than bounces. Under `motion-safe` at the call site — a person who asked for no motion
    * should simply find it there. -- */
   --animate-drop: drop 0.25s ease-out;
+
+  /* -- A bar emptying once, left to right edge: how long a notice that puts itself away
+   * has left. `GitPulledNotice` puts itself away on the animation's end, so this duration
+   * *is* the notice's life — there is no timer beside it to drift from the bar. Linear,
+   * because an eased bar says the wrong amount of time is left.
+   *
+   * Not under `motion-safe`: the bar is the only thing that says the notice will close,
+   * and it moves its full width over eight seconds rather than travelling. -- */
+  --animate-deplete: deplete 8s linear forwards;
+}
+
+@keyframes deplete {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
 }
 
 @keyframes drop {

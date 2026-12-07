@@ -20,13 +20,38 @@
  */
 
 import type { ReactNode } from "react"
-import { PackageCheck, RotateCcw, TriangleAlert } from "lucide-react"
+import { PackageCheck, RotateCcw, Shuffle, TriangleAlert } from "lucide-react"
+import { cannotRunWords } from "../../../../format/failure"
+import { bareName, qualifierOf } from "../../../../format/modelName"
 import type { Why } from "../../filed"
 import Line from "../activity/Line"
 import Said from "./Said"
 import { faceFor, type Viewer } from "../../viewer"
 
+type Switched = Extract<Why, { readonly _tag: "Switched" }>
+
+/**
+ * A model switch, in the words the notice used while the trak stood at the failure: the
+ * cause, then the move. The old name is struck, because it is no longer what the step runs on.
+ */
+const SwitchedRow = ({ why }: { readonly why: Switched }): ReactNode => (
+  <li className="min-w-0">
+    <Line lead={<Shuffle size={12} className="text-fg-subtle" />}>
+      <span className="flex min-w-0 items-baseline gap-2">
+        <span className="shrink-0 font-mono text-xs text-fg">Model changed</span>
+        <span className="min-w-0 truncate font-mono text-xs text-fg-subtle">
+          {why.cannotRun === undefined
+            ? ""
+            : `${cannotRunWords(why.cannotRun, qualifierOf(why.from)).cause} — `}
+          moved from <s>{bareName(why.from)}</s> to {bareName(why.to)}
+        </span>
+      </span>
+    </Line>
+  </li>
+)
+
 const WhyRan = ({ why, viewer }: { readonly why: Why; readonly viewer: Viewer }): ReactNode => {
+  if (why._tag === "Switched") return <SwitchedRow why={why} />
   if (why._tag === "Said" && why.parts !== undefined)
     return why.parts.map((part, i) => (
       // A chat's parts are fixed once written, so their order is their identity.

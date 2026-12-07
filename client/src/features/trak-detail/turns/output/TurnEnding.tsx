@@ -36,6 +36,7 @@ const TurnEnding = ({ ending }: { readonly ending: Ending }): ReactNode => (
               kind: "provider",
               apiKind: ending.apiKind,
               ...(ending.runner === undefined ? {} : { runner: ending.runner }),
+              ...(ending.cannotRun === undefined ? {} : { cannotRun: ending.cannotRun }),
             }).head
           }
         </span>

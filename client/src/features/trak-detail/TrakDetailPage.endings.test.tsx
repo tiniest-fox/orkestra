@@ -19,6 +19,7 @@ import {
   makeComposerReturned,
   makeDetail,
   makeHumanActed,
+  makeModels,
   makePlan,
   makeProposal,
   makeRestarted,
@@ -1167,6 +1168,98 @@ describe("a failed trak", () => {
     expect(screen.getByText("Prepares the checkout again.")).toBeDefined()
     // Above the empty shell rather than under it: it is the only thing there is to say.
     expect(screen.getByText("Nothing has run here yet")).toBeDefined()
+  })
+})
+
+/**
+ * A step whose CLI could not run. The pure halves — which failures offer it, the rows the
+ * picker lists, the words — are `controls.test.ts`, `modelSwitch.test.ts` and
+ * `failure.test.ts`; what only this tier can say is that the press is on the notice, that
+ * it opens the list, and that the pick reaches its own route.
+ */
+type FailedDto = Extract<TrakDetailDto["state"], { _tag: "Failed" }>
+
+/** A detail stopped at step 2, whose codex CLI could not run. */
+const cannot = (over: Partial<FailedDto> = {}): TrakDetailDto =>
+  makeDetail({
+    id: ID,
+    state: {
+      _tag: "Failed",
+      error: "spawn codex ENOENT",
+      kind: "provider",
+      cannotRun: "missing",
+      recompose: "step",
+      ...over,
+    },
+    plan: makePlan({
+      title: TITLE,
+      steps: [
+        makeComposeEntry(),
+        makeAgentStep({ agent: "planner", instruction: "sketch the routes", model: "opus" }),
+        makeAgentStep({
+          agent: "builder",
+          instruction: "build the drawer",
+          model: "codex/gpt-5.6-sol",
+        }),
+      ],
+    }),
+    log: [
+      makeTrakCreated(),
+      makeComposerReturned({ sessionId: "s-plan", output: makeProposal({ title: TITLE }) }),
+      makeAgentReturned({ step: 1, sessionId: "s-0" }),
+      makeTurnFailed({ step: 2, reason: "spawn codex ENOENT", cannotRun: "missing" }),
+    ],
+    transcript: [makeSpawned({ pid: 100 }), makeSession({ id: "s-plan" })],
+  })
+
+describe("a step whose CLI could not run", () => {
+  const models = http.get("*/api/models", () => HttpResponse.json(makeModels()))
+
+  it("draws the warning, and a pick runs the step on the model picked", async () => {
+    const sent: unknown[] = []
+    server.use(
+      emptyList,
+      models,
+      answers(cannot()),
+      http.post("*/api/traks/:id/switch-model", async ({ request }) => {
+        sent.push(await request.json())
+        return HttpResponse.json({ id: ID }, { status: 202 })
+      }),
+    )
+    renderDetail()
+
+    expect(await screen.findByText("codex is not installed here")).toBeDefined()
+    expect(screen.getByRole("button", { name: "Restart" })).toBeDefined()
+    expect(screen.getByRole("button", { name: "Recompose…" })).toBeDefined()
+    fireEvent.click(screen.getByRole("button", { name: "Change model…" }))
+
+    const picker = await screen.findByRole("dialog", { name: "Run this step on another model" })
+    // The failed CLI's model is listed and cannot be picked.
+    expect(within(picker).getByRole("radio", { name: /gpt-5\.6-sol/ })).toHaveProperty(
+      "disabled",
+      true,
+    )
+    fireEvent.click(within(picker).getByRole("radio", { name: /sonnet/ }))
+    fireEvent.click(within(picker).getByRole("button", { name: "Run this step on sonnet" }))
+    await waitFor(() => {
+      expect(sent).toEqual([{ model: "sonnet" }])
+    })
+  })
+
+  /** A rate limit is not fixed by another model: the error plate and no switch. */
+  it("offers no switch where the provider failed for another reason", async () => {
+    const limited: FailedDto = {
+      _tag: "Failed",
+      error: "429",
+      kind: "provider",
+      apiKind: "rate_limit",
+      recompose: "step",
+    }
+    server.use(emptyList, models, answers({ ...cannot(), state: limited }))
+    renderDetail()
+
+    expect(await screen.findByRole("button", { name: "Restart" })).toBeDefined()
+    expect(screen.queryByRole("button", { name: "Change model…" })).toBeNull()
   })
 })
 

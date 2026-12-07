@@ -42,6 +42,9 @@
  * **A failed agent or composer turn gets a second press beside the first**, `TrakRecompose`:
  * it sends the rest of the plan back to the composer rather than run the turn again.
  *
+ * **A step whose CLI could not run gets a third press**, `TrakSwitchModel`, and the plate
+ * takes the waiting tone under a warning head: picking another model is an ordinary fix.
+ *
  * **A failed effect gets a second press**, `EffectSkip`, under the first: a skip goes on to
  * the next step without the effect, where a restart runs it again.
  *
@@ -53,13 +56,13 @@
  */
 
 import { type ReactNode, useState } from "react"
-import { ChevronDown, ChevronRight, CircleSlash } from "lucide-react"
+import { ChevronDown, ChevronRight, CircleSlash, TriangleAlert } from "lucide-react"
 import AnsiText from "../../../components/AnsiText"
 import Button from "../../../components/Button"
 import type { NoticeWords, RunnerWords } from "../../../format/failure"
 import { Shell } from "../turns/output/FailedNotice"
 import EffectSkip from "./EffectSkip"
-import TrakResume, { type RecomposeOffer } from "./TrakResume"
+import TrakResume, { type RecomposeOffer, type SwitchModelOffer } from "./TrakResume"
 import type { Resumption } from "./useResume"
 import type { EffectSkipping } from "./useSkipEffects"
 
@@ -105,6 +108,7 @@ const TrakFailure = ({
   resumption,
   skipping,
   recompose,
+  switchModel,
 }: {
   /** What stopped it and what the press costs — `failureWords` or `stoppedWords`. */
   readonly words: NoticeWords
@@ -116,8 +120,14 @@ const TrakFailure = ({
   readonly skipping: EffectSkipping | undefined
   /** The recompose, where a failed agent or composer turn stopped the trak. */
   readonly recompose?: RecomposeOffer | undefined
+  /** The model switch, where a step's CLI could not run, and `undefined` everywhere else. */
+  readonly switchModel: SwitchModelOffer | undefined
 }): ReactNode => (
-  <Shell icon={<CircleSlash size={11} />} head={words.head}>
+  <Shell
+    icon={words.warn === true ? <TriangleAlert size={11} /> : <CircleSlash size={11} />}
+    head={words.head}
+    tone={words.warn === true ? "waiting" : "bad"}
+  >
     <p className="text-base leading-5 text-fg-muted">{words.line}</p>
     {words.runner !== undefined && <RunnerDetail runner={words.runner} />}
     {words.setup !== undefined && (
@@ -136,7 +146,12 @@ const TrakFailure = ({
       </code>
     )}
     <div className="mt-1 flex min-w-0 flex-col gap-2">
-      <TrakResume words={words} resumption={resumption} recompose={recompose} />
+      <TrakResume
+        words={words}
+        resumption={resumption}
+        recompose={recompose}
+        switchModel={switchModel}
+      />
       {skipping === undefined ? undefined : <EffectSkip skipping={skipping} />}
     </div>
   </Shell>

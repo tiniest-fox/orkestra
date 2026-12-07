@@ -16,7 +16,9 @@
  *
  * **Where a failed turn can be recomposed, the two presses share the row and neither cost
  * is drawn**: Restart's line beside two presses would read as about both, and Recompose's
- * waits in its confirmation. On a phone the two split the row in half.
+ * waits in its confirmation. On a phone the two split the row in half. **A step whose CLI
+ * could not run adds Change model… last**: on the same row at a desk, and on a full-width
+ * row of its own under the pair on a phone.
  */
 
 import type { ReactNode } from "react"
@@ -24,7 +26,10 @@ import { RotateCcw } from "lucide-react"
 import Button from "../../../components/Button"
 import type { NoticeWords, RecomposeWords } from "../../../format/failure"
 import { usePhone } from "../../../hooks/usePhone"
+import type { SwitchOffer } from "./modelSwitch"
 import TrakRecompose from "./TrakRecompose"
+import TrakSwitchModel from "./TrakSwitchModel"
+import type { ModelSwitching } from "./useSwitchModel"
 import type { Resumption } from "./useResume"
 import type { FailedRecomposing } from "./useRecomposeFailed"
 
@@ -32,6 +37,14 @@ import type { FailedRecomposing } from "./useRecomposeFailed"
 export interface RecomposeOffer {
   readonly words: RecomposeWords
   readonly recomposing: FailedRecomposing
+}
+
+/** The model switch a step whose CLI could not run offers beside the other two. */
+export interface SwitchModelOffer {
+  readonly offer: SwitchOffer
+  /** The model the failed turn ran on. */
+  readonly from: string
+  readonly switching: ModelSwitching
 }
 
 const Restart = ({
@@ -67,21 +80,39 @@ const WithRecompose = ({
   words,
   resumption,
   offer,
+  switchModel,
 }: {
   readonly words: NoticeWords
   readonly resumption: Resumption
   readonly offer: RecomposeOffer
+  readonly switchModel: SwitchModelOffer | undefined
 }): ReactNode => {
   const phone = usePhone()
+  const change =
+    switchModel === undefined ? undefined : (
+      <TrakSwitchModel
+        offer={switchModel.offer}
+        from={switchModel.from}
+        switching={switchModel.switching}
+        phone={phone}
+      />
+    )
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
-      <div className={phone ? "grid grid-cols-2 gap-2" : "flex items-center gap-2"}>
-        <Restart words={words} resumption={resumption} block={phone} />
-        <TrakRecompose words={offer.words} recomposing={offer.recomposing} phone={phone} />
+      {/* On a phone the pair shares a row and the switch takes a full-width row of its own. */}
+      <div className={phone ? "flex flex-col gap-2" : "flex flex-wrap items-center gap-2"}>
+        <div className={phone ? "grid grid-cols-2 gap-2" : "contents"}>
+          <Restart words={words} resumption={resumption} block={phone} />
+          <TrakRecompose words={offer.words} recomposing={offer.recomposing} phone={phone} />
+        </div>
+        {change}
       </div>
       <Alert said={resumption.said} />
       {/* A refusal with the confirmation shut — the press landed nowhere to say it. */}
       {offer.recomposing.asking ? undefined : <Alert said={offer.recomposing.said} />}
+      {switchModel === undefined || switchModel.switching.asking ? undefined : (
+        <Alert said={switchModel.switching.said} />
+      )}
     </div>
   )
 }
@@ -90,6 +121,7 @@ const TrakResume = ({
   words,
   resumption,
   recompose,
+  switchModel,
 }: {
   /** What the press is called and what it costs — `failureWords` or `stoppedWords`. */
   readonly words: NoticeWords
@@ -99,6 +131,8 @@ const TrakResume = ({
   readonly resumption: Resumption
   /** Where a failed agent or composer turn stopped it, and `undefined` everywhere else. */
   readonly recompose?: RecomposeOffer | undefined
+  /** Where a step's CLI could not run, and `undefined` everywhere else. Drawn only beside a recompose. */
+  readonly switchModel?: SwitchModelOffer | undefined
 }): ReactNode =>
   recompose === undefined ? (
     <div className="flex min-w-0 flex-col gap-1.5">
@@ -111,7 +145,12 @@ const TrakResume = ({
       <Alert said={resumption.said} />
     </div>
   ) : (
-    <WithRecompose words={words} resumption={resumption} offer={recompose} />
+    <WithRecompose
+      words={words}
+      resumption={resumption}
+      offer={recompose}
+      switchModel={switchModel}
+    />
   )
 
 export default TrakResume

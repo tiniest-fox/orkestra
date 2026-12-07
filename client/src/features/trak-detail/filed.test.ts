@@ -20,6 +20,7 @@ import {
   makeEffectsRan,
   makeFilingAsked,
   makeHumanActed,
+  makeModelSwitched,
   makeOwnerAsked,
   makeRestarted,
   makeStopped,
@@ -398,6 +399,21 @@ describe("whyRan", () => {
     })
     const log = [returned(3, "first"), sent, returned(3, "second")]
     expect(whyRan(log, 3, 1)).toEqual({ _tag: "Said", text: "look", attachments: [shot] })
+  })
+
+  /** The chronology row a model switch draws: the cause off the failed turn, and the move. */
+  it("reports a model switch with the cause the failed turn carried", () => {
+    const log = [
+      makeTurnFailed({ step: 3, reason: "spawn codex ENOENT", cannotRun: "missing" }),
+      makeModelSwitched({ step: 3, model: "sonnet", from: "codex/gpt-5.6-sol" }),
+      returned(3, "second"),
+    ]
+    expect(whyRan(log, 3, 1)).toEqual({
+      _tag: "Switched",
+      from: "codex/gpt-5.6-sol",
+      to: "sonnet",
+      cannotRun: "missing",
+    })
   })
 
   it("carries what the person typed, verbatim", () => {

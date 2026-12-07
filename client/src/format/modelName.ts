@@ -48,6 +48,12 @@ export const cliOf = (model: string): Cli | undefined => {
   return cli === "claude" || cli === "codex" ? cli : undefined
 }
 
+/**
+ * The qualifier itself, whether or not this client knows it — `claude` for a bare name. Two
+ * models run on the same CLI exactly when this is the same for both.
+ */
+export const qualifierOf = (model: string): string => split(model)[0]
+
 /** The name without its qualifier — what is drawn in place of the whole string. */
 export const bareName = (model: string): string => split(model)[1]
 

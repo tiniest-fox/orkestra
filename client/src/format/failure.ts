@@ -71,6 +71,11 @@ export interface NoticeWords {
   readonly setup?: string
   /** The provider's own failure text, where nothing classified it — drawn only on a press. */
   readonly unnamed?: string
+  /**
+   * The plate takes the waiting tone rather than the error one: the turn's CLI could not
+   * run, and picking another model is an ordinary fix. Absent on every other stoppage.
+   */
+  readonly warn?: true
 }
 
 /** A runner verb's failure, past the sentence the line already carries. */
@@ -144,6 +149,59 @@ const providerWords = (apiKind: Failed["apiKind"]): Omit<FailureWords, "press" |
         chip: "provider failed",
         head: "the agent's CLI stopped",
         line: "Something went wrong between Orkestra and the API, and there is no name for it yet. It says nothing about the work.",
+      }
+  }
+}
+
+type CannotRun = NonNullable<Failed["cannotRun"]>
+
+/** Why a turn's CLI could not run, at three lengths. */
+export interface CannotRunWords {
+  /** The short form: a disabled model row's label, and the chronology row's cause. */
+  readonly cause: string
+  readonly head: string
+  readonly line: string
+}
+
+/** Said of a turn that never started, where no edit can have been made. */
+const UNTOUCHED = "Nothing of the work was touched."
+
+/**
+ * The four causes the engine classifies, worded for the CLI that failed — `codex`, off the
+ * failed step's model. `undefined` where there is no step model to read it off, which is
+ * the composer's turn: the words then say *the agent's CLI*.
+ *
+ * **No fix line.** Each cause has one — install it, sign in, ask the host — and the
+ * person chose the head and the cause alone: the presses below are the fix.
+ */
+export const cannotRunWords = (why: CannotRun, cli: string | undefined): CannotRunWords => {
+  const tool = cli ?? "the agent's CLI"
+  const Tool = cli === undefined ? "The agent's CLI" : `The ${cli} CLI`
+  const short = cli ?? "CLI"
+  switch (why) {
+    case "missing":
+      return {
+        cause: `${short} not installed`,
+        head: `${tool} is not installed here`,
+        line: `${Tool} is not on this machine, so the turn never started. ${UNTOUCHED}`,
+      }
+    case "signed_out":
+      return {
+        cause: `${short} not signed in`,
+        head: `${tool} is not signed in`,
+        line: `${Tool} ran, but its provider refused it: it has no sign-in here.`,
+      }
+    case "no_credential":
+      return {
+        cause: `no ${short} credential`,
+        head: cli === undefined ? "no credential for you" : `no ${cli} credential for you`,
+        line: `This host handed the turn no ${cli === undefined ? "" : `${cli} `}credential, so it could not sign in. ${UNTOUCHED}`,
+      }
+    case "host_refused":
+      return {
+        cause: "blocked on this host",
+        head: `the host refused ${tool}`,
+        line: `This host does not give you ${cli ?? "this CLI's"} access, so the turn was refused before it started. ${UNTOUCHED}`,
       }
   }
 }
@@ -298,16 +356,22 @@ const unnamedText = (state: Failed): Pick<FailureWords, "unnamed"> =>
 
 /**
  * Every failure takes the same press, because each is a trak the engine wrote an ending
- * for and `failedFrom` knows the position to re-enter at. Which kind it is decides only
+ * for and `failedFrom` knows the position to re-enter at. `cli` names the failed step's
+ * CLI in a cannot-run failure's words, and is read nowhere else. Which kind it is decides only
  * what that costs — and, for a refused merge, that the press is drawn on the finishing
  * card rather than on a notice.
  */
-export const failureWords = (state: Failed): FailureWords => {
+export const failureWords = (state: Failed, cli?: string): FailureWords => {
   if (state.runnersOnly !== undefined)
     return { ...runnersOnlyWords(state.runnersOnly), press: "Restart" }
   if (state.carried !== undefined) return { ...carriedWords(state.carried), press: "Restart" }
   if (state.setup !== undefined) return { ...setupWords(state.setup), press: "Restart" }
   const words = kindWords(state)
+  // The chip stays the kind's: the list's chip for a cannot-run failure is not designed yet.
+  if (state.kind === "provider" && state.cannotRun !== undefined) {
+    const { head, line } = cannotRunWords(state.cannotRun, cli)
+    return { ...words, head, line, warn: true, press: "Restart" }
+  }
   if (state.runner !== undefined)
     return { ...words, ...runnerWords(state.runner, words.chip), press: "Restart" }
   return { ...words, ...unnamedText(state), press: "Restart" }

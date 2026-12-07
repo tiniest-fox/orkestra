@@ -845,6 +845,50 @@ export const failedRecomposeOffered = (state: TrakStateDto, running: boolean): b
 }
 
 /**
+ * Whether a failed trak is offered a model switch beside its restart and recompose: a
+ * step's turn whose CLI could not run — not installed, not signed in, handed no credential,
+ * or refused one by the host. `cannotRun` is the engine's classification; a composer's turn
+ * carries it too and is not offered the switch, since it has no plan entry to hold a pick.
+ * Custody as an argument, for `restartOffered`'s reason.
+ */
+export const modelSwitchOffered = (state: TrakStateDto, running: boolean): boolean => {
+  switch (state._tag) {
+    case "Failed":
+      return (
+        !running &&
+        state.kind === "provider" &&
+        state.cannotRun !== undefined &&
+        state.recompose === "step"
+      )
+
+    case "Preparing":
+    case "Composing":
+    case "AwaitingProposal":
+    case "AwaitingComposerAnswers":
+    case "AgentWorking":
+    case "Stopping":
+    case "CheckRunning":
+    case "AwaitingHuman":
+    case "HandingOff":
+    case "Spawning":
+    case "AwaitingChildren":
+    case "Joining":
+    case "Committing":
+    case "Effecting":
+    case "ConditionRunning":
+    case "Integrating":
+    case "Abandoning":
+    case "Finished":
+    case "Merging":
+    case "Closing":
+    case "Closed":
+    case "Merged":
+    case "Abandoned":
+      return false
+  }
+}
+
+/**
  * A merge git refused: `Failed`, narrowed to the one kind whose trak is still finished.
  * The work is on its branch and the checkout is held, exactly as at `Finished`; what
  * failed is the last hop, and git's own sentence is on `error`.

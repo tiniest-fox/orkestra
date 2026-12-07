@@ -20,6 +20,7 @@ import {
   unfiledGate,
   destinationAsked,
   failedRecomposeOffered,
+  modelSwitchOffered,
   fileOffered,
   finishedPosition,
   mergeOffered,
@@ -460,6 +461,36 @@ describe("failedRecomposeOffered", () => {
 
   it("offers it at no state while something holds the trak", () => {
     expect([...EVERY_STATE, AT_STEP].filter((s) => failedRecomposeOffered(s, true))).toEqual([])
+  })
+})
+
+describe("modelSwitchOffered", () => {
+  const CANNOT: TrakStateDto = {
+    _tag: "Failed",
+    kind: "provider",
+    error: "spawn codex ENOENT",
+    cannotRun: "missing",
+    recompose: "step",
+  }
+
+  it("offers it only at a step whose CLI could not run", () => {
+    const offered = [...EVERY_STATE, CANNOT].filter((s) => modelSwitchOffered(s, false))
+    expect(offered).toEqual([CANNOT])
+  })
+
+  /** A rate limit is not fixed by another model, and the route refuses it. */
+  it("withholds it at a provider failure with no cannot-run cause", () => {
+    const { cannotRun: _, ...limited } = CANNOT
+    expect(modelSwitchOffered({ ...limited, apiKind: "rate_limit" }, false)).toBe(false)
+  })
+
+  /** The composer has no plan entry to hold a pick. */
+  it("withholds it at the composer's cannot-run failure", () => {
+    expect(modelSwitchOffered({ ...CANNOT, recompose: "composer" }, false)).toBe(false)
+  })
+
+  it("offers it at no state while something holds the trak", () => {
+    expect(modelSwitchOffered(CANNOT, true)).toBe(false)
   })
 })
 

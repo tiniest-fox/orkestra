@@ -25,18 +25,29 @@ type Failed = Extract<StepOutputDto, { type: "failed" }>
  * The plate every terminal failure takes, and the reason `Thinking` must not: `tone-bad`
  * on an ordinary row means a call came back non-zero, so error ink is spent on the thing
  * that ended rather than on the retry that recovered. `TrakFailure` is the third one.
+ *
+ * **`waiting` is the one other tone, for a turn whose CLI could not run**: the fix is
+ * ordinary — another model — so the plate says *this needs you* rather than *this broke*.
+ * Its edge is `/30` because `/40` is not a class the app compiles, and fell back to a dark
+ * line.
  */
 export const Shell = ({
   icon,
   head,
+  tone = "bad",
   children,
 }: {
   readonly icon: ReactNode
   readonly head: string
+  readonly tone?: "bad" | "waiting"
   readonly children: ReactNode
 }): ReactNode => (
-  <div className="flex min-w-0 flex-col gap-1.5 rounded-surface border border-tone-bad/40 bg-tone-bad-bg px-3 py-2.5">
-    <span className="flex items-center gap-1.5 font-mono text-2xs uppercase tracking-wider text-tone-bad">
+  <div
+    className={`flex min-w-0 flex-col gap-1.5 rounded-surface border px-3 py-2.5 ${tone === "waiting" ? "border-tone-waiting/30 bg-tone-waiting-bg" : "border-tone-bad/40 bg-tone-bad-bg"}`}
+  >
+    <span
+      className={`flex items-center gap-1.5 font-mono text-2xs uppercase tracking-wider ${tone === "waiting" ? "text-tone-waiting" : "text-tone-bad"}`}
+    >
       {icon}
       {head}
     </span>

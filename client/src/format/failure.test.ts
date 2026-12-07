@@ -6,7 +6,7 @@
 
 import { describe, expect, it } from "vitest"
 import type { TrakStateDto } from "../api/types"
-import { failureWords, stoppedWords } from "./failure"
+import { cannotRunWords, failureWords, stoppedWords } from "./failure"
 
 type Failed = Extract<TrakStateDto, { readonly _tag: "Failed" }>
 
@@ -299,5 +299,41 @@ describe("a remake that left the uncommitted changes behind", () => {
 
   it("never tells a person there is nothing to lose", () => {
     expect(failureWords(failed({ kind: "worktree", carried: REF })).line).not.toMatch(/lose/)
+  })
+})
+
+describe("failureWords, where the turn's CLI could not run", () => {
+  const causes = ["missing", "signed_out", "no_credential", "host_refused"] as const
+
+  it("draws every cause on the waiting plate, naming the CLI, with no provider text", () => {
+    for (const cannotRun of causes) {
+      const words = failureWords(failed({ cannotRun, error: "spawn codex ENOENT" }), "codex")
+      expect(words.warn).toBe(true)
+      expect(words.head).toContain("codex")
+      expect(words.unnamed).toBeUndefined()
+    }
+  })
+
+  /** The list's chip for this failure is not designed yet, so it keeps today's words. */
+  it("keeps the kind's chip", () => {
+    expect(failureWords(failed({ cannotRun: "missing" }), "codex").chip).toBe(
+      failureWords(failed()).chip,
+    )
+  })
+
+  it("says the agent's CLI where there is no step model to name it", () => {
+    expect(failureWords(failed({ cannotRun: "missing" })).head).toBe(
+      "the agent's CLI is not installed here",
+    )
+  })
+
+  /** Another model does not fix these, so they keep the error plate. */
+  it("keeps the error plate on every failure with no cause", () => {
+    for (const state of EVERY) expect(failureWords(state, "codex").warn).toBeUndefined()
+  })
+
+  it("gives each cause its own short form", () => {
+    const short = causes.map((c) => cannotRunWords(c, "codex").cause)
+    expect(new Set(short).size).toBe(causes.length)
   })
 })

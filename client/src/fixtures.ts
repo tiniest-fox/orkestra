@@ -411,6 +411,17 @@ export const makeRestarted = (over: Over<Event<"Restarted">> = {}): Event<"Resta
   ...over,
 })
 
+/** A person moved a step whose CLI could not run onto another model. */
+export const makeModelSwitched = (
+  over: Over<Event<"ModelSwitched">> = {},
+): Event<"ModelSwitched"> => ({
+  _tag: "ModelSwitched",
+  step: 1,
+  model: "sonnet",
+  from: "codex/gpt-5.6-sol",
+  ...over,
+})
+
 /** A turn that ended by asking the trak's owner to connect a server. */
 export const makeOwnerAsked = (over: Over<Event<"OwnerAsked">> = {}): Event<"OwnerAsked"> => ({
   _tag: "OwnerAsked",

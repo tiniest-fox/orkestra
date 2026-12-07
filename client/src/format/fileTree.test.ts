@@ -9,7 +9,7 @@
 
 import { describe, expect, it } from "vitest"
 import { makeFileChange } from "../fixtures"
-import { fileTree, indexRows } from "./fileTree"
+import { fileTree, indexRows, treeOrder } from "./fileTree"
 
 const at = (...paths: readonly string[]) => indexRows(paths.map((path) => makeFileChange({ path })))
 
@@ -113,5 +113,29 @@ describe("fileTree", () => {
       "client.ts",
       "README.md",
     ])
+  })
+})
+
+describe("treeOrder", () => {
+  it("reads the engine's path-sorted list off the tree, folders before the files beside them", () => {
+    const paths = ["README.md", "src/a.ts", "src/b/c.ts", "src/b/d/e.ts", "src/bz.ts", "src/d.ts"]
+
+    expect(treeOrder(paths.map((path) => ({ path }))).map((file) => file.path)).toEqual([
+      "src/b/d/e.ts",
+      "src/b/c.ts",
+      "src/a.ts",
+      "src/bz.ts",
+      "src/d.ts",
+      "README.md",
+    ])
+  })
+
+  it("is exactly the order the index lists its files in", () => {
+    const files = ["README.md", "src/a.ts", "src/b/c.ts", "a/x.ts", "src/d.ts"].map((path) =>
+      makeFileChange({ path }),
+    )
+    const listed = indexRows(files).flatMap((row) => (row.kind === "file" ? [row.path] : []))
+
+    expect(treeOrder(files).map((file) => file.path)).toEqual(listed)
   })
 })

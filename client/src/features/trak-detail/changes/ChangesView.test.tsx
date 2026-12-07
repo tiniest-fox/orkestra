@@ -170,7 +170,8 @@ describe("ChangesView", () => {
 describe("ChangesView, its index beside its cards", () => {
   it("lists the files in the index in the order the diff draws their cards", () => {
     // In the order the engine sends them — `parseUnifiedDiff` sorts by path, so a file
-    // beside a directory (`src/a.ts`) comes before the files inside it (`src/b/c.ts`).
+    // beside a directory (`src/a.ts`) comes before the files inside it (`src/b/c.ts`). Both
+    // lists draw folders before the files beside them, so `c.ts` leads.
     const paths = ["src/a.ts", "src/b/c.ts", "src/d.ts"]
     draw(ALL, {
       data: makeChanges({ files: paths.map((path) => makeFileChange({ path })) }),
@@ -184,7 +185,7 @@ describe("ChangesView, its index beside its cards", () => {
       .getAllByRole("region")
       .map((card) => card.getAttribute("aria-label")?.split("/").at(-1))
 
-    expect(cards).toEqual(["a.ts", "c.ts", "d.ts"])
+    expect(cards).toEqual(["c.ts", "a.ts", "d.ts"])
     expect(outline).toEqual(cards)
   })
 })

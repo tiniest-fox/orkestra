@@ -28,6 +28,7 @@ import EmptyState from "../../../components/EmptyState"
 import { total } from "./changes"
 import ChangeList from "./ChangeList"
 import ChangeStack from "./ChangeStack"
+import { treeOrder } from "../../../format/fileTree"
 import SlicePicker from "./SlicePicker"
 import { emptyWords } from "./slices"
 import type { Changes } from "./useChanges"
@@ -106,7 +107,7 @@ const ChangesView = ({
           key={at}
           trak={id}
           slice={at}
-          files={data.files}
+          files={treeOrder(data.files)}
           omitted={data.omittedFiles}
           landing={landing.path}
           onLanded={landing.drop}
@@ -119,7 +120,7 @@ const ChangesView = ({
             key={at}
             trak={id}
             slice={at}
-            files={data.files}
+            files={treeOrder(data.files)}
             omitted={data.omittedFiles}
             landing={landing.path}
             onLanded={landing.drop}

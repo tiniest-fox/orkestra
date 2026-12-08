@@ -9,9 +9,10 @@ import type {
   PromptImage,
   SessionId,
   SessionRequest,
-  SetupGate,
+  SettingsParts,
   SteeredMessage,
 } from "../types/session.js"
+import type { HookedCall } from "../types/call-window.js"
 
 /**
  * A provider is DATA plus two pure functions — never control flow. Everything
@@ -279,10 +280,24 @@ export interface CliProviderSpec {
   /**
    * Override 17: how the CLI holds a shell command while `SessionRequest.setupGate`'s setup
    * runs. `SettingsFile` is the text of a file read at spawn, which the harness writes as
-   * it writes `mcpConfigFile`'s and hands `argv` as `settingsPath`. `None` is a CLI with no
-   * such hook, whose turn the engine starts only once setup has ended.
+   * it writes `mcpConfigFile`'s and hands `argv` as `settingsPath`; it carries
+   * `callChanges`' hooks too. `None` is a CLI with no such hook, whose turn the engine
+   * starts only once setup has ended.
    */
   readonly setupGate: SetupGateDelivery
+  /**
+   * Override 21: what each call changed, read from hooks the CLI runs before and after
+   * every call that can change the checkout. The harness makes the turn a directory, hands
+   * it to the settings file, and removes it when the turn ends; the hooks write snapshots
+   * and a log there. `read` decodes the CLI's own description of a call, which each hook is
+   * handed. `undefined` for a CLI whose hooks the engine cannot add.
+   */
+  readonly callChanges: CallChangeHooks | undefined
+}
+
+/** See `CliProviderSpec.callChanges`. */
+export interface CallChangeHooks {
+  readonly read: (payload: string) => HookedCall | undefined
 }
 
 /**
@@ -316,7 +331,7 @@ export interface SessionFiled {
 
 /** See `CliProviderSpec.setupGate`. */
 export type SetupGateDelivery =
-  | { readonly _tag: "SettingsFile"; readonly text: (gate: SetupGate) => string }
+  | { readonly _tag: "SettingsFile"; readonly text: (parts: SettingsParts) => string | undefined }
   | { readonly _tag: "None" }
 
 /** One CLI: what the harness builds from a spec, and what a fake stands in for. */

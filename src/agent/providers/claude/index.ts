@@ -32,10 +32,10 @@ import {
   claudePromptLine,
   claudeResumeLine,
   claudeSessionFile,
-  claudeSetupSettings,
+  claudeSettings,
   claudeStopTaskLine,
 } from "./argv.js"
-import { claudeMcpAnswer, claudeMcpReply, claudeNormalizer } from "./normalize.js"
+import { claudeHookCall, claudeMcpAnswer, claudeMcpReply, claudeNormalizer } from "./normalize.js"
 
 export const claudeSpec: CliProviderSpec = {
   name: "claude",
@@ -89,7 +89,10 @@ export const claudeSpec: CliProviderSpec = {
   sessionFiled: undefined,
   resumeLine: claudeResumeLine,
   // A `PreToolUse` hook on `Bash`, in a `--settings` file.
-  setupGate: { _tag: "SettingsFile", text: claudeSetupSettings },
+  setupGate: { _tag: "SettingsFile", text: claudeSettings },
+  // Snapshot hooks before and after every call that can change the checkout, in the same
+  // file.
+  callChanges: { read: claudeHookCall },
 }
 
 export const ClaudeProviderLayer: Layer.Layer<Provider, never, Process> =

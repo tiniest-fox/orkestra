@@ -151,7 +151,7 @@ const kindOf = (path: string): Noun | undefined =>
   KIND_NOUNS.find(([pattern]) => pattern.test(path))?.[1]
 
 /**
- * An MCP call whose server is known: `Called linear +1`, bare `called MCP servers`. Its own
+ * An MCP call whose server is known: `called linear`, bare `called MCP servers`. Its own
  * phrase rather than `called tools`, so a `Skill` call beside it, which names no server,
  * does not leave the MCP call bare too.
  */
@@ -173,7 +173,7 @@ const serverOf = (call: ToolEntryDto): string | undefined => {
 
 /**
  * One thing a run did: the phrase, and what it acted on — `undefined` where any of it is
- * unknown, which is what keeps a count from being a guess.
+ * unknown, which is what keeps a kind or a name from being a guess.
  */
 type Did = { readonly phrase: string; readonly subjects: readonly string[] | undefined }
 

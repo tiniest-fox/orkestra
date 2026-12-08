@@ -27,6 +27,9 @@ import { McpFailed, ProcessFailed, ProviderFailed } from "../types/errors.js"
 import type { McpReply } from "../types/mcp.js"
 import { Places } from "../types/place.js"
 import { ProviderEvent } from "../types/provider-event.js"
+import type { CallMark, HookedCall, TreePair } from "../types/call-window.js"
+import { attributeCall } from "../logic/call-windows.js"
+import { numstatChange } from "../logic/line-count.js"
 import type {
   PromptImage,
   SessionId,
@@ -459,10 +462,46 @@ const spawnFile = (
   )
 }
 
-/** The settings a CLI that holds commands is handed for a turn beside a setup still running. */
-const settingsText = (spec: CliProviderSpec, req: SessionRequest): string | undefined =>
-  spec.setupGate._tag === "SettingsFile" && req.setupGate !== undefined
-    ? spec.setupGate.text(req.setupGate)
+/**
+ * The turn's own directory for the snapshot hooks, where the spec reads call changes: made
+ * before the spawn and removed when the scope closes, after the process group is killed,
+ * with every snapshot's objects in it. A directory that cannot be made is a turn whose
+ * calls carry no shell count, never one that fails.
+ */
+const snapshotDir = (
+  spec: CliProviderSpec,
+): Effect.Effect<string | undefined, never, Scope.Scope> =>
+  spec.callChanges === undefined || spec.setupGate._tag !== "SettingsFile"
+    ? Effect.succeed(undefined)
+    : Effect.acquireRelease(
+        Effect.tryPromise(() => mkdtemp(join(tmpdir(), "orkestra-calls-"))).pipe(
+          Effect.catchAll((e) =>
+            Effect.as(Effect.logDebug(`no snapshot directory: ${String(e)}`), undefined),
+          ),
+        ),
+        (dir) =>
+          dir === undefined
+            ? Effect.void
+            : Effect.tryPromise(() => rm(dir, { recursive: true, force: true })).pipe(
+                Effect.ignore,
+              ),
+      )
+
+/**
+ * The settings a CLI with a settings file is handed for a turn: the setup gate's hook
+ * beside a setup still running, and the snapshot hooks where `snapshots` names their
+ * directory.
+ */
+const settingsText = (
+  spec: CliProviderSpec,
+  req: SessionRequest,
+  snapshots: string | undefined,
+): string | undefined =>
+  spec.setupGate._tag === "SettingsFile"
+    ? spec.setupGate.text({
+        gate: req.setupGate,
+        snapshots: snapshots === undefined ? undefined : { dir: snapshots, cwd: req.cwd },
+      })
     : undefined
 
 /**
@@ -470,10 +509,10 @@ const settingsText = (spec: CliProviderSpec, req: SessionRequest): string | unde
  * those files as the spawn's `carries` — so a CLI run on another machine finds each at the
  * path it is handed — beside the request's `allowedOnHost` and `inProject`.
  */
-const configured = (spec: CliProviderSpec, req: SessionRequest) =>
+const configured = (spec: CliProviderSpec, req: SessionRequest, snapshots?: string) =>
   Effect.gen(function* () {
     const config = yield* spawnFile(spec, spec.mcpConfigFile(req), "mcp.json")
-    const settings = yield* spawnFile(spec, settingsText(spec, req), "settings.json")
+    const settings = yield* spawnFile(spec, settingsText(spec, req, snapshots), "settings.json")
     const carries = [config, settings].filter((path) => path !== undefined)
     return {
       argv: spec.argv(req, spec.readOnlyTools, config, settings),
@@ -483,6 +522,118 @@ const configured = (spec: CliProviderSpec, req: SessionRequest) =>
         ...(req.inProject === true ? { inProject: true as const } : {}),
       },
     }
+  })
+
+/**
+ * The hook log in `dir` as marks, in the order the hooks wrote them: each line is
+ * `opened`, `before` or `after`, the file holding what the hook was handed, and the tree
+ * or `-`.
+ * `read` decodes a file once, and `seen` keeps it, since a hook never writes one again.
+ *
+ * **Nothing here fails the turn.** A log that is missing or cannot be read is a turn whose
+ * hooks wrote nothing — in a sandbox, where they run on another machine, every turn.
+ */
+const hookMarks = (
+  dir: string,
+  read: (payload: string) => HookedCall | undefined,
+  seen: Ref.Ref<ReadonlyMap<string, HookedCall | undefined>>,
+): Effect.Effect<readonly CallMark[]> =>
+  Effect.gen(function* () {
+    const log = yield* Effect.tryPromise(() => readFile(join(dir, "log"), "utf8"))
+    const known = new Map(yield* Ref.get(seen))
+    const marks: CallMark[] = []
+    for (const line of log.split("\n")) {
+      const [at, file, tree] = line.split(" ")
+      if (at !== "opened" && at !== "before" && at !== "after") continue
+      if (file === undefined || file === "") continue
+      if (!known.has(file)) {
+        const text = yield* Effect.tryPromise(() => readFile(join(dir, file), "utf8"))
+        known.set(file, read(text))
+      }
+      const call = known.get(file)
+      if (call !== undefined) marks.push({ at, call, tree: tree === "-" ? undefined : tree })
+    }
+    yield* Ref.set(seen, known)
+    return marks
+  }).pipe(Effect.catchAll((e) => Effect.as(Effect.logDebug(`hook log not read: ${String(e)}`), [])))
+
+/**
+ * `git diff-tree --numstat` between two snapshots, read from the turn's private objects
+ * where `req` runs. `undefined` where git fails, which is a count nobody can give.
+ */
+const numstatOf = (proc: ProcessShape, req: SessionRequest, dir: string, pair: TreePair) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const spawned = yield* proc.spawn({
+        command: "git",
+        args: ["diff-tree", "-r", "--numstat", pair.from, pair.to],
+        env: { GIT_OBJECT_DIRECTORY: join(dir, "objects") },
+        cwd: req.cwd,
+        stdin: undefined,
+        holdStdin: false,
+        ...(req.allowedOnHost === true ? { allowedOnHost: true as const } : {}),
+      })
+      const lines = yield* Stream.runCollect(spawned.lines)
+      const ex = yield* spawned.exited
+      return ex.code === 0 ? numstatChange([...lines]) : undefined
+    }),
+  ).pipe(
+    Effect.catchAll((e) =>
+      Effect.as(Effect.logDebug(`no count for ${pair.from}..${pair.to}: ${e.reason}`), undefined),
+    ),
+  )
+
+/**
+ * Each outcome with what the hook log says its call changed: a shell command's count from
+ * its own snapshots where it ran alone, a delegated edit's from its hook's copy of the
+ * answer, the mark that it overlapped another call, and — on the first outcome read once
+ * an overlapping set has ended — the set's count, once. A count the stream already
+ * carries stands: it is the call's own.
+ *
+ * The log is read again at every outcome, because what an outcome means depends on every
+ * hook that ran before it. Where the outcome arrives is where a call ends whose
+ * after-hook never ran, which is every call that failed.
+ */
+const withCallChanges = (
+  spec: CliProviderSpec,
+  proc: ProcessShape,
+  req: SessionRequest,
+  dir: string | undefined,
+) =>
+  Effect.gen(function* () {
+    const hooks = spec.callChanges
+    const seen = yield* Ref.make<ReadonlyMap<string, HookedCall | undefined>>(new Map())
+    const endedAt = yield* Ref.make<ReadonlyMap<string, number>>(new Map())
+    const counted = yield* Ref.make<ReadonlySet<number>>(new Set())
+    return (e: ProviderEvent): Effect.Effect<ProviderEvent> =>
+      Effect.gen(function* () {
+        if (hooks === undefined || dir === undefined) return e
+        if (e._tag !== "ToolResult" || e.call === undefined) return e
+        const call = e.call
+        const marks = yield* hookMarks(dir, hooks.read, seen)
+        const ended = yield* Ref.updateAndGet(endedAt, (m) =>
+          m.has(call) ? m : new Map([...m, [call, marks.length]]),
+        )
+        const found = attributeCall(marks, ended, call)
+        if (found === undefined) return e
+        const own =
+          !e.ok || e.change !== undefined
+            ? e.change
+            : (found.hooked ??
+              (found.own === undefined ? undefined : yield* numstatOf(proc, req, dir, found.own)))
+        const set = found.shared
+        const fresh = set !== undefined && !(yield* Ref.get(counted)).has(set.key)
+        if (fresh) yield* Ref.update(counted, (keys) => new Set([...keys, set.key]))
+        const shared = fresh ? yield* numstatOf(proc, req, dir, set) : undefined
+        return ProviderEvent.ToolResult({
+          ok: e.ok,
+          call,
+          parent: e.parent,
+          ...(own === undefined ? {} : { change: own }),
+          ...(found.overlapped ? { overlapped: true as const } : {}),
+          ...(shared === undefined ? {} : { shared }),
+        })
+      })
   })
 
 /** How long a process started with no prompt has to become ready to be asked. */
@@ -1037,7 +1188,9 @@ export const makeCliProvider = (
           const restricted = restrictedPrompt(spec, req)
           const brief = briefInBody(spec, req)
           const prompt = brief === undefined ? restricted : `${brief}\n\n${restricted}`
-          const { argv, placed } = yield* configured(spec, req)
+          const snapshots = yield* snapshotDir(spec)
+          const { argv, placed } = yield* configured(spec, req, snapshots)
+          const changed = yield* withCallChanges(spec, proc, req, snapshots)
           // Once per spawn, before the first line: a reader that settles the answer at
           // the end of the turn keeps what it saw, and it must not keep it across turns.
           const normalizeLine = spec.normalizer()
@@ -1131,6 +1284,7 @@ export const makeCliProvider = (
                 Stream.tap(answeredBy(spec.mcp, pipe)),
                 Stream.tap(replyDown(dialogue, spawned.send, end, closeIfDrained)),
                 Stream.mapConcat(normalizeLine),
+                Stream.mapEffect(changed),
                 Stream.mapConcatEffect(settledBy(end, req.settles ?? neverSettles, pipe)),
                 Stream.tap(closeWhenDrained),
                 Stream.flatMap((e) => failOnApiError(spec.name, e)),

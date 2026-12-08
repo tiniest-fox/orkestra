@@ -40,6 +40,8 @@ import {
   makeHostedProcess,
   makeCliUsage,
   makeModels,
+  makeChanges,
+  makeFileChange,
 } from "../../fixtures"
 import { branchLimit } from "../../api/forge"
 import { queryKeys } from "../../queryCache"
@@ -66,6 +68,8 @@ const server = setupServer(
   http.get("*/api/models", () => HttpResponse.json(makeModels())),
   // Each row asks its own checkout's processes.
   http.get("*/api/traks/:id/processes", () => HttpResponse.json({ processes: [] })),
+  // A ringed row asks its checkout's uncommitted files: a clean one, unless a case says.
+  http.get("*/api/traks/:id/changes", () => HttpResponse.json(makeChanges({ files: [] }))),
 )
 
 beforeAll(() => {
@@ -259,7 +263,7 @@ describe("TraksListPage", () => {
     const review = screen.getByRole("link", { name: "Review — add a client" })
     expect(review.getAttribute("href")).toBe("/traks/11111111-2222-4333-8444-555555555555")
     // The calls are the phrase the live log names their run by, never one line per call.
-    expect(screen.getByText("Read dto.ts, and edited dto.ts")).toBeDefined()
+    expect(screen.getByText("Read code, and edited code")).toBeDefined()
     expect(screen.queryByText("src/app/dto.ts")).toBeNull()
   })
 
@@ -520,6 +524,34 @@ describe("TraksListPage — the context ring", () => {
       "60% of the context window",
       "12% of the context window",
     ])
+  })
+
+  it("draws the step's uncommitted file count beside the ring, asked only for ringed rows", async () => {
+    const held = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 1_000, cacheWriteTokens: 0 }
+    const asked: string[] = []
+    server.use(
+      answers([
+        makeTrak({ id: nth(1), description: "busy", context: { held, window: 200_000 } }),
+        makeTrak({ id: nth(2), description: "clean", context: { held, window: 200_000 } }),
+        makeTrak({ id: nth(3), description: "nothing read" }),
+      ]),
+      http.get("*/api/traks/:id/changes", ({ params, request }) => {
+        const id = String(params["id"])
+        asked.push(id)
+        expect(new URL(request.url).searchParams.get("at")).toBe("uncommitted")
+        const paths = id === nth(1) ? ["a.ts", "b.ts", "c.ts"] : []
+        return HttpResponse.json(
+          makeChanges({ files: paths.map((path) => makeFileChange({ path })) }),
+        )
+      }),
+    )
+    renderList()
+
+    const mark = await screen.findByRole("img", { name: "3 files changed and not committed" })
+    expect(mark.textContent).toBe("3")
+    // A clean checkout draws nothing, and a row with no ring is never asked about.
+    expect(screen.getAllByRole("img", { name: /changed and not committed/ })).toHaveLength(1)
+    expect(new Set(asked)).toEqual(new Set([nth(1), nth(2)]))
   })
 })
 

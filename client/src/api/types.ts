@@ -156,6 +156,7 @@ export type {
   WaitingDto,
 } from "@orkestra/shared/dto/trak"
 export type {
+  CallChangeDto,
   ViewEntryDto,
   CheckEntryDto,
   HookEntryDto,

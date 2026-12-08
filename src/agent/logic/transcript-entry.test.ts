@@ -214,6 +214,13 @@ describe("entryOf, on a delegation", () => {
       entryOf(ProviderEvent.ToolResult({ ok: true, call: "toolu_2", parent: "toolu_1" })),
     ).toEqual({ _tag: "Note", text: "ToolResult(ok)", call: "toolu_2", parent: "toolu_1" })
   })
+
+  it("keeps what a call changed on its outcome, beside the id it joins by", () => {
+    const change = { added: 2, removed: 3, files: 1 }
+    expect(
+      entryOf(ProviderEvent.ToolResult({ ok: true, call: "toolu_2", parent: undefined, change })),
+    ).toEqual({ _tag: "Note", text: "ToolResult(ok)", call: "toolu_2", change })
+  })
 })
 
 describe("entryOf, on a hook", () => {

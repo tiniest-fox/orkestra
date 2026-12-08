@@ -44,10 +44,12 @@ import {
   HOOK_STATUSES,
   ProviderEvent,
   type ActivityKind,
+  type CallChange,
   type ApiErrorKind,
   type HookStatus,
 } from "../../types/provider-event.js"
 import { SessionId } from "../../types/session.js"
+import { contentLines, diffLines, severalFiles } from "../../logic/line-count.js"
 import { fieldsOf, resourceOf, resultOf, toolView } from "../../logic/mcp.js"
 import { McpAnswer, type McpReply, type McpRequest, type McpTool } from "../../types/mcp.js"
 import { CODEX_MCP_IDS, codexOpensTurn } from "./argv.js"
@@ -178,6 +180,9 @@ const ItemParams = Schema.Struct({
         Schema.Struct({
           path: Schema.optional(Schema.String),
           kind: Schema.optional(Schema.Struct({ type: Schema.optional(Schema.String) })),
+          // The file's whole text for an `add`, and a unified diff from its first `@@`
+          // for an `update` — see `fileChangeOf`.
+          diff: Schema.optional(Schema.String),
         }),
       ),
     ),
@@ -546,6 +551,29 @@ const reasoningEvents = (summary: readonly string[]): readonly ProviderEvent[] =
     .map((part) => ProviderEvent.Thinking({ tokens: undefined, text: part }))
 
 /**
+ * What a `fileChange` changed, from the diffs its item carries. An `add` carries the new
+ * file's whole text, and an `update` a unified diff. A `delete` is read as the removed
+ * file's whole text, by analogy with `add`; no captured frame has shown one.
+ *
+ * **A change with no diff leaves the whole count out**, for the reason `activityOf`
+ * leaves out a path: a sum over the changes it could read would state a smaller number
+ * as the item's.
+ */
+const fileChangeOf = (item: Item): CallChange | undefined => {
+  const changes = item.changes ?? []
+  if (changes.length === 0) return undefined
+  const each = changes.map((c) => {
+    if (c.diff === undefined) return undefined
+    const kind = c.kind?.type
+    if (kind === "add") return { added: contentLines(c.diff), removed: 0 }
+    if (kind === "delete") return { added: 0, removed: contentLines(c.diff) }
+    return diffLines(c.diff)
+  })
+  const read = each.flatMap((lines) => (lines === undefined ? [] : [lines]))
+  return read.length === changes.length ? severalFiles(read) : undefined
+}
+
+/**
  * The events an item notification writes. `undefined` for an item type nothing here
  * reads, so the caller can file it as `Unknown` rather than silently produce nothing
  * — the distinction `provider-hazards` draws between *recognised and silent* and
@@ -602,7 +630,13 @@ const itemEvents = (
     ]
   }
   const ok = item.status === undefined || item.status === "completed"
-  const outcome = ProviderEvent.ToolResult({ ok, call: item.id, parent: undefined })
+  const change = ok && item.type === "fileChange" ? fileChangeOf(item) : undefined
+  const outcome = ProviderEvent.ToolResult({
+    ok,
+    call: item.id,
+    parent: undefined,
+    ...(change === undefined ? {} : { change }),
+  })
   if (item.type !== "mcpToolCall" || item.id === undefined || item.tool === undefined) {
     return [outcome]
   }

@@ -14,6 +14,10 @@
  * is the reading at the position the trak stands at over its window — `contextShare.ts`
  * carries the rule, and the engine carries which reading. Past everything rather than
  * before it, so a row that draws one costs the press no width.
+ *
+ * **The step's file count sits just before the ring**, on desk and phone: the compare glyph
+ * and how many files the checkout has changed — `FilesMark`, read off the uncommitted slice
+ * the drawer's Changes tab counts.
  */
 
 import type { ReactNode } from "react"
@@ -21,6 +25,7 @@ import Button from "../../components/Button"
 import { QUIET } from "../../components/ToolCall"
 import type { TrakSummaryDto } from "../../api/types"
 import ContextMark from "./ContextMark"
+import FilesMark from "./FilesMark"
 import RowArchive from "./RowArchive"
 import { contextShare } from "./contextShare"
 import TrakIcon from "./TrakIcon"
@@ -45,6 +50,7 @@ const RowTrailing = ({
   action,
   activity,
   merged,
+  files,
 }: {
   readonly trak: TrakSummaryDto
   /** What the row is called, for the press's accessible name. */
@@ -56,15 +62,21 @@ const RowTrailing = ({
   readonly activity: string | undefined
   /** The forge says the branch is in, for what Archive's confirmation says. */
   readonly merged: boolean | undefined
+  /** Files the checkout has changed and not committed — `useStepFiles`; none draws nothing. */
+  readonly files: number | undefined
 }): ReactNode => {
   const share = contextShare(trak)
-  const mark =
-    share === undefined ? undefined : (
-      <ContextMark
-        share={share}
-        says={`${String(Math.round(share * 100))}% of the context window`}
-      />
-    )
+  const mark = (
+    <>
+      {files !== undefined && <FilesMark count={files} />}
+      {share !== undefined && (
+        <ContextMark
+          share={share}
+          says={`${String(Math.round(share * 100))}% of the context window`}
+        />
+      )}
+    </>
+  )
   if (phone)
     return (
       <>

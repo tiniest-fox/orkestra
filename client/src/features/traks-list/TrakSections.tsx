@@ -73,6 +73,7 @@ const TrakSections = ({
   rail,
   trakOff,
   people,
+  files,
 }: {
   /** The live traks — every row the page has. */
   readonly traks: readonly TrakSummaryDto[]
@@ -94,6 +95,8 @@ const TrakSections = ({
   readonly trakOff: StartBlock | undefined
   /** Passed through to every row — who a shared root's faces are. */
   readonly people: readonly PersonDto[] | undefined
+  /** Passed through to every row — each checkout's uncommitted file count. */
+  readonly files: ReadonlyMap<string, number> | undefined
 }): ReactNode => {
   // Keyed by section rather than by position, so the lid follows its section as an empty
   // one is dropped and the list re-flows under it.
@@ -150,6 +153,7 @@ const TrakSections = ({
                   phone={phone}
                   stacked={stacked}
                   people={people}
+                  files={files}
                 />
               ))}
               <IdleRows rows={idle} rungs={rungs} phone={phone} />

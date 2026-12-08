@@ -1471,6 +1471,17 @@ const toSpawnedEntryDto = (entry: Extract<TranscriptEntry, { _tag: "Spawned" }>)
 export const toTranscriptEntryDto = (entry: TranscriptEntry): TranscriptEntryDto =>
   toOwnersEntryDto(concealed(entry))
 
+/**
+ * A note's fields as a call's outcome. Only an outcome has a `call`, and it is what puts
+ * the note on the row of the call it answers; the rest are what that call changed.
+ */
+const outcomeDto = (entry: Extract<TranscriptEntry, { _tag: "Note" }>) => ({
+  ...(entry.call === undefined ? {} : { call: entry.call }),
+  ...(entry.change === undefined ? {} : { change: entry.change }),
+  ...(entry.overlapped === true ? { overlapped: true as const } : {}),
+  ...(entry.shared === undefined ? {} : { shared: entry.shared }),
+})
+
 /** One transcript line as its owner reads it, owner-only lines included. */
 export const toOwnersEntryDto = (entry: TranscriptEntry): TranscriptEntryDto => {
   switch (entry._tag) {
@@ -1567,8 +1578,7 @@ export const toOwnersEntryDto = (entry: TranscriptEntry): TranscriptEntryDto => 
     case "Note":
       return NoteEntryDto.make({
         text: entry.text,
-        // Only an outcome has one, and it is what puts it on the row of the call it answers.
-        ...(entry.call === undefined ? {} : { call: entry.call }),
+        ...outcomeDto(entry),
         ...insideDto(entry.parent),
         ...carriedDto(entry),
       })

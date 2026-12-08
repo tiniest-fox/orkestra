@@ -230,6 +230,34 @@ describe("codexNormalizer — file changes and a command that failed", () => {
     expect(results.map((r) => r.ok)).toEqual([true, true, false])
   })
 
+  it("counts each change's lines on its outcome, from the add's text and the update's diff", () => {
+    const results = eventsOf(lines).filter((e) => e._tag === "ToolResult")
+    expect(results.map((r) => r.change)).toEqual([
+      { added: 1, removed: 0, files: 1 },
+      { added: 1, removed: 1, files: 1 },
+      undefined,
+    ])
+  })
+
+  it("sums a change over several files, and counts none where one diff is missing", () => {
+    const outcome = (changes: readonly Record<string, unknown>[]): ProviderEvent | undefined =>
+      started()(itemLine("completed", { type: "fileChange", status: "completed", changes }))[0]
+    const update = { path: "/w/a.ts", kind: { type: "update" } }
+    expect(
+      outcome([
+        {
+          ...update,
+          diff: "--- a/a.ts\n+++ b/a.ts\n@@ -1,2 +1,2 @@\n-x\n+y\n z\n@@ -9 +9,2 @@\n w\n+v\n",
+        },
+        { path: "/w/b.ts", kind: { type: "add" }, diff: "one\ntwo" },
+        { path: "/w/c.ts", kind: { type: "delete" }, diff: "gone\n" },
+      ]),
+    ).toMatchObject({ _tag: "ToolResult", change: { added: 4, removed: 2, files: 3 } })
+    expect(outcome([{ ...update, diff: "@@ -1 +1 @@\n-x\n+y\n" }, update])).not.toHaveProperty(
+      "change",
+    )
+  })
+
   it("still settles the answer: a failed command is not a failed turn", () => {
     expect(answerOf(eventsOf(lines))).toBe("DONE")
     expect(tagsOf(lines)).not.toContain("ApiError")

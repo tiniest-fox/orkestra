@@ -151,8 +151,8 @@ export const detail = (over: Partial<TrakDetailDto> = {}): TrakDetailDto =>
     ],
     ...over,
   })
-export const PLANNED = "Read plan.md"
-export const BUILT = "Edited dto.ts"
+export const PLANNED = "Read a doc"
+export const BUILT = "Edited code"
 
 /**
  * A piece's folded read, whichever piece it is. Each piece reads a different file, and

@@ -68,7 +68,7 @@ import {
  * three different tools, which is what keeps *this position's turns and no other's* an
  * assertion the collapsed rows can still make.
  */
-const COMPOSED = "Searched **/*.ts"
+const COMPOSED = "Searched"
 
 describe("TrakDetailPage", () => {
   it("opens where the trak is, showing that position's turns and no other's", async () => {
@@ -1255,9 +1255,11 @@ describe("the Changes tab, reopened", () => {
       answers(detail()),
       http.get("*/api/agents", () => HttpResponse.json([])),
       http.get("*/api/models", () => HttpResponse.json(makeModels())),
+      // A clean checkout, so the tab carries no count and its press opens All changes.
       http.get(`*/api/traks/${ID}/changes`, ({ request }) => {
         const at = new URL(request.url).searchParams.get("at") ?? "all"
-        return HttpResponse.json(makeChanges({ at, files: [makeFileChange({ path: tip })] }))
+        const files = at === "uncommitted" ? [] : [makeFileChange({ path: tip })]
+        return HttpResponse.json(makeChanges({ at, files }))
       }),
     )
     renderDetail()
@@ -1272,6 +1274,34 @@ describe("the Changes tab, reopened", () => {
 
     expect((await screen.findAllByText(/second\.ts/)).length).toBeGreaterThan(0)
     expect(screen.queryByText(/first\.ts/)).toBeNull()
+  })
+})
+
+/**
+ * The step's file count on the Changes tab, read off the uncommitted slice, and the press on
+ * the tab that opens the diff the count counts rather than All changes.
+ */
+describe("the Changes tab's count", () => {
+  it("counts the uncommitted files, and its press opens that diff", async () => {
+    server.use(
+      emptyList,
+      answers(detail()),
+      http.get("*/api/agents", () => HttpResponse.json([])),
+      http.get("*/api/models", () => HttpResponse.json(makeModels())),
+      http.get(`*/api/traks/${ID}/changes`, ({ request }) => {
+        const at = new URL(request.url).searchParams.get("at") ?? "all"
+        const paths = at === "uncommitted" ? ["wip.ts", "more.ts"] : ["landed.ts"]
+        const files = paths.map((path) => makeFileChange({ path }))
+        return HttpResponse.json(makeChanges({ at, files }))
+      }),
+    )
+    renderDetail()
+
+    const tab = await screen.findByRole("button", { name: /^Changes\s*\(\s*2\s*\)$/ })
+    fireEvent.click(tab)
+
+    expect((await screen.findAllByText(/wip\.ts/)).length).toBeGreaterThan(0)
+    expect(screen.queryByText(/landed\.ts/)).toBeNull()
   })
 })
 
@@ -1326,14 +1356,15 @@ describe("a change map on the step's document", () => {
     )
     renderDetail()
 
-    // The join answers before anything is pressed: the step is asked for its own slice.
+    // The join answers before anything is pressed: the step is asked for its own slice, and
+    // the Changes tab for its count off the same one — never All changes.
     expect(await screen.findByText(/Joined to the uncommitted work's diff/)).toBeDefined()
-    expect(slices).toEqual(["uncommitted"])
+    expect(new Set(slices)).toEqual(new Set(["uncommitted"]))
     // The changed file the agent did not name is the join's to point out, as a bucket of its own.
     expect(screen.getByRole("button", { name: /Unexplained/ })).toBeDefined()
 
     fireEvent.click(screen.getByRole("button", { name: /The wire/ }))
-    // The file's row in the map, not the transcript's `Edited dto.ts` above it.
+    // The file's row in the map, not the transcript's `Edited code` above it.
     fireEvent.click(screen.getByRole("button", { name: /^(?!Edited )[\s\S]*dto\.ts/ }))
     expect(screen.getByText("The whole change to this file")).toBeDefined()
 

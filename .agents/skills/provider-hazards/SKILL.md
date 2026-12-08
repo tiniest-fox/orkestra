@@ -407,6 +407,42 @@ the thread rather than a stream this reader is held to cover, so the usual rule 
 stream before the exit. That is a gap by decision, not a bug to chase: a provider that
 reports per call off its own stream, as Claude does, is unaffected.
 
+## What a call changed rides on its outcome
+
+**`change` goes on `ToolResult`, never on `ToolUse`.** A transcript is append-only, and a
+`Write` over a file cannot say what it removed until it has run. Every source of a count
+lands on the same outcome, joined to the call by `call`, and the client reads nothing else.
+
+**A count the provider's answer carries is exact and stands**: a Claude `Edit` or `Write`
+from its `structuredPatch`, a Codex `fileChange` from its diffs. Inside a Claude delegation
+the stream writes that answer as `null`, so the count comes from the `PostToolUse` hook's
+copy of it — which is why the snapshot hooks match `Edit` and `Write` as well as `Bash`.
+
+**Claude's snapshot hooks reach it only through the `--settings` file the engine writes**,
+`claudeSettings`, beside the setup gate's hook. That file adds hooks to every other source
+and replaces none, so the person's and the repository's `.claude` settings are never
+written. **A snapshot hook always exits 0 and prints nothing**: a hook that fails or blocks
+fails or blocks the call, and what one prints reaches the model.
+
+**A snapshot writes only to the turn's private object directory.** `GIT_OBJECT_DIRECTORY`
+points into the turn's temporary directory, which borrows the repository's store as an
+alternate and writes nothing to it; `snapshotDir` removes the directory when the turn's
+scope closes, after the process group is killed. A hook that wrote to the repository's own
+store would leave loose objects for every call in the person's repository.
+
+**A window opens at the `opened` line, which the before-hook logs ahead of its scan.** A
+scan takes time and another call can write during it. **No snapshot can split what two
+overlapping calls wrote**, so a shell call whose window crosses any other call's is
+`overlapped` and carries no `change`, and the set's count goes once, as `shared`, on one
+outcome. A `run_in_background` command gets no count either: its window covers only its
+launch.
+
+**The hook log is read from the engine's own disk, and nothing in reading it fails the
+turn.** A sandboxed turn's hooks write on another machine, so its shell calls and its
+delegated edits carry no count; counts from the stream are unaffected. Codex's
+`callChanges` is `undefined`: it reads hooks from its own home, which the engine never
+writes.
+
 ## The CLI answers for its MCP servers, on requests nothing documents
 
 An MCP tool's **view** is read and pressed through the CLI and never by dialing the

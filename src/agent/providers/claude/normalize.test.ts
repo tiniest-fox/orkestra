@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest"
 import { answerOf } from "../../logic/answer.js"
 import { rawKind } from "../../logic/event-line.js"
 import { meter } from "../../logic/meter.js"
-import { claudeApiErrorKind, claudeNormalizeLine } from "./normalize.js"
+import { claudeApiErrorKind, claudeHookCall, claudeNormalizeLine } from "./normalize.js"
 
 const fixture = (name: string): readonly string[] =>
   readFileSync(new URL(`../../../../test/fixtures/claude/${name}`, import.meta.url), "utf8")
@@ -909,6 +909,46 @@ describe("claudeNormalizeLine — what an edit changed", () => {
     const [event] = claudeNormalizeLine(answered(edited, true))
     expect(event).toMatchObject({ _tag: "ToolResult", ok: false })
     expect(event).not.toHaveProperty("change")
+  })
+})
+
+describe("claudeHookCall", () => {
+  const patch = [{ lines: [" one", "-two", "+TWO", " three"] }]
+
+  it("reads a delegated Edit's count from the hook's copy of its answer", () => {
+    const payload = JSON.stringify({
+      hook_event_name: "PostToolUse",
+      tool_use_id: "toolu_9",
+      tool_name: "Edit",
+      tool_input: { file_path: "/w/a.txt" },
+      tool_response: { filePath: "/w/a.txt", structuredPatch: patch },
+    })
+    expect(claudeHookCall(payload)).toEqual({
+      call: "toolu_9",
+      shell: false,
+      background: false,
+      change: { added: 1, removed: 1, files: 1 },
+    })
+  })
+
+  it("reads a shell command before it runs, and whether it is left running in the background", () => {
+    const payload = JSON.stringify({
+      hook_event_name: "PreToolUse",
+      tool_use_id: "toolu_3",
+      tool_name: "Bash",
+      tool_input: { command: "pnpm sim", run_in_background: true },
+    })
+    expect(claudeHookCall(payload)).toEqual({
+      call: "toolu_3",
+      shell: true,
+      background: true,
+      change: undefined,
+    })
+  })
+
+  it("is nothing for a payload that names no call", () => {
+    expect(claudeHookCall('{"tool_name":"Bash"}')).toBeUndefined()
+    expect(claudeHookCall("not json")).toBeUndefined()
   })
 })
 

@@ -9,6 +9,7 @@ import {
   type PromptImage,
   type SessionId,
   type SessionRequest,
+  type SettingsParts,
   type SetupGate,
 } from "../../types/session.js"
 
@@ -78,28 +79,77 @@ export const claudeSetupHold = (statusFile: string): string => {
   return `while [ ${first} = running ]; do sleep 1; done; if [ ${first} = failed ]; then tail -n +2 ${file} >&2; exit 2; fi`
 }
 
+/** The setup gate's hook: one `PreToolUse` entry on `Bash`. */
+const setupHook = (gate: SetupGate) => ({
+  matcher: "Bash",
+  hooks: [
+    {
+      type: "command",
+      command: claudeSetupHold(gate.statusFile),
+      // The gate's, because Claude Code's own default for a hook is a minute and an
+      // install runs longer.
+      timeout: gate.waitSeconds,
+    },
+  ],
+})
+
+/** The calls that can change the checkout, as a hook matcher. */
+const CHANGING_TOOLS = "Bash|Edit|MultiEdit|Write|NotebookEdit"
+
 /**
- * The `--settings` file for a turn beside a setup still running: one `PreToolUse` hook on
- * `Bash`. Its `timeout` is the gate's, because Claude Code's own default for a hook is a
- * minute and an install runs longer.
+ * The hook that snapshots the checkout `cwd` around a call into `dir`, which the engine
+ * removes when the turn ends, and logs it there: the CLI's own description of the call
+ * goes in a file of its own, and one line — `before` or `after`, that file's name, and the
+ * snapshot's tree or `-` — is appended to `dir/log`.
+ *
+ * - **The snapshot is a git tree built from a throwaway index**, a copy of the
+ *   checkout's own so that only files changed since are hashed. `GIT_OBJECT_DIRECTORY`
+ *   puts every object it writes in `dir/objects`, which borrows the repository's store as
+ *   an alternate and writes nothing to it.
+ * - **It always exits 0 and prints nothing.** A hook that fails or blocks fails or blocks
+ *   the call, and what one prints reaches the model.
  */
-export const claudeSetupSettings = (gate: SetupGate): string =>
-  JSON.stringify({
+export const claudeSnapshotHook = (dir: string, cwd: string, at: "before" | "after"): string => {
+  const env = `GIT_INDEX_FILE="$i" GIT_OBJECT_DIRECTORY="$o"`
+  const store = `printf '%s/objects\\n' "$(git rev-parse --path-format=absolute --git-common-dir)" > "$o/info/a.$$" && mv "$o/info/a.$$" "$o/info/alternates"`
+  const snapshot = [
+    `cd ${shellWord(cwd)} && mkdir -p "$o/info" && { [ -s "$o/info/alternates" ] || { ${store}; }; }`,
+    // A checkout with no index yet hashes every file instead.
+    `{ cp "$(git rev-parse --path-format=absolute --git-path index)" "$i" || :; }`,
+    `${env} git add -A && ${env} git write-tree`,
+  ].join(" && { ")
+  return [
+    `{ d=${shellWord(dir)}; o="$d/objects"; i="$d/index.$$"`,
+    // Logged whether or not the snapshot is taken: the line is the call's window.
+    `f=$(mktemp "$d/${at}.XXXXXX") && cat > "$f" && { t=$(${snapshot}; }; }); rm -f "$i"`,
+    `printf '%s %s %s\\n' ${at} "\${f##*/}" "\${t:--}" >> "$d/log"; }; } >/dev/null 2>&1; exit 0`,
+  ].join("; ")
+}
+/** A hook entry running `command` on every call that can change the checkout. */
+const snapshotHook = (command: string) => ({
+  matcher: CHANGING_TOOLS,
+  hooks: [{ type: "command", command }],
+})
+
+/**
+ * The `--settings` file for a turn: the setup gate's hook while `gate` is running beside
+ * it, and the snapshot hooks before and after every call that can change the checkout
+ * where `snapshots` names their directory. `undefined` where the turn needs neither.
+ */
+export const claudeSettings = (parts: SettingsParts): string | undefined => {
+  const { gate, snapshots } = parts
+  if (gate === undefined && snapshots === undefined) return undefined
+  const around = (at: "before" | "after") =>
+    snapshots === undefined
+      ? []
+      : [snapshotHook(claudeSnapshotHook(snapshots.dir, snapshots.cwd, at))]
+  return JSON.stringify({
     hooks: {
-      PreToolUse: [
-        {
-          matcher: "Bash",
-          hooks: [
-            {
-              type: "command",
-              command: claudeSetupHold(gate.statusFile),
-              timeout: gate.waitSeconds,
-            },
-          ],
-        },
-      ],
+      PreToolUse: [...(gate === undefined ? [] : [setupHook(gate)]), ...around("before")],
+      ...(snapshots === undefined ? {} : { PostToolUse: around("after") }),
     },
   })
+}
 
 /**
  * Deliberately absent: `--setting-sources` and any output-style flag. A worker turn runs
@@ -111,9 +161,9 @@ export const claudeSetupSettings = (gate: SetupGate): string =>
  * repository driven with `--dir`. What a project wants every worker turn to run under goes
  * in its tracked `.claude/settings.json`.
  *
- * **`--settings` is passed only beside a setup still running**, naming the file
- * `claudeSetupSettings` wrote. It adds a hook to what those sources hold and replaces none
- * of them.
+ * **`--settings` names the file `claudeSettings` wrote**, and adds hooks to what those
+ * sources hold without replacing any of them. Orkestra never writes the person's or the
+ * repository's settings.
  */
 export const claudeArgv = (
   req: SessionRequest,

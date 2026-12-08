@@ -358,10 +358,21 @@ export const NoteEntryDto = Schema.TaggedStruct("Note", {
   /**
    * What the call this outcome answers changed in the checkout: lines added and removed,
    * and files touched, counted as `git diff --numstat` counts them. Absent where the
-   * provider's answer does not say exactly — a shell command, a call inside a Claude
-   * delegation, a call that failed.
+   * provider's answer and the hooks around the call do not say exactly — a shell command
+   * that overlapped another call, or ran in a sandbox, or under Codex; a call that failed.
    */
   change: Schema.optional(CallChangeDto),
+  /**
+   * The call's window crossed another call's, so a snapshot cannot say which wrote what. A
+   * shell command marked so carries no `change`; an edit still carries its own. A run
+   * leaves an overlapped call's `change` out of its sum, because `shared` holds it.
+   */
+  overlapped: Schema.optional(Schema.Literal(true)),
+  /**
+   * What a whole set of overlapping calls changed, counted once, on the outcome of one of
+   * them. Never drawn on a call; a run adds it to its sum.
+   */
+  shared: Schema.optional(CallChangeDto),
   ...sidechain,
   ...ran,
   ...stamped,

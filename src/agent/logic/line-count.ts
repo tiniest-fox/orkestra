@@ -65,3 +65,23 @@ export const severalFiles = (each: readonly Lines[]): CallChange => ({
   ...each.reduce(plus, NONE),
   files: each.length,
 })
+
+/** One numstat count: `-` for a binary file, which adds no lines. */
+const numstatCount = (n: string): number => {
+  const parsed = Number.parseInt(n, 10)
+  return Number.isNaN(parsed) ? 0 : parsed
+}
+
+/**
+ * `git diff-tree --numstat`'s lines as a call's change: each is `added`, `removed` and
+ * the path, split by tabs, and a binary file writes `-` for both counts and adds no lines.
+ * `undefined` where no file changed, which is a call that changed nothing.
+ */
+export const numstatChange = (lines: readonly string[]): CallChange | undefined => {
+  const each = lines.flatMap((line) => {
+    const [added, removed] = line.split("\t")
+    if (added === undefined || removed === undefined || !line.includes("\t")) return []
+    return [{ added: numstatCount(added), removed: numstatCount(removed) }]
+  })
+  return each.length === 0 ? undefined : severalFiles(each)
+}

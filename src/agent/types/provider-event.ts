@@ -266,13 +266,24 @@ export type ProviderEvent = Data.TaggedEnum<{
    * counts arrive with the answer: a `Write` over a file cannot say what it removed until
    * it has run. Absent on a call that failed, on every call that changes nothing, and on
    * one whose answer does not carry the counts — a shell command, or a call inside a
-   * Claude delegation, whose answer the stream writes as `null`.
+   * Claude delegation, whose answer the stream writes as `null`. Where the provider runs
+   * hooks around each call, the harness adds what they saw: a shell command's count from
+   * snapshots of the checkout before and after it, and a delegated edit's from the hook's
+   * copy of its answer.
+   *
+   * **`overlapped` is a call whose window crossed another's**, so a snapshot cannot say
+   * which of them wrote what, and a shell command carries no `change`. An edit still
+   * carries its own, read from its answer. **`shared` is what a whole overlapping set
+   * changed, counted once**, carried by one of its calls' outcomes: a run sums it in
+   * place of its overlapped calls' counts.
    */
   ToolResult: {
     readonly ok: boolean
     readonly call: string | undefined
     readonly parent: string | undefined
     readonly change?: CallChange
+    readonly overlapped?: true
+    readonly shared?: CallChange
   }
   /**
    * A hook the CLI ran — a script the person configured around a tool call or a turn —

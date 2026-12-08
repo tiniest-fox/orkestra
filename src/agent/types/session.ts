@@ -198,6 +198,16 @@ export interface SetupGate {
 }
 
 /**
+ * What a CLI's `--settings` file is built from for one turn: the setup still running
+ * beside it, and the directory the snapshot hooks around each call write into, with the
+ * checkout they snapshot. Either may be absent.
+ */
+export interface SettingsParts {
+  readonly gate: SetupGate | undefined
+  readonly snapshots: { readonly dir: string; readonly cwd: string } | undefined
+}
+
+/**
  * A credential for one spawn: `env` is laid over everything else the spawn is handed, and
  * no name in `withhold` reaches it — inherited, from the turn's own `env`, or into a
  * sandbox — so the CLI is handed this credential and no other one. It travels as the

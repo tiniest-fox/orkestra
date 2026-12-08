@@ -141,7 +141,7 @@ export const ToolEntry = Schema.TaggedStruct("Tool", {
  * notice, an unrecognised stream kind. Prose, because what a surface does with one of
  * these is draw it.
  *
- * **`call` and `change` are the structured fields, and they are here for the one note
+ * **`call`, `change`, `overlapped` and `shared` are the structured fields, and they are here for the one note
  * that is a call's own outcome** — a `ToolResult`, whose row is the row of the call it answers rather than
  * one of its own. Without it a surface has to count outcomes against calls, which is wrong
  * as soon as two calls are open at once. `parent` is on this entry for the same shape of
@@ -155,13 +155,21 @@ export const ToolEntry = Schema.TaggedStruct("Tool", {
  * `concealed`'s stand-in in its place rather than nothing, so a reader's count of lines
  * still matches the `seq` on the next `Activity` frame.
  */
+const CallChangeSchema = Schema.Struct({
+  added: Schema.Number,
+  removed: Schema.Number,
+  files: Schema.Number,
+})
+
 export const NoteEntry = Schema.TaggedStruct("Note", {
   text: Schema.String,
   call: Schema.optional(Schema.String),
   /** What the call this outcome answers changed — see `ProviderEvent.ToolResult`. */
-  change: Schema.optional(
-    Schema.Struct({ added: Schema.Number, removed: Schema.Number, files: Schema.Number }),
-  ),
+  change: Schema.optional(CallChangeSchema),
+  /** The call's window crossed another's — see `ProviderEvent.ToolResult`. */
+  overlapped: Schema.optional(Schema.Literal(true)),
+  /** What an overlapping set changed, counted once — see `ProviderEvent.ToolResult`. */
+  shared: Schema.optional(CallChangeSchema),
   forOwner: Schema.optional(Schema.Literal(true)),
   ...sidechain,
   ...ran,

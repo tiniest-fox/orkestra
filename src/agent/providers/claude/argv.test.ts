@@ -12,7 +12,8 @@ import {
   claudePromptLine,
   claudeSessionFile,
   claudeSetupHold,
-  claudeSetupSettings,
+  claudeSettings,
+  claudeSnapshotHook,
   claudeStopTaskLine,
 } from "./argv.js"
 import { claudeSpec } from "./index.js"
@@ -233,26 +234,38 @@ describe("claudeArgv MCP servers", () => {
   })
 })
 
-describe("the setup hook", () => {
+describe("the settings file", () => {
   const gate = { statusFile: "/w/.orkestra/.setup/status", waitSeconds: 660 }
+  const snapshots = { dir: "/tmp/orkestra-calls-1", cwd: "/w" }
+  const hold = {
+    matcher: "Bash",
+    hooks: [{ type: "command", command: claudeSetupHold(gate.statusFile), timeout: 660 }],
+  }
+  const around = (at: "before" | "after") => ({
+    matcher: "Bash|Edit|MultiEdit|Write|NotebookEdit",
+    hooks: [{ type: "command", command: claudeSnapshotHook(snapshots.dir, snapshots.cwd, at) }],
+  })
 
-  it("is one PreToolUse hook on Bash, waiting as long as the gate says", () => {
-    expect(JSON.parse(claudeSetupSettings(gate))).toEqual({
-      hooks: {
-        PreToolUse: [
-          {
-            matcher: "Bash",
-            hooks: [{ type: "command", command: claudeSetupHold(gate.statusFile), timeout: 660 }],
-          },
-        ],
-      },
+  it("holds Bash while setup runs, waiting as long as the gate says", () => {
+    expect(JSON.parse(claudeSettings({ gate, snapshots: undefined }) ?? "")).toEqual({
+      hooks: { PreToolUse: [hold] },
     })
   })
 
-  it("is the settings file the spec writes for a turn handed a gate, and none otherwise", () => {
+  it("snapshots before and after every call that can change the checkout, beside the gate", () => {
+    expect(JSON.parse(claudeSettings({ gate, snapshots }) ?? "")).toEqual({
+      hooks: { PreToolUse: [hold, around("before")], PostToolUse: [around("after")] },
+    })
+    expect(JSON.parse(claudeSettings({ gate: undefined, snapshots }) ?? "")).toEqual({
+      hooks: { PreToolUse: [around("before")], PostToolUse: [around("after")] },
+    })
+  })
+
+  it("is nothing for a turn with neither, and the spec's settings file otherwise", () => {
+    expect(claudeSettings({ gate: undefined, snapshots: undefined })).toBeUndefined()
     const delivery = claudeSpec.setupGate
-    expect(delivery._tag === "SettingsFile" ? delivery.text(gate) : undefined).toBe(
-      claudeSetupSettings(gate),
+    expect(delivery._tag === "SettingsFile" ? delivery.text({ gate, snapshots }) : undefined).toBe(
+      claudeSettings({ gate, snapshots }),
     )
     expect(claudeArgv(req(), CLAUDE_READ_ONLY_TOOLS, undefined, "/tmp/s.json").join(" ")).toContain(
       "--settings /tmp/s.json",
@@ -260,12 +273,20 @@ describe("the setup hook", () => {
     expect(argv()).not.toContain("--settings")
   })
 
+  it("snapshots into its own objects and always exits 0 printing nothing, reading each path as one word", () => {
+    const hook = claudeSnapshotHook("/tmp/it's here", "/w/a b", "after")
+    expect(hook).toContain(`d='/tmp/it'\\''s here'`)
+    expect(hook).toContain(`cd '/w/a b'`)
+    expect(hook).toContain(`GIT_INDEX_FILE="$i" GIT_OBJECT_DIRECTORY="$o" git write-tree`)
+    expect(hook).toMatch(/>\/dev\/null 2>&1; exit 0$/)
+  })
+
   it("waits while the file says running, refuses with what follows a failure, and reads the path as one word", () => {
-    const hold = claudeSetupHold("/w/it's here/status")
-    expect(hold).toContain(`'/w/it'\\''s here/status'`)
-    expect(hold).toContain("= running ]; do sleep 1; done")
-    expect(hold).toContain("= failed ]; then tail -n +2")
-    expect(hold).toContain(">&2; exit 2; fi")
+    const held = claudeSetupHold("/w/it's here/status")
+    expect(held).toContain(`'/w/it'\\''s here/status'`)
+    expect(held).toContain("= running ]; do sleep 1; done")
+    expect(held).toContain("= failed ]; then tail -n +2")
+    expect(held).toContain(">&2; exit 2; fi")
   })
 })
 

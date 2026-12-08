@@ -30,6 +30,7 @@ import {
 } from "../../types/provider-event.js"
 import type { PlanWindow } from "../../types/plan-usage.js"
 import { SessionId } from "../../types/session.js"
+import type { HookedCall } from "../../types/call-window.js"
 import { contentLines, hunkLines, oneFile } from "../../logic/line-count.js"
 import { fieldsOf, resourceOf, resultOf, toolView } from "../../logic/mcp.js"
 import { McpAnswer, type McpReply, type McpRequest, type McpTool } from "../../types/mcp.js"
@@ -564,6 +565,34 @@ const changeOf = (answer: unknown): CallChange | undefined => {
     return oneFile({ added: contentLines(edit.content), removed: 0 })
   }
   return oneFile(hunkLines(edit.structuredPatch.flatMap((hunk) => hunk.lines)))
+}
+
+/**
+ * What a hook is handed on stdin about the call it runs around, as far as a count needs
+ * it. `tool_response` is on the hook after the call alone, and it is the same record the
+ * stream's `tool_use_result` is — which the stream writes as `null` inside a delegation,
+ * and the hook does not.
+ */
+const HookPayload = Schema.Struct({
+  tool_use_id: Schema.String,
+  tool_name: Schema.String,
+  tool_input: Schema.optional(
+    Schema.Struct({ run_in_background: Schema.optional(Schema.Boolean) }),
+  ),
+  tool_response: Schema.optional(Schema.Unknown),
+})
+const asHookPayload = Schema.decodeUnknownOption(Schema.parseJson(HookPayload))
+
+/** `CliProviderSpec.callChanges.read`: one hook's stdin, as the call it ran around. */
+export const claudeHookCall = (payload: string): HookedCall | undefined => {
+  const hooked = Option.getOrUndefined(asHookPayload(payload))
+  if (hooked === undefined) return undefined
+  return {
+    call: hooked.tool_use_id,
+    shell: hooked.tool_name === "Bash",
+    background: hooked.tool_input?.run_in_background === true,
+    change: hooked.tool_response === undefined ? undefined : changeOf(hooked.tool_response),
+  }
 }
 
 // ============================================================================

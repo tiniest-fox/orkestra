@@ -124,4 +124,6 @@ export const codexSpec: CliProviderSpec = {
   resumeLine: codexResumeLine,
   // No hook is configured for it, so its turn starts once setup has ended.
   setupGate: { _tag: "None" },
+  // Its hooks are configured in its home, which the engine does not write.
+  callChanges: undefined,
 }

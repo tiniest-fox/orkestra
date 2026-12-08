@@ -136,6 +136,8 @@ export const entryOf = (event: ProviderEvent): TranscriptEntry =>
         text: eventLine(e),
         ...(e.call === undefined ? {} : { call: e.call }),
         ...(e.change === undefined ? {} : { change: e.change }),
+        ...(e.overlapped === true ? { overlapped: true as const } : {}),
+        ...(e.shared === undefined ? {} : { shared: e.shared }),
         ...inside(e.parent),
       }),
     ),

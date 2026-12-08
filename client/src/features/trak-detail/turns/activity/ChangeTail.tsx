@@ -22,7 +22,7 @@ const ChangeTail = ({
   change === undefined ? undefined : (
     <span
       aria-label={`${String(change.added)} lines added, ${String(change.removed)} removed, in ${String(change.files)} ${change.files === 1 ? "file" : "files"}`}
-      className={`flex shrink-0 items-center ${small ? "ml-auto gap-1" : "gap-1.5"} font-mono tabular-nums text-2xs ${small ? "opacity-80" : ""}`}
+      className={`flex shrink-0 items-center ${small ? "ml-auto gap-1" : "gap-1.5"} font-mono tabular-nums text-2xs`}
     >
       <span className="text-tone-good">+{String(change.added)}</span>
       <span className="text-tone-bad">−{String(change.removed)}</span>

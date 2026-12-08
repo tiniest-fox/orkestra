@@ -6,7 +6,8 @@
  * two switches drift.
  *
  * **Every word a row says about a call is in this file**, including the punctuation joining
- * two of them, except the verbs and subjects `shellVerbs` reads from a shell command — a run holds
+ * two of them, except the verbs `shellVerbs` reads from a shell command and the description
+ * an agent wrote for one — a run holds
  * several kinds now, and a caller assembling the sentence from parts would be a second place
  * deciding how one reads. Which end of a
  * detail is worth keeping is the one call-shaped decision that is not: `keepsTail` lives
@@ -46,9 +47,9 @@ const PHRASE: Record<Kind, string> = {
 }
 
 /**
- * The verbs that can carry a detail, strongest first. **What changed the work outranks
- * what looked at it**, so a run that searched and then edited names the file it edited.
- * A verb not here — `waited`, `delegated` — never carries one.
+ * The verbs that can carry what they acted on, strongest first. **What changed the work
+ * outranks what looked at it**, so a run that searched and then edited says what it edited.
+ * A verb not here — `waited`, `delegated` — never carries anything.
  */
 const RANK: readonly string[] = [
   "edited",
@@ -59,6 +60,7 @@ const RANK: readonly string[] = [
   "committed",
   "tested",
   "checked",
+  "ran scripts",
   "took screenshots",
   "searched",
   "reviewed changes",
@@ -68,13 +70,13 @@ const RANK: readonly string[] = [
   "read",
 ]
 
-/** How many verbs of a row carry a detail; the rest stay bare. */
-const DETAILED = 2
+/** How many verbs of a row say what they acted on; the rest stay bare. */
+const DETAILED = 3
 
-/** Patterns and endpoints are cut to this many characters, so one cannot fill the row. */
-const SUBJECT_CAP = 24
-
-/** The verbs whose subjects are file paths, named by the file alone. */
+/**
+ * The verbs whose subjects are file paths: merged across spellings of one file, and said as
+ * the kind of file rather than its name.
+ */
 const FILE_VERBS: ReadonlySet<string> = new Set([
   "edited",
   "wrote",
@@ -85,20 +87,68 @@ const FILE_VERBS: ReadonlySet<string> = new Set([
   "read",
 ])
 
-/** The verbs whose subjects are cut at `SUBJECT_CAP`. */
-const CAPPED_VERBS: ReadonlySet<string> = new Set([
-  "searched",
-  "called endpoints",
-  "called MCP servers",
+/** The file verbs said with a kind noun. `tested` is not one: `tested tests` says nothing. */
+const KINDED_VERBS: ReadonlySet<string> = new Set([
+  "edited",
+  "wrote",
+  "deleted",
+  "moved",
+  "formatted",
+  "read",
 ])
 
-/** How a verb reads in front of its detail, where that is not the verb itself. */
+/** The verbs whose subjects are names worth saying — a check script, an MCP server. */
+const NAMED_VERBS: ReadonlySet<string> = new Set(["checked", "called MCP servers"])
+
+/** How many kinds or names one verb says before it says none: `read code and tests`. */
+const NAMED_AT_MOST = 2
+
+/** How a verb reads in front of what it acted on, where that is not the verb itself. */
 const LEAD: Readonly<Record<string, string>> = {
-  "took screenshots": "took screenshots of",
-  "reviewed changes": "reviewed",
-  "called endpoints": "called",
+  checked: "ran",
+  "ran scripts": "ran",
   "called MCP servers": "called",
 }
+
+/** A kind of file, as one of them and as several. */
+type Noun = { readonly one: string; readonly many: string }
+
+const noun = (one: string, many: string): Noun => ({ one, many })
+
+/**
+ * What kind of file a path is, first match wins, so a test component is a test and a
+ * screenshot under a proof directory is a screenshot. **The rules read only the path's
+ * general shape** — an extension, `SKILL.md`, a test or scripts directory, the proof
+ * directory of the vendored `atelier` — never one project's layout. Chosen against real
+ * runs, where the files agents touch are code, tests, components, docs, skills, config,
+ * screenshots they took, proofs they seeded and scratch scripts.
+ *
+ * A path matching none has no kind, and its verb is said bare.
+ */
+const KIND_NOUNS: readonly (readonly [RegExp, Noun])[] = [
+  [/\.(png|jpe?g|gif|webp)$/i, noun("a screenshot", "screenshots")],
+  [/(^|\/)\.atelier\/proof\//, noun("a proof", "proofs")],
+  [
+    /\.(test|spec)\.\w+$|_(test|spec)\.\w+$|(^|\/)test_[^/]+\.py$|(^|\/)(__tests__|tests?|spec)\//,
+    noun("a test", "tests"),
+  ],
+  [/(^|\/)SKILL\.md$/, noun("a skill", "skills")],
+  [/\.(md|mdx|markdown|rst|txt)$/i, noun("a doc", "docs")],
+  [
+    /\.(json|jsonc|ya?ml|toml|ini|cfg|conf|lock)$|(^|\/)\.\w[\w.-]*rc(\.\w+)?$/,
+    noun("config", "config"),
+  ],
+  [/\.(sh|bash|zsh|fish)$|(^|\/)(scripts|\.experiments)\//, noun("a script", "scripts")],
+  [/\.(tsx|jsx|vue|svelte)$/, noun("a component", "components")],
+  [/\.(css|scss|sass|less)$/, noun("styles", "styles")],
+  [
+    /\.(ts|mts|cts|js|mjs|cjs|py|rb|rs|go|java|kt|swift|c|h|cc|cpp|hpp|cs|php|exs?|scala|lua|sql)$/,
+    noun("code", "code"),
+  ],
+]
+
+const kindOf = (path: string): Noun | undefined =>
+  KIND_NOUNS.find(([pattern]) => pattern.test(path))?.[1]
 
 /**
  * An MCP call whose server is known: `Called linear +1`, bare `called MCP servers`. Its own
@@ -153,14 +203,14 @@ const toolDid = (call: ToolEntryDto): Did => {
 }
 
 /**
- * What each call did, as phrases the run sentence can hold — several for a shell call that
- * did several things. The shell calls are classified together, because whether a write was
- * scratch or an edit was undone is something only the whole run can say.
+ * What each call did, one list per call, as phrases the run sentence can hold — several for
+ * a shell call that did several things. The shell calls are classified together, because
+ * whether a write was scratch or an edit was undone is something only the whole run can say.
  */
-const didsFor = (calls: readonly ToolEntryDto[]): readonly Did[] => {
+const didsFor = (calls: readonly ToolEntryDto[]): readonly (readonly Did[])[] => {
   const shell = calls.filter((call) => call.kind === "Bash")
   const verbs = shellVerbs(shell.map((call) => call.command ?? call.detail ?? ""))
-  return calls.flatMap((call) => {
+  return calls.map((call) => {
     if (call.kind !== "Bash") return [toolDid(call)]
     return (verbs[shell.indexOf(call)] ?? [undefined]).map((did) =>
       did === undefined
@@ -204,62 +254,76 @@ const gathered = (dids: readonly Did[]): readonly Did[] => {
   return [...byPhrase].map(([phrase, subjects]) => ({ phrase, subjects }))
 }
 
-/** One subject as the row says it: a file by its name, a pattern trimmed and capped. */
-const subjectText = (phrase: string, subject: string): string => {
-  if (FILE_VERBS.has(phrase)) return subject.slice(subject.lastIndexOf("/") + 1)
-  if (!CAPPED_VERBS.has(phrase)) return subject
-  const text = subject.trim()
-  return text.length <= SUBJECT_CAP ? text : `${text.slice(0, SUBJECT_CAP - 1)}…`
-}
-
 /**
- * A verb's detail: its one subject, or its first and a count of the rest — `report +2`.
- * **The count is stated only when every subject is known**, which `undefined` already says.
+ * Files said by their kinds, each kind once in the order first met, as one of them or as
+ * several: `a component`, `code and tests`. `undefined` where any file has no kind.
  */
-const detailOf = (did: Did): string | undefined => {
-  const [first, ...rest] = did.subjects ?? []
-  if (first === undefined) return undefined
-  const more = rest.length > 0 ? ` +${String(rest.length)}` : ""
-  return `${subjectText(did.phrase, first)}${more}`
+const kindsOf = (paths: readonly string[]): readonly string[] | undefined => {
+  const counts = new Map<Noun, number>()
+  for (const path of paths) {
+    const kind = kindOf(path)
+    if (kind === undefined) return undefined
+    counts.set(kind, (counts.get(kind) ?? 0) + 1)
+  }
+  return [...counts].map(([kind, count]) => (count === 1 ? kind.one : kind.many))
 }
 
 /**
- * The verbs that carry their detail: the `DETAILED` strongest by `RANK` among those with
- * one. A strong verb with no known subject passes its place to the next, so `Edited` over a
- * variable path still lets `checked fmt:check` say what it ran.
+ * What a verb acted on, as the row says it: the kinds of file for a file verb — `a
+ * component`, `code and tests` — and the names for a check or an MCP server — `lint`,
+ * `linear and roundhouse`. **Never a file's name, a pattern or a count**: the row says what
+ * sort of work it was, and the diff says exactly what changed.
+ *
+ * `undefined`, so the verb is said bare, where any subject is unknown or has no kind, and
+ * where there are more than `NAMED_AT_MOST` kinds or names — a list of every kind a review
+ * read is no shorter than the files.
+ */
+const objectOf = (did: Did): string | undefined => {
+  const subjects = did.subjects ?? []
+  if (subjects.length === 0) return undefined
+  if (did.phrase === "ran scripts") return subjects.length === 1 ? "a script" : "scripts"
+  const said = NAMED_VERBS.has(did.phrase)
+    ? subjects
+    : KINDED_VERBS.has(did.phrase)
+      ? kindsOf(subjects)
+      : undefined
+  return said === undefined || said.length > NAMED_AT_MOST ? undefined : said.join(" and ")
+}
+
+/**
+ * The verbs that say what they acted on: the `DETAILED` strongest by `RANK` among those
+ * that can. A strong verb with nothing to say passes its place to the next, so `Edited`
+ * over a variable path still lets `ran lint` say what it ran.
  */
 const detailed = (dids: readonly Did[]): ReadonlySet<Did> =>
   new Set(
     dids
-      .filter((did) => RANK.includes(did.phrase) && detailOf(did) !== undefined)
+      .filter((did) => RANK.includes(did.phrase) && objectOf(did) !== undefined)
       .toSorted((a, b) => RANK.indexOf(a.phrase) - RANK.indexOf(b.phrase))
       .slice(0, DETAILED),
   )
 
+/** Each verb as the row says it, in `tense`, with what it acted on where `detailed` lets it. */
+const phrases = (dids: readonly Did[], tense: (words: string) => string): readonly string[] => {
+  const carrying = detailed(dids)
+  return dids.map((did) => {
+    const object = carrying.has(did) ? objectOf(did) : undefined
+    return object === undefined
+      ? tense(did.phrase)
+      : `${tense(LEAD[did.phrase] ?? did.phrase)} ${object}`
+  })
+}
+
 /**
- * The run sentence, its verbs and leads said in `tense`.
- *
- * `Searched report +2, and read TrakControls.tsx +3` — what the calls did, each said once,
- * in the order the agent first did it, the two strongest with what they acted on. A run is
- * a stretch of working rather than a repetition of one activity (`groupRuns` carries why),
- * so the row has to be able to say several things and stay a row. **A detailed verb keeps
- * its place in the order**, so the sentence reads as what happened; a row too long for its
- * slot is cut at the end by the surface, and a detail that falls last is the one cut.
+ * Phrases as one sentence: `Read code, edited a component, and ran lint`.
  *
  * **The list is Oxford-comma'd at two as well as at three**, which is not how a sentence
  * would ordinarily punctuate a pair. It reads as a list rather than as prose, and every row
  * in this column is the same list of the same shape — so the comma is the thing that makes
  * the second half scannable rather than parsed.
  */
-const sentence = (dids: readonly Did[], tense: (words: string) => string): string => {
-  const carrying = detailed(dids)
-  const phrases = dids.map((did) => {
-    const detail = carrying.has(did) ? detailOf(did) : undefined
-    return detail === undefined
-      ? tense(did.phrase)
-      : `${tense(LEAD[did.phrase] ?? did.phrase)} ${detail}`
-  })
-  const [first, ...rest] = phrases
+const listed = (parts: readonly string[]): string => {
+  const [first, ...rest] = parts
   if (first === undefined) return ""
   const head = first.charAt(0).toUpperCase() + first.slice(1)
   const last = rest.at(-1)
@@ -268,14 +332,47 @@ const sentence = (dids: readonly Did[], tense: (words: string) => string): strin
 }
 
 /**
- * What a whole run is called, when the run can hold more than one kind of call — `sentence`
- * says how it reads.
+ * The description the agent wrote for a shell call, where it wrote one: Claude's `detail`
+ * on a call whose `command` is carried beside it. Its full stop goes, since the row may
+ * continue it.
+ */
+const descriptionOf = (call: ToolEntryDto): string | undefined => {
+  if (call.kind !== "Bash" || call.command === undefined) return undefined
+  const text = call.detail?.trim().replace(/\.$/, "") ?? ""
+  return text === "" ? undefined : text
+}
+
+/** The past tense the run row is in, which is how every verb here is spelled. */
+const past = (words: string): string => words
+
+/**
+ * What a whole run is called.
+ *
+ * **The agent's own description wins wherever it wrote one**, because it says what the work
+ * was for and a reading of the command can only say what it did. One described shell call
+ * leads the row, and the verbs of the run's other calls follow it: `Render phone proof
+ * locally to inspect, and read a screenshot`. Several described calls show the newest
+ * description and `, and more`, since a run of descriptions is as long as the run.
+ *
+ * Otherwise the row is what the calls did, each verb once, in the order the agent first
+ * did it, the `DETAILED` strongest with the kind of thing they acted on. A run is a stretch
+ * of working rather than a repetition of one activity (`groupRuns` carries why), so the row
+ * has to be able to say several things and stay a row; one too long for its slot is cut at
+ * the end by the surface.
  *
  * Empty for a group with no calls in it, which `ActivityGroup` never asks about: a group
  * is only phrased once its head is known to be a call.
  */
-export const phraseForRun = (calls: readonly ToolEntryDto[]): string =>
-  sentence(gathered(didsFor(calls)), (words) => words)
+export const phraseForRun = (calls: readonly ToolEntryDto[]): string => {
+  const each = didsFor(calls)
+  const described = calls.filter((call) => descriptionOf(call) !== undefined)
+  const newest = described.at(-1)
+  const description = newest === undefined ? undefined : descriptionOf(newest)
+  if (description === undefined) return listed(phrases(gathered(each.flat()), past))
+  if (described.length > 1) return `${description}, and more`
+  const others = each.filter((_, i) => calls[i] !== newest).flat()
+  return listed([description, ...phrases(gathered(others), past)])
+}
 
 /**
  * Each verb a shell call can earn, and each lead in front of its detail, as a call still
@@ -291,8 +388,8 @@ const PROGRESSIVE: Readonly<Record<string, string>> = {
   called: "calling",
   listed: "listing",
   "reviewed changes": "reviewing changes",
-  reviewed: "reviewing",
   "called endpoints": "calling endpoints",
+  "called MCP servers": "calling MCP servers",
   deleted: "deleting",
   moved: "moving",
   formatted: "formatting",
@@ -300,21 +397,22 @@ const PROGRESSIVE: Readonly<Record<string, string>> = {
   checked: "checking",
   committed: "committing",
   "took screenshots": "taking screenshots",
-  "took screenshots of": "taking screenshots of",
+  "ran scripts": "running scripts",
+  ran: "running",
   waited: "waiting",
 }
 
 /**
  * What a shell call still running is doing, in the run's vocabulary and in the present:
- * `Searching report…`, `Moving a.ts, and deleting c.ts…`.
+ * `Searching…`, `Moving code, and deleting a test…`.
  *
  * **`undefined` where nothing here can name the command** — a sentence that would say only
  * `Running commands…` — because the command itself then says more than the verb does.
  */
 export const phraseForRunning = (call: ToolEntryDto): string | undefined => {
-  const dids = gathered(didsFor([call]))
+  const dids = gathered(didsFor([call]).flat())
   if (dids.every((did) => did.phrase === PHRASE.Bash)) return undefined
-  return `${sentence(dids, (words) => PROGRESSIVE[words] ?? words)}…`
+  return `${listed(phrases(dids, (words) => PROGRESSIVE[words] ?? words))}…`
 }
 
 /**

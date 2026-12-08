@@ -22,6 +22,7 @@ import { Forge } from "../../src/vcs/ports/forge.js"
 import { refusesMerge, refusesOpen } from "../support/forge.js"
 import { Conditions } from "../../src/app/conditions.js"
 import { DEPLOY_ANSWER_REUSED_FOR } from "../../src/app/deploys.js"
+import { loggedDeployOf } from "../../src/app/dto.js"
 import { type Event, Events } from "../../src/workflow/domain/event.js"
 import { landedRefusal } from "../../src/workflow/domain/outputs/composer-output.js"
 import { visibleArtifacts } from "../../src/workflow/domain/projection.js"
@@ -326,14 +327,16 @@ describe("`merged`, answered from the forge", () => {
           expect(waitingAt(rested)).toMatchObject({ name: "merged", stopped: false })
           expect(worktreeOf(parked).branch).toBe(worktreeOf(rested).branch)
 
-          // Left out rather than answered about: a bounded listing, not a verdict.
+          // Left out rather than answered about: a bounded listing, not a verdict. Its
+          // words differ from the outage's, so the log takes the newer not-yet.
           yield* forge.say(ForgeListing.Listed({ entries: [] }))
           const clock = settableClock(Date.now())
           clock.advance(MERGE_ASKED_EVERY * 1000)
           yield* sweepAt(clock)
+          yield* logged(id, grewPastRest)
           yield* idle(id)
           expect(waitingAt(yield* trakOf(id))).toMatchObject({ name: "merged", stopped: false })
-          expect(yield* logTags(id)).toEqual(RESTED)
+          expect(yield* logTags(id)).toEqual([...RESTED, "ConditionsUnmet"])
         }),
       waitingOn("merged"),
       {},
@@ -617,14 +620,15 @@ describe("`deployed`, answered by deploy.sh", () => {
             { name: "deploy", cwd: "/repo", args: [MERGE_COMMIT] },
           ])
 
-          // A timeout is not yet, and it changes nothing on the log.
+          // A timeout is not yet, and its new words are one more line on the log.
           const clock = settableClock(Date.now())
           clock.advance(DEPLOY_ASKED_EVERY * 1000)
           yield* sweepAt(clock)
+          yield* logged(id, grewPastRest)
           yield* idle(id)
-          yield* Effect.sleep("20 millis")
           expect((yield* checks).ran).toEqual(["deploy", "deploy"])
-          expect(yield* logTags(id)).toEqual(RESTED)
+          expect(yield* logTags(id)).toEqual([...RESTED, "ConditionsUnmet"])
+          expectState(yield* trakOf(id), "Finished")
 
           // The list draws the sweep's newest answer for the waiting row.
           expect((yield* rows)[0]?.deploy).toMatchObject({
@@ -703,6 +707,71 @@ describe("`deployed`, answered by deploy.sh", () => {
         }),
       waitingOn("deployed"),
       { deploy: [rollingOut, gaveUp, live] },
+      undefined,
+      forge.layer,
+    )
+  })
+})
+
+/**
+ * A second not-yet that says something new. The script's newer words are the ones a
+ * person can act on, so the log has to hold them: it is all a restarted daemon has, and
+ * `loggedDeployOf` is what the list row draws until the sweep next asks.
+ */
+const stillRolling = fail("release 88 failed its health check on 2 of 5 hosts", 1)
+
+describe("`deployed`, not yet twice with different words", () => {
+  it("keeps the newest not-yet on the log rather than the one that rested the trak", async () => {
+    const forge = movingForge()
+    await runFlowWithAgentLog(
+      planned,
+      (id, _agent, checks) =>
+        Effect.gen(function* () {
+          yield* untilWaiting(id, forge.say, pull("merged", MERGE_COMMIT))
+          const clock = settableClock(Date.now())
+          clock.advance(DEPLOY_ASKED_EVERY * 1000)
+          yield* sweepAt(clock)
+          yield* idle(id)
+          yield* Effect.sleep("20 millis")
+          expect((yield* checks).ran).toEqual(["deploy", "deploy"])
+
+          // The daemon's memory has the newer words already.
+          expect((yield* rows)[0]?.deploy).toMatchObject({
+            answer: "not-yet",
+            text: "release 88 failed its health check on 2 of 5 hosts",
+          })
+
+          // The log, which outlives the memory, must say the same.
+          const events = yield* eventsOf(id)
+          expect(loggedDeployOf(replayHistory(id, events), events)).toMatchObject({
+            answer: "not-yet",
+            output: "release 88 failed its health check on 2 of 5 hosts",
+          })
+        }),
+      waitingOn("deployed"),
+      { deploy: [rollingOut, stillRolling] },
+      undefined,
+      forge.layer,
+    )
+  })
+
+  it("appends nothing when the not-yet repeats the logged words", async () => {
+    const forge = movingForge()
+    await runFlowWithAgentLog(
+      planned,
+      (id, _agent, checks) =>
+        Effect.gen(function* () {
+          yield* untilWaiting(id, forge.say, pull("merged", MERGE_COMMIT))
+          const clock = settableClock(Date.now())
+          clock.advance(DEPLOY_ASKED_EVERY * 1000)
+          yield* sweepAt(clock)
+          yield* idle(id)
+          yield* Effect.sleep("20 millis")
+          expect((yield* checks).ran).toEqual(["deploy", "deploy"])
+          expect(yield* logTags(id)).toEqual(RESTED)
+        }),
+      waitingOn("deployed"),
+      { deploy: [rollingOut, rollingOut] },
       undefined,
       forge.layer,
     )

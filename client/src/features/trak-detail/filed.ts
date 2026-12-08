@@ -756,10 +756,12 @@ export type Settled =
  * turn `n` ended and before turn `n + 1` did — asked a fourth time, so nothing here can
  * disagree with them about how many turns a position had.
  *
- * **At most one settlement per window**, so the search takes the first rather than the
- * last: `RunChecks` runs a position's declared checks in one pass and returns either at
- * the first that comes back non-zero or with one `ChecksPassed` naming all of them, so a
- * position declaring three still writes one event.
+ * **The newest settlement in a window wins.** One pass of `RunChecks` writes one event —
+ * it returns at the first check that comes back non-zero, or with one `ChecksPassed`
+ * naming all of them — but a window can hold more than one pass: a check refused before
+ * it ran settles as a failure, and a Retry runs the checks again with no turn between.
+ * The newer verdict is what the document stands on now, and every failure in the window
+ * still counts toward its check's attempts.
  *
  * **A settlement before the first ending belongs to no turn and is dropped.** It cannot
  * happen against a real log — a check runs on what a turn filed, so an `AgentReturned` is
@@ -780,13 +782,17 @@ export const settledByTurn = (
   const attempts = new Map<string, number>()
   const settled = ends.map((from, turn) => {
     const to = ends[turn + 1] ?? log.length
-    const event = log
+    const window = log
       .slice(from + 1, to)
-      .find(
+      .filter(
         (e) =>
           (e._tag === "CheckFailed" || e._tag === "ChecksPassed" || e._tag === "ChecksCancelled") &&
           e.step === step,
       )
+    for (const e of window) {
+      if (e._tag === "CheckFailed") attempts.set(e.name, (attempts.get(e.name) ?? 0) + 1)
+    }
+    const event = window.at(-1)
     if (event === undefined) return undefined
     if (event._tag === "ChecksPassed") {
       if (event.skipped !== undefined) return { _tag: "Skipped" as const, names: event.skipped }
@@ -796,14 +802,12 @@ export const settledByTurn = (
     }
     if (event._tag === "ChecksCancelled") return { _tag: "Cancelled" as const, name: event.name }
     if (event._tag !== "CheckFailed") return undefined
-    const nth = (attempts.get(event.name) ?? 0) + 1
-    attempts.set(event.name, nth)
     return {
       _tag: "Failed" as const,
       failed: {
         name: event.name,
         output: event.output,
-        attempts: nth,
+        attempts: attempts.get(event.name) ?? 1,
         command: event.command,
         exitCode: event.exitCode,
         place: event.place,

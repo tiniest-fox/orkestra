@@ -462,11 +462,12 @@ const ConditionsMet = Schema.TaggedStruct("ConditionsMet", {
  * read by every switch as a fourth outcome.
  *
  * **Written only when something changes.** The runtime writes one from
- * `ConditionRunning` for the first not-yet, which is what rests the trak. Every
- * later not-yet is the sweep's memory and nothing else — the log carries no *asked,
- * still not* lines — so the ones this event is written for after that are the sweep
- * finding the condition has given up, and a `deployed` wait first finding the branch
- * merged, both at `Finished`.
+ * `ConditionRunning` for the first not-yet, which is what rests the trak. A later
+ * not-yet that repeats the logged one word for word is the sweep's memory and nothing
+ * else — the log carries no *asked, still not* lines — so the ones this event is
+ * written for after that are, all at `Finished`: the sweep finding the condition has
+ * given up, a `deployed` wait first finding the branch merged, and a not-yet whose
+ * words changed, since the newest words are what a person acts on.
  */
 const ConditionsUnmet = Schema.TaggedStruct("ConditionsUnmet", {
   ...recorded,

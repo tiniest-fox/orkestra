@@ -18,7 +18,8 @@ Every command's completion produces the next event, which re-enters `advance`.
 **Nothing polls the log.** The daemon has two timers. The condition sweep
 (`src/app/conditions.ts`) asks a resting trak's `conditions:` script again — or,
 for an entry's own `wait_until`, its clock — and appends only where the answer changed:
-met, given up, or a time passed with a condition still holding the step. The forge sweep
+met, given up, a time passed with a condition still holding the step, or a not-yet whose
+output differs from the one on the log — a word-for-word repeat appends nothing. The forge sweep
 (`src/app/forge-sweep.ts`) asks GitHub about every `Finished` trak a goal opened or set to
 auto-merge, and appends only an archive, a send-back or a stop — or, with no `origin`,
 asks nothing and appends the local `Merged` the Merge press appends.

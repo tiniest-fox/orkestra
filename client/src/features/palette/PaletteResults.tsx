@@ -101,6 +101,7 @@ const PaletteResults = ({
                 band={[]}
                 // No forge answers are asked for here, so a finished row wears its own flag.
                 rungs={undefined}
+                files={undefined}
                 agents={agents}
                 phone={phone}
                 stacked={false}

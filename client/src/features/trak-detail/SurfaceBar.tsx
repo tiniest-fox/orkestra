@@ -32,9 +32,12 @@ const SURFACES = [
 const SurfaceBar = ({
   level,
   onLevel,
+  changed,
 }: {
   readonly level: Level
   readonly onLevel: (to: Level) => void
+  /** How many files the checkout has changed and not committed, for the Changes tab. */
+  readonly changed: number | undefined
 }): ReactNode => (
   <TabBar label="Trak surfaces">
     {SURFACES.map(({ key, label, glyph }) => (
@@ -44,6 +47,7 @@ const SurfaceBar = ({
         icon={glyph}
         grow
         current={level === key}
+        count={key === "changes" ? changed : undefined}
         onClick={() => {
           onLevel(key)
         }}

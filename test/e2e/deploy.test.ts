@@ -327,14 +327,16 @@ describe("`merged`, answered from the forge", () => {
           expect(waitingAt(rested)).toMatchObject({ name: "merged", stopped: false })
           expect(worktreeOf(parked).branch).toBe(worktreeOf(rested).branch)
 
-          // Left out rather than answered about: a bounded listing, not a verdict.
+          // Left out rather than answered about: a bounded listing, not a verdict. Its
+          // words differ from the outage's, so the log takes the newer not-yet.
           yield* forge.say(ForgeListing.Listed({ entries: [] }))
           const clock = settableClock(Date.now())
           clock.advance(MERGE_ASKED_EVERY * 1000)
           yield* sweepAt(clock)
+          yield* logged(id, grewPastRest)
           yield* idle(id)
           expect(waitingAt(yield* trakOf(id))).toMatchObject({ name: "merged", stopped: false })
-          expect(yield* logTags(id)).toEqual(RESTED)
+          expect(yield* logTags(id)).toEqual([...RESTED, "ConditionsUnmet"])
         }),
       waitingOn("merged"),
       {},
@@ -618,14 +620,15 @@ describe("`deployed`, answered by deploy.sh", () => {
             { name: "deploy", cwd: "/repo", args: [MERGE_COMMIT] },
           ])
 
-          // A timeout is not yet, and it changes nothing on the log.
+          // A timeout is not yet, and its new words are one more line on the log.
           const clock = settableClock(Date.now())
           clock.advance(DEPLOY_ASKED_EVERY * 1000)
           yield* sweepAt(clock)
+          yield* logged(id, grewPastRest)
           yield* idle(id)
-          yield* Effect.sleep("20 millis")
           expect((yield* checks).ran).toEqual(["deploy", "deploy"])
-          expect(yield* logTags(id)).toEqual(RESTED)
+          expect(yield* logTags(id)).toEqual([...RESTED, "ConditionsUnmet"])
+          expectState(yield* trakOf(id), "Finished")
 
           // The list draws the sweep's newest answer for the waiting row.
           expect((yield* rows)[0]?.deploy).toMatchObject({
@@ -747,6 +750,28 @@ describe("`deployed`, not yet twice with different words", () => {
         }),
       waitingOn("deployed"),
       { deploy: [rollingOut, stillRolling] },
+      undefined,
+      forge.layer,
+    )
+  })
+
+  it("appends nothing when the not-yet repeats the logged words", async () => {
+    const forge = movingForge()
+    await runFlowWithAgentLog(
+      planned,
+      (id, _agent, checks) =>
+        Effect.gen(function* () {
+          yield* untilWaiting(id, forge.say, pull("merged", MERGE_COMMIT))
+          const clock = settableClock(Date.now())
+          clock.advance(DEPLOY_ASKED_EVERY * 1000)
+          yield* sweepAt(clock)
+          yield* idle(id)
+          yield* Effect.sleep("20 millis")
+          expect((yield* checks).ran).toEqual(["deploy", "deploy"])
+          expect(yield* logTags(id)).toEqual(RESTED)
+        }),
+      waitingOn("deployed"),
+      { deploy: [rollingOut, rollingOut] },
       undefined,
       forge.layer,
     )

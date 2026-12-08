@@ -749,6 +749,24 @@ describe("settledByTurn", () => {
   })
 })
 
+describe("settledByTurn, on a window holding more than one", () => {
+  it("takes the newest settlement where a retry ran the checks again with no turn between", () => {
+    // A check refused before it ran settles as a failure, and a Retry re-runs the checks
+    // on the same document: the newer verdict is what that document stands on now.
+    const log: EventDto[] = [
+      returned(3, "first"),
+      failed(3, "verify", "refused: runners only"),
+      failed(3, "verify", "1 failed | 411 passed"),
+    ]
+    const first = settledByTurn(log, 3, 1)[0]
+    expect(first?._tag === "Failed" && first.failed.output).toBe("1 failed | 411 passed")
+    expect(first?._tag === "Failed" && first.failed.attempts).toBe(2)
+    expect(
+      outcomes([...log.slice(0, 2), makeChecksPassed({ step: 3, ran: ["verify"] })], 3, 1),
+    ).toEqual(["Passed"])
+  })
+})
+
 // The two settlements a person causes, beside the two a script does.
 describe("settledByTurn, on what a person did to the check", () => {
   it("tells a pass whose checks were skipped from one whose checks ran, by name", () => {

@@ -22,10 +22,10 @@
 // sweep asks, so its log is not opened until an append makes the memory read it again.
 //
 // **What is held in memory is only when each trak was last asked**, and a daemon
-// restart loses it. The log holds the *first* not-yet and nothing after — polling
+// restart loses it. The log holds a not-yet only when its words changed — polling
 // state written per ask would fill every waiting trak's log with *asked, still not*
-// lines — so after a restart the interval counts from that first answer, and a trak
-// whose wait is older than its interval is asked on the first sweep.
+// lines — so after a restart the interval counts from the newest logged answer, and a
+// trak whose wait is older than its interval is asked on the first sweep.
 //
 // **A wait on the entry's own clock consults none of that.** Its instant is resolved
 // off the log — `timeWaitOf` — so it is due when the instant has passed and not
@@ -111,7 +111,7 @@ const intervalOf = (lib: Library, name: string): number | undefined => {
 
 /**
  * When the condition holding `wait` was last answered, as the log records it: the
- * `ConditionsUnmet` that rested the trak. Absent only on a log written before events
+ * newest `ConditionsUnmet` for its step. Absent only on a log written before events
  * were stamped, where *unmeasured* reads as due.
  */
 const answeredAt = (events: readonly Event[], wait: Wait): number | undefined =>

@@ -553,11 +553,18 @@ const landingTurn =
       return holds(trak) ? yield* advance(id, answer) : trak
     })
 
+/** The not-yet the log holds for the wait at `step` — the newest, which is what it says now. */
+const loggedNotYet = (events: readonly Event[], step: number) =>
+  events.findLast(
+    (e): e is Extract<Event, { readonly _tag: "ConditionsUnmet" }> =>
+      e._tag === "ConditionsUnmet" && e.step === step,
+  )
+
 /**
  * The ask itself: read the trak, run its conditions, and hand a changed answer to a
- * drive. A not-yet is nothing — the first not-yet rested the trak and is already on
- * the log, and every later one is the sweep's memory. Nothing here holds the trak's
- * key or custody; see `DrivesShape.ask`.
+ * drive. A not-yet that repeats the logged one word for word is nothing — the log
+ * already holds it, and every repeat is the sweep's memory. Nothing here holds the
+ * trak's key or custody; see `DrivesShape.ask`.
  */
 const asking = (
   id: TrakId,
@@ -566,7 +573,8 @@ const asking = (
 ): Effect.Effect<void, RuntimeError, RuntimeDeps | Deploys> =>
   Effect.gen(function* () {
     const store = yield* Store
-    const trak = replayHistory(id, yield* store.events(id))
+    const events = yield* store.events(id)
+    const trak = replayHistory(id, events)
     const wait = waitingAt(trak)
     if (wait === undefined || wait.step !== step || wait.stopped) return
     const answer = yield* askConditions(trak, step)
@@ -574,18 +582,23 @@ const asking = (
     // changes anything — the event itself reaches the log only where it did.
     const said = deployStatusOf(answer, yield* Clock.currentTimeMillis)
     if (said !== undefined) yield* (yield* Deploys).remember(id, said)
-    // A not-yet is nothing — unless it moves the wait. Two ways it does: the first to
-    // carry the commit the branch landed as, which a `deployed` wait learns before the
-    // deploy is live — a fact about the trak, worth one line, and what refuses a
-    // write agent from here — and one under a name the log does not yet hold, which
-    // is the entry's own time having passed and the agent's condition behind it now
-    // holding the step. That one lands so the slot names the condition, and the sweep
-    // asks it on its own interval rather than on every tick past the instant.
+    // A not-yet is nothing — unless it moves the wait or says something new. Three ways
+    // it does: the first to carry the commit the branch landed as, which a `deployed`
+    // wait learns before the deploy is live — a fact about the trak, worth one line,
+    // and what refuses a write agent from here; one under a name the log does not yet
+    // hold, which is the entry's own time having passed and the agent's condition
+    // behind it now holding the step — that one lands so the slot names the
+    // condition, and the sweep asks it on its own interval rather than on every tick
+    // past the instant; and one whose words differ from the logged not-yet's, because
+    // the newest words are the ones a person can act on and the log is all a
+    // restarted daemon has. A repeat word for word appends nothing, so polling never
+    // fills the log.
     if (
       answer._tag === "ConditionsUnmet" &&
       !answer.stopped &&
       answer.name === wait.name &&
-      (answer.merged === undefined || trak.landed !== undefined)
+      (answer.merged === undefined || trak.landed !== undefined) &&
+      answer.output === loggedNotYet(events, step)?.output
     ) {
       return
     }

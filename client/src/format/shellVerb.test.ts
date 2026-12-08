@@ -114,6 +114,24 @@ const VERBS: readonly (readonly [command: string, verb: ShellVerb])[] = [
   // the vendored CLIs
   ["atelier check proof/chip-witty-jade-otter", "checked"],
   ["atelier proof client/src/components/Chip.tsx --as chip-x", "wrote"],
+  // ran scripts
+  ["python3 scripts/seed.py", "ran scripts"],
+  ["bash scripts/checks.sh > /tmp/verify.log 2>&1", "ran scripts"],
+  [
+    "timeout 200 node .experiments/pulled-shots.mjs http://127.0.0.1:28100/ 2>&1 | tail -30",
+    "ran scripts",
+  ],
+  // A flag's value is not the script: `tsx` is what `--import` loads.
+  ["node --import tsx src/x.ts", "ran scripts"],
+  ["python3 -u -W ignore scripts/seed.py", "ran scripts"],
+  // A shell's `-c` runs its commands wherever it sits among the shell's options.
+  ["bash --login -c 'pnpm lint'", "checked"],
+  ["zsh -l -e -c 'git status'", "reviewed changes"],
+  // From real runs: git and link lookups that only inform beside a listing.
+  [
+    "ls client/node_modules | grep -i play; readlink -f client/node_modules/.bin/playwright",
+    "listed",
+  ],
   ["atelier read tool-phrase-detail/final", "read"],
   ["stillroom take widgets/clean/t2", "wrote"],
   ["stillroom check widgets", "checked"],
@@ -135,11 +153,9 @@ const UNNAMED: readonly (readonly [why: string, command: string])[] = [
   ["a delete of the macOS temp directory", "rm -rf /var/folders/89/T/widgets"],
   ["a delete of the experiments directory", "rm -rf .experiments/probe"],
   ["a delete through a variable", "D=$(mktemp -d); rm -rf $D"],
-  ["a scratch script, then running it", "cat > /tmp/x.rb <<'EOF'\nputs 1\nEOF\nruby /tmp/x.rb"],
   ["a fetch", "git fetch -q origin"],
   ["a stash listing", "git stash list"],
   ["a project CLI", "widgetctl render x --width 1100 2>&1 | tail -2"],
-  ["a repository's check script", "bash scripts/checks.sh > /tmp/verify.log 2>&1"],
   [
     "an inline script that only prints",
     "python3 -c \"import json; print(json.load(open('a.json')))\"",
@@ -149,7 +165,16 @@ const UNNAMED: readonly (readonly [why: string, command: string])[] = [
   ["a design gallery's server", "atelier dev --port 4000"],
   ["an experiment run", "stillroom run widgets/clean/t2"],
   ["a read beside an unknown command", "cat package.json; some-cli run"],
-  ["a script file run by its interpreter", "python3 scripts/seed.py"],
+  ["a bare interpreter", "node"],
+  // `-m` runs a module, not a file; only `pytest` and the known checkers are named.
+  ["a module run by pip", "python3 -m pip install requests"],
+  ["a virtualenv made by its module", "python -m venv .venv"],
+  ["a module serving files", "python3 -m http.server 8000"],
+  ["a script after a long option nothing here knows", "node --experimental-strip-types src/x.ts"],
+  ["a script read from stdin", "bash - < scripts/setup.sh"],
+  // `atelier proof` alone prints its usage. It once read `wrote`, and hid what it sat beside.
+  ["the usage of atelier proof", "atelier proof"],
+  ["a delete of a file marked .tmp only", "rm client/.pulled-shots.tmp.mjs"],
   ["a package script nothing here knows", "pnpm verify"],
   ["an empty command", ""],
 ]
@@ -185,6 +210,13 @@ describe("shellVerbs, one call at a time", () => {
       "checked",
     ])
     expect(shellVerb("rm old.ts && mv new.ts old.ts")).toEqual(["deleted", "moved"])
+  })
+
+  it("lets `git check-ignore` inform rather than hide the review beside it", () => {
+    // Verbatim from a real run, which read `Ran commands` while `check-ignore` voted.
+    const command =
+      "pwd; git log --oneline -3; git status --short | head; ls -a .atelier 2>&1 | head; git check-ignore -v .atelier/proof/x.tsx; git ls-files .atelier/proof | head"
+    expect(shellVerb(command)).toEqual(["reviewed changes", "listed"])
   })
 
   it("names a command it cannot name beside the effects", () => {
@@ -424,6 +456,9 @@ const SUBJECTS: readonly (readonly [
   verb: ShellVerb,
   of: readonly string[] | undefined,
 ])[] = [
+  // ran scripts: the file after the options, never an option's value
+  ["node --import tsx src/x.ts", "ran scripts", ["src/x.ts"]],
+  ["python3 -X dev scripts/seed.py", "ran scripts", ["scripts/seed.py"]],
   // searched: the pattern, split into its alternatives
   ["grep -rn loadTemplates src", "searched", ["loadTemplates"]],
   [

@@ -14,7 +14,7 @@
  *
  * **A command says what it is for, never the command itself where anything else can.** One
  * the agent described shows its description — the `detail` the provider chose. One it did
- * not shows what it is doing, `Searching report…`, in the words its run row will use once it
+ * not shows what it is doing, `Searching…`, in the words its run row will use once it
  * finishes. Either way the command waits in the run, for whoever opens it; only a command
  * `phraseForRunning` cannot name shows bare, the one place a command is drawn entire.
  *

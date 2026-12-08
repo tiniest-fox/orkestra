@@ -263,7 +263,7 @@ describe("TraksListPage", () => {
     const review = screen.getByRole("link", { name: "Review — add a client" })
     expect(review.getAttribute("href")).toBe("/traks/11111111-2222-4333-8444-555555555555")
     // The calls are the phrase the live log names their run by, never one line per call.
-    expect(screen.getByText("Read dto.ts, and edited dto.ts")).toBeDefined()
+    expect(screen.getByText("Read code, and edited code")).toBeDefined()
     expect(screen.queryByText("src/app/dto.ts")).toBeNull()
   })
 

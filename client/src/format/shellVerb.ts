@@ -7,10 +7,11 @@
  * clearly enough, and the caller falls back to `ran commands`.
  *
  * **Each verb carries what it acted on**: the patterns a search looked for, the files a
- * read, an edit or a test named, the scripts a check ran. A subject is given only where the
- * command spells it — a glob, a variable, a directory or a path under an unknown `cd` makes
- * the verb's subjects `undefined`, which the row draws as the bare verb. A row may count
- * subjects, so a guessed one would be a false number.
+ * read, an edit, a test or a script run named, the scripts a check ran. A subject is given
+ * only where the command spells it — a glob, a variable, a directory or a path under an
+ * unknown `cd` makes the verb's subjects `undefined`, which the row draws as the bare verb.
+ * A row names the kind of file a subject is and whether there was one or several, so a
+ * guessed subject would be a false word.
  *
  * **It reads the run, not one call**, because two of its rules span calls: a file written
  * and later removed was scratch, and an edit the run later restores was an experiment.
@@ -18,9 +19,10 @@
  *
  * **Only general-purpose tools and package-script names are recognized**, and the three
  * CLIs Orkestra vendors from one package into every project it seeds: `atelier`,
- * `stillroom` and `walkdown`. Any other project's CLI, a script path or a repo's check
- * script has no verb here: client code may not know what one project's commands are, and a
- * guess about one would be a confident wrong label on every other.
+ * `stillroom` and `walkdown`. Any other project's CLI or a repo's check script has no verb
+ * of its own here: client code may not know what one project's commands are, and a guess
+ * about one would be a confident wrong label on every other. A script file handed to an
+ * interpreter or a shell `ran scripts`, which says it ran and nothing about what for.
  *
  * **Classified when the row is drawn, never stored**, so a log written before this file
  * changed reads with today's verbs. Pure and dependency-free for that reason.
@@ -42,6 +44,7 @@ export type ShellVerb =
   | "checked"
   | "committed"
   | "took screenshots"
+  | "ran scripts"
   | "waited"
 
 /**
@@ -72,6 +75,7 @@ const EFFECT_VERBS: ReadonlySet<Vote> = new Set([
   "tested",
   "checked",
   "took screenshots",
+  "ran scripts",
 ])
 
 /** The read-only verbs, weakest first: a call with only these takes its strongest one. */
@@ -275,9 +279,14 @@ class Lexer {
   }
 }
 
-/** Paths a delete, move or write may touch without it counting as an effect on the work. */
+/**
+ * Paths a delete, move or write may touch without it counting as an effect on the work. A
+ * file marked `.tmp` before its extension is scratch wherever it sits: an agent's
+ * `rm client/.shots.tmp.mjs` cleans up a script of its own, and read `Deleted` otherwise.
+ */
 const isScratch = (path: string): boolean =>
   /^(\/private)?\/(tmp|var\/folders)(\/|$)/.test(path) ||
+  /\.tmp\.[^/.]+$/.test(path) ||
   /^(\.\/)?tmp(\/|$)/.test(path) ||
   path.startsWith("/dev/") ||
   /^"?\$\{?TMPDIR/.test(path) ||
@@ -322,6 +331,8 @@ const SILENT: ReadonlySet<string> = new Set([
   "set",
   "pwd",
   "which",
+  "readlink",
+  "realpath",
   "type",
   "true",
   "false",
@@ -642,6 +653,8 @@ const GIT_QUIET: ReadonlySet<string> = new Set([
   "for-each-ref",
   "symbolic-ref",
   "name-rev",
+  "check-ignore",
+  "check-attr",
 ])
 
 const GIT_VALUED: ReadonlySet<string> = new Set(["-C", "-c", "--git-dir", "--work-tree"])
@@ -878,6 +891,65 @@ const editedPaths = (words: readonly string[]): readonly string[] => {
   return scripted ? rest : rest.slice(1)
 }
 
+/** Options of an interpreter or a shell that take the next word as their value. */
+const RUNNER_VALUED: ReadonlySet<string> = new Set([
+  "-W",
+  "-X",
+  "-r",
+  "--require",
+  "--import",
+  "--loader",
+  "--experimental-loader",
+  "-C",
+  "--conditions",
+  "--env-file",
+  "--input-type",
+  "-I",
+  "-E",
+  "-o",
+  "-O",
+  "--rcfile",
+  "--init-file",
+])
+
+/** Long options of an interpreter or a shell known to take no value. */
+const RUNNER_SWITCHES: ReadonlySet<string> = new Set([
+  "--login",
+  "--norc",
+  "--noprofile",
+  "--posix",
+  "--no-warnings",
+  "--enable-source-maps",
+])
+
+/**
+ * What an interpreter or a shell runs once its own options are read: a shell's `-c`
+ * commands, wherever the `-c` sits among them (`bash --login -c 'pnpm lint'` ran lint), or
+ * the script file its first operand names (`node --import tsx src/x.ts` ran a script).
+ *
+ * **Anything it cannot place reads `other`, never `ran scripts`**: a module run with `-m`
+ * (`python3 -m pip install`), stdin, or a long option nothing here knows, whose value could
+ * be the word that looks like the file. A wrong `ran a script` would be the confident wrong
+ * label this file exists to avoid; `ran commands` is only vague.
+ */
+const scriptFileActs = (words: readonly string[], resolve: Resolve): readonly Act[] => {
+  const shell = /^(ba|z|da)?sh$/.test(basename(words[0] ?? ""))
+  for (let i = 1; i < words.length; i += 1) {
+    const word = words[i] ?? ""
+    if (word === "-") return acts(["other"])
+    if (!isFlag(word)) return about("ran scripts", [fileOf(resolve(word))])
+    if (shell && /^-[a-z]*c[a-z]*$/.test(word)) {
+      return actsOf(words.slice(i + 1).find((each) => !isFlag(each)) ?? "")
+    }
+    if (word === "-m") return acts(["other"])
+    if (RUNNER_VALUED.has(word)) i += 1
+    else if (word.startsWith("--") && word !== "--") {
+      if (!RUNNER_SWITCHES.has(word) && !word.includes("=")) return acts(["other"])
+    } else if (word !== "--" && !/^-[A-Za-z]+$/.test(word)) return acts(["other"])
+  }
+  return acts(["other"])
+}
+
 /** `python3 - <<EOF`, `node -e '…'`, `perl -pi -e`, `python -m pytest`. */
 const interpreterActs = (
   words: readonly string[],
@@ -893,7 +965,7 @@ const interpreterActs = (
   }
   const inline = words.findIndex((word) => INLINE_FLAGS.has(word))
   const script = [...bodies, ...(inline < 0 ? [] : [words[inline + 1] ?? ""])].join("\n")
-  return script === "" ? acts(["other"]) : [scriptAct(script, resolve)]
+  return script === "" ? scriptFileActs(words, resolve) : [scriptAct(script, resolve)]
 }
 
 const sedActs = (words: readonly string[], resolve: Resolve): readonly Act[] => {
@@ -998,6 +1070,21 @@ const designOf = (ref: string | undefined): string | undefined =>
   ref === undefined || /[$`*]/.test(ref) ? undefined : basename(ref.replace(/\/+$/, ""))
 
 /**
+ * `atelier proof <component> [--as <name>]` seeds one proof file under `.atelier/proof/`,
+ * which is what its subject names, so the row says it wrote a proof rather than the work.
+ * **`atelier proof` alone prints its usage and changes nothing**: it voted `wrote` once and
+ * hid the `git diff` and the `ls` beside it, so a call that only looked read `Wrote`.
+ */
+const proofActs = (ref: string | undefined, args: readonly string[]): readonly Act[] => {
+  if (ref === undefined) return []
+  const named = args[args.indexOf("--as") + 1]
+  const name = args.includes("--as") ? named : designOf(ref)?.replace(/\.\w+$/, "")
+  return about("wrote", [
+    name === undefined || /[$`*]/.test(name) ? undefined : `.atelier/proof/${name}.tsx`,
+  ])
+}
+
+/**
  * The vendored CLIs, by subcommand. Only what a subcommand does to the work is a verb;
  * serving a page, publishing one and running an experiment read `ran commands`.
  */
@@ -1009,7 +1096,6 @@ const VENDORED: Readonly<Record<string, Readonly<Record<string, Vote>>>> = {
     brief: "read",
     list: "read",
     new: "wrote",
-    proof: "wrote",
     pick: "wrote",
     adopt: "wrote",
     inject: "wrote",
@@ -1024,6 +1110,7 @@ const vendoredActs = (head: string, words: readonly string[]): readonly Act[] =>
   const [sub = "", ...args] = words.slice(1)
   const vote = VENDORED[head]?.[sub] ?? "other"
   const [ref] = pathArgs(args, new Set(["--set", "--width", "--as", "--repo", "--scope"]))
+  if (head === "atelier" && sub === "proof") return proofActs(ref, args)
   if (vote === "took screenshots") return about(vote, [designOf(ref)])
   if (vote === "reviewed changes") return reviewed(args)
   return acts([vote])
@@ -1066,7 +1153,7 @@ const commandActs = (
   const file = FILE_ACTS[head]
   if (file !== undefined) return file(words, resolve)
   if (head === "" || SILENT.has(head)) return []
-  if (/^(ba|z|da)?sh$/.test(head) && /^-[a-z]*c[a-z]*$/.test(second)) return actsOf(words[2] ?? "")
+  if (/^(ba|z|da)?sh$/.test(head)) return scriptFileActs(words, resolve)
   if (READERS.has(head)) return readFiles(pathArgs(words.slice(1), READ_VALUED), resolve)
   if (head === "fd")
     return about("searched", [spelledPattern(pathArgs(words.slice(1), FD_VALUED)[0] ?? "")])

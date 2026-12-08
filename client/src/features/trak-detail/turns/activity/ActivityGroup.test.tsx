@@ -29,10 +29,10 @@ const ok: TranscriptEntryDto = makeNote({ text: "ToolResult(ok)" })
 const FOUR = ["a.ts", "b.ts", "c.ts", "d.ts"].flatMap((p) => [read(p), ok])
 
 describe("ActivityGroup", () => {
-  it("stands for four reads as one counted row, and shows no path until asked", () => {
+  it("stands for four reads as one row, and shows no path until asked", () => {
     render(<ActivityGroup group={FOUR} />)
 
-    expect(screen.getByRole("button", { name: "Read a.ts +3" }).getAttribute("aria-expanded")).toBe(
+    expect(screen.getByRole("button", { name: "Read code" }).getAttribute("aria-expanded")).toBe(
       "false",
     )
     expect(screen.queryByText("a.ts")).toBeNull()
@@ -41,24 +41,24 @@ describe("ActivityGroup", () => {
   it("opens into every call it stands for — the paths are why the row exists", () => {
     render(<ActivityGroup group={FOUR} />)
 
-    fireEvent.click(screen.getByRole("button", { name: "Read a.ts +3" }))
+    fireEvent.click(screen.getByRole("button", { name: "Read code" }))
 
     for (const path of ["a.ts", "b.ts", "c.ts", "d.ts"]) {
       expect(screen.getByText(path)).toBeDefined()
     }
   })
 
-  it("counts a lone call the same way, singular, and holds its path back too", () => {
+  it("names a lone call the same way, and holds its path back too", () => {
     render(<ActivityGroup group={[read("only.ts")]} />)
 
-    expect(screen.getByRole("button", { name: "Read only.ts" })).toBeDefined()
+    expect(screen.getByRole("button", { name: "Read code" })).toBeDefined()
     expect(screen.queryByText("only.ts")).toBeNull()
   })
 
   it("opens a lone call onto the one path it stands for", () => {
     render(<ActivityGroup group={[read("only.ts")]} />)
 
-    fireEvent.click(screen.getByRole("button", { name: "Read only.ts" }))
+    fireEvent.click(screen.getByRole("button", { name: "Read code" }))
 
     expect(screen.getByText("only.ts")).toBeDefined()
   })
@@ -66,14 +66,14 @@ describe("ActivityGroup", () => {
   it("names every kind in a mixed run, in one sentence", () => {
     render(<ActivityGroup group={[...FOUR, makeTool({ name: "Bash", kind: "Bash" }), ok]} />)
 
-    expect(screen.getByRole("button", { name: "Read a.ts +3, and ran commands" })).toBeDefined()
+    expect(screen.getByRole("button", { name: "Read code, and ran commands" })).toBeDefined()
   })
 
   it("labels each call of a mixed run when it opens, because the head no longer can", () => {
     const bash = makeTool({ name: "Bash", kind: "Bash", detail: "pnpm verify" })
     render(<ActivityGroup group={[read("a.ts"), ok, bash, ok]} />)
 
-    fireEvent.click(screen.getByRole("button", { name: "Read a.ts, and ran commands" }))
+    fireEvent.click(screen.getByRole("button", { name: "Read code, and ran commands" }))
 
     // The name beside the detail, which a single-kind run leaves out — the row above it
     // has already said `Read`, and repeating it down the column says nothing.
@@ -84,10 +84,10 @@ describe("ActivityGroup", () => {
   it("leaves the names out of a run that is all one kind", () => {
     render(<ActivityGroup group={FOUR} />)
 
-    fireEvent.click(screen.getByRole("button", { name: "Read a.ts +3" }))
+    fireEvent.click(screen.getByRole("button", { name: "Read code" }))
 
     // The head's own `Read`, and no label beside any path.
-    expect(screen.getByText("Read a.ts +3")).toBeDefined()
+    expect(screen.getByText("Read code")).toBeDefined()
     expect(screen.queryAllByText("Read")).toHaveLength(0)
   })
 
@@ -153,7 +153,7 @@ describe("ActivityGroup — the tools nothing classifies", () => {
     // `Read` over four paths would be `Read` said four more times.
     render(<ActivityGroup group={FOUR} />)
 
-    fireEvent.click(screen.getByRole("button", { name: "Read a.ts +3" }))
+    fireEvent.click(screen.getByRole("button", { name: "Read code" }))
     expect(screen.queryAllByText("Read")).toHaveLength(0)
   })
 })
@@ -181,7 +181,7 @@ describe("ActivityGroup — a call still running", () => {
     now(1000)
     render(<ActivityGroup group={[...reads, slow]} live />)
 
-    expect(screen.getByRole("button", { name: "Read a.ts +1" })).toBeDefined()
+    expect(screen.getByRole("button", { name: "Read code" })).toBeDefined()
     expect(screen.getByText("pnpm verify")).toBeDefined()
   })
 
@@ -189,7 +189,7 @@ describe("ActivityGroup — a call still running", () => {
     now(1000)
     render(<ActivityGroup group={[...reads, slow, answered]} live />)
 
-    expect(screen.getByRole("button", { name: "Read a.ts +1, and ran commands" })).toBeDefined()
+    expect(screen.getByRole("button", { name: "Read code, and ran commands" })).toBeDefined()
     expect(screen.queryByText("pnpm verify")).toBeNull()
   })
 
@@ -353,7 +353,7 @@ describe("ActivityGroup — a pause carrying the model's summary", () => {
 describe("ActivityGroup — a command the agent described", () => {
   const at = 1_786_400_000_000
 
-  it("opens a described command onto its description, with the command under it", () => {
+  it("heads the run with the description, and opens onto it with the command under it", () => {
     const heredoc = "cat > app/tag.rb <<'EOF'"
     const call = makeTool({
       name: "Bash",
@@ -364,9 +364,9 @@ describe("ActivityGroup — a command the agent described", () => {
     render(<ActivityGroup group={[call, ok]} />)
     expect(screen.queryByText(heredoc)).toBeNull()
 
-    fireEvent.click(screen.getByRole("button", { name: "Wrote tag.rb" }))
+    fireEvent.click(screen.getByRole("button", { name: "Write the tag component" }))
 
-    expect(screen.getByText("Write the tag component")).toBeDefined()
+    expect(screen.getAllByText("Write the tag component")).toHaveLength(2)
     expect(screen.getByText(heredoc)).toBeDefined()
   })
 
@@ -381,7 +381,7 @@ describe("ActivityGroup — a command the agent described", () => {
       />,
     )
 
-    expect(screen.getByText("Searching phraseForRun…").className).toContain("break-words")
+    expect(screen.getByText("Searching…").className).toContain("break-words")
     expect(screen.queryByText(command)).toBeNull()
   })
 
@@ -396,7 +396,7 @@ describe("ActivityGroup — a command the agent described", () => {
       />,
     )
 
-    expect(screen.getByText("Reading a.ts…")).toBeDefined()
+    expect(screen.getByText("Reading code…")).toBeDefined()
     expect(screen.queryByText(detail)).toBeNull()
   })
 
@@ -428,7 +428,7 @@ describe("ActivityGroup — an MCP call", () => {
   it("opens onto its mark and server/tool, and never the provider's name", () => {
     render(<ActivityGroup group={[read("a.ts"), ok, mcp("linear/get_issue"), ok]} />)
 
-    fireEvent.click(screen.getByRole("button", { name: "Read a.ts, and called linear" }))
+    fireEvent.click(screen.getByRole("button", { name: "Read code, and called linear" }))
 
     expect(screen.getByLabelText("MCP tool")).toBeDefined()
     expect(screen.getByText("linear/get_issue")).toBeDefined()

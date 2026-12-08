@@ -526,7 +526,8 @@ const configured = (spec: CliProviderSpec, req: SessionRequest, snapshots?: stri
 
 /**
  * The hook log in `dir` as marks, in the order the hooks wrote them: each line is
- * `before` or `after`, the file holding what the hook was handed, and the tree or `-`.
+ * `opened`, `before` or `after`, the file holding what the hook was handed, and the tree
+ * or `-`.
  * `read` decodes a file once, and `seen` keeps it, since a hook never writes one again.
  *
  * **Nothing here fails the turn.** A log that is missing or cannot be read is a turn whose
@@ -543,7 +544,8 @@ const hookMarks = (
     const marks: CallMark[] = []
     for (const line of log.split("\n")) {
       const [at, file, tree] = line.split(" ")
-      if ((at !== "before" && at !== "after") || file === undefined || file === "") continue
+      if (at !== "opened" && at !== "before" && at !== "after") continue
+      if (file === undefined || file === "") continue
       if (!known.has(file)) {
         const text = yield* Effect.tryPromise(() => readFile(join(dir, file), "utf8"))
         known.set(file, read(text))

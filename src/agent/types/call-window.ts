@@ -20,10 +20,11 @@ export interface HookedCall {
  * One line of the hook log: a hook ran `before` or `after` `call`, and the checkout
  * then held `tree`, a git tree in the turn's private object directory. `tree` is absent
  * where the snapshot could not be taken — the checkout is not a git repository, or git
- * failed.
+ * failed. `opened` is the hook before the call starting, ahead of its snapshot, and
+ * carries no tree.
  */
 export interface CallMark {
-  readonly at: "before" | "after"
+  readonly at: "opened" | "before" | "after"
   readonly call: HookedCall
   readonly tree: string | undefined
 }

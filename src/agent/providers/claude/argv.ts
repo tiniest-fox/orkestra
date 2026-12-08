@@ -99,9 +99,13 @@ const CHANGING_TOOLS = "Bash|Edit|MultiEdit|Write|NotebookEdit"
 /**
  * The hook that snapshots the checkout `cwd` around a call into `dir`, which the engine
  * removes when the turn ends, and logs it there: the CLI's own description of the call
- * goes in a file of its own, and one line — `before` or `after`, that file's name, and the
+ * goes in a file of its own, and a line — `before` or `after`, that file's name, and the
  * snapshot's tree or `-` — is appended to `dir/log`.
  *
+ * - **The hook before a call logs `opened` first, before its snapshot starts.** That line
+ *   opens the call's window. A scan takes time, and another call can write while it runs,
+ *   so a window opened only once the tree is written would miss that overlap. The hook
+ *   after a call needs no such line: logging its end late only widens the window.
  * - **The snapshot is a git tree built from a throwaway index**, a copy of the
  *   checkout's own so that only files changed since are hashed. `GIT_OBJECT_DIRECTORY`
  *   puts every object it writes in `dir/objects`, which borrows the repository's store as
@@ -121,7 +125,7 @@ export const claudeSnapshotHook = (dir: string, cwd: string, at: "before" | "aft
   return [
     `{ d=${shellWord(dir)}; o="$d/objects"; i="$d/index.$$"`,
     // Logged whether or not the snapshot is taken: the line is the call's window.
-    `f=$(mktemp "$d/${at}.XXXXXX") && cat > "$f" && { t=$(${snapshot}; }; }); rm -f "$i"`,
+    `f=$(mktemp "$d/${at}.XXXXXX") && cat > "$f" && {${at === "before" ? ` printf 'opened %s -\\n' "\${f##*/}" >> "$d/log";` : ""} t=$(${snapshot}; }; }); rm -f "$i"`,
     `printf '%s %s %s\\n' ${at} "\${f##*/}" "\${t:--}" >> "$d/log"; }; } >/dev/null 2>&1; exit 0`,
   ].join("; ")
 }

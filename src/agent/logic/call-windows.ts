@@ -4,20 +4,38 @@ import type { CallAttribution, CallMark, TreePair } from "../types/call-window.j
 import type { CallChange } from "../types/provider-event.js"
 
 /**
- * One call's window, as positions in the hook log: from its `before` mark to its `after`
- * mark. A call with no `after` — a command that failed, which Claude runs no after-hook
- * for — ends where the engine read its outcome, and one with neither is still running.
+ * One call's window, as positions in the hook log: from its `opened` mark, written as the
+ * hook before it starts and ahead of its snapshot, to its `after` mark. A call with no
+ * `after` — a command that failed, which Claude runs no after-hook for — ends where the
+ * engine read its outcome, and one with neither is still running. `beforeAt` is where its
+ * snapshot before was logged, which is later than `start` by the length of the scan.
  */
 interface CallWindow {
   readonly call: string
   readonly start: number
   readonly end: number
   readonly before: string | undefined
+  readonly beforeAt: number
   readonly after: string | undefined
   readonly background: boolean
   readonly hooked: CallChange | undefined
 }
 
+const opening = (mark: CallMark, at: number, endedAt: ReadonlyMap<string, number>): CallWindow => ({
+  call: mark.call.call,
+  start: at,
+  end: endedAt.get(mark.call.call) ?? Number.POSITIVE_INFINITY,
+  before: undefined,
+  beforeAt: Number.POSITIVE_INFINITY,
+  after: undefined,
+  background: mark.call.background,
+  hooked: undefined,
+})
+
+/**
+ * The windows the marks describe. A `before` with no `opened` ahead of it opens its window
+ * where it stands, which is late by the scan; nothing the hooks write today produces one.
+ */
 const windowsOf = (
   marks: readonly CallMark[],
   endedAt: ReadonlyMap<string, number>,
@@ -25,18 +43,11 @@ const windowsOf = (
   const byCall = new Map<string, CallWindow>()
   marks.forEach((mark, at) => {
     const id = mark.call.call
-    const seen = byCall.get(id)
-    if (mark.at === "before" && seen === undefined) {
-      byCall.set(id, {
-        call: id,
-        start: at,
-        end: endedAt.get(id) ?? Number.POSITIVE_INFINITY,
-        before: mark.tree,
-        after: undefined,
-        background: mark.call.background,
-        hooked: undefined,
-      })
-    } else if (mark.at === "after" && seen !== undefined) {
+    const seen = byCall.get(id) ?? (mark.at === "after" ? undefined : opening(mark, at, endedAt))
+    if (seen === undefined) return
+    if (mark.at === "opened") byCall.set(id, seen)
+    else if (mark.at === "before") byCall.set(id, { ...seen, before: mark.tree, beforeAt: at })
+    else {
       byCall.set(id, {
         ...seen,
         end: Math.min(at, seen.end),
@@ -73,15 +84,21 @@ const pairOf = (from: string | undefined, to: string | undefined): TreePair | un
   from === undefined || to === undefined ? undefined : { from, to }
 
 /**
- * The span of an overlapping set, once every call in it has ended: the first call's
- * snapshot before to the last-ending call's snapshot after. Counted once, it is what the
- * set changed together, whichever call wrote it.
+ * The span of an overlapping set, once every call in it has ended: the snapshot before
+ * that was logged first to the last-ending call's snapshot after. Counted once, it is what
+ * the set changed together, whichever call wrote it.
+ *
+ * **From the first snapshot logged, not the first call opened.** A call writes only once
+ * its own snapshot before is logged, so the first one logged was finished before any call
+ * in the set wrote. The first call to open may still be scanning while another writes,
+ * and its tree can already hold that write.
  */
 const sharedOf = (set: readonly CallWindow[]): CallAttribution["shared"] => {
   const [first] = set
   if (first === undefined || set.some((w) => !Number.isFinite(w.end))) return undefined
+  const clean = set.reduce((a, b) => (b.beforeAt < a.beforeAt ? b : a), first)
   const last = set.reduce((a, b) => (b.end > a.end ? b : a), first)
-  const pair = pairOf(first.before, last.after)
+  const pair = pairOf(clean.before, last.after)
   return pair === undefined ? undefined : { ...pair, key: first.start }
 }
 

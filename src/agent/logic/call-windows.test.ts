@@ -21,6 +21,8 @@ const after = (id: string, tree = `${id}1`, over = {}): CallMark => ({
   tree,
 })
 
+const opened = (id: string): CallMark => ({ at: "opened", call: call(id), tree: undefined })
+
 const NONE: ReadonlyMap<string, number> = new Map()
 
 describe("attributeCall", () => {
@@ -51,6 +53,28 @@ describe("attributeCall", () => {
         shared: { from: "a0", to: "c1", key: 0 },
       })
     }
+  })
+
+  it("opens a window when its hook starts, so a call that ends during its scan overlaps it", () => {
+    // b's hook opens, then a writes and ends while b's scan still runs, then b's tree lands.
+    const marks = [opened("a"), before("a"), opened("b"), after("a"), before("b"), after("b")]
+    const each = ["a", "b"].map((id) => attributeCall(marks, NONE, id))
+    // Neither call gets a tail, and both carry the one set, by one key: the harness counts
+    // a key once, so the run holds a's lines once.
+    for (const found of each) {
+      expect(found).toEqual({
+        hooked: undefined,
+        own: undefined,
+        overlapped: true,
+        shared: { from: "a0", to: "b1", key: 0 },
+      })
+    }
+  })
+
+  it("spans a set from the first snapshot logged, which no call in it had written to yet", () => {
+    // b opened first, but its tree was logged after a wrote, so it may hold a's lines.
+    const marks = [opened("b"), opened("a"), before("a"), after("a"), before("b"), after("b")]
+    expect(attributeCall(marks, NONE, "b")?.shared).toEqual({ from: "a0", to: "b1", key: 0 })
   })
 
   it("leaves the set's span out until every call in it has ended", () => {

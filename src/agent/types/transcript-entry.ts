@@ -141,8 +141,8 @@ export const ToolEntry = Schema.TaggedStruct("Tool", {
  * notice, an unrecognised stream kind. Prose, because what a surface does with one of
  * these is draw it.
  *
- * **`call` is the one structured field, and it is here for the one note that is a call's
- * own outcome** — a `ToolResult`, whose row is the row of the call it answers rather than
+ * **`call` and `change` are the structured fields, and they are here for the one note
+ * that is a call's own outcome** — a `ToolResult`, whose row is the row of the call it answers rather than
  * one of its own. Without it a surface has to count outcomes against calls, which is wrong
  * as soon as two calls are open at once. `parent` is on this entry for the same shape of
  * reason.
@@ -158,6 +158,10 @@ export const ToolEntry = Schema.TaggedStruct("Tool", {
 export const NoteEntry = Schema.TaggedStruct("Note", {
   text: Schema.String,
   call: Schema.optional(Schema.String),
+  /** What the call this outcome answers changed — see `ProviderEvent.ToolResult`. */
+  change: Schema.optional(
+    Schema.Struct({ added: Schema.Number, removed: Schema.Number, files: Schema.Number }),
+  ),
   forOwner: Schema.optional(Schema.Literal(true)),
   ...sidechain,
   ...ran,

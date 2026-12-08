@@ -142,6 +142,20 @@ export interface HookOutput {
 }
 
 /** `Unknown` is deliberate: a new upstream event kind is a no-op, not a failure. */
+/**
+ * What one call changed in the checkout, as counts: the lines it added and removed, and
+ * how many files it touched. Counted as `git diff --numstat` counts them, so a call's
+ * numbers and the step's diff agree.
+ *
+ * **Counts and no paths.** A surface draws the numbers and leaves the detail to the diff;
+ * the paths a call names are on its `ToolUse` already.
+ */
+export interface CallChange {
+  readonly added: number
+  readonly removed: number
+  readonly files: number
+}
+
 export type ProviderEvent = Data.TaggedEnum<{
   /**
    * The agent process exists, before it has said anything. Emitted by the
@@ -245,11 +259,20 @@ export type ProviderEvent = Data.TaggedEnum<{
    * nothing.
    *
    * `parent` as on `ToolUse`.
+   *
+   * **`change` is what the call changed, where the provider's own answer says it
+   * exactly** — a Claude `Edit` or `Write` from its `structuredPatch`, a Codex
+   * `fileChange` from its diffs. On the outcome rather than on `ToolUse` because the
+   * counts arrive with the answer: a `Write` over a file cannot say what it removed until
+   * it has run. Absent on a call that failed, on every call that changes nothing, and on
+   * one whose answer does not carry the counts — a shell command, or a call inside a
+   * Claude delegation, whose answer the stream writes as `null`.
    */
   ToolResult: {
     readonly ok: boolean
     readonly call: string | undefined
     readonly parent: string | undefined
+    readonly change?: CallChange
   }
   /**
    * A hook the CLI ran — a script the person configured around a tool call or a turn —

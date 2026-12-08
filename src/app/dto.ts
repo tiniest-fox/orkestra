@@ -1569,6 +1569,7 @@ export const toOwnersEntryDto = (entry: TranscriptEntry): TranscriptEntryDto => 
         text: entry.text,
         // Only an outcome has one, and it is what puts it on the row of the call it answers.
         ...(entry.call === undefined ? {} : { call: entry.call }),
+        ...(entry.change === undefined ? {} : { change: entry.change }),
         ...insideDto(entry.parent),
         ...carriedDto(entry),
       })

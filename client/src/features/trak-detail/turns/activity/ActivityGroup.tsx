@@ -44,6 +44,11 @@
  * its hooks. A hook naming none of the run's calls draws as a quiet `<event> hook`
  * line under them with its mark.
  *
+ * **A run ends in what it changed, and each call that changed something in a smaller copy
+ * of the same tail** — `ChangeTail`, at the right edge after any `N failed`, and last on a
+ * call's line after its hooks. A run's is the sum of its calls' (`runChange`), so a run
+ * whose calls carry no counts, such as one of only shell commands, draws none.
+ *
  * **A finished run says nothing about how long it took** — the cost of the treatment,
  * taken deliberately: the number is at its most useful on the call a person is waiting on,
  * and a column of durations on rows that are over is the noise the eye has to skip past to
@@ -54,12 +59,14 @@
 import type { ReactNode } from "react"
 import { useState } from "react"
 import { ChevronRight } from "lucide-react"
-import type { HookEntryDto, TranscriptEntryDto } from "../../../../api/types"
+import type { HookEntryDto, ToolEntryDto, TranscriptEntryDto } from "../../../../api/types"
 import { Detail, QUIET } from "../../../../components/ToolCall"
 import { retryText } from "../../../../format/activity"
 import { deniedOn } from "../../../../format/denied"
+import { changeOn, runChange } from "../../../../format/callChange"
 import { hooksOn, strayHooks } from "../../../../format/hooks"
 import ActivityRow from "./ActivityRow"
+import ChangeTail from "./ChangeTail"
 import DeniedMark from "./DeniedMark"
 import HookMark from "./HookMark"
 import Line from "./Line"
@@ -88,6 +95,36 @@ const DescribedCall = ({
     <span className="min-w-0 truncate font-mono text-xs text-fg-muted">{description}</span>
     <span className={QUIET}>{command}</span>
   </span>
+)
+
+/**
+ * One call of an opened run: its label where the run gives one, what it touched, and at
+ * the right end its denial, its hooks and what it changed.
+ */
+const OpenedCall = ({
+  entry,
+  group,
+  labelled,
+}: {
+  readonly entry: ToolEntryDto
+  readonly group: readonly TranscriptEntryDto[]
+  readonly labelled: boolean
+}): ReactNode => (
+  <li className="flex min-w-0 items-baseline gap-2 py-0.5">
+    {entry.kind === "Mcp" ? (
+      <McpMark />
+    ) : labelled ? (
+      <span className="shrink-0 font-mono text-xs text-fg-subtle">{entry.name}</span>
+    ) : undefined}
+    {entry.detail === undefined ? undefined : entry.command === undefined ? (
+      <Detail text={entry.detail} kind={entry.kind} />
+    ) : (
+      <DescribedCall description={entry.detail} command={entry.command} />
+    )}
+    <DeniedMark denied={deniedOn(group, entry.call)} />
+    <HookMark hooks={hooksOn(group, entry.call)} />
+    <ChangeTail change={changeOn(group, entry.call)} small />
+  </li>
 )
 
 /** A hook naming none of the run's calls, as a quiet line under them with its mark. */
@@ -179,6 +216,14 @@ const ActivityGroup = ({
   const calls = all.filter((call) => !running.includes(call))
 
   const labelled = labelsCalls(calls)
+  const changed = runChange(group, calls)
+  const trailing =
+    failed === undefined && changed === undefined ? undefined : (
+      <span className="flex items-center gap-2">
+        {failed}
+        <ChangeTail change={changed} />
+      </span>
+    )
 
   return (
     <li className="min-w-0">
@@ -196,7 +241,7 @@ const ActivityGroup = ({
               lead={
                 <ChevronRight size={12} className={`text-fg-subtle ${open ? "rotate-90" : ""}`} />
               }
-              trailing={failed}
+              trailing={trailing}
             >
               <span className="font-mono text-xs text-fg">{phraseForRun(calls)}</span>
             </Line>
@@ -208,20 +253,7 @@ const ActivityGroup = ({
             <ol className="ml-1.5 flex min-w-0 flex-col border-l border-border pl-2">
               {calls.map((entry, i) => (
                 // oxlint-disable-next-line react/no-array-index-key -- append-only transcript
-                <li key={i} className="flex min-w-0 items-baseline gap-2 py-0.5">
-                  {entry.kind === "Mcp" ? (
-                    <McpMark />
-                  ) : labelled ? (
-                    <span className="shrink-0 font-mono text-xs text-fg-subtle">{entry.name}</span>
-                  ) : undefined}
-                  {entry.detail === undefined ? undefined : entry.command === undefined ? (
-                    <Detail text={entry.detail} kind={entry.kind} />
-                  ) : (
-                    <DescribedCall description={entry.detail} command={entry.command} />
-                  )}
-                  <DeniedMark denied={deniedOn(group, entry.call)} />
-                  <HookMark hooks={hooksOn(group, entry.call)} />
-                </li>
+                <OpenedCall key={i} entry={entry} group={group} labelled={labelled} />
               ))}
               {strayHooks(group).map((hook, i) => (
                 // oxlint-disable-next-line react/no-array-index-key -- append-only transcript

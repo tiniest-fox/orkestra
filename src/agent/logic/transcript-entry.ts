@@ -135,6 +135,7 @@ export const entryOf = (event: ProviderEvent): TranscriptEntry =>
       NoteEntry.make({
         text: eventLine(e),
         ...(e.call === undefined ? {} : { call: e.call }),
+        ...(e.change === undefined ? {} : { change: e.change }),
         ...inside(e.parent),
       }),
     ),

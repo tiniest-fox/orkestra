@@ -28,6 +28,42 @@ const ok: TranscriptEntryDto = makeNote({ text: "ToolResult(ok)" })
  */
 const FOUR = ["a.ts", "b.ts", "c.ts", "d.ts"].flatMap((p) => [read(p), ok])
 
+const edit = (call: string, path: string): TranscriptEntryDto =>
+  makeTool({ name: "Edit", kind: "Edit", detail: path, call })
+
+/** The outcome of `call`, carrying what it changed in one file. */
+const changed = (call: string, added: number, removed: number): TranscriptEntryDto =>
+  makeNote({ text: "ToolResult(ok)", call, change: { added, removed, files: 1 } })
+
+describe("ActivityGroup — what a run changed", () => {
+  const GROUP = [
+    edit("c1", "a.ts"),
+    changed("c1", 3, 1),
+    edit("c2", "b.ts"),
+    changed("c2", 2, 0),
+    makeTool({ name: "Read", kind: "Read", detail: "c.ts", call: "c3" }),
+    makeNote({ text: "ToolResult(ok)", call: "c3" }),
+  ]
+
+  it("ends the row in the run's summed lines and its file count", () => {
+    render(<ActivityGroup group={GROUP} />)
+    expect(screen.getByLabelText("5 lines added, 1 removed, in 2 files")).toBeDefined()
+  })
+
+  it("opens into a tail on each call that changed something, and none on the read", () => {
+    render(<ActivityGroup group={GROUP} />)
+    fireEvent.click(screen.getByRole("button"))
+    expect(screen.getByLabelText("3 lines added, 1 removed, in 1 file")).toBeDefined()
+    expect(screen.getByLabelText("2 lines added, 0 removed, in 1 file")).toBeDefined()
+    expect(screen.getAllByLabelText(/lines added/)).toHaveLength(3)
+  })
+
+  it("draws no tail on a run whose calls carry no change", () => {
+    render(<ActivityGroup group={FOUR} />)
+    expect(screen.queryByLabelText(/lines added/)).toBeNull()
+  })
+})
+
 describe("ActivityGroup", () => {
   it("stands for four reads as one counted row, and shows no path until asked", () => {
     render(<ActivityGroup group={FOUR} />)

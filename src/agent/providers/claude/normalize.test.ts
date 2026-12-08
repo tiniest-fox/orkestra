@@ -820,6 +820,98 @@ describe("claudeNormalizeLine — tool use and errors", () => {
  * without one must not do is disappear: a required field would fail the block, and a lost
  * outcome draws as a call still running rather than as one nothing could be joined to.
  */
+/** A `user` line answering `toolu_1`, with the CLI's own record of the call beside it. */
+const answered = (toolUseResult: unknown, isError = false): string =>
+  JSON.stringify({
+    type: "user",
+    message: {
+      content: [
+        { type: "tool_result", tool_use_id: "toolu_1", ...(isError ? { is_error: true } : {}) },
+      ],
+    },
+    tool_use_result: toolUseResult,
+  })
+
+describe("claudeNormalizeLine — what an edit changed", () => {
+  // The key sets and counts of the haiku probe's main-agent calls (0-guide): a Write that
+  // creates `a.txt`, an Edit of one line, and a Write over the file that turns three
+  // lines into two. Its frames were read on another machine and not kept, so these are
+  // rebuilt from what it printed.
+  const created = {
+    type: "create",
+    filePath: "/w/a.txt",
+    content: "one\ntwo\nthree\n",
+    structuredPatch: [],
+    userModified: false,
+  }
+  const edited = {
+    filePath: "/w/a.txt",
+    oldString: "two",
+    newString: "TWO",
+    originalFile: "one\ntwo\nthree\n",
+    replaceAll: false,
+    userModified: false,
+    structuredPatch: [
+      {
+        oldStart: 1,
+        oldLines: 3,
+        newStart: 1,
+        newLines: 3,
+        lines: [" one", "-two", "+TWO", " three"],
+      },
+    ],
+  }
+  const rewritten = {
+    type: "update",
+    filePath: "/w/a.txt",
+    content: "alpha\nbeta\n",
+    originalFile: "one\nTWO\nthree\n",
+    userModified: false,
+    structuredPatch: [
+      {
+        oldStart: 1,
+        oldLines: 3,
+        newStart: 1,
+        newLines: 2,
+        lines: ["-one", "-TWO", "-three", "+alpha", "+beta"],
+      },
+    ],
+  }
+
+  it.each([
+    ["a Write that creates a file, from its content", created, { added: 3, removed: 0, files: 1 }],
+    ["an Edit, from its patch", edited, { added: 1, removed: 1, files: 1 }],
+    ["a Write over a file, from its patch", rewritten, { added: 2, removed: 3, files: 1 }],
+  ])("counts %s", (_, result, change) => {
+    expect(claudeNormalizeLine(answered(result))).toEqual([
+      { _tag: "ToolResult", ok: true, call: "toolu_1", parent: undefined, change },
+    ])
+  })
+
+  it("counts a created file's last line whether or not a newline ends it", () => {
+    const [event] = claudeNormalizeLine(answered({ ...created, content: "one\ntwo" }))
+    expect(event).toMatchObject({ change: { added: 2, removed: 0, files: 1 } })
+  })
+
+  it.each([
+    ["a shell call, whose answer carries no counts", answered({ stdout: "", interrupted: false })],
+    [
+      "a call inside a delegation, whose answer the stream writes as null",
+      '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_1"}]},"parent_tool_use_id":"toolu_0","tool_use_result":null}',
+    ],
+  ])("carries no change for %s", (_, line) => {
+    const [event] = claudeNormalizeLine(line)
+    expect(event).toMatchObject({ _tag: "ToolResult", ok: true })
+    expect(event).not.toHaveProperty("change")
+  })
+
+  it("carries no change for an edit that failed", () => {
+    const [event] = claudeNormalizeLine(answered(edited, true))
+    expect(event).toMatchObject({ _tag: "ToolResult", ok: false })
+    expect(event).not.toHaveProperty("change")
+  })
+})
+
 describe("claudeNormalizeLine — an outcome that names no call", () => {
   // Written out rather than built, because `null` is a spelling this codebase does not
   // have and the point is that the provider does.

@@ -24,11 +24,13 @@ import {
   ProviderEvent,
   TASK_OUTCOMES,
   type ActivityKind,
+  type CallChange,
   type ApiErrorKind,
   type TaskOutcome,
 } from "../../types/provider-event.js"
 import type { PlanWindow } from "../../types/plan-usage.js"
 import { SessionId } from "../../types/session.js"
+import { contentLines, hunkLines, oneFile } from "../../logic/line-count.js"
 import { fieldsOf, resourceOf, resultOf, toolView } from "../../logic/mcp.js"
 import { McpAnswer, type McpReply, type McpRequest, type McpTool } from "../../types/mcp.js"
 import { CLAUDE_MCP_ID } from "./argv.js"
@@ -181,10 +183,33 @@ const AssistantMsg = Schema.Struct({
  * rather than an array falls through to `Unknown`, which is the degrade this file is
  * built on.
  */
+/**
+ * `tool_use_result` is the CLI's own record of what the call did, one per line and for
+ * the line's one `tool_result`. Unknown here, because its shape is the tool's — an MCP
+ * call's is the server's result, an `Edit`'s is `EditResult` — and each reader decodes
+ * the shape it wants.
+ */
 const UserMsg = Schema.Struct({
   type: Schema.Literal("user"),
   message: Schema.Struct({ content: Schema.Array(Schema.Unknown) }),
+  tool_use_result: Schema.optional(Schema.Unknown),
   ...sidechain,
+})
+
+/**
+ * What an `Edit`, a `MultiEdit` or a `Write` answers with, as far as a count needs it.
+ * `structuredPatch` is the diff as hunks, each line carrying its `+`, `-` or space. A
+ * `Write` that creates a file says `type: "create"` and leaves the patch empty, so its
+ * lines are counted from `content`; an `Edit` carries no `type`.
+ *
+ * **Only on the agent's own calls.** The stream writes `tool_use_result: null` for an
+ * `Edit` inside a delegation, so such a call decodes as nothing here and carries no
+ * count.
+ */
+const EditResult = Schema.Struct({
+  type: Schema.optional(Schema.String),
+  content: Schema.optional(Schema.String),
+  structuredPatch: Schema.Array(Schema.Struct({ lines: Schema.Array(Schema.String) })),
 })
 
 /**
@@ -526,6 +551,20 @@ const asControlResponse = Schema.decodeUnknownOption(ControlResponse)
 const asText = Schema.decodeUnknownOption(TextBlock)
 const asToolUse = Schema.decodeUnknownOption(ToolUseBlock)
 const asToolResult = Schema.decodeUnknownOption(ToolResultBlock)
+const asEditResult = Schema.decodeUnknownOption(EditResult)
+
+/**
+ * What a call changed, from its `tool_use_result`, where that is an edit's answer. One
+ * file always: each of these tools names exactly one.
+ */
+const changeOf = (answer: unknown): CallChange | undefined => {
+  const edit = Option.getOrUndefined(asEditResult(answer))
+  if (edit === undefined) return undefined
+  if (edit.type === "create" && edit.content !== undefined) {
+    return oneFile({ added: contentLines(edit.content), removed: 0 })
+  }
+  return oneFile(hunkLines(edit.structuredPatch.flatMap((hunk) => hunk.lines)))
+}
 
 // ============================================================================
 // Classifying an in-band failure — a heuristic, and it says so
@@ -784,24 +823,20 @@ const taskEvents = (raw: unknown): readonly ProviderEvent[] | undefined => {
  * `parent` still rides along: a delegation's tool results are the subagent's, and one
  * filed against the parent grows the parent a row for a call it never made.
  */
-const toolResultEvents = (
-  blocks: readonly unknown[],
-  parent: string | undefined,
-): readonly ProviderEvent[] => {
-  const out: ProviderEvent[] = []
-  for (const block of blocks) {
-    const result = asToolResult(block)
-    if (Option.isSome(result)) {
-      out.push(
-        ProviderEvent.ToolResult({
-          ok: result.value.is_error !== true,
-          call: idOrAbsent(result.value.tool_use_id),
-          parent,
-        }),
-      )
-    }
-  }
-  return out
+const toolResultEvents = (user: Schema.Schema.Type<typeof UserMsg>): readonly ProviderEvent[] => {
+  const parent = idOrAbsent(user.parent_tool_use_id)
+  const results = user.message.content.flatMap((block) => Option.toArray(asToolResult(block)))
+  // The line's one answer belongs to its one result; with two, nothing says whose it is.
+  const change = results.length === 1 ? changeOf(user.tool_use_result) : undefined
+  return results.map((result) => {
+    const ok = result.is_error !== true
+    return ProviderEvent.ToolResult({
+      ok,
+      call: idOrAbsent(result.tool_use_id),
+      parent,
+      ...(ok && change !== undefined ? { change } : {}),
+    })
+  })
 }
 
 export const claudeNormalizeLine = (line: string): readonly ProviderEvent[] => {
@@ -889,10 +924,7 @@ const eventsOf = (raw: unknown): readonly ProviderEvent[] => {
   // A `user` line whose content holds no tool_result is a turn input echoed back,
   // which produces nothing rather than an empty-handed event.
   const user = asUser(raw)
-  if (Option.isSome(user)) {
-    const u = user.value
-    return toolResultEvents(u.message.content, idOrAbsent(u.parent_tool_use_id))
-  }
+  if (Option.isSome(user)) return toolResultEvents(user.value)
 
   const result = asResult(raw)
   if (Option.isSome(result)) {

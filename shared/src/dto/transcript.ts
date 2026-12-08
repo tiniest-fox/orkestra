@@ -335,6 +335,14 @@ export const DeniedEntryDto = Schema.TaggedStruct("Denied", {
 })
 export type DeniedEntryDto = Schema.Schema.Type<typeof DeniedEntryDto>
 
+/** What one call changed — see `NoteEntryDto.change`. */
+export const CallChangeDto = Schema.Struct({
+  added: Schema.Number,
+  removed: Schema.Number,
+  files: Schema.Number,
+})
+export type CallChangeDto = Schema.Schema.Type<typeof CallChangeDto>
+
 /**
  * Everything else, already written down by the engine: a result, a cost, an error.
  *
@@ -347,6 +355,13 @@ export type DeniedEntryDto = Schema.Schema.Type<typeof DeniedEntryDto>
 export const NoteEntryDto = Schema.TaggedStruct("Note", {
   text: Schema.String,
   call: Schema.optional(Schema.String),
+  /**
+   * What the call this outcome answers changed in the checkout: lines added and removed,
+   * and files touched, counted as `git diff --numstat` counts them. Absent where the
+   * provider's answer does not say exactly — a shell command, a call inside a Claude
+   * delegation, a call that failed.
+   */
+  change: Schema.optional(CallChangeDto),
   ...sidechain,
   ...ran,
   ...stamped,

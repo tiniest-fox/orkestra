@@ -891,15 +891,63 @@ const editedPaths = (words: readonly string[]): readonly string[] => {
   return scripted ? rest : rest.slice(1)
 }
 
+/** Options of an interpreter or a shell that take the next word as their value. */
+const RUNNER_VALUED: ReadonlySet<string> = new Set([
+  "-W",
+  "-X",
+  "-r",
+  "--require",
+  "--import",
+  "--loader",
+  "--experimental-loader",
+  "-C",
+  "--conditions",
+  "--env-file",
+  "--input-type",
+  "-I",
+  "-E",
+  "-o",
+  "-O",
+  "--rcfile",
+  "--init-file",
+])
+
+/** Long options of an interpreter or a shell known to take no value. */
+const RUNNER_SWITCHES: ReadonlySet<string> = new Set([
+  "--login",
+  "--norc",
+  "--noprofile",
+  "--posix",
+  "--no-warnings",
+  "--enable-source-maps",
+])
+
 /**
- * `node .experiments/shots.mjs`, `bash scripts/checks.sh`: a script file run, where the
- * first operand names one. A bare interpreter or one reading stdin is a command nothing
- * here can name.
+ * What an interpreter or a shell runs once its own options are read: a shell's `-c`
+ * commands, wherever the `-c` sits among them (`bash --login -c 'pnpm lint'` ran lint), or
+ * the script file its first operand names (`node --import tsx src/x.ts` ran a script).
+ *
+ * **Anything it cannot place reads `other`, never `ran scripts`**: a module run with `-m`
+ * (`python3 -m pip install`), stdin, or a long option nothing here knows, whose value could
+ * be the word that looks like the file. A wrong `ran a script` would be the confident wrong
+ * label this file exists to avoid; `ran commands` is only vague.
  */
 const scriptFileActs = (words: readonly string[], resolve: Resolve): readonly Act[] => {
-  const file = words.slice(1).find((word) => !isFlag(word))
-  if (file === undefined || file === "-") return acts(["other"])
-  return about("ran scripts", [fileOf(resolve(file))])
+  const shell = /^(ba|z|da)?sh$/.test(basename(words[0] ?? ""))
+  for (let i = 1; i < words.length; i += 1) {
+    const word = words[i] ?? ""
+    if (word === "-") return acts(["other"])
+    if (!isFlag(word)) return about("ran scripts", [fileOf(resolve(word))])
+    if (shell && /^-[a-z]*c[a-z]*$/.test(word)) {
+      return actsOf(words.slice(i + 1).find((each) => !isFlag(each)) ?? "")
+    }
+    if (word === "-m") return acts(["other"])
+    if (RUNNER_VALUED.has(word)) i += 1
+    else if (word.startsWith("--") && word !== "--") {
+      if (!RUNNER_SWITCHES.has(word) && !word.includes("=")) return acts(["other"])
+    } else if (word !== "--" && !/^-[A-Za-z]+$/.test(word)) return acts(["other"])
+  }
+  return acts(["other"])
 }
 
 /** `python3 - <<EOF`, `node -e '…'`, `perl -pi -e`, `python -m pytest`. */
@@ -1105,7 +1153,6 @@ const commandActs = (
   const file = FILE_ACTS[head]
   if (file !== undefined) return file(words, resolve)
   if (head === "" || SILENT.has(head)) return []
-  if (/^(ba|z|da)?sh$/.test(head) && /^-[a-z]*c[a-z]*$/.test(second)) return actsOf(words[2] ?? "")
   if (/^(ba|z|da)?sh$/.test(head)) return scriptFileActs(words, resolve)
   if (READERS.has(head)) return readFiles(pathArgs(words.slice(1), READ_VALUED), resolve)
   if (head === "fd")

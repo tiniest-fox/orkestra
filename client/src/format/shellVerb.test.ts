@@ -121,6 +121,12 @@ const VERBS: readonly (readonly [command: string, verb: ShellVerb])[] = [
     "timeout 200 node .experiments/pulled-shots.mjs http://127.0.0.1:28100/ 2>&1 | tail -30",
     "ran scripts",
   ],
+  // A flag's value is not the script: `tsx` is what `--import` loads.
+  ["node --import tsx src/x.ts", "ran scripts"],
+  ["python3 -u -W ignore scripts/seed.py", "ran scripts"],
+  // A shell's `-c` runs its commands wherever it sits among the shell's options.
+  ["bash --login -c 'pnpm lint'", "checked"],
+  ["zsh -l -e -c 'git status'", "reviewed changes"],
   // From real runs: git and link lookups that only inform beside a listing.
   [
     "ls client/node_modules | grep -i play; readlink -f client/node_modules/.bin/playwright",
@@ -160,6 +166,12 @@ const UNNAMED: readonly (readonly [why: string, command: string])[] = [
   ["an experiment run", "stillroom run widgets/clean/t2"],
   ["a read beside an unknown command", "cat package.json; some-cli run"],
   ["a bare interpreter", "node"],
+  // `-m` runs a module, not a file; only `pytest` and the known checkers are named.
+  ["a module run by pip", "python3 -m pip install requests"],
+  ["a virtualenv made by its module", "python -m venv .venv"],
+  ["a module serving files", "python3 -m http.server 8000"],
+  ["a script after a long option nothing here knows", "node --experimental-strip-types src/x.ts"],
+  ["a script read from stdin", "bash - < scripts/setup.sh"],
   // `atelier proof` alone prints its usage. It once read `wrote`, and hid what it sat beside.
   ["the usage of atelier proof", "atelier proof"],
   ["a delete of a file marked .tmp only", "rm client/.pulled-shots.tmp.mjs"],
@@ -444,6 +456,9 @@ const SUBJECTS: readonly (readonly [
   verb: ShellVerb,
   of: readonly string[] | undefined,
 ])[] = [
+  // ran scripts: the file after the options, never an option's value
+  ["node --import tsx src/x.ts", "ran scripts", ["src/x.ts"]],
+  ["python3 -X dev scripts/seed.py", "ran scripts", ["scripts/seed.py"]],
   // searched: the pattern, split into its alternatives
   ["grep -rn loadTemplates src", "searched", ["loadTemplates"]],
   [

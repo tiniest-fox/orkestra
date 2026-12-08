@@ -183,8 +183,7 @@ const AssistantMsg = Schema.Struct({
  * tool_result blocks only — see `toolResultEvents`. A `content` that is a bare string
  * rather than an array falls through to `Unknown`, which is the degrade this file is
  * built on.
- */
-/**
+ *
  * `tool_use_result` is the CLI's own record of what the call did, one per line and for
  * the line's one `tool_result`. Unknown here, because its shape is the tool's — an MCP
  * call's is the server's result, an `Edit`'s is `EditResult` — and each reader decodes

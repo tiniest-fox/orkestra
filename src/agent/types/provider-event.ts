@@ -141,7 +141,6 @@ export interface HookOutput {
   readonly text: string
 }
 
-/** `Unknown` is deliberate: a new upstream event kind is a no-op, not a failure. */
 /**
  * What one call changed in the checkout, as counts: the lines it added and removed, and
  * how many files it touched. Counted as `git diff --numstat` counts them, so a call's
@@ -156,6 +155,7 @@ export interface CallChange {
   readonly files: number
 }
 
+/** `Unknown` is deliberate: a new upstream event kind is a no-op, not a failure. */
 export type ProviderEvent = Data.TaggedEnum<{
   /**
    * The agent process exists, before it has said anything. Emitted by the

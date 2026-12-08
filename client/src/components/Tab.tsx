@@ -32,6 +32,7 @@ const Tab = ({
   disabled = false,
   grow = false,
   bare = false,
+  count,
   onClick,
 }: {
   readonly label: string
@@ -49,6 +50,11 @@ const Tab = ({
    * reader came for — the check band's verdict, which the words were cutting.
    */
   readonly bare?: boolean
+  /**
+   * A number after the label, in the label's ink — the Changes tab's file count. Absent
+   * draws nothing: a tab with nothing to count says so by carrying no number, never a zero.
+   */
+  readonly count?: number | undefined
   readonly onClick?: () => void
 }): ReactNode => (
   <button
@@ -68,6 +74,15 @@ const Tab = ({
     {current && <Marker />}
     <Glyph size={13} aria-hidden />
     {bare ? <span className="max-sm:sr-only">{label}</span> : label}
+    {/* The parentheses are for a screen reader alone, so the name reads `Changes (6)`
+        rather than running the number into the word. */}
+    {count !== undefined && (
+      <span className="font-mono text-2xs tabular-nums text-fg-muted">
+        <span className="sr-only"> (</span>
+        {count}
+        <span className="sr-only">)</span>
+      </span>
+    )}
   </button>
 )
 

@@ -63,6 +63,7 @@ import { forgeBranches, rungsOf } from "./pullRung"
 import PushOffer from "./PushOffer"
 import TrakSections from "./TrakSections"
 import { askedBranches, useForgeListing } from "./useForgeListing"
+import { useStepFiles } from "./useStepFiles"
 import { useTraks } from "./useTraks"
 import { useGoals } from "./useGoals"
 import GoalStack from "./GoalStack"
@@ -202,8 +203,9 @@ const TraksListPage = (): ReactNode => {
   // What the forge last said about these branches, from before this page was loaded. It
   // costs no call — it is the answers already in the cache, read by branch rather than by
   // the question they were asked under, which is what makes a restored one reachable after
-  // a trak has finished and moved the question.
-  const memory = useForgeMemory()
+  // a trak has finished and moved the question. Beside it, each working row's uncommitted
+  // file count, asked here for the forge's reason — `useStepFiles`.
+  const [memory, files] = [useForgeMemory(), useStepFiles(data?.traks ?? [])]
   // The project checkout's git, polled — which is also what fetches it every five minutes.
   // *Resolve in a Trak* starts nothing: it opens the New Trak page with the engine's
   // request for the merge in the field, and the person starts the trak there.
@@ -308,6 +310,7 @@ const TraksListPage = (): ReactNode => {
         rail={rail}
         trakOff={off.trak}
         people={data.people}
+        files={files}
       />
     </Page>
   )

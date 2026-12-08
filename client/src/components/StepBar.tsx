@@ -68,6 +68,7 @@ const StepBar = ({
   next,
   onLevel,
   onStep,
+  changed,
   disabled = false,
 }: {
   readonly level: Level
@@ -95,6 +96,8 @@ const StepBar = ({
   readonly next?: string
   readonly onLevel?: (to: Level) => void
   readonly onStep?: (to: string) => void
+  /** How many files the checkout has changed and not committed, for the Changes tab. */
+  readonly changed?: number | undefined
   /** Nothing behind the bar yet: the shape is drawn and none of it can be pressed. */
   readonly disabled?: boolean
 }): ReactNode => (
@@ -177,6 +180,7 @@ const StepBar = ({
         icon={glyph}
         current={level === key}
         disabled={disabled}
+        count={key === "changes" ? changed : undefined}
         onClick={() => onLevel?.(key)}
       />
     ))}

@@ -114,6 +114,7 @@ const TrakRow = ({
   phone,
   stacked,
   people,
+  files,
 }: {
   readonly trak: TrakSummaryDto
   readonly band: readonly TrakSummaryDto[]
@@ -131,6 +132,9 @@ const TrakRow = ({
   readonly stacked: boolean
   /** Who a shared root's `sharedWith` names — the list's `people`. Absent draws no faces. */
   readonly people?: readonly PersonDto[] | undefined
+  /** Each row's uncommitted file count, by trak id — `useStepFiles`. `undefined` where the
+   *  screen never asks (the goal screen, the palette), which draws no count. */
+  readonly files: ReadonlyMap<string, number> | undefined
 }): ReactNode => {
   const asked = rungs ?? UNASKED_RUNGS
   const rung = asked.get(trak.id)
@@ -171,6 +175,7 @@ const TrakRow = ({
           action={action}
           activity={activity}
           merged={rungs === undefined ? undefined : rungMerged(rung)}
+          files={files?.get(trak.id)}
         />
       }
       below={

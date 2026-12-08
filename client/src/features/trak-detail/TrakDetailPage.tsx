@@ -1139,10 +1139,12 @@ const navigatorFor = (args: {
   readonly next: string | undefined
   readonly onLevel: (to: Level) => void
   readonly onStep: (to: string) => void
+  /** The Changes tab's count — `useChangeSurfaces`. */
+  readonly changed: number | undefined
 }): ReactNode =>
   args.phone ? (
     <>
-      <SurfaceBar level={args.level} onLevel={args.onLevel} />
+      <SurfaceBar level={args.level} onLevel={args.onLevel} changed={args.changed} />
       {args.level === "step" && (
         <>
           <PositionStrip bands={args.bands} at={args.spot?.key} onPick={args.onStep} />
@@ -1170,6 +1172,7 @@ const navigatorFor = (args: {
       next={args.next}
       onLevel={args.onLevel}
       onStep={args.onStep}
+      changed={args.changed}
     />
   )
 
@@ -1184,13 +1187,14 @@ const navigatorFor = (args: {
  */
 const chromeFor = (
   top: Parameters<typeof topBands>[0],
-  nav: Parameters<typeof navigatorFor>[0],
+  nav: Omit<Parameters<typeof navigatorFor>[0], "changed">,
+  changed: number | undefined,
   hidden: boolean,
 ): ReactNode => (
   // `contents`, so the bands stay the drawer's own flex rows as they were without a wrapper.
   <div className={hidden ? "hidden" : "contents"}>
     {topBands(top)}
-    {navigatorFor(nav)}
+    {navigatorFor({ ...nav, changed })}
   </div>
 )
 
@@ -1511,8 +1515,10 @@ const TrakDetailPage = (): ReactNode => {
    * only while that position filed a change map — which reads the step's slice under the
    * tab's key, and whose Open in Changes lands this tab on a file. Never on the map, which
    * is what keeps a drawer left open on Map from running `git diff` every fifteen seconds.
+   * The tab's count is the one read at every altitude, and it asks only when the trak's
+   * transcript or state moves — `useUncommittedFiles`.
    */
-  const changes = useChangeSurfaces(at, spot?.row, owner?.log, level, setLevel)
+  const changes = useChangeSurfaces(at, spot?.row, owner, level, setLevel)
   // The editor and the terminal at each band's checkout: the listing (asked at desk width
   // only — the query is gated on the breakpoint), one pick per kind shared by both bands,
   // and an open press per band. `useOpeners` carries why only the open press is keyed per
@@ -1579,7 +1585,8 @@ const TrakDetailPage = (): ReactNode => {
 
   const chrome = chromeFor(
     { trak: data, here, settings, endings, openers, back: phone, side, goal, viewing },
-    { phone, bands, parent: data.id, spot, level, prev, next, onLevel: setLevel, onStep: go },
+    { phone, bands, parent: data.id, spot, level, prev, next, onLevel: changes.move, onStep: go },
+    changes.files,
     typing.typing,
   )
 

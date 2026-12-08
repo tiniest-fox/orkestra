@@ -59,6 +59,7 @@ const GoalTrakRow = ({ trak }: { readonly trak: GoalTrakDto }): ReactNode => {
       band={[]}
       // The forge is not asked from a goal: a landed row says what its own state says.
       rungs={undefined}
+      files={undefined}
       agents={agents}
       phone={phone}
       stacked={false}

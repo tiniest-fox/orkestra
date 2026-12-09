@@ -180,7 +180,8 @@ export const PlanRefusedDto = Schema.TaggedStruct("PlanRefused", { reason: Schem
  * The press was made against a plan that is no longer the one it names: edits over a
  * proposal no longer at the gate, or an approval of a mid-step plan no longer waiting
  * beside the running step. The composer has answered again since, or the trak has moved
- * on. Nothing was appended.
+ * on. Nothing that moves the trak was appended: an approval that lost the race to the log
+ * is recorded and ignored.
  */
 export const ProposalMovedDto = Schema.TaggedStruct("ProposalMoved", {})
 

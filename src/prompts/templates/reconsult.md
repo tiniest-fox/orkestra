@@ -31,8 +31,9 @@
     because it is the only one the composer already knows about.
 
     `remaining` carries INSTRUCTIONS, not just names, and that is load-bearing: the
-    session is fresh and has never seen the current plan, so without them the tail
-    cannot be handed back and every re-consultation rewrites it from scratch.
+    session may be fresh — a recompose of a failed composer turn — and has never seen the
+    current plan, so without them the tail cannot be handed back and every
+    re-consultation rewrites it from scratch.
 
     Headings stay at `##`, and the last paragraph is `isReplanned` only: it is
     about a slot that failed on its merits, and a person replanning is the one reason

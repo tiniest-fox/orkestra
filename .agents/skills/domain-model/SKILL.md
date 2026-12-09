@@ -602,7 +602,11 @@ in `decide` but one.
   to the running step, then a compose entry filed under the composer's session, then — for
   a stop — the step again, then what was proposed. `MidStepApproved` is a person's approve
   while the step still runs, or a run mode's stop being carried out; **only a stop moves
-  anything** (`keepStep`), and it is always a take-over of the drive. **Approve at the step's
+  anything** (`keepStep`), and it is always a take-over of the drive. **A person's mid-step
+  Approve names the plan it drew** (`midStep` on `approve`), and `/act` refuses it `409
+  ProposalMoved`, appending nothing, unless that plan still waits beside its running step. An
+  unnamed Approve at a held step's gate is the gate's, so a press sent without the id after
+  the step stopped would accept a document nobody was shown. **Approve at the step's
   own gate accepts only the step's document**: the plan turns `Reworking` and a `Reworked`
   ask sends it back to the composer at the step's boundary (`reconsultHere`), on the trak's
   one session. The plan the composer files takes the ordinary plan gate, and the old one is
@@ -610,7 +614,7 @@ in `decide` but one.
   (`reworkSettled`). A reconsult, a replan, or the trak leaving the step any other way
   **withdraws** a waiting plan, in `applyEvent` (`leftStep`) after every event, so whichever
   of two appends lands second still finds it withdrawn.
-- **`propose_hand_off`** — `HandOffProposed`, which only a person's Open opens, cut from the
+- **`propose_hand_off`** — `HandOffProposed`, which only a person's Open opens, on every run mode, cut from the
   default branch; Keep owes the conversation a turn to fold it in. Replay keeps the first
   `HandOffDecided`, and a press acts only where the outcome after its append is its own. Refused on a child and on
   a goal's trak.
@@ -622,7 +626,7 @@ in `decide` but one.
   the world came back, a merge conflicted, the plan ran out where the composer said it
   would — because they are one question asked from different positions, and the position
   is on the trak. It carries no payload for the same reason. It **resumes the trak's one
-  composer session**, as every composer turn does, and is sent `composer-reconsulted`: the
+  composer session**, as every composer turn does but a recompose of a failed composer turn, and is sent `composer-reconsulted`: the
   requirements, what was handed up and where the work stands, which the session's own copy
   predates.
 - **`Interrupted`** is a turn re-run by a human's choice — a crash *or* a retry of a
@@ -716,7 +720,7 @@ else. They carry a fact that would otherwise be one event back in the log:
 |---|---|---|
 | `lastGate` | the gate a conversational reply returns to | **yes** — survives into `AgentWorking` on purpose |
 | `failedFrom` | the position a `Failed` trak retries at | no — clears by construction |
-| `composerSession` | the trak's one composer session, which every composer turn resumes — a run, a chat at the plan gate, a reconsult and a conversation turn | no |
+| `composerSession` | the trak's one composer session, which every composer turn resumes — a run, a chat at the plan gate, a reconsult and a conversation turn. A recompose of a failed composer turn clears it, so the compose it asks for starts fresh | no |
 | `reconsult` | the composer is owed a turn, and what it is answering. It carries no join — nothing that ran is replaced, so a revision appends. Its **ask** stands in the plan meanwhile | mostly no — cleared by whatever *begins* the plan that answers it, which is the next `AgentReturned` **or** `ChildrenSpawned`, and by a re-entry that names an agent, which owes the composer nothing. Either way the ask goes with it if its turn never happened. A composer answering `finished` begins no plan, so it survives onto the `Finished` trak — **not inert there**: `onWorktreeReady` reads this field before it reads the plan, which is why the second door discharges it rather than stepping around it |
 
 **A mechanism field never crosses a boundary.** It is not part of what a trak *is*; it
@@ -768,7 +772,7 @@ keyed on the position, so both halves have to be wrong before it loops.
 `AgentReturned` and by `ChildrenJoined`, which is what a child's composer handed up;
 `Replanned` by `HumanActed`; `Reentered` by `Reentered` — but only where it names no
 agent, since one that does splices that turn into the plan and owes the
-composer nothing — `Conflicted` by `Conflicted`, and `Recomposed` by `Recomposed`, a person sending a failed agent or composer turn back to the composer. That one marks the failed slot `failed`, so `ran` skips it on every later run and restart; its `ReconsultWhy` carries the failure's `kind`, its `error` and the person's `note`; the composer answers it on a fresh session; and its plan stops at the plan gate whatever the mode. `decide` only ever asks the field, and a second copy of any of these in
+composer nothing — `Conflicted` by `Conflicted`, and `Recomposed` by `Recomposed`, a person sending a failed agent or composer turn back to the composer. That one marks the failed slot `failed`, so `ran` skips it on every later run and restart; its `ReconsultWhy` carries the failure's `kind`, its `error` and the person's `note`; the composer answers it on the trak's one session, or on a fresh one where the composer's own turn failed; and its plan stops at the plan gate whatever the mode. `decide` only ever asks the field, and a second copy of any of these in
 `decide` is two callers who can disagree. One ask stands at a time, and the two writers
 that can find another already standing — a `Replanned` landing off a gate, and a
 `Recomposed` of a failed composer turn — carry it inside as `displaced` rather than

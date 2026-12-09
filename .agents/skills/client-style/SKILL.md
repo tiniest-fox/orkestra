@@ -657,6 +657,14 @@ the drive rather than starting one, and a step running is exactly when each is p
 reached its gate or the composer proposed again is refused rather than approving something
 nobody saw. `useComposeTalk` reads the three from one place, as `useBreakOut` does.
 
+**A composer turn belongs to the compose entry `ComposerReturned.entry` names, never to its
+`sessionId`.** Every composer turn on a trak resumes one session, so a session id names the
+composer and not which of its rows; keyed by it, every reconsult and rework is drawn under the
+first compose row. A turn or failure with no return after it belongs to `PlanDto.composing`.
+**What the composer conversation adds is drawn on the Compose tab only** — a waiting mid-step
+plan, its rework, a hand-off row. The step's own tab stays the step page, and its chat bar
+still sends to the running step.
+
 **`useSetMode`, `useSetHold` and `useSkipChecks` take no `running` either, and for a
 third reason: the route takes no drive at all.** `POST /mode`, `POST /hold` and `POST
 /skip-checks` append one event each and the next gate — or the next check run — reads it,

@@ -462,6 +462,13 @@ export const PlanDto = Schema.Struct({
   title: Schema.String,
   rationale: Schema.optional(Schema.String),
   steps: Schema.Array(EntryDto),
+  /**
+   * The position of the compose entry the composer's turn running now, or run next, is
+   * for — where the entry it lands goes, which is past every compose entry while steps
+   * run. A surface reads it for a composer turn no `ComposerReturned` names an `entry`
+   * for yet: the one in flight, and one that failed with nothing returned since.
+   */
+  composing: Schema.optional(Schema.Number),
 })
 export type PlanDto = Schema.Schema.Type<typeof PlanDto>
 
@@ -780,6 +787,12 @@ export const TrakCreatedDto = Schema.TaggedStruct("TrakCreated", {
 export const ComposerReturnedDto = Schema.TaggedStruct("ComposerReturned", {
   sessionId: Schema.String,
   output: ComposerOutputDto,
+  /**
+   * The plan position of the compose entry this turn ran for. Every composer turn on a
+   * trak resumes one session, so this, not `sessionId`, says which compose entry a return
+   * belongs to. Absent on a log written before it was recorded.
+   */
+  entry: Schema.optional(Schema.Number),
   ...spent,
   ...wrote,
   ...recorded,

@@ -1747,6 +1747,26 @@ export const nextCheckedPosition = (t: Trak): number | undefined => {
 export const composeAt = (t: Trak, session: SessionId): number =>
   (t.plan?.steps ?? []).findLastIndex((s, i) => isCompose(s) && slotAt(t, i).session === session)
 
+/**
+ * The compose entry a composer turn on `session` runs for, as a plan position, asked of
+ * the trak before the turn returns — where a landing fills it in or, past the plan's
+ * last compose, writes it.
+ *
+ * Three answers, and `composeHead` in `replay.ts` lands on the same one: the compose entry
+ * standing at the join, which is a re-cut the composer scheduled or an ask something
+ * wrote; the entry whose plan is on the table, when this is another turn of it — it asked,
+ * or a person chatted at its gate; and otherwise the join itself, where a new entry goes.
+ * Stamped on `ComposerReturned` because the session cannot say it: every composer turn on
+ * a trak resumes one.
+ */
+export const composingAt = (t: Trak, session: SessionId | undefined): number => {
+  const at = firstUnrun(t)
+  const here = t.plan?.steps[at]
+  if (here !== undefined && isCompose(here)) return at
+  const mine = session === undefined ? -1 : composeAt(t, session)
+  return mine >= 0 && at === mine + 1 ? mine : at
+}
+
 /** What the trak holds at `position`. Total — see `Slot`. */
 export const slotAt = (t: Trak, position: number): Slot => t.slots.get(position) ?? noSlot
 

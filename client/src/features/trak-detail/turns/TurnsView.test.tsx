@@ -138,7 +138,7 @@ const composerRun = (
       viewer={ALONE}
       planning={undefined}
       agents={[]}
-      row={rowOf(splitTurns(entries, log), 0, "compose")}
+      row={{ ...rowOf(splitTurns(entries, log), 0, "compose"), ends: [0] }}
       log={log}
       worktree={undefined}
       running={false}
@@ -903,8 +903,8 @@ describe("TurnsView, on the composer's runs and the checks over a step", () => {
   })
 
   it("draws the composer's answered questions with the same card a step's get", () => {
-    // Keyed by session rather than by position — `ComposerReturned` carries no step —
-    // and drawn by the same component, because nothing on the wire says who asked.
+    // Keyed by the run's endings rather than by position — `ComposerReturned` carries no
+    // step — and drawn by the same component, because nothing on the wire says who asked.
     //
     // **The answer's `step: 0` is what a composer gate actually records**, and it is a
     // real position as well. Nothing here may key on it: it is the ask this answer

@@ -287,7 +287,7 @@ describe("the answers an ask got", () => {
     // The event says `step: 0`, which is the composer gate's nominal position and would
     // read as step zero's answers under a position-keyed join.
     const log = [composerAsked("s-plan", "which subcommands?"), answered(0, "list only")]
-    expect(composerAnswersIn(log, "s-plan")).toEqual({ answers: ["list only"], note: undefined })
+    expect(composerAnswersIn(log, [0])).toEqual({ answers: ["list only"], note: undefined })
   })
 
   it("does not let a step's answers land on a composer ask nobody answered", () => {
@@ -296,7 +296,7 @@ describe("the answers an ask got", () => {
       asked(3, "which port?"),
       answered(0, "8080"),
     ]
-    expect(composerAnswersIn(log, "s-plan")).toBeUndefined()
+    expect(composerAnswersIn(log, [0])).toBeUndefined()
     expect(filedByTurn(log, 3, 1)[0]?.answered?.answers).toEqual(["8080"])
   })
 
@@ -306,12 +306,12 @@ describe("the answers an ask got", () => {
       answered(0, "list only"),
       makeComposerReturned({ sessionId: "s-plan" }),
     ]
-    expect(composerAnswersIn(log, "s-plan")).toBeUndefined()
+    expect(composerAnswersIn(log, [0, 2])).toBeUndefined()
   })
 
-  it("says nothing for a run with no session to key on", () => {
+  it("says nothing for a run with no endings", () => {
     const log = [composerAsked("s-plan", "which subcommands?"), answered(0, "list only")]
-    expect(composerAnswersIn(log, undefined)).toBeUndefined()
+    expect(composerAnswersIn(log, [])).toBeUndefined()
   })
 })
 
@@ -626,7 +626,7 @@ describe("a turn a person stopped", () => {
       returned(3, "second"),
     ]
     expect(placedAt(log, 2)).toEqual(["first", "second"])
-    expect(composerEndedIn(log, "s-plan", 0).length).toBe(1)
+    expect(composerEndedIn(log, [1], 0).length).toBe(1)
   })
 })
 
@@ -820,17 +820,17 @@ describe("envelopesAt and composerEnvelopesIn", () => {
     expect(envelopesAt([returned(3, "first")], 3).size).toBe(0)
   })
 
-  it("keys a composer run by its session, because the event carries no position", () => {
+  it("keys a composer run by its endings, which share one session with every other run", () => {
     const log: EventDto[] = [
       makeComposerReturned({ sessionId: "s-plan", envelope: "{plan}" }),
-      makeComposerReturned({ sessionId: "s-other", envelope: "{other}" }),
+      makeComposerReturned({ sessionId: "s-plan", envelope: "{other}" }),
     ]
-    expect(composerEnvelopesIn(log, "s-plan")).toEqual(new Set(["{plan}"]))
+    expect(composerEnvelopesIn(log, [0])).toEqual(new Set(["{plan}"]))
   })
 
-  it("holds nothing for a turn with no session to key on", () => {
+  it("holds nothing for a run with no endings", () => {
     const log: EventDto[] = [makeComposerReturned({ sessionId: "s-plan", envelope: "{plan}" })]
-    expect(composerEnvelopesIn(log, undefined).size).toBe(0)
+    expect(composerEnvelopesIn(log, []).size).toBe(0)
   })
 })
 
@@ -877,17 +877,16 @@ describe("endedAt and composerEndedIn", () => {
   })
 
   /**
-   * The composer has no position at all, so its endings are keyed by the session the run
-   * is — and the absent `step` is what tells them from a step's, which carry the same
-   * session id whenever a position was resumed from that conversation.
+   * The composer has no position at all, and every run of it shares one session, so a run
+   * is keyed by the endings `composeRuns` attributed to it.
    */
-  it("keys a run of the composer by its session, since the event carries no position", () => {
+  it("keys a run of the composer by its endings, since the event carries no position", () => {
     const log: EventDto[] = [
       makeTurnFailed({ sessionId: "s-plan", reason: DROPPED, apiKind: "interrupted" }),
       makeRestarted({ sessionId: "s-plan" }),
       makeComposerReturned({ sessionId: "s-plan" }),
     ]
-    expect(composerEndedIn(log, "s-plan", 2)).toEqual([
+    expect(composerEndedIn(log, [0, 1, 2], 2)).toEqual([
       { reason: DROPPED, apiKind: "interrupted" },
       undefined,
     ])
@@ -897,12 +896,12 @@ describe("endedAt and composerEndedIn", () => {
     // One conversation, two positions: the composer's plan gate resumed into a step. A
     // rule keying on the session alone would end the composer's run with the step's drop.
     const log: EventDto[] = [makeComposerReturned({ sessionId: "s-plan" }), dropped(2, "s-plan")]
-    expect(composerEndedIn(log, "s-plan", 1)).toEqual([undefined])
+    expect(composerEndedIn(log, [0], 1)).toEqual([undefined])
   })
 
-  it("attributes nothing to a run that died before a session existed", () => {
+  it("attributes nothing to a run with no endings", () => {
     const log: EventDto[] = [makeTurnFailed({ reason: "claude: not found" })]
-    expect(composerEndedIn(log, undefined, 1)).toEqual([undefined])
+    expect(composerEndedIn(log, [], 1)).toEqual([undefined])
   })
 })
 
@@ -1040,7 +1039,7 @@ describe("an archive", () => {
       makeComposerReturned({ sessionId: "s-plan" }),
       makeAbandoned({ sessionId: "s-plan" }),
     ]
-    expect(composerEndedIn(log, "s-plan", 0).length).toBe(2)
+    expect(composerEndedIn(log, [0, 1], 0).length).toBe(2)
   })
 
   it("ends nothing on a trak archived while parked", () => {

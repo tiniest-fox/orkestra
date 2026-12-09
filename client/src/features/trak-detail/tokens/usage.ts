@@ -162,19 +162,19 @@ const spentByEnding = (
  * the ending it has.
  *
  * Keyed exactly as `TurnsView` keys the endings it draws: a step by its position, a run of
- * the composer by its newest session, because `ComposerReturned` carries no position. The
+ * the composer by its endings, because `ComposerReturned` carries no position. The
  * ending row is nobody's turn and spends nothing.
  */
 export const turnSpends = (
   log: readonly EventDto[],
-  row: Pick<MapRow, "kind" | "at" | "turns">,
+  row: Pick<MapRow, "kind" | "at" | "turns" | "ends">,
 ): readonly (TurnSpend | undefined)[] => {
   switch (row.kind) {
     case "step":
       return spentByEnding(log, atStep(row.at), row.turns.length)
     case "compose":
     case "recompose":
-      return spentByEnding(log, inRun(row.turns.at(-1)?.session), row.turns.length)
+      return spentByEnding(log, inRun(log, row.ends), row.turns.length)
     case "end":
       return []
   }

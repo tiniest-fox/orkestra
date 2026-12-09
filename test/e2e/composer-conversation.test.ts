@@ -81,6 +81,10 @@ const events = (id: TrakId) => Effect.flatMap(Store, (store) => store.events(id)
 const tagged = (log: readonly Event[], tag: Event["_tag"]): number =>
   log.filter((e) => e._tag === tag).length
 
+/** The compose entry each `ComposerReturned` names, in log order. */
+const composerEntries = (log: readonly Event[]): readonly (number | undefined)[] =>
+  log.flatMap((e) => (e._tag === "ComposerReturned" ? [e.entry] : []))
+
 // Predicates at module level: a flow body is already four callbacks deep.
 const working = (t: Trak): boolean => t.state._tag === "AgentWorking"
 const atGate = (t: Trak): boolean => t.state._tag === "AwaitingHuman"
@@ -239,6 +243,8 @@ describe("a conversation turn while a step runs", () => {
           expect(requests).toHaveLength(4)
           expect(requests.slice(1).map(resumedFrom)).toStrictEqual([first, first, first])
           expect((yield* current(id)).composerSession).toBe(first)
+          // The chat at the plan gate is the first entry's turn again; the replan, its own.
+          expect(composerEntries(yield* events(id))).toStrictEqual([0, 0, 2])
         }),
     )
   })
@@ -419,6 +425,8 @@ describe("a held step that finishes before its plan is approved", () => {
           expect(reworked.plan?.steps[2]).toMatchObject({
             why: { _tag: "Reworked", step: 1, plan: waiting?.id },
           })
+          // Both returns share one session, so each names the compose entry it landed.
+          expect(composerEntries(yield* events(id))).toStrictEqual([0, 2])
           // The interrupt was never sent: the step finished before the plan was approved.
           expect(reworked.messages).toStrictEqual([])
 

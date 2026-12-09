@@ -13,6 +13,7 @@ import {
   makeTrakCreated,
 } from "../../../fixtures"
 import { familyBands } from "../family/family"
+import { oneSessionLog, oneSessionPlan, oneSessionTranscript } from "../family/oneSession.fixtures"
 import { composeThread, raisedLine, rowSpan } from "./thread"
 
 const log: readonly EventDto[] = [
@@ -100,5 +101,43 @@ describe("rowSpan", () => {
   it("is nothing for a position that has not run", () => {
     const [, , review] = threadIn({ _tag: "AgentWorking", step: 2 })
     expect(review === undefined ? undefined : rowSpan(review.spot.row)).toBeUndefined()
+  })
+})
+
+/**
+ * Every composer turn on a trak resumes one session, so what each compose position raised
+ * is read off the endings its own returns wrote — and the reworked plan's gate is its own.
+ */
+describe("composeThread, with every composer turn on one session", () => {
+  const thread = composeThread(
+    familyBands(
+      makeDetail({
+        id: "t-1",
+        state: { _tag: "AwaitingProposal" },
+        plan: oneSessionPlan,
+        log: [...oneSessionLog],
+        transcript: [...oneSessionTranscript],
+      }),
+      new Map(),
+      [],
+      0,
+    ),
+  )
+  const composes = thread.filter((item) => item.spot.row.kind !== "step")
+
+  it("hangs each proposal under the compose position that filed it", () => {
+    expect(composes.map((item) => item.raised.map(raisedLine))).toEqual([
+      ["Proposed a plan · Export a transcript"],
+      ["Proposed a plan · Add the cache"],
+      ["Proposed a plan · Write the docs"],
+    ])
+  })
+
+  it("leaves only the reworked plan owed, at its own gate", () => {
+    expect(composes.map((item) => item.raised.map((r) => r.owed))).toEqual([
+      [false],
+      [false],
+      [true],
+    ])
   })
 })

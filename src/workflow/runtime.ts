@@ -154,6 +154,7 @@ import {
   asGate,
   atRest,
   borrowedSession,
+  composingAt,
   type Landing,
   effortAt,
   modelAt,
@@ -2486,12 +2487,14 @@ const composeTurn = Effect.fn("composeTurn")(function* (
         ),
         wroteNothingUsable,
       )
+      const session = yield* recordedSession(announced, sessionId)
       return Events.composerReturned(
-        yield* recordedSession(announced, sessionId),
+        session,
         returned.value,
         (yield* Ref.get(usage)).usage,
         returned.envelope,
         returned.stopped.map(stoppedTask),
+        composingAt(trak, session),
       )
     }),
     // The composer has no step index — `undefined` is what says so, here and in

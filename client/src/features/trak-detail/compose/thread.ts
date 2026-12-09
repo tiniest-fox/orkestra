@@ -87,15 +87,14 @@ const filedAtStep = (spot: Spot): readonly Raised[] => {
 const raisedAt = (spot: Spot): readonly Raised[] => {
   const { row, trak } = spot
   if (row.kind === "step") return filedAtStep(spot)
-  const session = row.turns.at(-1)?.session
-  const output = composerFiledIn(trak.log, session)
+  const output = composerFiledIn(trak.log, row.ends)
   return output === undefined
     ? []
     : [
         {
           _tag: "Composer",
           output,
-          answered: composerAnswersIn(trak.log, session),
+          answered: composerAnswersIn(trak.log, row.ends),
           owed: row.status === "gate",
           atGate: row.atGate,
         },

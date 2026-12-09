@@ -56,7 +56,7 @@ import { parentKeyOf } from "./projection.js"
 import {
   asGate,
   atRest,
-  composeAt,
+  composingAt,
   emptyTrak,
   engineWait,
   firstUnrun,
@@ -1598,20 +1598,19 @@ const landFinish = (t: Trak, before: Trak, session: SessionId, answer: Finished)
  */
 const composeHead = (t: Trak, before: Trak, session: SessionId): readonly Step[] => {
   const steps = t.plan?.steps ?? []
-  const at = firstUnrun(before)
+  // Which entry this run lands at — `composingAt` says how that is told, and the same
+  // answer is stamped on the return for a surface to read.
+  //
+  // **Filled in, not appended beside**, wherever that entry is already a compose: one
+  // standing at the join — the composer's own scheduled re-cut, or the ask `withAsk` wrote
+  // when something asked — and the run whose plan is on the table, which drops the steps
+  // it proposed last time so this answer replaces them. That last is told by the entry
+  // holding this session *and* standing last before the join, never by the session alone:
+  // every composer turn on a trak resumes one session, so an older compose entry holds it
+  // too, and landing there would truncate every step that ran since.
+  const at = composingAt(before, session)
   const here = steps[at]
-  // The entry this run was going to land at, filled in rather than appended beside. Both
-  // kinds sit at the join: the composer's own scheduled re-cut, and the ask `withAsk`
-  // wrote when something asked — which is why nothing here has to tell them apart.
   if (here !== undefined && isCompose(here)) return steps.slice(0, at + 1)
-  // **Another turn of the run whose plan is on the table** — it asked, or a person chatted
-  // at its gate: keep its entry, and drop the steps it proposed last time so this answer
-  // replaces them. Told by the entry holding this session *and* standing last before the
-  // join, never by the session alone: every composer turn on a trak resumes one session,
-  // so an older compose entry holds it too, and landing there would truncate every step
-  // that ran since.
-  const mine = composeAt(t, session)
-  if (mine >= 0 && at === mine + 1) return steps.slice(0, mine + 1)
   return [...steps.slice(0, at), { type: "compose", ...whyOf(before) }]
 }
 

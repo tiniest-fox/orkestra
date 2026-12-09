@@ -380,6 +380,7 @@ import { AUTO_MERGE_SENDS } from "../workflow/domain/attention.js"
 import { attachedField } from "../workflow/domain/attachment.js"
 import { activeAt, leftSince, mayIdle, touchedAt } from "../workflow/domain/activity.js"
 import {
+  composingAt,
   asGate,
   atRest,
   recomposeFrom,
@@ -809,6 +810,7 @@ const toPlanDto = (trak: Trak, p: Plan, lib: Library) => {
     title: p.title,
     ...fields,
     steps: p.steps.map((s, i) => toEntryDto(trak, i, s, i >= unrun ? trak.planAt : undefined, lib)),
+    composing: composingAt(trak, trak.composerSession),
   })
 }
 
@@ -1368,6 +1370,7 @@ const eventBody = (event: Event): EventDto => {
       return ComposerReturnedDto.make({
         sessionId: event.sessionId,
         output: toComposerOutputDto(event.output, event.at),
+        ...(event.entry === undefined ? {} : { entry: event.entry }),
         ...toSpentDto(event.usage),
         ...toWroteDto(event.envelope),
       })

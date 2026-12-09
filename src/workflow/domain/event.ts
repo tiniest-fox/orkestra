@@ -238,6 +238,13 @@ const ComposerReturned = Schema.TaggedStruct("ComposerReturned", {
   ...halted,
   sessionId: SessionId,
   output: ComposerOutput,
+  /**
+   * The plan position of the compose entry this turn ran for — `composingAt`, asked as
+   * the turn ends. Every composer turn on a trak resumes one session, so the session no
+   * longer says which run a return belongs to, and a surface reads this instead. Absent
+   * on every log written before it was recorded.
+   */
+  entry: Schema.optional(Schema.Number),
 })
 const AgentReturned = Schema.TaggedStruct("AgentReturned", {
   ...recorded,
@@ -1776,10 +1783,12 @@ export const Events = {
     usage?: Usage,
     envelope?: string,
     stopped: readonly StoppedTask[] = [],
+    entry?: number,
   ): Event =>
     ComposerReturned.make({
       sessionId,
       output,
+      ...(entry === undefined ? {} : { entry }),
       ...(usage === undefined ? {} : { usage }),
       ...(envelope === undefined ? {} : { envelope }),
       ...(Arr.isNonEmptyReadonlyArray(stopped) ? { stopped } : {}),

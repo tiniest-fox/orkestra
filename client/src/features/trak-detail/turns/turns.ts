@@ -204,42 +204,6 @@ export const conversationTurns = (
   return talks
 }
 
-/** One run of the composer: one session's worth of its turns, in transcript order. */
-export interface ComposerRun {
-  /** `undefined` when the turn died before a session existed. */
-  readonly session: string | undefined
-  readonly turns: readonly Turn[]
-}
-
-/**
- * The composer's turns, cut into the runs that produced them.
- *
- * **One session is one run.** Being asked for a different plan mints a fresh session,
- * where a `Chat` or an `AnswerQuestions` at the plan gate resumes the one already there —
- * so asking for another plan starts a run and talking about this one does not. A retry
- * after a failure resumes as well, which is the same rule reading correctly: one ask, two
- * attempts, one run.
- *
- * A turn that died before a `Session` line gets a run of its own rather than joining a
- * neighbour's, because filing a launch failure under a conversation it was never part of
- * is worse than a run of one.
- *
- * Order is transcript order, which is append-only — so a run's index never moves once it
- * has been given, and a surface can hold one across a refresh.
- */
-export const composerRuns = (turns: readonly Turn[]): readonly ComposerRun[] => {
-  const runs: { session: string | undefined; turns: Turn[] }[] = []
-  for (const turn of turns) {
-    if (turn.at !== "composer") continue
-    const open = runs.at(-1)
-    // An unknown session differs from every other, itself included.
-    if (open === undefined || open.session === undefined || open.session !== turn.session)
-      runs.push({ session: turn.session, turns: [] })
-    runs.at(-1)?.turns.push(turn)
-  }
-  return runs
-}
-
 /**
  * The prose a card below the log draws word for word.
  *

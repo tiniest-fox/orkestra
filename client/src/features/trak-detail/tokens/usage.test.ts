@@ -101,7 +101,7 @@ describe("turnSpends", () => {
     ])
   })
 
-  it("keys a run of the composer by its session, which carries no position", () => {
+  it("keys a run of the composer by its endings, which carry no position", () => {
     const log: EventDto[] = [
       makeComposerReturned({ sessionId: "s-plan", usage: spent(7) }),
       makeAgentReturned({ step: 1, sessionId: "s-plan", usage: spent(100) }),
@@ -109,6 +109,7 @@ describe("turnSpends", () => {
     const row: MapRow = {
       ...composeRow,
       turns: [{ session: "s-plan", at: "composer", entries: [] }],
+      ends: [0],
     }
     // The step that resumed the composer's session is that step's ending, not the run's.
     expect(turnSpends(log, row)).toEqual([{ spend: only(7), cut: undefined }])
@@ -188,7 +189,7 @@ describe("trakUsage", () => {
     makeChildrenSpawned({ step: 2, ids: ["c-1", "c-2"] }),
   ]
   const rows: MapRow[] = [
-    { ...composeRow, turns: [{ session: "s-plan", at: "composer", entries: [] }] },
+    { ...composeRow, turns: [{ session: "s-plan", at: "composer", entries: [] }], ends: [0] },
     rowAt(1, 2),
     { ...stepRow, key: "step:2", at: 2, turns: [] },
   ]

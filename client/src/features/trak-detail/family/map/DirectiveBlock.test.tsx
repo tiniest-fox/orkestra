@@ -23,6 +23,7 @@ const spot = (over: Partial<MapRow> = {}): Spot => ({
     pieces: undefined,
     sha: undefined,
     turns: [],
+    ends: [],
     atGate: undefined,
     handUp: undefined,
     outstanding: 0,

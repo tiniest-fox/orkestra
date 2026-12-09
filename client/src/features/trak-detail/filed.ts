@@ -213,28 +213,30 @@ export const turnEndings = (
  *
  * A step is keyed by `step`, which every ending that can name a position carries.
  *
- * The composer has no position at all, so a run's endings are keyed by the session the run
- * *is*: `ComposerReturned` carries one, and so do the `TurnFailed` and the `Restarted`
- * that end a composer turn. The absent `step` is what tells them from a step's endings —
- * `AgentReturned` carries the same session id at a position resumed from that
- * conversation, and a stepped `Restarted` names the turn it interrupted.
- *
- * A composer turn that died before a session existed is attributed to no run, which is the
- * same answer `composerRuns` gives it and for the same reason: filing a launch failure
- * under a conversation it was never part of is worse than losing it.
+ * The composer has no position at all, and every composer turn on a trak resumes one
+ * session, so a run's endings are the ones `composeRuns.ts` attributed to its compose
+ * entry — `MapRow.ends`, matched by identity. A composer turn that died before a session
+ * existed wrote no ending a run can count.
  */
 export const atStep =
   (step: number) =>
   (e: EventDto): boolean =>
     "step" in e && e.step === step
 
-export const inRun =
-  (session: string | undefined) =>
-  (e: EventDto): boolean =>
-    session !== undefined &&
-    "sessionId" in e &&
-    e.sessionId === session &&
-    !("step" in e && e.step !== undefined)
+export const inRun = (log: readonly EventDto[], ends: readonly number[]) => {
+  const mine = new Set(ends.map((i) => log[i]))
+  return (e: EventDto): boolean => mine.has(e)
+}
+
+/** The returns among a run's endings, in log order, with their indexes. */
+const returnsIn = (
+  log: readonly EventDto[],
+  ends: readonly number[],
+): readonly (readonly [number, Extract<EventDto, { readonly _tag: "ComposerReturned" }>])[] =>
+  ends.flatMap((i) => {
+    const e = log[i]
+    return e?._tag === "ComposerReturned" ? [[i, e] as const] : []
+  })
 
 /** One thing a position filed, and which of its attempts it was. */
 export interface Filed {
@@ -384,10 +386,9 @@ export const approvedAt = (
 /**
  * What one run of the composer returned.
  *
- * Keyed by session rather than by position, because that is what a composer run *is*:
- * `ComposerReturned` carries no `step`, and `rows.ts` already zips one run per compose
- * entry off the same fact. Latest wins within a session — a run that was asked again
- * returns twice under the same id.
+ * Keyed by the run's endings — `MapRow.ends` — rather than by position or session:
+ * `ComposerReturned` carries no `step`, and every composer turn on a trak shares one
+ * session. Latest wins within a run — a run that was asked again returns twice.
  *
  * Three of the composer's four outputs are shapes a step can file too, so the pane draws
  * them with the same components. The fourth is the proposal, and that is the one the
@@ -395,32 +396,23 @@ export const approvedAt = (
  */
 export const composerFiledIn = (
   log: readonly EventDto[],
-  session: string | undefined,
-): ComposerOutputDto | undefined => {
-  if (session === undefined) return undefined
-  return log
-    .flatMap((e) => (e._tag === "ComposerReturned" && e.sessionId === session ? [e.output] : []))
-    .at(-1)
-}
+  ends: readonly number[],
+): ComposerOutputDto | undefined => returnsIn(log, ends).at(-1)?.[1].output
 
 /**
  * What a person answered the ask a compose run ended on, or `undefined` where the run
  * ended on something else or nobody answered.
  *
- * Keyed by session for the reason `composerFiledIn` is, and asked of the *last* output in
- * that session for the same reason: a run that asked and then, resumed, proposed has one
+ * Keyed by the run's endings for the reason `composerFiledIn` is, and asked of the *last*
+ * output in the run for the same reason: a run that asked and then, resumed, proposed has one
  * card on screen and it is the proposal's. Latest wins, and a proposal has no answers.
  */
 export const composerAnswersIn = (
   log: readonly EventDto[],
-  session: string | undefined,
+  ends: readonly number[],
 ): Answered | undefined => {
-  if (session === undefined) return undefined
-  const answers = answersByAsk(log)
-  let last: Answered | undefined
-  for (const [i, e] of log.entries())
-    if (e._tag === "ComposerReturned" && e.sessionId === session) last = answers.get(i)
-  return last
+  const last = returnsIn(log, ends).at(-1)
+  return last === undefined ? undefined : answersByAsk(log).get(last[0])
 }
 
 /**
@@ -441,22 +433,14 @@ export const envelopesAt = (log: readonly EventDto[], step: number): ReadonlySet
   )
 
 /**
- * The same, for a run of the composer — keyed by session, because `ComposerReturned`
- * carries no position. See `composerFiledIn`.
+ * The same, for a run of the composer — keyed by the run's endings, because
+ * `ComposerReturned` carries no position. See `composerFiledIn`.
  */
 export const composerEnvelopesIn = (
   log: readonly EventDto[],
-  session: string | undefined,
+  ends: readonly number[],
 ): ReadonlySet<string> =>
-  new Set(
-    session === undefined
-      ? []
-      : log.flatMap((e) =>
-          e._tag === "ComposerReturned" && e.sessionId === session && e.envelope !== undefined
-            ? [e.envelope]
-            : [],
-        ),
-  )
+  new Set(returnsIn(log, ends).flatMap(([, e]) => (e.envelope === undefined ? [] : [e.envelope])))
 
 /**
  * Why a turn ran, when something caused it.
@@ -624,14 +608,14 @@ export const endedAt = (
 ): readonly (Ending | undefined)[] => endedByTurn(log, atStep(step), turns)
 
 /**
- * The same, for one run of the composer — keyed by session, because `ComposerReturned`
- * carries no position. See `composerFiledIn`, and `inRun` for what a run's endings are.
+ * The same, for one run of the composer — keyed by the run's endings, because
+ * `ComposerReturned` carries no position. See `composerFiledIn`, and `inRun`.
  */
 export const composerEndedIn = (
   log: readonly EventDto[],
-  session: string | undefined,
+  ends: readonly number[],
   turns: number,
-): readonly (Ending | undefined)[] => endedByTurn(log, inRun(session), turns)
+): readonly (Ending | undefined)[] => endedByTurn(log, inRun(log, ends), turns)
 
 /**
  * The check that came back non-zero over one turn's document, with what it printed.

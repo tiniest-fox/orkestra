@@ -70,25 +70,41 @@ const handOffOf = (trak: TrakDetailDto): HandOffBase =>
 const FOLLOWS: ReadonlySet<Level> = new Set(["step", "compose"])
 
 /**
- * The Compose tab, with the gate's presses only where they act for the trak it draws —
- * the page's own: at a piece's position they are the piece's.
+ * The Compose tab, with the gate's presses and the stopped notice only where they act for
+ * the trak it draws — the page's own.
  */
 const composeTab = (
-  trak: TrakDetailDto,
-  here: TrakDetailDto,
-  bands: readonly Band[],
+  {
+    trak,
+    here,
+    bands,
+    agents,
+    failure,
+    onPick,
+  }: {
+    readonly trak: TrakDetailDto
+    readonly here: TrakDetailDto
+    readonly bands: readonly Band[]
+    readonly agents: readonly AgentDto[]
+    readonly failure: ReactNode
+    readonly onPick: (key: string) => void
+  },
   gate: ComposeGate,
-  agents: readonly AgentDto[],
-  onPick: (key: string) => void,
-): ReactNode => (
-  <ComposeTab
-    bands={bands}
-    gate={here.id === trak.id ? gate : undefined}
-    agents={agents}
-    handOffBase={handOffOf(trak)}
-    onPick={onPick}
-  />
-)
+): ReactNode => {
+  // Everything the page built for the position's trak is the piece's at a piece's
+  // position, and the thread draws the page's own: none of it is handed over there.
+  const own = here.id === trak.id
+  return (
+    <ComposeTab
+      bands={bands}
+      gate={own ? gate : undefined}
+      agents={agents}
+      handOffBase={handOffOf(trak)}
+      failure={own ? failure : undefined}
+      onPick={onPick}
+    />
+  )
+}
 
 /** A stable empty list, for every row that draws no waiting message. */
 const NONE_WAITING: TrakDetailDto["messages"] = []
@@ -357,7 +373,10 @@ const DrawerPane = ({
       )}
 
       {level === "compose" &&
-        composeTab(trak, here, bands, { actions, answering, planning }, agents, onPick)}
+        composeTab(
+          { trak, here, bands, agents, failure, onPick },
+          { actions, answering, planning, cancelling },
+        )}
 
       {/* No empty state: the composer is a row at every age of a trak, so there is
           always something to draw here. */}

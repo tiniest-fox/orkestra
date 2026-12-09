@@ -530,8 +530,9 @@ test("every control that acts on a gate clears 44px on both axes", async ({ page
 
   expect(
     await underFloor([
-      // The four surfaces, which are the phone's whole navigator.
+      // The five surfaces, which are the phone's whole navigator.
       ["tab Agent", drawer.getByRole("button", { name: "Agent" })],
+      ["tab Compose", drawer.getByRole("button", { name: "Compose", exact: true })],
       ["tab Map", drawer.getByRole("button", { name: "Map" })],
       ["tab Trak", drawer.getByRole("button", { name: "Trak", exact: true })],
       ["tab Changes", drawer.getByRole("button", { name: "Changes" })],
@@ -547,6 +548,29 @@ test("every control that acts on a gate clears 44px on both axes", async ({ page
       // The chat bar's pair, at the foot of the same screen.
       ["chat field", drawer.getByRole("textbox", { name: "Say something to the agent" })],
       ["chat send", drawer.getByRole("button", { name: "Send", exact: true })],
+    ]),
+  ).toEqual([])
+})
+
+test("the Compose tab's rows clear 44px, and the gate it owes keeps its presses there", async ({
+  page,
+}) => {
+  await stubbed(page)
+  await page.goto(`/traks/${GATED_ID}`)
+
+  const drawer = page.getByRole("complementary", { name: "Trak" })
+  await drawer.getByRole("button", { name: "Compose", exact: true }).click()
+  const thread = drawer.getByRole("list", { name: "Compose thread" })
+  await expect(thread).toBeVisible()
+
+  // Every press on the thread: each position's row, and the gate's own controls.
+  const rows = thread.getByRole("listitem").getByRole("button")
+  const presses = await rows.all()
+  expect(presses.length).toBeGreaterThan(2)
+  expect(
+    await underFloor([
+      ...presses.slice(0, 3).map((press, i) => [`row ${String(i)}`, press] as const),
+      ["Send answers", thread.getByRole("button", { name: "Send answers" })],
     ]),
   ).toEqual([])
 })

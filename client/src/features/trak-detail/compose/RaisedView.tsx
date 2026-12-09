@@ -17,6 +17,7 @@ import type { HandOffBase } from "../cards/plan/handOff"
 import ComposerOutputView from "../turns/output/ComposerOutputView"
 import StepOutputView from "../turns/output/StepOutputView"
 import type { Answering } from "../useAnswer"
+import type { Stopping } from "../useStop"
 import { type Raised, raisedLine } from "./thread"
 
 /** The presses on whatever is owed, as the page builds them for the step tab. */
@@ -24,7 +25,17 @@ export interface ComposeGate {
   readonly actions: ReactNode
   readonly answering: Answering | undefined
   readonly planning: PlanGate | undefined
+  /** The press that ends the check in flight over the newest document. */
+  readonly cancelling: Stopping | undefined
 }
+
+/** The stop on a running check, and nothing that answers a gate. */
+const checkOnly = (gate: ComposeGate | undefined): ComposeGate => ({
+  actions: undefined,
+  answering: undefined,
+  planning: undefined,
+  cancelling: gate?.cancelling,
+})
 
 const RaisedCard = ({
   raised,
@@ -49,9 +60,10 @@ const RaisedCard = ({
       answering={gate?.answering}
       answered={raised.filed.answered}
       permitted={raised.filed.permitted}
-      atGate={undefined}
+      atGate={raised.atGate}
       approved={undefined}
-      cancelling={undefined}
+      run={raised.run}
+      cancelling={gate?.cancelling}
     />
   ) : (
     <ComposerOutputView
@@ -60,7 +72,7 @@ const RaisedCard = ({
       answering={gate?.answering}
       answered={raised.answered}
       planning={gate?.planning}
-      atGate={undefined}
+      atGate={raised.atGate}
       agents={agents}
       handOffBase={handOffBase}
       opened={undefined}
@@ -75,14 +87,23 @@ const RaisedView = ({
   handOffBase,
 }: {
   readonly raised: Raised
-  /** The presses, where this is the thing owed — `undefined` on everything settled. */
+  /**
+   * The page's presses for its trak's gate. This decides which reach the card: all of
+   * them on the thing owed, the stop alone on a document whose check is still running, and
+   * none on anything settled.
+   */
   readonly gate: ComposeGate | undefined
   readonly agents: readonly AgentDto[]
   readonly handOffBase: HandOffBase | undefined
 }): ReactNode => {
   const [open, setOpen] = useState(false)
-  const card = <RaisedCard raised={raised} gate={gate} agents={agents} handOffBase={handOffBase} />
-  if (raised.owed) return <li className="min-w-0 pl-8">{card}</li>
+  const checking = raised._tag === "Step" && raised.run?.phase === "running"
+  const presses = raised.owed ? gate : checking ? checkOnly(gate) : undefined
+  const card = (
+    <RaisedCard raised={raised} gate={presses} agents={agents} handOffBase={handOffBase} />
+  )
+  // Open while owed, and while its check runs: the console is the live thing on the row.
+  if (raised.owed || checking) return <li className="min-w-0 pl-8">{card}</li>
   const Chevron = open ? ChevronDown : ChevronRight
   return (
     <li className="flex min-w-0 flex-col gap-2 pl-8">
@@ -92,7 +113,7 @@ const RaisedView = ({
         onClick={() => {
           setOpen(!open)
         }}
-        className="flex min-w-0 items-center gap-1.5 rounded-control px-1 py-0.5 text-left text-sm text-fg-muted hover:bg-hover-row"
+        className="flex min-w-0 items-center gap-1.5 rounded-control px-1 py-0.5 text-left text-sm text-fg-muted hover:bg-hover-row max-sm:min-h-11"
       >
         <Chevron size={12} aria-hidden className="shrink-0 text-fg-subtle" />
         <span className="min-w-0 truncate">{raisedLine(raised)}</span>

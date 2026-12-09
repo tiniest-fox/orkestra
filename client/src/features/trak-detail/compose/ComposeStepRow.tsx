@@ -83,7 +83,7 @@ const ComposeStepRow = ({
         onClick={() => {
           onPick(row.key)
         }}
-        className={`flex w-full min-w-0 items-start gap-2 rounded-surface border border-border bg-surface px-2 py-2 text-left hover:bg-hover-row ${
+        className={`flex w-full min-w-0 items-start gap-2 rounded-surface border border-border bg-surface px-2 py-2 text-left hover:bg-hover-row max-sm:min-h-11 ${
           pinned ? "shadow-menu" : ""
         }`}
       >

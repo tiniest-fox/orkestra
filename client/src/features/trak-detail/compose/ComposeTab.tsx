@@ -14,13 +14,14 @@ import type { HandOffBase } from "../cards/plan/handOff"
 import type { Band } from "../family/family"
 import ComposeStepRow from "./ComposeStepRow"
 import RaisedView, { type ComposeGate } from "./RaisedView"
-import { composeThread } from "./thread"
+import { composeThread, standingIndex } from "./thread"
 
 const ComposeTab = ({
   bands,
   gate,
   agents,
   handOffBase,
+  failure,
   onPick,
 }: {
   readonly bands: readonly Band[]
@@ -28,23 +29,42 @@ const ComposeTab = ({
   readonly gate: ComposeGate | undefined
   readonly agents: readonly AgentDto[]
   readonly handOffBase: HandOffBase | undefined
+  /**
+   * Why the page's trak stopped, and the presses out of it — the step tab's notice. It
+   * closes the row the trak stands at, which is where it stopped; with no row standing, it
+   * closes the thread.
+   */
+  readonly failure: ReactNode
   /** Open a position on its own tab. */
   readonly onPick: (key: string) => void
 }): ReactNode => {
   const thread = composeThread(bands)
   if (thread.length === 0)
     return (
-      <p className="px-4 py-3 text-sm text-fg-subtle">
-        The composer has not planned this trak yet. Its plan and every step it runs will show here.
-      </p>
+      <div className="flex min-w-0 flex-col gap-2 px-4 py-3">
+        {failure}
+        <p className="text-sm text-fg-subtle">
+          The composer has not planned this trak yet. Its plan and every step it runs will show
+          here.
+        </p>
+      </div>
     )
+  const stands = standingIndex(thread)
+  const notice =
+    failure === undefined
+      ? []
+      : [
+          <li key="failure" className="min-w-0 pl-8">
+            {failure}
+          </li>,
+        ]
   return (
     <div className="relative min-w-0 px-3 py-3">
       {/* The rail, through the plates' centers, under every row: the list's padding, the
           row's edge and padding, and half a plate. */}
       <span aria-hidden className="absolute inset-y-3 left-[33px] w-px bg-border" />
       <ol aria-label="Compose thread" className="relative flex min-w-0 flex-col gap-2">
-        {thread.flatMap((item) =>
+        {thread.flatMap((item, at) =>
           [
             <ComposeStepRow
               key={item.spot.key}
@@ -57,13 +77,15 @@ const ComposeTab = ({
               <RaisedView
                 key={`${item.spot.key}:${String(i)}`}
                 raised={raised}
-                gate={raised.owed ? gate : undefined}
+                gate={gate}
                 agents={agents}
                 handOffBase={handOffBase}
               />
             )),
+            at === stands ? notice : [],
           ),
         )}
+        {stands === -1 && notice}
       </ol>
     </div>
   )

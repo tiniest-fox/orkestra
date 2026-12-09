@@ -13,7 +13,8 @@
  * and a second copy of its presses here would be two doors to one merge.
  */
 
-import type { ComposerOutputDto } from "../../../api/types"
+import type { ComposerOutputDto, MarkDto } from "../../../api/types"
+import { type CheckRun, runOf } from "../checks/check"
 import type { Band, Spot } from "../family/family"
 import type { MapRow } from "../family/rows"
 import {
@@ -22,16 +23,26 @@ import {
   composerFiledIn,
   type Filed,
   filedByTurn,
+  settledByTurn,
 } from "../filed"
 
 /** One thing a position raised, and whether a person owes it something now. */
 export type Raised =
-  | { readonly _tag: "Step"; readonly filed: Filed; readonly owed: boolean }
+  | {
+      readonly _tag: "Step"
+      readonly filed: Filed
+      readonly owed: boolean
+      /** How the check over this document came out — the gate face's verdict and output. */
+      readonly run: CheckRun | undefined
+      /** What happened at the gate, on the newest document alone, as the step tab has it. */
+      readonly atGate: MarkDto | undefined
+    }
   | {
       readonly _tag: "Composer"
       readonly output: ComposerOutputDto
       readonly answered: Answered | undefined
       readonly owed: boolean
+      readonly atGate: MarkDto | undefined
     }
 
 /** One position on the thread, with what it raised in the order it raised it. */
@@ -43,23 +54,52 @@ export interface ComposeItem {
 }
 
 /**
+ * What a step filed, turn by turn, with the check that judged each document — the
+ * pairing `TurnsView` makes, so a failed check reads the same on either tab. The daemon's
+ * run reaches the newest document alone, and never a run the agent asked for mid-turn.
+ */
+const filedAtStep = (spot: Spot): readonly Raised[] => {
+  const { row, trak } = spot
+  const filed = filedByTurn(trak.log, row.at, row.turns.length)
+  const settled = settledByTurn(trak.log, row.at, filed.length)
+  const newest = filed.findLastIndex((f) => f !== undefined)
+  const check = trak.check
+  const live = check?.step === row.at && check.call === undefined ? check : undefined
+  return filed.flatMap((f, turn) =>
+    f === undefined
+      ? []
+      : [
+          {
+            _tag: "Step",
+            filed: f,
+            owed: row.status === "gate" && turn === newest,
+            run: runOf(settled[turn], turn === newest ? live : undefined, trak.worktree?.path),
+            atGate: turn === newest ? row.atGate : undefined,
+          },
+        ],
+  )
+}
+
+/**
  * What a row raised. Only the newest can be owed, and only while the row is at its gate:
  * every earlier ask was answered or overtaken, which is what folds it.
  */
 const raisedAt = (spot: Spot): readonly Raised[] => {
   const { row, trak } = spot
-  const gate = row.status === "gate"
-  if (row.kind === "step") {
-    const filed = filedByTurn(trak.log, row.at, row.turns.length).flatMap((f) =>
-      f === undefined ? [] : [f],
-    )
-    return filed.map((f, i) => ({ _tag: "Step", filed: f, owed: gate && i === filed.length - 1 }))
-  }
+  if (row.kind === "step") return filedAtStep(spot)
   const session = row.turns.at(-1)?.session
   const output = composerFiledIn(trak.log, session)
   return output === undefined
     ? []
-    : [{ _tag: "Composer", output, answered: composerAnswersIn(trak.log, session), owed: gate }]
+    : [
+        {
+          _tag: "Composer",
+          output,
+          answered: composerAnswersIn(trak.log, session),
+          owed: row.status === "gate",
+          atGate: row.atGate,
+        },
+      ]
 }
 
 /** The thread, in plan order, with the running position marked to pin. */
@@ -72,6 +112,13 @@ export const composeThread = (bands: readonly Band[]): readonly ComposeItem[] =>
       raised: raisedAt(spot),
       pinned: spot.row.status === "running",
     }))
+
+/** The item the trak stands at — running, at its gate, or stopped there — or `-1`. */
+export const standingIndex = (thread: readonly ComposeItem[]): number =>
+  thread.findLastIndex((item) => {
+    const status = item.spot.row.status
+    return status === "running" || status === "gate" || status === "failed"
+  })
 
 /** The words a settled thing folds to: one line, saying what it was and how it ended. */
 export const raisedLine = (raised: Raised): string => {

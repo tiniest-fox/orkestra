@@ -1067,9 +1067,21 @@ const footerBand = (viewer: Viewer, here: TrakDetailDto, atStep: boolean): React
  * What stands in the chat bar's place at each altitude: on Compose the composer's bar,
  * which sits beside the step's rather than replacing it, so the step's own tab keeps its
  * direct line; elsewhere `footerBand`'s answer, `undefined` where the step's bar is drawn.
+ * The presses beside the step's bar — Approve where a prose reply took it off its card,
+ * File it, Recompose — are owed on Compose too, so they move beside the composer's.
  */
-const footFor = (level: Level, viewer: Viewer, here: TrakDetailDto): ReactNode =>
-  level === "compose" ? <ComposeBar /> : footerBand(viewer, here, level === "step")
+const footFor = (
+  level: Level,
+  viewer: Viewer,
+  here: TrakDetailDto,
+  { approving, filing, recomposing }: ReturnType<typeof chatSlots>["footer"],
+  phone: boolean,
+): ReactNode =>
+  level === "compose" ? (
+    <ComposeBar {...{ approving, filing, recomposing, phone }} />
+  ) : (
+    footerBand(viewer, here, level === "step")
+  )
 
 /**
  * What stands in the chat bar's place, at the step altitude only: `undefined` where the bar
@@ -1608,7 +1620,7 @@ const TrakDetailPage = (): ReactNode => {
    */
   const engine = engineAt(here, spot, restsAt, driving, ways.resumption, viewer)
   const failed = (t: TrakDetailDto, rests: string | undefined, run: boolean, w: FailureWays) =>
-    failureAt(t, spot, rests, run, w, viewer, models.data)
+    failureAt(t, shownAt, rests, run, w, viewer, models.data)
   const failure = engine === undefined ? failed(here, restsAt, driving, ways) : undefined
 
   const chrome = chromeFor(
@@ -1673,7 +1685,7 @@ const TrakDetailPage = (): ReactNode => {
               moves away from it rather than two things to talk to. It closes rather than
               disappearing whenever it is *here* and there is nothing to say — a shut bar
               with the reason in it, which is not the same as no bar. */}
-          {footFor(level, viewer, here) ?? chatBar}
+          {footFor(level, viewer, here, slots.footer, phone) ?? chatBar}
           {sheetFor(here, presses.recomposing)}
           {endings.sheet}
           {shareSheetFor(viewing, phone)}

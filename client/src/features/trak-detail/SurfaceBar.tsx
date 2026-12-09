@@ -12,22 +12,25 @@
  * should follow is an open question the phone rounds left open, and this file does not
  * decide it.
  *
- * `max-sm:h-11` on `TabBar` is what gives these tabs the touch floor; the glyphs are
- * the step bar's own, so the two bars name a surface with one mark.
+ * `max-sm:h-11` on `TabBar` is what gives these tabs the touch floor.
+ *
+ * **Words alone, no glyphs.** Five equal tabs at 375px are 75px each, and `Changes` with a
+ * three-digit count fills that by itself: with a glyph beside every word, the glyphs were
+ * squeezed to slivers and the count ran past the bar's edge. The words are what a reader
+ * picks by, so the glyphs are what gives way.
  */
 
 import type { ReactNode } from "react"
-import { Bot, FileText, GitBranch, GitCompare, MessagesSquare } from "lucide-react"
 import type { Level } from "../../components/StepBar"
 import Tab from "../../components/Tab"
 import TabBar from "../../components/TabBar"
 
 const SURFACES = [
-  { key: "step", label: "Agent", glyph: Bot },
-  { key: "compose", label: "Compose", glyph: MessagesSquare },
-  { key: "map", label: "Map", glyph: GitBranch },
-  { key: "trak", label: "Trak", glyph: FileText },
-  { key: "changes", label: "Changes", glyph: GitCompare },
+  { key: "step", label: "Agent" },
+  { key: "compose", label: "Compose" },
+  { key: "map", label: "Map" },
+  { key: "trak", label: "Trak" },
+  { key: "changes", label: "Changes" },
 ] as const
 
 const SurfaceBar = ({
@@ -41,11 +44,11 @@ const SurfaceBar = ({
   readonly changed: number | undefined
 }): ReactNode => (
   <TabBar label="Trak surfaces">
-    {SURFACES.map(({ key, label, glyph }) => (
+    {SURFACES.map(({ key, label }) => (
       <Tab
         key={key}
         label={label}
-        icon={glyph}
+        icon={undefined}
         grow
         current={level === key}
         count={key === "changes" ? changed : undefined}

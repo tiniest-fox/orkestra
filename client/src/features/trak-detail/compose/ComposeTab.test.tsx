@@ -1,9 +1,11 @@
+import type { ReactNode } from "react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react"
 import type { EventDto, TrakDetailDto } from "../../../api/types"
 import {
   makeAgentReturned,
   makeAgentStep,
+  makeCheckFailed,
   makeComposeEntry,
   makeComposerReturned,
   makeDetail,
@@ -12,6 +14,7 @@ import {
   makeSpawned,
   makeTool,
   makeTrakCreated,
+  makeTurnFailed,
 } from "../../../fixtures"
 import { familyBands } from "../family/family"
 import ComposeTab from "./ComposeTab"
@@ -54,8 +57,21 @@ const transcript = [
   makeTool({ name: "Read", kind: "Read", position: 2 }),
 ]
 
-const drawn = (state: TrakDetailDto["state"], onPick = vi.fn<(key: string) => void>()) => {
-  const trak = makeDetail({ id: "t-1", state, plan, log: [...log], transcript: [...transcript] })
+const drawn = (
+  state: TrakDetailDto["state"],
+  {
+    more = [],
+    failure,
+  }: { readonly more?: readonly EventDto[]; readonly failure?: ReactNode } = {},
+) => {
+  const onPick = vi.fn<(key: string) => void>()
+  const trak = makeDetail({
+    id: "t-1",
+    state,
+    plan,
+    log: [...log, ...more],
+    transcript: [...transcript],
+  })
   render(
     <ComposeTab
       bands={familyBands(trak, new Map(), [], 0)}
@@ -63,9 +79,11 @@ const drawn = (state: TrakDetailDto["state"], onPick = vi.fn<(key: string) => vo
         actions: <button type="button">Approve</button>,
         answering: undefined,
         planning: undefined,
+        cancelling: undefined,
       }}
       agents={[]}
       handOffBase={undefined}
+      failure={failure}
       onPick={onPick}
     />,
   )
@@ -96,6 +114,33 @@ describe("ComposeTab", () => {
     drawn({ _tag: "AwaitingHuman", step: 1, kind: "approval" })
     expect(screen.getByText("the export works")).toBeTruthy()
     expect(screen.getByRole("button", { name: "Approve" })).toBeTruthy()
+  })
+
+  it("draws a failed check's gate face on the document it judged", () => {
+    drawn(
+      { _tag: "AwaitingHuman", step: 1, kind: "checks" },
+      { more: [makeCheckFailed({ step: 1, name: "verify", output: "expected 3 rows, got 2" })] },
+    )
+    expect(screen.getByText(/verify failed/)).toBeTruthy()
+    expect(screen.getByText(/expected 3 rows, got 2/)).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Approve" })).toBeTruthy()
+  })
+
+  it("closes the row the trak stopped at with the stopped notice, ahead of the rows after it", () => {
+    drawn(
+      { _tag: "Failed", error: "claude exited 1", kind: "agent" },
+      {
+        more: [makeTurnFailed({ step: 1, sessionId: "s-1" })],
+        failure: <p>The agent gave up</p>,
+      },
+    )
+    const items = within(screen.getByRole("list", { name: "Compose thread" })).getAllByRole(
+      "listitem",
+    )
+    const at = (text: RegExp): number => items.findIndex((li) => text.test(li.textContent))
+    const notice = at(/^The agent gave up$/)
+    expect(notice).toBeGreaterThan(at(/^build/))
+    expect(notice).toBeLessThan(at(/^review/))
   })
 
   it("opens a position on its own tab when its row is pressed", () => {

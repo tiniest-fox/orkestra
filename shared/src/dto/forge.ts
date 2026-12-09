@@ -94,15 +94,15 @@ export type ReviewDto = Schema.Schema.Type<typeof ReviewDto>
  *
  * All six verdicts are first-class, `unknown` included — it is the answer for a node
  * the forge reports that nothing here classifies, and those arrive mixed in with the
- * green ones.
+ * green ones. A surface folding a remainder therefore counts by verdict; *all passing*
+ * would be asserting something the wire never said.
  *
  * **`pending` is a commit status that has not settled, and `running` a check run that
  * has not.** A status has no lifecycle, so the forge cannot say whether anything is
  * working on it: some CI systems report through statuses while they really are running,
  * and a bot holding a merge until somebody signs off reports through one too. So it is
  * *pending* — never *held*, which would be wrong for the first — and its `description`
- * is the poster's own words for what it is waiting on. A surface folding a remainder therefore counts by verdict; *all passing*
- * would be asserting something the wire never said.
+ * is the poster's own words for what it is waiting on.
  *
  * `at` is absent while a check has not finished, and `url` where the forge gives no link.
  */

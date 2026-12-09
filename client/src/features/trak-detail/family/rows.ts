@@ -54,7 +54,14 @@ import {
   statusText,
 } from "./planView"
 import { outstandingJobs } from "../turns/jobs/outstanding"
-import { type ComposerRun, composerRuns, stepTurns, type Turn } from "../turns/turns"
+import {
+  type ComposerRun,
+  composerAtWork,
+  composerRuns,
+  conversationTurns,
+  stepTurns,
+  type Turn,
+} from "../turns/turns"
 import { waitGlyph, waitPhrase, waitSlot, waitTone } from "../waits/waiting"
 
 /**
@@ -759,7 +766,10 @@ export const mapRows = (
   // time a session lands one, so zipping them is a fact rather than a guess once the runs
   // a recompose sent back are folded into the ones that answered them (`answeringRuns`).
   // The turns come from the transcript; whether the entry has landed comes from the log.
-  const runs = answeringRuns(composerRuns(turns), log)
+  // A conversation turn answered the Compose bar and planned nothing, so it is no
+  // compose entry's run; the Compose tab draws it.
+  const talking = conversationTurns(turns, log, composerAtWork(state))
+  const runs = answeringRuns(composerRuns(turns.filter((t) => !talking.has(t))), log)
   const landed = landedSessions(log)
   const composes = entries.filter((e) => e.type === "compose").length
 

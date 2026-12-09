@@ -3,30 +3,41 @@
  * thread — each position a row on a rail, in plan order, with what it raised under it, and
  * the position at work pinned in view.
  *
+ * **Talk with the composer hangs under the step it was said beside**, after what that step
+ * raised — `talk.ts` places it.
+ *
  * **One list, flat.** A row and the things it raised are siblings on the rail rather than
  * a row wrapping them, because the pinned row's `sticky` holds it inside its parent's box,
  * and the parent has to be the whole thread for it to stay in view at both ends.
  */
 
 import type { ReactNode } from "react"
-import type { AgentDto } from "../../../api/types"
+import type { AgentDto, TrakDetailDto } from "../../../api/types"
 import type { HandOffBase } from "../cards/plan/handOff"
 import type { Band } from "../family/family"
 import ComposeStepRow from "./ComposeStepRow"
 import RaisedView, { type ComposeGate } from "./RaisedView"
+import { talkByItem } from "./talk"
+import TalkView, { type ComposeActs } from "./TalkView"
 import { composeThread, standingIndex } from "./thread"
 
 const ComposeTab = ({
+  trak,
   bands,
   gate,
+  acts,
   agents,
   handOffBase,
   notice,
   onPick,
 }: {
+  /** The page's own trak, whose composer the talk is with. */
+  readonly trak: TrakDetailDto
   readonly bands: readonly Band[]
   /** The presses on the one thing owed, where the page's own trak is at a gate. */
   readonly gate: ComposeGate | undefined
+  /** The presses on the talk, where the viewer may make them. */
+  readonly acts: ComposeActs | undefined
   readonly agents: readonly AgentDto[]
   readonly handOffBase: HandOffBase | undefined
   /**
@@ -51,6 +62,7 @@ const ComposeTab = ({
       </div>
     )
   const stands = standingIndex(thread)
+  const talk = talkByItem(thread, trak, stands)
   const closing =
     notice === undefined
       ? []
@@ -81,6 +93,16 @@ const ComposeTab = ({
                 gate={gate}
                 agents={agents}
                 handOffBase={handOffBase}
+              />
+            )),
+            (talk.get(at) ?? []).map((said) => (
+              <TalkView
+                key={said.key}
+                talk={said}
+                row={item.spot.row}
+                agents={agents}
+                handOffBase={handOffBase}
+                acts={acts}
               />
             )),
             at === stands ? closing : [],

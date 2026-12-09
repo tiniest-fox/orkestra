@@ -9,8 +9,7 @@
  * its gate.
  */
 
-import { useState, type ReactNode } from "react"
-import { ChevronDown, ChevronRight } from "lucide-react"
+import type { ReactNode } from "react"
 import type { AgentDto } from "../../../api/types"
 import type { PlanGate } from "../cards/plan/ProposalCard"
 import type { HandOffBase } from "../cards/plan/handOff"
@@ -18,6 +17,7 @@ import ComposerOutputView from "../turns/output/ComposerOutputView"
 import StepOutputView from "../turns/output/StepOutputView"
 import type { Answering } from "../useAnswer"
 import type { Stopping } from "../useStop"
+import Folded from "./Folded"
 import { type Raised, raisedLine } from "./thread"
 
 /** The presses on whatever is owed, as the page builds them for the step tab. */
@@ -96,7 +96,6 @@ const RaisedView = ({
   readonly agents: readonly AgentDto[]
   readonly handOffBase: HandOffBase | undefined
 }): ReactNode => {
-  const [open, setOpen] = useState(false)
   const checking = raised._tag === "Step" && raised.run?.phase === "running"
   const presses = raised.owed ? gate : checking ? checkOnly(gate) : undefined
   const card = (
@@ -104,23 +103,7 @@ const RaisedView = ({
   )
   // Open while owed, and while its check runs: the console is the live thing on the row.
   if (raised.owed || checking) return <li className="min-w-0 pl-8">{card}</li>
-  const Chevron = open ? ChevronDown : ChevronRight
-  return (
-    <li className="flex min-w-0 flex-col gap-2 pl-8">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => {
-          setOpen(!open)
-        }}
-        className="flex min-w-0 items-center gap-1.5 rounded-control px-1 py-0.5 text-left text-sm text-fg-muted hover:bg-hover-row max-sm:min-h-11"
-      >
-        <Chevron size={12} aria-hidden className="shrink-0 text-fg-subtle" />
-        <span className="min-w-0 truncate">{raisedLine(raised)}</span>
-      </button>
-      {open && card}
-    </li>
-  )
+  return <Folded line={raisedLine(raised)}>{card}</Folded>
 }
 
 export default RaisedView

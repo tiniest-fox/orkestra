@@ -201,6 +201,7 @@ import PlacePill from "../../components/PlacePill"
 import { placeOfTurn } from "./turns/turns"
 import SurfaceBar from "./SurfaceBar"
 import ComposeBar from "./compose/ComposeBar"
+import { type ComposeTalk, composeClosed, useComposeTalk } from "./compose/useComposeTalk"
 import TrakRail from "./family/map/TrakRail"
 import { usePhone } from "../../hooks/usePhone"
 import { useTyping } from "./useTyping"
@@ -1007,18 +1008,24 @@ const NO_GATE = { actions: undefined, answering: undefined, planning: undefined 
 /**
  * The gate's slots for this viewer, and the line standing in their place for one who may
  * not drive: the presses and the form are a driver's, and the engine refuses them to anyone
- * else. The line is drawn only where a driver would have had something to press.
+ * else. The line is drawn only where a driver would have had something to press. The
+ * Compose tab's presses on its talk ride along, a driver's too.
  */
 const gateFor = (
   slots: Pick<ReturnType<typeof chatSlots>, "actions" | "answering" | "planning">,
   models: ModelsDto | undefined,
   viewer: Viewer,
+  { acts }: ComposeTalk,
 ) => {
   const gate = gateOf(slots, models)
-  if (viewer.drives) return { ...gate, gateLine: undefined }
+  if (viewer.drives) return { ...gate, gateLine: undefined, composeActs: acts }
   const asked =
     gate.actions !== undefined || gate.answering !== undefined || gate.planning !== undefined
-  return { ...NO_GATE, gateLine: asked ? <DriverLine drivers={viewer.drivers} /> : undefined }
+  return {
+    ...NO_GATE,
+    gateLine: asked ? <DriverLine drivers={viewer.drivers} /> : undefined,
+    composeActs: undefined,
+  }
 }
 
 /**
@@ -1082,10 +1089,15 @@ const footFor = (
   viewer: Viewer,
   here: TrakDetailDto,
   { approving, filing, recomposing }: ReturnType<typeof chatSlots>["footer"],
+  talk: ComposeTalk,
   phone: boolean,
 ): ReactNode =>
   level === "compose" ? (
-    <ComposeBar {...{ approving, filing, recomposing, phone }} />
+    <ComposeBar
+      asking={talk.asking}
+      closed={composeClosed(viewer, talk)}
+      {...{ approving, filing, recomposing, phone }}
+    />
   ) : (
     footerBand(viewer, here, level === "step")
   )
@@ -1567,8 +1579,9 @@ const TrakDetailPage = (): ReactNode => {
   const [side, report] = [useSidePanel(id, data, at), useReportPane(id)]
   // Both bands' endings, each keyed to its own trak, and a phone's open question.
   const ends = useBandEndings({ id, owed: data?.rebuild }, { id: at, owed: owner?.rebuild }, phone)
-  // Who is looking and what they may press, and the share list — `useViewer`.
-  const viewing = useViewer(id, data?.speakers)
+  // Who is looking and what they may press, and the share list — `useViewer` — and the
+  // Compose tab's own presses, for the page's trak — `useComposeTalk`.
+  const [viewing, talk] = [useViewer(id, data?.speakers), useComposeTalk(id, data?.state)]
 
   /** Picking a row is picking it *to read*, whichever surface you picked it from. */
   const go = (to: string): void => {
@@ -1660,7 +1673,7 @@ const TrakDetailPage = (): ReactNode => {
             <DrawerPane
               trak={data}
               {...{ level, bands, spot, failure, engine, viewer }}
-              {...gateFor(slots, models.data, viewer)}
+              {...gateFor(slots, models.data, viewer, talk)}
               // And the page's trak's, where it is resting on a position it does not own.
               // Withheld where it does: `here` is `data` there, so the two questions have the
               // same answer and drawing both would be one notice twice. Where it goes once it
@@ -1686,7 +1699,7 @@ const TrakDetailPage = (): ReactNode => {
               moves away from it rather than two things to talk to. It closes rather than
               disappearing whenever it is *here* and there is nothing to say — a shut bar
               with the reason in it, which is not the same as no bar. */}
-          {footFor(level, viewer, here, slots.footer, phone) ?? chatBar}
+          {footFor(level, viewer, here, slots.footer, talk, phone) ?? chatBar}
           {sheetFor(here, presses.recomposing)}
           {endings.sheet}
           {shareSheetFor(viewing, phone)}

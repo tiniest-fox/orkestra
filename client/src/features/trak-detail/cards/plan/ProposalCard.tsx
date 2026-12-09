@@ -61,6 +61,12 @@
  * `TrakStateDto`, because a card that chose its own buttons would offer presses the gate
  * refuses.
  *
+ * **A plan proposed while a step runs lists that step first**, marked `now`, saying what
+ * approving does to it — `running`, which the Compose tab builds. It is the plan's own
+ * entry rather than a chooser beside the card, because the step's fate is part of what is
+ * approved; a different fate is asked of the composer. Such a plan is not editable: its
+ * Approve is `presses`, which the route applies beside the running step and with no edits.
+ *
  * **The edits last exactly as long as this proposal is at the gate.** The caller keys the
  * card by the proposal's place in the log, so a chat that brings a new proposal starts
  * from nothing, and a card drawn anywhere else — the history, after approval — is given no
@@ -313,6 +319,14 @@ const piecesAt = (
   )
 }
 
+/** How this plan's gate was taken: held by a pressed Hold, or entered with nobody reading. */
+const gateBand = (atGate: MarkDto | undefined): ReactNode =>
+  atGate === undefined ? undefined : atGate._tag === "Held" ? (
+    <HeldBand />
+  ) : (
+    <UnattendedBand why={atGate} />
+  )
+
 const ProposalCard = ({
   proposal,
   planning,
@@ -320,6 +334,8 @@ const ProposalCard = ({
   agents = NO_AGENTS,
   handOffBase,
   opened,
+  running,
+  presses,
 }: {
   readonly proposal: Proposal
   /** The gate, where this proposal is the one standing at it — and the edits with it. */
@@ -347,6 +363,10 @@ const ProposalCard = ({
    * fix is let through with it and a round costs one stop instead of two.
    */
   readonly atGate: MarkDto | undefined
+  /** The step running beside a mid-step plan, drawn as the list's first entry. */
+  readonly running?: ReactNode
+  /** The head's presses where this card is at no plan gate — a mid-step plan's Approve. */
+  readonly presses?: ReactNode
 }): ReactNode => {
   const [edits, setEdits] = useState<PlanEdits>(NO_EDITS)
   const ran = planning?.head ?? NO_HEAD
@@ -366,7 +386,9 @@ const ProposalCard = ({
       icon={GitBranch}
       head={head(kept, waitingCount(agents, kept), handOffs.length, handOffBase)}
       actions={
-        planning === undefined ? undefined : (
+        planning === undefined ? (
+          presses
+        ) : (
           <PlanPresses
             approval={planning.approval}
             count={editCount(tiles)}
@@ -381,13 +403,7 @@ const ProposalCard = ({
           />
         )
       }
-      band={
-        atGate === undefined ? undefined : atGate._tag === "Held" ? (
-          <HeldBand />
-        ) : (
-          <UnattendedBand why={atGate} />
-        )
-      }
+      band={gateBand(atGate)}
     >
       <div className="flex min-w-0 flex-col gap-1">
         <span className="text-sm font-medium text-fg">{proposal.title}</span>
@@ -407,6 +423,7 @@ const ProposalCard = ({
       )}
 
       <ol className="flex min-w-0 flex-col gap-2">
+        {running}
         {planning === undefined
           ? proposedTiles(proposal.steps, agents)
           : tiles.map((tile, i) => (

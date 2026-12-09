@@ -1,7 +1,7 @@
 import type { ReactNode } from "react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react"
-import type { EventDto, TrakDetailDto } from "../../../api/types"
+import type { EventDto, PlanEditsDto, TrakDetailDto } from "../../../api/types"
 import {
   makeAgentReturned,
   makeAgentStep,
@@ -9,6 +9,10 @@ import {
   makeComposeEntry,
   makeComposerReturned,
   makeDetail,
+  makeHandOffProposal,
+  makeHandOffProposed,
+  makeMidStepPlan,
+  makeMidStepProposed,
   makePlan,
   makeSession,
   makeSpawned,
@@ -18,6 +22,7 @@ import {
 } from "../../../fixtures"
 import { familyBands } from "../family/family"
 import ComposeTab from "./ComposeTab"
+import type { ComposeActs } from "./TalkView"
 
 afterEach(cleanup)
 
@@ -62,7 +67,14 @@ const drawn = (
   {
     more = [],
     failure,
-  }: { readonly more?: readonly EventDto[]; readonly failure?: ReactNode } = {},
+    detail = {},
+    acts,
+  }: {
+    readonly more?: readonly EventDto[]
+    readonly failure?: ReactNode
+    readonly detail?: Partial<TrakDetailDto>
+    readonly acts?: ComposeActs
+  } = {},
 ) => {
   const onPick = vi.fn<(key: string) => void>()
   const trak = makeDetail({
@@ -71,9 +83,12 @@ const drawn = (
     plan,
     log: [...log, ...more],
     transcript: [...transcript],
+    ...detail,
   })
   render(
     <ComposeTab
+      trak={trak}
+      acts={acts}
       bands={familyBands(trak, new Map(), [], 0)}
       gate={{
         actions: <button type="button">Approve</button>,
@@ -147,5 +162,96 @@ describe("ComposeTab", () => {
     const onPick = drawn({ _tag: "AgentWorking", step: 2 })
     fireEvent.click(screen.getAllByRole("button", { name: /review/ })[0] ?? document.body)
     expect(onPick).toHaveBeenCalledTimes(1)
+  })
+})
+
+const acts = (): {
+  readonly acts: ComposeActs
+  readonly approve: ReturnType<typeof vi.fn<() => void>>
+  readonly open: ReturnType<typeof vi.fn<(id: string) => void>>
+  readonly keep: ReturnType<typeof vi.fn<(id: string) => void>>
+} => {
+  const approve = vi.fn<() => void>()
+  const open = vi.fn<(id: string) => void>()
+  const keep = vi.fn<(id: string) => void>()
+  const approval = {
+    approve,
+    approveWith: vi.fn<(edits: PlanEditsDto) => void>(),
+    isPending: false,
+    disabled: false,
+    said: undefined,
+  }
+  const deciding = { open, keep, isPending: false, disabled: false, said: undefined }
+  return { acts: { approval, deciding }, approve, open, keep }
+}
+
+const waiting = makeMidStepPlan({
+  id: "p-1",
+  step: 2,
+  running: { fate: "interrupt", message: "add the leak check" },
+})
+
+describe("ComposeTab talk with the composer", () => {
+  it("opens a plan proposed beside the running step, with its fate first and Approve", () => {
+    const pressed = acts()
+    drawn(
+      { _tag: "AgentWorking", step: 2 },
+      {
+        more: [makeMidStepProposed({ id: "p-1", step: 2 })],
+        detail: { midStep: [waiting] },
+        acts: pressed.acts,
+      },
+    )
+    const entry = screen.getByRole("listitem", { name: "review · running now" })
+    expect(within(entry).getByText("Running now · reads this at its next tool call")).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }))
+    expect(pressed.approve).toHaveBeenCalledTimes(1)
+  })
+
+  it("folds a plan whose step finished first to what it waits on, with no press", () => {
+    const pressed = acts()
+    drawn(
+      { _tag: "AwaitingHuman", step: 1, kind: "approval" },
+      {
+        more: [makeMidStepProposed({ id: "p-1", step: 1 })],
+        detail: { midStep: [{ ...waiting, step: 1 }] },
+        acts: pressed.acts,
+      },
+    )
+    expect(
+      screen.getByRole("button", {
+        name: "Plan waiting on build · back to the composer with its document when you approve",
+      }),
+    ).toBeTruthy()
+    // The one Approve is the step's own gate, the document's.
+    expect(screen.getAllByRole("button", { name: "Approve" })).toHaveLength(1)
+  })
+
+  it("opens a proposed hand-off only on Open, and hands it back on Keep", () => {
+    const pressed = acts()
+    drawn(
+      { _tag: "AgentWorking", step: 2 },
+      {
+        more: [makeHandOffProposed({ id: "h-1" })],
+        detail: { handOffProposals: [makeHandOffProposal({ id: "h-1" })] },
+        acts: pressed.acts,
+      },
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Keep in this trak" }))
+    fireEvent.click(screen.getByRole("button", { name: "Open" }))
+    expect([pressed.keep.mock.calls, pressed.open.mock.calls]).toEqual([[["h-1"]], [["h-1"]]])
+  })
+
+  it("draws no press on talk for a viewer who may not drive", () => {
+    drawn(
+      { _tag: "AgentWorking", step: 2 },
+      {
+        more: [makeMidStepProposed({ id: "p-1", step: 2 }), makeHandOffProposed({ id: "h-1" })],
+        detail: { midStep: [waiting], handOffProposals: [makeHandOffProposal({ id: "h-1" })] },
+      },
+    )
+    expect(screen.queryByRole("button", { name: "Open" })).toBeNull()
+    // The gate stub's own button is the only Approve, and nothing is at a gate here.
+    expect(screen.getAllByRole("listitem", { name: "review · running now" })).toHaveLength(1)
   })
 })

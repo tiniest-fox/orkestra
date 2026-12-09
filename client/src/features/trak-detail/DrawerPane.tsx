@@ -46,6 +46,7 @@ import TrakDetailsView from "./TrakDetailsView"
 import TrakMap from "./family/map/TrakMap"
 import ComposeTab from "./compose/ComposeTab"
 import type { ComposeGate } from "./compose/RaisedView"
+import type { ComposeActs } from "./compose/TalkView"
 import type { TrakUsage } from "./tokens/usage"
 import type { Viewer } from "./viewer"
 
@@ -81,6 +82,7 @@ const composeTab = (
     bands,
     agents,
     notice,
+    acts,
     onPick,
   }: {
     readonly trak: TrakDetailDto
@@ -88,6 +90,7 @@ const composeTab = (
     readonly bands: readonly Band[]
     readonly agents: readonly AgentDto[]
     readonly notice: ReactNode
+    readonly acts: ComposeActs | undefined
     readonly onPick: (key: string) => void
   },
   gate: ComposeGate,
@@ -97,8 +100,10 @@ const composeTab = (
   const own = here.id === trak.id
   return (
     <ComposeTab
+      trak={trak}
       bands={bands}
       gate={own ? gate : undefined}
+      acts={acts}
       agents={agents}
       handOffBase={handOffOf(trak)}
       notice={own ? notice : undefined}
@@ -134,27 +139,8 @@ const waitingAt = (
   return own.some(standsAt) ? NONE_WAITING : here.messages
 }
 
-const DrawerPane = ({
-  level,
-  trak,
-  bands,
-  spot,
-  actions,
-  answering,
-  planning,
-  failure,
-  pageFailure,
-  finish,
-  engine,
-  changes,
-  usage,
-  agents,
-  onPick,
-  cancelling,
-  stopJob,
-  viewer,
-  gateLine,
-}: {
+/** What the page hands the pane: everything it built for the position on screen. */
+interface DrawerPaneProps {
   readonly level: Level
   /**
    * The trak this page is *of*, which the Trak surface below is about — the parent, at a
@@ -287,7 +273,32 @@ const DrawerPane = ({
   readonly viewer: Viewer
   /** Who can answer the gate, for a viewer who may not — built by the page, placed by `StepPane`. */
   readonly gateLine: ReactNode
-}): ReactNode => {
+  /** The presses on the Compose tab's talk with the composer, for the page's trak. */
+  readonly composeActs: ComposeActs | undefined
+}
+
+const DrawerPane = ({
+  level,
+  trak,
+  bands,
+  spot,
+  actions,
+  answering,
+  planning,
+  failure,
+  pageFailure,
+  finish,
+  engine,
+  changes,
+  usage,
+  agents,
+  onPick,
+  cancelling,
+  stopJob,
+  viewer,
+  gateLine,
+  composeActs,
+}: DrawerPaneProps): ReactNode => {
   const box = useRef<HTMLDivElement>(null)
   /**
    * Whether an append should carry the pane with it.
@@ -375,7 +386,7 @@ const DrawerPane = ({
 
       {level === "compose" &&
         composeTab(
-          { trak, here, bands, agents, notice: engine ?? failure, onPick },
+          { trak, here, bands, agents, notice: engine ?? failure, acts: composeActs, onPick },
           { actions, answering, planning, cancelling },
         )}
 

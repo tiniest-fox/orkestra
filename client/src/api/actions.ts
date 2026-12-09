@@ -430,6 +430,34 @@ export const replan = async (id: string, reason: string): Promise<void> => {
 }
 
 /**
+ * `POST /api/traks/:id/act` with `compose`. **Spends money**: the trak's composer reads
+ * it in a conversation turn of its own, beside whatever the trak is doing, and never the
+ * step running. Taken on any trak short of rest, so no custody refuses it; `409 AtRest` is
+ * the one refusal. Answers `202`.
+ */
+export const askComposer = async (id: string, message: string): Promise<void> => {
+  await post(`${trakPath(id)}/act`, { action: "compose", message })
+}
+
+/**
+ * `POST /api/traks/:id/act` with `open`. **Spends money**: the hand-off the composer
+ * proposed is opened as a new trak, cut from the default branch, and its composer runs.
+ * Answers `202` with the new trak's id; `409 NoHandOff` where the hand-off was already
+ * decided, `422 NoHandOff` where the repository names no default branch.
+ */
+export const openHandOff = async (id: string, handOff: string): Promise<CreatedDto> =>
+  decodeCreated(await post(`${trakPath(id)}/act`, { action: "open", handOff }))
+
+/**
+ * `POST /api/traks/:id/act` with `keep`. **Spends money**: the idea goes back to the
+ * composer to fold into this trak, which is a conversation turn. Answers `204`; `409
+ * NoHandOff` where the hand-off was already decided.
+ */
+export const keepHandOff = async (id: string, handOff: string): Promise<void> => {
+  await post(`${trakPath(id)}/act`, { action: "keep", handOff })
+}
+
+/**
  * `POST /api/traks/:id/mode`. **Spends nothing and interrupts nothing**: the mode is read
  * at the trak's next gate, so a turn in flight finishes on its own session and the gate
  * after it is the first one the new mode decides. Setting `manual` clears a pending hold.

@@ -42,6 +42,7 @@ import type {
   PlaceDto,
   StepOutputDto,
   TranscriptEntryDto,
+  TrakStateDto,
 } from "../../../api/types"
 
 /** One run of the CLI, as the transcript wrote it down. */
@@ -146,6 +147,62 @@ export const splitTurns = (
 /** The turns that ran for one plan position. Empty is ordinary — a step can be untouched. */
 export const stepTurns = (turns: readonly Turn[], at: number): readonly Turn[] =>
   turns.filter((turn) => turn.at === at)
+
+/** How a conversation turn of the composer ended, or that it has not. */
+export interface Conversed {
+  /** The `ComposerConversed` that ended it, by its place in the log; absent while it runs. */
+  readonly ended: number | undefined
+  /** Why it did not finish, where it failed. */
+  readonly failed: string | undefined
+}
+
+/** Whether a turn of the composer's running now would be it composing — the one state
+ *  a compose turn runs in, and the composer's own stop. */
+export const composerAtWork = (state: TrakStateDto): boolean =>
+  state._tag === "Composing" || (state._tag === "Stopping" && state.step === undefined)
+
+/** Whether an event ends a turn of the composer, a conversation's or a compose's. */
+const endsComposerTurn = (e: EventDto): boolean =>
+  e._tag === "ComposerReturned" ||
+  e._tag === "ComposerConversed" ||
+  ((e._tag === "TurnFailed" || e._tag === "Restarted") &&
+    e.step === undefined &&
+    e.sessionId !== undefined)
+
+/**
+ * The composer's turns that were conversation turns — the Compose bar answered beside a
+ * running step — rather than the composer planning.
+ *
+ * **Told apart by the ending each turn met, in time.** Every composer turn on a trak runs
+ * on one session and stamps its lines `"composer"`, so neither the stamp nor the session
+ * separates them. What does is that composer turns never overlap — one permit covers them
+ * all — so the first composer ending stamped at or after a turn's last line is that
+ * turn's, and only a conversation ends in `ComposerConversed`. A turn with no ending yet is
+ * a conversation where the trak is not composing (`composing`), since a compose turn runs
+ * only there. A turn whose lines carry no stamp is left a compose turn.
+ */
+export const conversationTurns = (
+  turns: readonly Turn[],
+  log: readonly EventDto[],
+  composing: boolean,
+): ReadonlyMap<Turn, Conversed> => {
+  const endings = log.flatMap((e, i) =>
+    endsComposerTurn(e) && e.at !== undefined ? [{ e, i, at: e.at }] : [],
+  )
+  const talks = new Map<Turn, Conversed>()
+  for (const turn of turns) {
+    if (turn.at !== "composer") continue
+    const last = turn.entries.findLast((entry) => entry.at !== undefined)?.at
+    if (last === undefined) continue
+    const ending = endings.find((end) => end.at >= last)
+    if (ending === undefined) {
+      if (!composing) talks.set(turn, { ended: undefined, failed: undefined })
+    } else if (ending.e._tag === "ComposerConversed") {
+      talks.set(turn, { ended: ending.i, failed: ending.e.failed })
+    }
+  }
+  return talks
+}
 
 /** One run of the composer: one session's worth of its turns, in transcript order. */
 export interface ComposerRun {

@@ -10,10 +10,12 @@ import { Deferred, Effect, Schedule } from "effect"
 import { describe, expect, it } from "vitest"
 import { composer, onGit, runFlowWithAgentLog, step, stepHangs } from "../support/flow.js"
 import { git } from "../support/git.js"
+import { mount } from "../support/http.js"
 import { act, create, human, idle } from "../support/scenario.js"
 import { type AgentLog, failsToStartOn, reply, type Turn } from "../support/scripted-agent.js"
 import { ComposerDrives, holdComposerMessage } from "../../src/app/composer-drives.js"
 import { composerToolCall } from "../../src/app/composer-tools.js"
+import { actionRoutes } from "../../src/app/routes/actions.js"
 import {
   carryOutFate,
   Drives,
@@ -335,6 +337,45 @@ describe("a plan proposed beside the running step, on manual", () => {
         }),
     )
   })
+})
+
+/** The act route, pressed with no user header — as every press is on an engine no host names users on. */
+const { post } = mount(actionRoutes)
+
+describe("Approve on the act route, with no user named", () => {
+  const fates: readonly RunningFate[] = [
+    { fate: "continue" },
+    { fate: "interrupt", message: "Leave the config file alone." },
+    { fate: "stop", instruction: "Start from the parser instead." },
+  ]
+  for (const running of fates) {
+    it(`records \`${running.fate}\` as approved`, async () => {
+      const step1 = Effect.runSync(Deferred.make<void>())
+      const talk = Effect.runSync(Deferred.make<void>())
+      const turns =
+        running.fate === "stop"
+          ? [composer("work"), stepHangs(1, "work"), conversation(talk), step(3, "work", ARTIFACT)]
+          : [composer("work"), hearing(step1), conversation(talk)]
+      await runFlowWithAgentLog(turns, (id) =>
+        Effect.gen(function* () {
+          yield* runningAndTalking(id)
+          yield* turnRecorded(id)
+          yield* propose(id, running)
+          expect(waitingPlan(yield* current(id))).toBeDefined()
+
+          expect((yield* post(id, "act", { action: "approve" })).status).toBe(202)
+          if (running.fate === "stop") yield* idle(id)
+          const log = yield* events(id)
+          expect(tagged(log, "MidStepApproved")).toBe(1)
+          expect((yield* current(id)).midStep[0]?.outcome._tag).toBe("Applied")
+
+          yield* Deferred.succeed(talk, undefined)
+          yield* Deferred.succeed(step1, undefined)
+          yield* idle(id)
+        }),
+      )
+    })
+  }
 })
 
 describe("a plan proposed beside the running step, by run mode", () => {

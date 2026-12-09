@@ -1403,8 +1403,9 @@ export const holdMessage = (
 export const noteComposer = (id: TrakId, event: Event) => record(id, event)
 
 /**
- * Do to the running step what a mid-step plan said, as the plan is approved — by `by`, or by
- * the run mode where `by` is absent and the plan is already applied: nothing more for
+ * Do to the running step what a mid-step plan said, as the plan is approved — by a person
+ * where it still waits, named by `by` where a host names them, or by the run mode where it
+ * is already applied: nothing more for
  * `continue`; the composer's message down the turn's pipe for `interrupt`, which the plan
  * left waiting on `Trak.messages` under its own id, so a turn with no open pipe reads it at
  * its next start; and for `stop`, the drive taken over with `MidStepApproved`, which kills
@@ -1432,7 +1433,9 @@ export const carryOutFate = (id: TrakId, plan: MidStepPlan, cwd: string, by?: Us
       yield* (yield* Drives).takeOver(id, () => approved(turn))
       return true
     }
-    if (by !== undefined) yield* record(id, approved())
+    // A waiting plan is a person's to approve, and `by` is absent on an engine no host names
+    // users on; a plan the run mode already applied is on the trak, so nothing is recorded.
+    if (plan.outcome._tag === "Waiting") yield* record(id, approved())
     if (fate.fate === "interrupt" && turn !== undefined) {
       const steered = yield* steeredMessage(yield* Prompts, plan.id, fate.message, [], cwd)
       yield* (yield* Provider).steer(turn.minted ?? turn.sessionId, steered)

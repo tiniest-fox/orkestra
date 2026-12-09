@@ -7,12 +7,16 @@
  *
  * **Skipped is a thin minus in subtle ink, not a mark.** A skipped check is the least
  * interesting thing in the grid, and a glyph with the weight of the others made a run of
- * them read as five things wrong. All five verdicts still draw as themselves; `unknown` is a
+ * them read as five things wrong. All six verdicts still draw as themselves; `unknown` is a
  * real answer rather than a gap.
+ *
+ * **Only `running` moves.** `pending` is a commit status nobody can say is being worked
+ * on — it may be a bot holding the merge for a sign-off — so it is a still clock rather
+ * than the spinner a running check run wears.
  */
 
 import type { ReactNode } from "react"
-import { CircleCheck, CircleHelp, CircleX, LoaderCircle, Minus } from "lucide-react"
+import { CircleCheck, CircleHelp, CircleX, Clock, LoaderCircle, Minus } from "lucide-react"
 import type { PullRequestCheckDto } from "../../../api/types"
 import { toneInk } from "../../../format/tone"
 import { verdictTone } from "../pull-request/pullRequest"
@@ -23,6 +27,7 @@ const ICON: Record<PullRequestCheckDto["verdict"], typeof CircleCheck> = {
   passed: CircleCheck,
   failed: CircleX,
   running: LoaderCircle,
+  pending: Clock,
   skipped: Minus,
   unknown: CircleHelp,
 }

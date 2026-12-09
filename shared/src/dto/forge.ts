@@ -92,10 +92,17 @@ export type ReviewDto = Schema.Schema.Type<typeof ReviewDto>
  * the name, when it ended and a link to the run; fetching a failing check's log would
  * cost a second call to the forge per failing check, where the whole read is one call.
  *
- * All five verdicts are first-class, `unknown` included — it is the answer for a node
+ * All six verdicts are first-class, `unknown` included — it is the answer for a node
  * the forge reports that nothing here classifies, and those arrive mixed in with the
  * green ones. A surface folding a remainder therefore counts by verdict; *all passing*
  * would be asserting something the wire never said.
+ *
+ * **`pending` is a commit status that has not settled, and `running` a check run that
+ * has not.** A status has no lifecycle, so the forge cannot say whether anything is
+ * working on it: some CI systems report through statuses while they really are running,
+ * and a bot holding a merge until somebody signs off reports through one too. So it is
+ * *pending* — never *held*, which would be wrong for the first — and its `description`
+ * is the poster's own words for what it is waiting on.
  *
  * `at` is absent while a check has not finished, and `url` where the forge gives no link.
  */
@@ -113,10 +120,12 @@ export const PullRequestCheckDto = Schema.Struct({
    */
   id: Schema.String,
   name: Schema.String,
-  verdict: Schema.Literal("passed", "failed", "running", "skipped", "unknown"),
+  verdict: Schema.Literal("passed", "failed", "running", "pending", "skipped", "unknown"),
   at: Schema.optional(Schema.Number),
   /** Where to read the run on the forge. **Never an identity** — see `id`. */
   url: Schema.optional(Schema.String),
+  /** A commit status's own text, verbatim. Absent on a check run, and where the poster gave none. */
+  description: Schema.optional(Schema.String),
 })
 export type PullRequestCheckDto = Schema.Schema.Type<typeof PullRequestCheckDto>
 
@@ -126,11 +135,14 @@ export type PullRequestCheckDto = Schema.Schema.Type<typeof PullRequestCheckDto>
  * failure and neither is a pass**, and a surface reading either as one would be turning a
  * thing it cannot tell into a verdict.
  *
+ * `pending` is the forge's `PENDING` where every unfinished check is a commit status —
+ * see `PullRequestCheckDto` for why that is not `running`.
+ *
  * One Schema for the summary's `checks` and the whole answer's `rollup`, so the two
  * cannot drift: a browser files the whole answer into the same store the summaries live
  * in, and the word has to mean the same thing whichever answer it rode in on.
  */
-const CheckRollupDto = Schema.Literal("passed", "failed", "running", "unknown", "none")
+const CheckRollupDto = Schema.Literal("passed", "failed", "running", "pending", "unknown", "none")
 
 /**
  * Nothing on the forge has this branch as its source.

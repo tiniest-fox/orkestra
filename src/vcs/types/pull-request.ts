@@ -88,11 +88,13 @@ export interface PullRequestCheck {
    */
   readonly id: string
   readonly name: string
-  readonly verdict: "passed" | "failed" | "running" | "skipped" | "unknown"
+  readonly verdict: "passed" | "failed" | "running" | "pending" | "skipped" | "unknown"
   /** Absent while the check has not finished. */
   readonly at?: number
   /** Where to read the run. **Never an identity** — see `id`. */
   readonly url?: string
+  /** A commit status's own text. Absent on a check run. */
+  readonly description?: string
 }
 
 /** Which bounded connection was read only the first page of. */
@@ -155,7 +157,7 @@ export interface PullRequest {
    * none.
    */
   readonly base?: string
-  readonly rollup: "passed" | "failed" | "running" | "unknown" | "none"
+  readonly rollup: "passed" | "failed" | "running" | "pending" | "unknown" | "none"
   readonly checks: readonly PullRequestCheck[]
   readonly reviews: readonly Review[]
   /**

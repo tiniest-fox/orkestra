@@ -124,18 +124,22 @@ const CheckNode = Schema.Struct({
   state: nullableString,
   completedAt: nullableString,
   url: nullableString,
+  /** A commit status's own text. */
+  description: nullableString,
 })
 
 /**
  * Absent for a commit nothing ran against — which is most of them, early on.
  *
  * `state` is the rollup's own one-word verdict, asked beside the page of contexts
- * so the whole answer carries the same word the listing's summary does.
+ * so the whole answer carries the same word the listing's summary does. **Both
+ * queries ask for the page**, the listing with only the fields `verdictOf` reads,
+ * because the word alone cannot tell a running check run from a pending status —
+ * see `checksOf`.
  */
-const Rollup = Schema.optionalWith(
-  Schema.Struct({ state: nullableString, contexts: connection(CheckNode) }),
-  { nullable: true },
-)
+const RollupNode = Schema.Struct({ state: nullableString, contexts: connection(CheckNode) })
+
+const Rollup = Schema.optionalWith(RollupNode, { nullable: true })
 
 const nullable = <A, I, R>(schema: Schema.Schema<A, I, R>) =>
   Schema.optionalWith(schema, { nullable: true })
@@ -220,6 +224,7 @@ type CommentNode = Schema.Schema.Type<typeof CommentNode>
 type ReviewNode = Schema.Schema.Type<typeof ReviewNode>
 type ThreadNode = Schema.Schema.Type<typeof ThreadNode>
 type CheckNode = Schema.Schema.Type<typeof CheckNode>
+type RollupNode = Schema.Schema.Type<typeof RollupNode>
 
 // ============================================================================
 // Their words, and ours
@@ -243,13 +248,19 @@ const CONCLUSIONS: Record<string, PullRequestCheck["verdict"]> = {
   SKIPPED: "skipped",
 }
 
-/** A commit status has no lifecycle of its own — its state is the whole of it. */
+/**
+ * A commit status has no lifecycle of its own — its state is the whole of it.
+ *
+ * **An unsettled one is `pending`, never `running`**: nothing on the forge says whether
+ * anything is working on it. A CI system reporting through statuses is, and a bot
+ * holding the merge until somebody signs off is not, and both post the same `PENDING`.
+ */
 const STATUSES: Record<string, PullRequestCheck["verdict"]> = {
   SUCCESS: "passed",
   FAILURE: "failed",
   ERROR: "failed",
-  PENDING: "running",
-  EXPECTED: "running",
+  PENDING: "pending",
+  EXPECTED: "pending",
 }
 
 /**
@@ -258,7 +269,8 @@ const STATUSES: Record<string, PullRequestCheck["verdict"]> = {
  *
  * The five are every member of the forge's rollup enum. Anything else is `unknown`
  * rather than a pass or a failure — a forge that ships a sixth should make a caller
- * say it does not know, not quietly file it under either.
+ * say it does not know, not quietly file it under either. `running` here is the
+ * forge's word before `checksOf` asks which kind of check is unsettled.
  */
 const ROLLUPS: Record<string, PullRequest["rollup"]> = {
   SUCCESS: "passed",
@@ -351,12 +363,23 @@ const verdictOf = (node: CheckNode): PullRequestCheck["verdict"] => {
  * and a second copy of the `undefined` handling would be free to answer `unknown`
  * where this answers `none` — putting a row in a different pile from the card
  * beside it.
+ *
+ * **The forge says `PENDING` for a running check run and a pending status alike**, so
+ * the page decides: `pending` only where every unsettled check on it is a status. A
+ * page that was cut stays `running`, because a check run may be past it, and so does
+ * a page with nothing unsettled on it — the forge's word stands where the page cannot
+ * contradict it.
  */
-const checksOf = (
-  rollup: { readonly state?: string | undefined } | undefined,
-): PullRequest["rollup"] => {
+const checksOf = (rollup: RollupNode | undefined): PullRequest["rollup"] => {
   if (rollup === undefined) return "none"
-  return named(ROLLUPS, rollup.state) ?? "unknown"
+  const word = named(ROLLUPS, rollup.state) ?? "unknown"
+  if (word !== "running" || rollup.contexts.pageInfo.hasNextPage) return word
+  const unsettled = rollup.contexts.nodes
+    .map(verdictOf)
+    .filter((verdict) => verdict === "running" || verdict === "pending")
+  return unsettled.length > 0 && unsettled.every((verdict) => verdict === "pending")
+    ? "pending"
+    : "running"
 }
 
 /**
@@ -421,6 +444,7 @@ const toCheck = (node: CheckNode): PullRequestCheck | undefined => {
     verdict: verdictOf(node),
     ...(at === undefined ? {} : { at }),
     ...(node.url === undefined ? {} : { url: node.url }),
+    ...(node.description === undefined ? {} : { description: node.description }),
   }
 }
 
@@ -635,7 +659,10 @@ const requiredIn = (
   for (const name of rules.required) {
     const runs = checks.filter((check) => check.name === name)
     if (runs.some((run) => run.verdict === "failed")) failing.push(name)
-    else if (runs.some((run) => run.verdict === "running") || (runs.length === 0 && !cut)) {
+    else if (
+      runs.some((run) => run.verdict === "running" || run.verdict === "pending") ||
+      (runs.length === 0 && !cut)
+    ) {
       waiting.push(name)
     }
   }
@@ -831,15 +858,6 @@ export const answeredInPart = (stdout: string): boolean => {
 // ============================================================================
 
 /**
- * The rollup as the listing asks for it — the word alone, no page of contexts. What
- * it means is `checksOf`'s, shared with the detailed answer's rollup so the two
- * cannot disagree about one commit.
- */
-const RollupState = Schema.optionalWith(Schema.Struct({ state: nullableString }), {
-  nullable: true,
-})
-
-/**
  * The fields the ladder on a list row reads, plus the three a card's head needs.
  *
  * `number`, `url` and `title` are scalars on a node this already decodes, so they are
@@ -858,7 +876,9 @@ const SummaryNode = Schema.Struct({
   mergeStateStatus: nullableString,
   reviewDecision: nullableString,
   baseRefName: nullableString,
-  commits: connection(Schema.Struct({ commit: Schema.Struct({ statusCheckRollup: RollupState }) })),
+  // The same `Rollup` the detailed answer decodes, so `checksOf` reads one shape: the
+  // listing's page carries fewer fields per node, and every one of them is optional.
+  commits: connection(Schema.Struct({ commit: Schema.Struct({ statusCheckRollup: Rollup }) })),
 })
 
 /**

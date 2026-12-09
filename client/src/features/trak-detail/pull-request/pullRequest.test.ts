@@ -107,9 +107,16 @@ describe("countedVerdicts", () => {
     expect(countedVerdicts([makePullRequestCheck({ verdict: "passed" })])).toBe("1 passed")
   })
 
-  it("names all five as themselves", () => {
-    const all = ["passed", "failed", "running", "skipped", "unknown"] as const
-    expect(all.map(verdictWord)).toEqual(["passed", "failed", "running", "skipped", "not known"])
+  it("names all six as themselves", () => {
+    const all = ["passed", "failed", "running", "pending", "skipped", "unknown"] as const
+    expect(all.map(verdictWord)).toEqual([
+      "passed",
+      "failed",
+      "running",
+      "pending",
+      "skipped",
+      "not known",
+    ])
   })
 })
 
@@ -149,6 +156,7 @@ describe("coarseChecks", () => {
   it("says the rollup's own word, and turns neither absence into a verdict", () => {
     expect(coarseChecks("failed")).toEqual({ text: "Some checks are failing", tone: "bad" })
     expect(coarseChecks("running")).toEqual({ text: "Checks are running", tone: "working" })
+    expect(coarseChecks("pending")).toEqual({ text: "Checks are pending", tone: "neutral" })
     expect(coarseChecks("passed")).toEqual({ text: "Checks passed", tone: "good" })
     expect(coarseChecks("none").tone).toBe("neutral")
     expect(coarseChecks("unknown").tone).toBe("neutral")

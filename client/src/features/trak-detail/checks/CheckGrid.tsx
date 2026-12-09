@@ -2,7 +2,7 @@
  * Every check that is not failing, three across at desk width and one on a phone.
  *
  * **One flat list in verdict order, with no heading per status.** A heading per group
- * costs a line each and the glyphs already say it. Running first, then passed, then the two
+ * costs a line each and the glyphs already say it. Running and pending first, then passed, then the two
  * that are not results, so the eye meets the same order the counted verdict lists them in.
  *
  * CSS columns rather than a grid, so the list fills down the first column before it starts
@@ -17,6 +17,7 @@ import { checkKey } from "../pull-request/pullRequest"
 /** The order a reader meets them, which is also the order the counted verdict lists them in. */
 const VERDICTS: readonly PullRequestCheckDto["verdict"][] = [
   "running",
+  "pending",
   "passed",
   "skipped",
   "unknown",

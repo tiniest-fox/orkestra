@@ -287,6 +287,10 @@ const checkRollup = (checks: Checks): Rung | undefined => {
       return rung("issues", "shieldX", "Checks failing", "bad")
     case "running":
       return rung("review", "shield", "Checks running", "working", true)
+    // A commit status that has not settled, which nothing says is being worked on — so
+    // the edge stays still. The pane: *Checks are pending*.
+    case "pending":
+      return rung("review", "shield", "Checks pending", "neutral")
     case "passed":
     case "none":
     case "unknown":

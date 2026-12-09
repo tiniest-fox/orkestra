@@ -1351,8 +1351,8 @@ export const MidStepProposedDto = Schema.TaggedStruct("MidStepProposed", {
   ...recorded,
 })
 /**
- * The mid-step plan `id` was approved while its step ran — by `by`, or, with no `by`, a stop
- * the run mode approved being carried out.
+ * The mid-step plan `id` was approved while its step ran — by a person, named by `by` where a
+ * host names them, or a stop the run mode approved being carried out, with no `by`.
  */
 export const MidStepApprovedDto = Schema.TaggedStruct("MidStepApproved", {
   id: Schema.String,

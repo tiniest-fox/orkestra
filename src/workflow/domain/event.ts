@@ -1436,8 +1436,8 @@ const MidStepProposed = Schema.TaggedStruct("MidStepProposed", {
 
 /**
  * The waiting mid-step plan `id` is approved while its step is still running — a person's
- * press, with `by` — or a stop the run mode already approved is being carried out, with no
- * `by`.
+ * press, with `by` where a host names the person — or a stop the run mode already approved
+ * is being carried out, with no `by`.
  *
  * Where the plan stops the step, this is what the drive is taken over with, so it carries
  * the killed turn's session and spend, read before the kill for `Stopped`'s reason.

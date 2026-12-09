@@ -602,11 +602,14 @@ in `decide` but one.
   to the running step, then a compose entry filed under the composer's session, then — for
   a stop — the step again, then what was proposed. `MidStepApproved` is a person's approve
   while the step still runs, or a run mode's stop being carried out; **only a stop moves
-  anything** (`keepStep`), and it is always a take-over of the drive. One Approve at a held
-  step's own gate accepts the step and applies the plan without its fate. A reconsult, a
-  replan, or the trak leaving the step any other way **withdraws** a waiting plan, in
-  `applyEvent` (`leftStep`) after every event, so whichever of two appends lands second
-  still finds it withdrawn.
+  anything** (`keepStep`), and it is always a take-over of the drive. **Approve at the step's
+  own gate accepts only the step's document**: the plan turns `Reworking` and a `Reworked`
+  ask sends it back to the composer at the step's boundary (`reconsultHere`), on the trak's
+  one session. The plan the composer files takes the ordinary plan gate, and the old one is
+  withdrawn as `replaced` — as `left` where the ask goes or the trak rests first
+  (`reworkSettled`). A reconsult, a replan, or the trak leaving the step any other way
+  **withdraws** a waiting plan, in `applyEvent` (`leftStep`) after every event, so whichever
+  of two appends lands second still finds it withdrawn.
 - **`propose_hand_off`** — `HandOffProposed`, which only a person's Open opens, cut from the
   default branch; Keep owes the conversation a turn to fold it in. Replay keeps the first
   `HandOffDecided`, and a press acts only where the outcome after its append is its own. Refused on a child and on

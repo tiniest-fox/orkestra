@@ -28,16 +28,22 @@ export type RunningFate = Schema.Schema.Type<typeof RunningFate>
 
 /**
  * Why a waiting plan was taken off the table without being approved. `replaced` is the
- * composer proposing again; `replanned` a person sending the plan back; `reconsulted` the
+ * composer proposing again, or filing the plan that reworks it; `replanned` a person sending the plan back; `reconsulted` the
  * running step sending it back itself; `left` the trak moving past the running step some
- * other way — a stop, a skip, an archive, or its gate taken with the hold released.
+ * other way — a stop, a skip, an archive, or its gate taken with the hold released — or a
+ * plan being reworked whose rework was never filed.
  */
 export const Withdrawal = Schema.Literal("replaced", "replanned", "reconsulted", "left")
 export type Withdrawal = Schema.Schema.Type<typeof Withdrawal>
 
-/** Where a mid-step plan stands. */
+/**
+ * Where a mid-step plan stands. `Reworking` is a plan whose step finished first and whose
+ * document a person approved: the plan is back with the composer, which reworks it with the
+ * document in hand, and it is `replaced` once the composer files the fresh plan.
+ */
 export type MidStepOutcome =
   | { readonly _tag: "Waiting" }
+  | { readonly _tag: "Reworking" }
   | { readonly _tag: "Applied" }
   | { readonly _tag: "Withdrawn"; readonly why: Withdrawal }
 

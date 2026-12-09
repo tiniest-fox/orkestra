@@ -84,6 +84,7 @@ const tagged = (log: readonly Event[], tag: Event["_tag"]): number =>
 // Predicates at module level: a flow body is already four callbacks deep.
 const working = (t: Trak): boolean => t.state._tag === "AgentWorking"
 const atGate = (t: Trak): boolean => t.state._tag === "AwaitingHuman"
+const composing = (t: Trak): boolean => t.state._tag === "Composing"
 const allRead = (t: Trak): boolean => t.composerMessages.length === 0
 const textsOf = (t: Trak): readonly string[] => t.composerMessages.map((m) => m.message)
 const promptHas =
@@ -108,6 +109,8 @@ const replanOffGate = (id: TrakId, turn: InFlightTurn | undefined) =>
   )
 
 const approvePlan = (): Event => Events.humanActed(0, human.approve())
+const approveStep = (): Event => Events.humanActed(1, human.approve())
+const archive = (): Event => Events.abandoned("not wanted")
 
 /** The Compose bar's door, as the act route calls it. */
 const say = (id: TrakId, message: string) =>
@@ -356,18 +359,44 @@ describe("a plan proposed beside the running step, by run mode", () => {
   }
 })
 
+/** The composer asked to rework the plan that waited — matched on what only that ask says. */
+const reworking = (ambiguity: "none" | "a_lot" = "a_lot"): Turn => ({
+  label: "rework",
+  when: promptHas("sent your plan back to you to rework"),
+  reply: reply.proposal(
+    "Add a --json flag, reworked",
+    [{ agent: "review", instruction: "Review the reworked flag." }],
+    ambiguity,
+  ),
+})
+
+const atPlanGate = (t: Trak): boolean => t.state._tag === "AwaitingProposal"
+
 describe("a held step that finishes before its plan is approved", () => {
-  it("stops at its gate, and one Approve accepts the step and applies the plan", async () => {
+  it("stops at its gate; Approve accepts only the document and sends the plan back to the composer", async () => {
     const step1 = Effect.runSync(Deferred.make<void>())
     const talk = Effect.runSync(Deferred.make<void>())
     await runFlowWithAgentLog(
-      [composer("work"), hearing(step1), conversation(talk), step(3, "review", ARTIFACT)],
+      [
+        composer("work"),
+        hearing(step1),
+        conversation(talk),
+        reworking(),
+        step(3, "review", ARTIFACT),
+      ],
       (id, agentLog) =>
         Effect.gen(function* () {
           // Smart takes a plan with no ambiguity at once; this one is unsure, so it waits.
           yield* runningAndTalking(id, "smart")
-          yield* propose(id, { fate: "continue" }, "a_lot")
-          expect(waitingPlan(yield* current(id))?.held).toBe(true)
+          yield* propose(
+            id,
+            { fate: "interrupt", message: "Leave the config file alone." },
+            "a_lot",
+          )
+          const waiting = waitingPlan(yield* current(id))
+          expect(waiting?.held).toBe(true)
+          yield* Deferred.succeed(talk, undefined)
+          yield* until(id, allRead)
 
           yield* Deferred.succeed(step1, undefined)
           yield* until(id, atGate)
@@ -375,12 +404,102 @@ describe("a held step that finishes before its plan is approved", () => {
           expect((yield* current(id)).state).toMatchObject({ _tag: "AwaitingHuman", step: 1 })
 
           yield* act(id, 1, human.approve())
-          yield* Deferred.succeed(talk, undefined)
+          const reworked = yield* current(id)
+          // The document is kept, and the composer's fresh plan stands at the plan gate.
+          expect(reworked.state._tag).toBe("AwaitingProposal")
+          expect(tagged(yield* events(id), "WorkCommitted")).toBe(1)
+          expect(reworked.midStep[0]?.outcome).toStrictEqual({ _tag: "Withdrawn", why: "replaced" })
+          expect(reworked.holding).toBe(false)
+          expect(reworked.plan?.steps.map(entryName)).toStrictEqual([
+            "compose",
+            "work",
+            "compose",
+            "review",
+          ])
+          expect(reworked.plan?.steps[2]).toMatchObject({
+            why: { _tag: "Reworked", step: 1, plan: waiting?.id },
+          })
+          // The interrupt was never sent: the step finished before the plan was approved.
+          expect(reworked.messages).toStrictEqual([])
+
+          // On the trak's one composer session, told the plan that waited and its spent fate.
+          const requests = (yield* agentLog).requests
+          const rework = requests.find(promptHas("sent your plan back to you to rework"))
+          expect(rework?.resumeFrom).toBe(requests[0]?.sessionId)
+          expect(rework?.prompt).toContain("Review the flag.")
+          expect(rework?.prompt).toContain("Leave the config file alone.")
+          expect(rework?.prompt).toContain("`1-work`")
+          expect(requests.some(promptHas("artifact named `3-review`"))).toBe(false)
+
+          // Approving the fresh plan enters it, and leaves the document alone.
+          yield* act(id, 0, human.approve())
           yield* idle(id)
-          const after = yield* current(id)
-          expect(after.midStep[0]?.outcome._tag).toBe("Applied")
-          expect(tagged(yield* events(id), "HumanActed")).toBe(1)
           expect((yield* agentLog).requests.some(promptHas("artifact named `3-review`"))).toBe(true)
+          expect(tagged(yield* events(id), "HumanActed")).toBe(2)
+          expect(
+            (yield* agentLog).requests.filter(promptHas("artifact named `1-work`")),
+          ).toHaveLength(1)
+        }),
+    )
+  })
+
+  it("on manual, the plan's own gate is the mode's: the rework waits there too", async () => {
+    const step1 = Effect.runSync(Deferred.make<void>())
+    const talk = Effect.runSync(Deferred.make<void>())
+    await runFlowWithAgentLog(
+      [composer("work"), hearing(step1), conversation(talk), reworking("none")],
+      (id) =>
+        Effect.gen(function* () {
+          yield* runningAndTalking(id)
+          yield* propose(id, { fate: "continue" })
+          yield* Deferred.succeed(talk, undefined)
+          yield* until(id, allRead)
+          yield* Deferred.succeed(step1, undefined)
+          yield* idle(id)
+
+          yield* act(id, 1, human.approve())
+          yield* until(id, atPlanGate)
+          const after = yield* current(id)
+          expect(after.midStep[0]?.outcome).toStrictEqual({ _tag: "Withdrawn", why: "replaced" })
+          expect(waitingPlan(after)).toBeUndefined()
+        }),
+    )
+  })
+})
+
+describe("a plan being reworked", () => {
+  it("stays with the composer while the rework runs, and is withdrawn if the trak is archived first", async () => {
+    const step1 = Effect.runSync(Deferred.make<void>())
+    const talk = Effect.runSync(Deferred.make<void>())
+    const rework = Effect.runSync(Deferred.make<void>())
+    await runFlowWithAgentLog(
+      [
+        composer("work"),
+        hearing(step1),
+        conversation(talk),
+        { ...reworking(), until: Deferred.await(rework) },
+      ],
+      (id) =>
+        Effect.gen(function* () {
+          yield* runningAndTalking(id)
+          yield* propose(id, { fate: "continue" })
+          yield* Deferred.succeed(talk, undefined)
+          yield* until(id, allRead)
+          yield* Deferred.succeed(step1, undefined)
+          yield* idle(id)
+
+          yield* (yield* Drives).start(id, approveStep)
+          yield* until(id, composing)
+          const composingNow = yield* current(id)
+          expect(composingNow.midStep[0]?.outcome).toStrictEqual({ _tag: "Reworking" })
+
+          yield* (yield* Drives).takeOver(id, archive)
+          yield* Deferred.succeed(rework, undefined)
+          yield* idle(id)
+          expect((yield* current(id)).midStep[0]?.outcome).toStrictEqual({
+            _tag: "Withdrawn",
+            why: "left",
+          })
         }),
     )
   })
@@ -406,6 +525,27 @@ describe("a waiting plan is withdrawn", () => {
           expect(after.midStep[0]?.outcome).toStrictEqual({ _tag: "Withdrawn", why: "replanned" })
           expect(after.holding).toBe(false)
         }),
+    )
+  })
+
+  it("by the trak leaving the step some other way: archived at the step's gate", async () => {
+    const step1 = Effect.runSync(Deferred.make<void>())
+    const talk = Effect.runSync(Deferred.make<void>())
+    await runFlowWithAgentLog([composer("work"), hearing(step1), conversation(talk)], (id) =>
+      Effect.gen(function* () {
+        yield* runningAndTalking(id)
+        yield* propose(id, { fate: "continue" })
+        yield* Deferred.succeed(talk, undefined)
+        yield* until(id, allRead)
+        yield* Deferred.succeed(step1, undefined)
+        yield* idle(id)
+        yield* (yield* Drives).start(id, archive)
+        yield* idle(id)
+
+        const after = yield* current(id)
+        expect(after.midStep[0]?.outcome).toStrictEqual({ _tag: "Withdrawn", why: "left" })
+        expect(after.holding).toBe(false)
+      }),
     )
   })
 
@@ -443,7 +583,6 @@ const asked = (log: Effect.Effect<AgentLog>, n: number) =>
     Effect.orDie,
   )
 
-const composing = (t: Trak): boolean => t.state._tag === "Composing"
 const created = (): Event => Events.trakCreated("Add a --json flag")
 /** A trak born on a named agent, which no composer planned: it has no composer session. */
 const openedWithWork = (): Event =>

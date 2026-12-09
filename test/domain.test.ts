@@ -2736,6 +2736,7 @@ const STANDING: Record<ReconsultWhy["_tag"], ReconsultWhy> = {
   Refused: { _tag: "Refused", step: 1, reason: "the branch merged" },
   Conflicted: { _tag: "Conflicted", paths: ["flag.ts"], into: "main" },
   Recomposed: { _tag: "Recomposed", kind: "provider", error: "connection closed" },
+  Reworked: { _tag: "Reworked", step: 1, plan: "p1" },
 }
 
 describe("a recompose that lands on an ask already standing", () => {

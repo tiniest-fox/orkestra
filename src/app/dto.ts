@@ -2217,6 +2217,8 @@ const toMidStepPlanDto = (plan: MidStepPlan): MidStepPlanDto => {
   switch (outcome._tag) {
     case "Waiting":
       return { ...base, outcome: "waiting" }
+    case "Reworking":
+      return { ...base, outcome: "reworking" }
     case "Applied":
       return { ...base, outcome: "applied" }
     case "Withdrawn":

@@ -7,7 +7,7 @@
     every first compose. That is what lets one body serve both turns: this is not a
     different prompt, it is the same prompt with something to say here.
 
-    ONE BLOCK FOR SIX REASONS, because they are one question — what should the
+    ONE BLOCK FOR SEVEN REASONS, because they are one question — what should the
     rest of this plan be? — asked from a position. `kept` and `remaining` are the
     plan either side of that position and are the same fact whichever reason
     applies, so only the paragraph naming the reason branches — and that paragraph

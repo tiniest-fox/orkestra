@@ -740,6 +740,10 @@ const NO_REASON = {
   isRefused: false,
   isConflicted: false,
   isRecomposed: false,
+  isReworked: false,
+  reworkInterrupt: false,
+  reworkStop: false,
+  reworkPath: undefined,
   hasDisplaced: false,
   isDisplaced: false,
   // Not a flag but read as one: the template branches on it, so it is stopped here too.
@@ -747,11 +751,11 @@ const NO_REASON = {
 }
 
 /**
- * Which of the six the composer is answering, and the words that came with it —
+ * Which of the seven the composer is answering, and the words that came with it —
  * or, with none of them, the turn it scheduled for itself.
  *
  * `planned`'s words are the composer's own, written onto the entry when it proposed
- * the plan that stops there; the other six are the payload of whatever asked.
+ * the plan that stops there; the other seven are the payload of whatever asked.
  *
  * **A `Replanned` or a `Recomposed` carrying the ask it displaced renders that ask under keys of its own**,
  * as one nested view, never spread beside the person's: `reason` is a key of `Refused` as
@@ -822,6 +826,8 @@ const whyView = (
       }
     case "Refused":
       return { ...NO_REASON, isRefused: true, refusedAt: at(why.step), reason: why.reason }
+    case "Reworked":
+      return { ...NO_REASON, ...reworkView(trak, why.step, why.plan), reworkedAt: at(why.step) }
     case "Conflicted":
       // `into` may be absent — a detached host has no branch name — so the template
       // renders that clause on the value rather than on a second flag.
@@ -840,6 +846,31 @@ const whyView = (
         recomposeNote: why.note,
         ...displacedView(trak, why.displaced),
       }
+  }
+}
+
+/**
+ * The plan that waited beside `step` and is being reworked: what it proposed, the fate it
+ * carried for a step that finished first, and where that step's document is. Every key is
+ * `rework`-prefixed, for `whyView`'s reason — this view is spread into one render with the
+ * intent and the plan either side of the join.
+ */
+const reworkView = (trak: Trak, step: number, id: string) => {
+  const plan = trak.midStep.find((p) => p.id === id)
+  const s = trak.plan?.steps[step]
+  const fate = plan?.running
+  return {
+    isReworked: true,
+    reworkPath: s === undefined ? undefined : named(trak)(s, step).path,
+    reworkTitle: plan?.proposal.title,
+    reworkSteps: (plan?.proposal.steps ?? []).map((p) => ({
+      name: "agent" in p ? p.agent : p.type,
+      instruction: p.instruction,
+    })),
+    reworkInterrupt: fate?.fate === "interrupt",
+    reworkMessage: fate?.fate === "interrupt" ? fate.message : undefined,
+    reworkStop: fate?.fate === "stop",
+    reworkInstruction: fate?.fate === "stop" ? fate.instruction : undefined,
   }
 }
 

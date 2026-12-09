@@ -299,6 +299,8 @@ const whyText = (why: ReconsultWhyDto): string => {
       return firstLine(why.what)
     case "Refused":
       return why.reason
+    case "Reworked":
+      return "The plan that waited, reworked with the finished step's document"
     case "Conflicted":
       // The files, not a count: the row is the only place this trak says which ones
       // disagreed, and the merge that reported them is over.

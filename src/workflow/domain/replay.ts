@@ -18,7 +18,7 @@ import {
 /** A trak's event log. Named, because it is a domain concept, not just an array. */
 export type History = readonly Event[]
 import { failureSignature } from "./check-progress.js"
-import { decide, type Decision } from "./decide.js"
+import { decide, type Decision, skippable } from "./decide.js"
 import { type Artifact, type Document, documentOf } from "./outputs/artifact.js"
 import type { Correction } from "./outputs/correction.js"
 import {
@@ -748,7 +748,7 @@ const conversationFacts = (t: Trak, e: ConversationEvent): Trak => {
       const waiting = waitingPlan(t)
       const stood = e.sessionId === undefined ? t : filedSession(t, e.sessionId)
       return waiting?.id === e.id && turnStep(t.state) === waiting.step
-        ? midStepApplied(stood, waiting, true, e.at)
+        ? midStepApplied(stood, waiting, e.at)
         : stood
     }
 
@@ -824,12 +824,7 @@ const midStepProposed = (
     outcome: { _tag: "Waiting" },
     held: false,
   }
-  const applied = midStepApplied(
-    { ...replaced, midStep: [...replaced.midStep, plan] },
-    plan,
-    true,
-    e.at,
-  )
+  const applied = midStepApplied({ ...replaced, midStep: [...replaced.midStep, plan] }, plan, e.at)
   const why =
     replaced.reconsult === undefined && turnStep(t.state) === e.step
       ? warrantFor(applied, e.step + 1)
@@ -848,28 +843,23 @@ const midStepProposed = (
  * a compose entry for the conversation's run, then what it proposed — the plan any
  * proposal lands as, joined after the running step rather than at the first unrun entry.
  *
- * `running` is whether the step is still running, where the plan's first entry — its fate
- * — still means something: a stop puts the step run again on the composer's instruction in
- * front of the proposal, and an interrupt waits on `Trak.messages` for the running turn,
- * written as the composer's. Approved at the step's own gate, the step has already finished
- * and the plan applies without it.
+ * Only ever applied while the step runs, so the plan's first entry — its fate — always
+ * means something: a stop puts the step run again on the composer's instruction in front
+ * of the proposal, and an interrupt waits on `Trak.messages` for the running turn, written
+ * as the composer's. A plan whose step finished first is never applied: approving the
+ * step's document sends it back to be reworked — see `reworked`.
  *
  * The compose entry is filed under the conversation's session, so it reads as run and the
  * entry after the running step is the plan's first.
  */
-const midStepApplied = (
-  t: Trak,
-  plan: MidStepPlan,
-  running: boolean,
-  at: number | undefined,
-): Trak => {
+const midStepApplied = (t: Trak, plan: MidStepPlan, at: number | undefined): Trak => {
   const steps = t.plan?.steps ?? []
   const entry = steps[plan.step]
   const session = t.composerSession
   if (entry === undefined || session === undefined) return t
   const compose: Step = { type: "compose" }
   const rerun: readonly Step[] =
-    running && plan.running.fate === "stop" && !isCompose(entry) && !isSpawn(entry)
+    plan.running.fate === "stop" && !isCompose(entry) && !isSpawn(entry)
       ? [{ agent: entry.agent, instruction: plan.running.instruction }]
       : []
   const join = plan.step + 1
@@ -892,7 +882,7 @@ const midStepApplied = (
     },
   )
   const told =
-    running && plan.running.fate === "interrupt"
+    plan.running.fate === "interrupt"
       ? {
           messages: [
             ...landed.messages,
@@ -934,7 +924,7 @@ const atStep = (t: Trak, step: number): boolean => {
 
 /**
  * A waiting plan withdrawn because the trak left its step some other way than the step's
- * own gate applying it — a reconsult the step raised, a person's replan, a stop that ended
+ * own gate sending it back to be reworked — a reconsult the step raised, a person's replan, a stop that ended
  * the trak, a skip, a gate taken with the hold released. The ordinary plan gate is where
  * whatever happens next is decided, and a plan written against a step that is no longer
  * running is a stale one; withdrawing costs a composer turn only where it is.
@@ -946,6 +936,38 @@ const leftStep = (t: Trak): Trak => {
     return withdrawnAll(t, t.reconsult.why._tag === "Replanned" ? "replanned" : "reconsulted")
   }
   return atStep(t, waiting.step) ? t : withdrawnAll(t, "left")
+}
+
+/** Does this ask, or one it displaced, name the rework of the plan `id`? */
+const reworks = (why: ReconsultWhy | undefined, id: string): boolean => {
+  if (why === undefined) return false
+  if (why._tag === "Reworked") return why.plan === id
+  return why._tag === "Replanned" || why._tag === "Recomposed" ? reworks(why.displaced, id) : false
+}
+
+/**
+ * A plan being reworked, settled: `replaced` once the composer files the plan that reworks
+ * it — which then stands at the ordinary plan gate — and `left` where the ask for the
+ * rework is gone with nothing filed, or the trak came to rest first. A composer turn that
+ * asks a question, or fails and is sent back, leaves it with the composer.
+ */
+const reworkSettled = (t: Trak, e: Event): Trak => {
+  const plan = t.midStep.find((p) => p.outcome._tag === "Reworking")
+  if (plan === undefined) return t
+  const why: Withdrawal | undefined =
+    e._tag === "ComposerReturned" && e.output.type === "proposal"
+      ? "replaced"
+      : atRest(t.state) || !reworks(t.reconsult?.why, plan.id)
+        ? "left"
+        : undefined
+  return why === undefined
+    ? t
+    : {
+        ...t,
+        midStep: t.midStep.map((p) =>
+          p.id === plan.id ? { ...p, outcome: { _tag: "Withdrawn", why } } : p,
+        ),
+      }
 }
 
 /** Every waiting message moved to `returned`, after whatever was returned before. */
@@ -1084,16 +1106,19 @@ const pressFacts = (t: Trak, e: Extract<Event, { readonly _tag: "HumanActed" }>)
     return withSlot(t, e.step, { skipped: true, skipNote: action.message })
   }
   if (action._tag === "Approve") {
-    // One Approve at a held step's gate accepts the step and applies the plan waiting
-    // beside it, whose running entry is moot now that the step has finished.
+    // Approve at the gate of a step a plan waited beside accepts only the step's document.
+    // The plan goes back to the composer with that document in hand — the ask `decide`
+    // turns into a compose at the step's boundary, as a replan's is — and the plan it
+    // files there takes the ordinary plan gate. See `reworked`.
     const waiting = waitingPlan(t)
     if (
       waiting !== undefined &&
       t.state._tag === "AwaitingHuman" &&
+      !skippable(t.state.kind) &&
       t.state.step === waiting.step &&
       e.step === waiting.step
     ) {
-      return midStepApplied(t, waiting, false, e.at)
+      return reworked(t, waiting)
     }
     return action.edits === undefined || t.plan === undefined || t.state._tag !== "AwaitingProposal"
       ? t
@@ -1102,6 +1127,26 @@ const pressFacts = (t: Trak, e: Extract<Event, { readonly _tag: "HumanActed" }>)
   if (action._tag === "AnswerServer") return answeredServer(t, e.step, action.connected)
   return action._tag === "Replan" ? replanned(t, e.step, action.reason, e.sessionId) : t
 }
+
+/**
+ * A waiting plan sent back to the composer by the approval of its step's document: marked
+ * `Reworking`, and the composer asked again from the step's boundary with it.
+ *
+ * **Never applied here, and that is the decision rather than a shortcut.** The plan was
+ * written before the document existed, so approving the two at once would approve a plan
+ * nobody had read against it. The hold the plan put on the step is spent by the step being
+ * accepted, as any hold is — see `accepted`.
+ */
+const reworked = (t: Trak, plan: MidStepPlan): Trak =>
+  asked(
+    {
+      ...t,
+      midStep: t.midStep.map((p) =>
+        p.id === plan.id ? { ...p, outcome: { _tag: "Reworking" } } : p,
+      ),
+    },
+    { _tag: "Reworked", step: plan.step, plan: plan.id },
+  )
 
 /**
  * A turn that asked rather than filed, as a `permission` envelope does: its session is
@@ -1656,7 +1701,7 @@ export const applyEvent = (
   }
   return {
     trak: {
-      ...leftStep(moved),
+      ...reworkSettled(leftStep(moved), e),
       lastGate,
       // A conflict's re-entry is over once the trak rests: the next one the engine makes
       // sets it again.

@@ -674,8 +674,8 @@ const runEffects = (i: number): Decision =>
  * `Trak.messages` alone, and a retitle the plan's title alone. The composer's
  * conversation — a person's message to it, its turn ending, a plan it proposed beside a
  * running step, a hand-off and a person's Open or Keep of one — changes what the trak
- * holds and moves nothing: a waiting plan applies through `MidStepApproved` or the step's
- * own `Approve`. A stop of auto-merge changes `Trak.autoMerge` alone, and is read
+ * holds and moves nothing: a waiting plan applies through `MidStepApproved`, and the step's
+ * own `Approve` sends it back to the composer to be reworked. A stop of auto-merge changes `Trak.autoMerge` alone, and is read
  * by the forge sweep and the goal's watcher; a person turning it on or off changes it too,
  * and turning it off clears `Trak.resolving`, which the next gate reads. Setup starting
  * or passing changes `Trak.setup` alone: the work already went on beside it. Never `unexpected`: each may arrive in any state a person can
@@ -1449,7 +1449,8 @@ const onWorkMerged = (t: Trak, e: Extract<Event, { _tag: "WorkMerged" }>): Decis
  * boundary, splice again, and — where that next position is a spawn — drop the
  * children and spawn them again, forever.
  *
- * `Raised` is a step that filed and sent the plan back with it. `Replanned` reaches a
+ * `Raised` is a step that filed and sent the plan back with it. `Reworked` is a plan that
+ * waited beside the step, sent back by the approval of the step's document. `Replanned` reaches a
  * commit at every gate — `onHumanAction` keeps the work first, as every forward move
  * past a step does, and the composer runs here after it. The other two feeders, the
  * world coming back and a merge that conflicted, go straight to the composer and never
@@ -1460,7 +1461,10 @@ const onWorkMerged = (t: Trak, e: Extract<Event, { _tag: "WorkMerged" }>): Decis
  */
 const reconsultHere = (t: Trak, step: number): boolean => {
   const why = t.reconsult?.why
-  return (why?._tag === "Raised" || why?._tag === "Replanned") && why.step === step
+  return (
+    (why?._tag === "Raised" || why?._tag === "Replanned" || why?._tag === "Reworked") &&
+    why.step === step
+  )
 }
 
 /**

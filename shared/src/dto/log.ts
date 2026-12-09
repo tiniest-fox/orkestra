@@ -348,6 +348,7 @@ export type ReconsultWhyDto =
       readonly base?: string | undefined
     }
   | { readonly _tag: "Refused"; readonly step: number; readonly reason: string }
+  | { readonly _tag: "Reworked"; readonly step: number; readonly plan: string }
   | {
       readonly _tag: "Conflicted"
       readonly paths: readonly [string, ...string[]]
@@ -380,6 +381,7 @@ export const ReconsultWhyDto: Schema.Schema<ReconsultWhyDto> = Schema.Union(
     base: Schema.optional(Schema.String),
   }),
   Schema.TaggedStruct("Refused", { step: Schema.Number, reason: Schema.String }),
+  Schema.TaggedStruct("Reworked", { step: Schema.Number, plan: Schema.String }),
   Schema.TaggedStruct("Conflicted", {
     paths: Schema.NonEmptyArray(Schema.String),
     into: Schema.optional(Schema.String),

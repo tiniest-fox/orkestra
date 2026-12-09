@@ -909,14 +909,15 @@ export type LandedDto = Schema.Schema.Type<typeof LandedDto>
 /**
  * A plan the composer's conversation proposed while the step at `step` ran. `outcome` is
  * where it stands: `waiting` at the plan gate beside that step — which it holds when `held`
- * — `applied`, or `withdrawn` for `why`.
+ * — `reworking` once its step finished first and the step's document was approved, so the
+ * composer is reworking it, `applied`, or `withdrawn` for `why`.
  */
 export const MidStepPlanDto = Schema.Struct({
   id: Schema.String,
   step: Schema.Number,
   proposal: ProposalDto,
   running: RunningFateDto,
-  outcome: Schema.Literal("waiting", "applied", "withdrawn"),
+  outcome: Schema.Literal("waiting", "reworking", "applied", "withdrawn"),
   why: Schema.optional(Schema.Literal("replaced", "replanned", "reconsulted", "left")),
   held: Schema.Boolean,
 })

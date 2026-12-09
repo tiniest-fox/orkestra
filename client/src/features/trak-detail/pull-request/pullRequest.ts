@@ -321,7 +321,8 @@ export const syncedLine = (
 type CheckVerdict = PullRequestCheckDto["verdict"]
 
 /**
- * The five verdicts in words, all first-class.
+ * The six verdicts in words, all first-class. `pending` is a commit status that has not
+ * settled, and never *held*: some CI reports through statuses while it really runs.
  *
  * `unknown` is *not known* rather than a failure or a pass: it is what the forge reports
  * for a node nothing here classifies, and those arrive mixed in with the green ones.
@@ -334,6 +335,8 @@ export const verdictWord = (verdict: CheckVerdict): string => {
       return "failed"
     case "running":
       return "running"
+    case "pending":
+      return "pending"
     case "skipped":
       return "skipped"
     case "unknown":
@@ -349,6 +352,7 @@ export const verdictTone = (verdict: CheckVerdict): Tone => {
       return "bad"
     case "running":
       return "working"
+    case "pending":
     case "skipped":
     case "unknown":
       return "neutral"
@@ -356,7 +360,14 @@ export const verdictTone = (verdict: CheckVerdict): Tone => {
 }
 
 /** The order a reader meets them, which is also the order a summary lists them in. */
-const VERDICTS: readonly CheckVerdict[] = ["failed", "running", "passed", "skipped", "unknown"]
+const VERDICTS: readonly CheckVerdict[] = [
+  "failed",
+  "running",
+  "pending",
+  "passed",
+  "skipped",
+  "unknown",
+]
 
 /**
  * How many of each verdict, as words: `12 passed · 2 skipped · 1 not known`.
@@ -401,6 +412,8 @@ export const coarseChecks = (checks: PullRequestSummaryDto["checks"]): Verdict =
       return { text: "Some checks are failing", tone: "bad" }
     case "running":
       return { text: "Checks are running", tone: "working" }
+    case "pending":
+      return { text: "Checks are pending", tone: "neutral" }
     case "passed":
       return { text: "Checks passed", tone: "good" }
     case "none":

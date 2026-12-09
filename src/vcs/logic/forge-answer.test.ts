@@ -251,7 +251,7 @@ describe("the checks", () => {
       found({
         commits: rollup([
           { name: "ci/legacy", state: "FAILURE", completedAt: "2026-08-19T10:00:00Z" },
-          { name: "ci/waiting", state: "PENDING" },
+          { name: "ci/waiting", state: "PENDING", description: "Waiting for a sign-off label" },
         ]),
       }).checks,
     ).toStrictEqual([
@@ -261,7 +261,12 @@ describe("the checks", () => {
         verdict: "failed",
         at: Date.parse("2026-08-19T10:00:00Z"),
       },
-      { id: "status:ci/waiting", name: "ci/waiting", verdict: "running" },
+      {
+        id: "status:ci/waiting",
+        name: "ci/waiting",
+        verdict: "pending",
+        description: "Waiting for a sign-off label",
+      },
     ])
   })
 
@@ -285,6 +290,49 @@ describe("the checks", () => {
       at: Date.parse("2026-08-19T11:30:00Z"),
       url: "https://forge/runs/9",
     })
+  })
+})
+
+describe("a check that only waits", () => {
+  /**
+   * The forge says `PENDING` over both of these, and only the page can tell them apart: a
+   * status that is only waiting is not work happening, and a check run in progress is.
+   */
+  it("reads a pending status alone as pending, never running", () => {
+    const pull = found({
+      commits: rolledUp("PENDING", [
+        { id: "CR_1", name: "verify", status: "COMPLETED", conclusion: "SUCCESS" },
+        { name: "sign-off", state: "PENDING" },
+      ]),
+    })
+    expect(pull.rollup).toBe("pending")
+    expect(pull.checks.map((c) => c.verdict)).toStrictEqual(["passed", "pending"])
+  })
+
+  it("reads a pending status beside a running check run as running", () => {
+    const pull = found({
+      commits: rolledUp("PENDING", [
+        { id: "CR_1", name: "verify", status: "IN_PROGRESS", conclusion: NOTHING },
+        { name: "sign-off", state: "PENDING" },
+      ]),
+    })
+    expect(pull.rollup).toBe("running")
+  })
+
+  it("stays running where the page was cut, since a check run may be past it", () => {
+    const pull = found({
+      commits: connection([
+        {
+          commit: {
+            statusCheckRollup: {
+              state: "PENDING",
+              contexts: connection([{ name: "sign-off", state: "PENDING" }], true),
+            },
+          },
+        },
+      ]),
+    })
+    expect(pull.rollup).toBe("running")
   })
 })
 
@@ -517,8 +565,12 @@ const row = (over: Record<string, unknown> = {}) => ({
   ...over,
 })
 
-/** The rollup as the listing query asks for it — one field, not a page of contexts. */
-const rolled = (state: unknown) => connection([{ commit: { statusCheckRollup: { state } } }])
+/** The rollup as the listing query asks for it — its word, and a page of contexts with only
+ *  the field that classifies each. */
+const rolled = (state: unknown, nodes: readonly unknown[] = [], hasNextPage = false) =>
+  connection([
+    { commit: { statusCheckRollup: { state, contexts: connection(nodes, hasNextPage) } } },
+  ])
 
 /**
  * The answer's shape: one aliased connection per branch asked about, in the order they
@@ -699,6 +751,17 @@ describe("the listing", () => {
   })
 })
 
+describe("the listing's checks", () => {
+  it("tells a pending status from a running check run, as the pane does", () => {
+    const checksOf = (nodes: readonly unknown[], hasNextPage = false) =>
+      only([row({ commits: rolled("PENDING", nodes, hasNextPage) })])?.pull?.checks
+    const waiting = { state: "PENDING" }
+    expect(checksOf([waiting, { status: "COMPLETED" }])).toBe("pending")
+    expect(checksOf([waiting, { status: "QUEUED" }])).toBe("running")
+    expect(checksOf([waiting], true)).toBe("running")
+  })
+})
+
 // ============================================================================
 // What a merge pressed now would come to
 // ============================================================================
@@ -767,11 +830,11 @@ describe("the forge's verdict on a merge pressed now", () => {
     })
   })
 
-  it("names the required checks that failed and those still running, and no other check", () => {
+  it("names the required checks that failed and those still unsettled, and no other check", () => {
     const pull = found({
       mergeStateStatus: "BLOCKED",
       baseRef: {
-        branchProtectionRule: { requiredStatusCheckContexts: ["lint"] },
+        branchProtectionRule: { requiredStatusCheckContexts: ["lint", "sign-off"] },
         rules: connection([
           {
             type: "REQUIRED_STATUS_CHECKS",
@@ -783,13 +846,14 @@ describe("the forge's verdict on a merge pressed now", () => {
         check("verify", "FAILURE"),
         check("lint", undefined),
         check("browser", "FAILURE"),
+        { name: "sign-off", state: "PENDING" },
       ]),
     })
     expect(pull.mergeVerdict).toStrictEqual({
       _tag: "Blocked",
       holds: [
         { cause: "checks", names: ["verify"] },
-        { cause: "waiting", names: ["lint"] },
+        { cause: "waiting", names: ["lint", "sign-off"] },
       ],
     })
   })

@@ -157,7 +157,7 @@ const QUERY = `query($owner: String!, $name: String!, $branch: String!) {
                       id databaseId name status conclusion completedAt url: detailsUrl
                       checkSuite { workflowRun { event workflow { name } } }
                     }
-                    ... on StatusContext { name: context state completedAt: createdAt url: targetUrl }
+                    ... on StatusContext { name: context state description completedAt: createdAt url: targetUrl }
                   }
                   pageInfo { hasNextPage }
                 }
@@ -184,9 +184,11 @@ const alias = (index: number): string => `b${String(index)}`
  * is what the ladder on a row reads — the state, the two mergeability fields, the
  * review decision and the rollup's own verdict.
  *
- * **`statusCheckRollup { state }` and not its `contexts`**, which is the whole of why
- * this call is cheap where the one above is not: the rollup answers in one field what
- * a bounded connection of fifty check runs answers in a page.
+ * **The rollup's `contexts` with one field each**, and not the rest the query above asks:
+ * the rollup's own `PENDING` cannot tell a running check run from a commit status that is
+ * only waiting, and a check run's `status` against a status's `state` can. That costs a
+ * page of contexts per row, which was accepted so a pull request held by a pending status
+ * stops reading as running in the list.
  *
  * **`number`, `url` and `title` are scalars on a node already being fetched**, so they
  * cost nothing here — GraphQL prices the connections, and this fragment asks for one.
@@ -197,7 +199,19 @@ const alias = (index: number): string => `b${String(index)}`
 const ROW = `fragment row on PullRequest {
   headRefName headRefOid baseRefName number url title state isDraft mergeable mergeStateStatus reviewDecision
   mergeCommit { oid }
-  commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+  commits(last: 1) {
+    nodes {
+      commit {
+        statusCheckRollup {
+          state
+          contexts(first: ${PAGE.checks}) {
+            nodes { ... on CheckRun { status } ... on StatusContext { state } }
+            pageInfo { hasNextPage }
+          }
+        }
+      }
+    }
+  }
 }`
 
 /**

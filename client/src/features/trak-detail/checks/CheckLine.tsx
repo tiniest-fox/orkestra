@@ -1,5 +1,6 @@
 /**
- * One check that is not failing, as a line in the grid: its glyph and its name.
+ * One check that is not failing, as a line in the grid: its glyph and its name, and a
+ * commit status's own description after it, which truncates first.
  *
  * **The name and nothing beside it, because three of these share a row.** The verdict is
  * the glyph's colour to look at and a word only a screen reader hears — a grid that also
@@ -22,10 +23,15 @@ const CheckLine = ({ check }: { readonly check: PullRequestCheckDto }): ReactNod
     <span className="flex min-w-0 items-center gap-1.5 py-0.5">
       <CheckMark verdict={check.verdict} />
       <span
-        className={`min-w-0 truncate font-mono text-2xs ${back ? "text-fg-subtle" : "text-fg-muted"}`}
+        className={`min-w-0 max-w-full shrink-0 truncate font-mono text-2xs ${back ? "text-fg-subtle" : "text-fg-muted"}`}
       >
         {check.name}
       </span>
+      {check.description !== undefined && (
+        <span className="min-w-0 truncate text-2xs text-fg-subtle" title={check.description}>
+          {check.description}
+        </span>
+      )}
       <span className="sr-only">{verdictWord(check.verdict)}</span>
     </span>
   )

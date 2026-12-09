@@ -332,6 +332,29 @@ describe("checks", () => {
     expect(screen.getByText("build")).toHaveClass("text-fg-muted")
   })
 
+  /** A pending status may be a bot holding the merge for a sign-off, so nothing on it
+   *  moves, and its own words say what it waits on. */
+  it("draws a pending status still, with its description", () => {
+    draw(
+      makePullRequest({
+        checks: [
+          makePullRequestCheck({
+            name: "sign-off",
+            verdict: "pending",
+            description: "Waiting for the approved label",
+            at: undefined,
+            url: undefined,
+          }),
+        ],
+      }),
+    )
+    fireEvent.click(screen.getByRole("button", { name: "1 pending" }))
+
+    expect(screen.getByText("pending")).toBeDefined()
+    expect(screen.getByText("Waiting for the approved label")).toBeDefined()
+    expect(document.querySelector(".animate-spin")).toBeNull()
+  })
+
   it("ticks a failing check with its name, when it failed and its link", () => {
     vi.setSystemTime(new Date(61_000))
     // The id is passed in rather than taken from the builder's counter, because a key is

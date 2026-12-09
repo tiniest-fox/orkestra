@@ -257,6 +257,21 @@ const FALLS_THROUGH: readonly {
  *  here at all; `rungsOf` below is where that is decided. */
 const rungOf = (pull: PullRequestSummaryDto): Rung => pullRung(pull)
 
+describe("pullRung on pending checks", () => {
+  /** A commit status that has not settled is not work anybody can see happening — a bot
+   *  holding the merge for a sign-off posts the same word — so its edge stays still. */
+  it("files pending checks beside running ones, without the moving edge", () => {
+    expect(rungOf(makePullRequestSummary({ checks: "pending" }))).toEqual({
+      section: "review",
+      icon: "shield",
+      label: "Checks pending",
+      tone: "neutral",
+      running: false,
+      unmerged: true,
+    })
+  })
+})
+
 describe("pullRung", () => {
   it.each(LADDER)(
     "rung $rung — $what",

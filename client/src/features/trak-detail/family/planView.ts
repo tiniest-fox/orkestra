@@ -248,6 +248,9 @@ const failedAt = (log: readonly EventDto[], step: number): boolean => {
       case "FilingAsked":
       case "HandedOff":
       case "GoalOpened":
+      // A plan proposed or approved beside the step while it ran: the step runs on.
+      case "MidStepProposed":
+      case "MidStepApproved":
       case "ModelSwitched":
       case "Restarted":
       case "StepRefused":

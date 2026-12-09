@@ -1291,6 +1291,74 @@ export const MessageDeliveredDto = Schema.TaggedStruct("MessageDelivered", {
   id: Schema.String,
   ...recorded,
 })
+/**
+ * A person said something to the trak's composer — the Compose bar — rather than to the
+ * step running. What is still unread is `TrakDetailDto.composerMessages`.
+ */
+export const ComposerAskedDto = Schema.TaggedStruct("ComposerAsked", {
+  id: Schema.String,
+  message: Schema.String,
+  attachments: Schema.optional(Schema.Array(AttachmentDto)),
+  by: Schema.optional(Schema.String),
+  ...recorded,
+})
+/**
+ * A conversation turn of the trak's composer ended. `read` names the messages and kept
+ * hand-offs it was given; `failed` is why it did not finish, and the trak carried on.
+ */
+export const ComposerConversedDto = Schema.TaggedStruct("ComposerConversed", {
+  /** Absent where the turn failed before any session existed. */
+  sessionId: Schema.optional(Schema.String),
+  read: Schema.Array(Schema.String),
+  failed: Schema.optional(Schema.String),
+  ...spent,
+  ...recorded,
+})
+/**
+ * What approving a mid-step plan does to the step running beside it: carries on, is sent
+ * `message` at its next tool call, or is stopped and run again on `instruction`.
+ */
+export const RunningFateDto = Schema.Union(
+  Schema.Struct({ fate: Schema.Literal("continue") }),
+  Schema.Struct({ fate: Schema.Literal("interrupt"), message: Schema.String }),
+  Schema.Struct({ fate: Schema.Literal("stop"), instruction: Schema.String }),
+)
+export type RunningFateDto = Schema.Schema.Type<typeof RunningFateDto>
+/**
+ * The composer's conversation proposed the plan after `step` while that step ran. Where it
+ * stands — waiting, applied, withdrawn — is `TrakDetailDto.midStep`'s.
+ */
+export const MidStepProposedDto = Schema.TaggedStruct("MidStepProposed", {
+  id: Schema.String,
+  step: Schema.Number,
+  proposal: ProposalDto,
+  running: RunningFateDto,
+  ...recorded,
+})
+/**
+ * The mid-step plan `id` was approved while its step ran — by `by`, or, with no `by`, a stop
+ * the run mode approved being carried out.
+ */
+export const MidStepApprovedDto = Schema.TaggedStruct("MidStepApproved", {
+  id: Schema.String,
+  step: Schema.Number,
+  by: Schema.optional(Schema.String),
+  ...spent,
+  ...recorded,
+})
+/** The composer's conversation proposed work for a new trak, which only a person opens. */
+export const HandOffProposedDto = Schema.TaggedStruct("HandOffProposed", {
+  id: Schema.String,
+  description: Schema.String,
+  ...recorded,
+})
+/** A person opened the proposed hand-off `id` as the trak `opened`, or, absent, kept it here. */
+export const HandOffDecidedDto = Schema.TaggedStruct("HandOffDecided", {
+  id: Schema.String,
+  opened: Schema.optional(Schema.String),
+  by: Schema.optional(Schema.String),
+  ...recorded,
+})
 /** A spawn position's children exist, and these are their trak ids. */
 export const ChildrenSpawnedDto = Schema.TaggedStruct("ChildrenSpawned", {
   step: Schema.Number,
@@ -1465,6 +1533,12 @@ export const EventDto = Schema.Union(
   ShareChangedDto,
   MessageWaitingDto,
   MessageDeliveredDto,
+  ComposerAskedDto,
+  ComposerConversedDto,
+  MidStepProposedDto,
+  MidStepApprovedDto,
+  HandOffProposedDto,
+  HandOffDecidedDto,
   ChildrenSpawnedDto,
   HandedOffDto,
   GoalOpenedDto,

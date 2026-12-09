@@ -57,6 +57,14 @@ Its documents, each read with `read_artifact`:
 {{#serverNotOffered}}Refused: `{{serverNotOffered}}` is not a server you can ask for here. You can ask for {{offeredServers}}.{{/serverNotOffered}}
 {{#alreadyRequested}}Refused: this turn has already asked for `{{alreadyRequested}}`. Stop here, and file nothing.{{/alreadyRequested}}
 {{#openedGoal}}{{#again}}This call already opened goal `{{openedGoal}}`; no second goal was opened.{{/again}}{{^again}}Opened goal `{{openedGoal}}`. Its composer is drafting the goal file, which the person approves on the goal's screen before any trak is opened.{{/again}}{{/openedGoal}}
+{{#noConversation}}Refused: no conversation turn of the composer is running, so there is nothing for this call to belong to.{{/noConversation}}
+{{#noStepRunning}}Refused: no step is running now. A plan for a step at its gate is the person's to send back from there.{{/noStepRunning}}
+{{#composerOwed}}Refused: the work is already waiting on a plan from you for another reason, and that turn will be asked of you.{{/composerOwed}}
+{{#planRefused}}Refused: {{planRefused}}{{/planRefused}}
+{{#planWaiting}}Proposed. The plan is waiting for the person at the plan gate, and `{{planWaiting}}` stops at its gate until they decide.{{/planWaiting}}
+{{#planApplied}}Proposed and approved at once, by how this work is run. It now follows `{{planApplied}}`.{{/planApplied}}
+{{#cannotHandOff}}Refused: this work cannot hand work off — its branch goes back to the work it was split from, or it belongs to a goal whose own composer places new work.{{/cannotHandOff}}
+{{#handOffProposed}}Proposed. It opens only if the person opens it.{{/handOffProposed}}
 {{#namedChat}}Named this chat “{{namedChat}}”.{{/namedChat}}
 {{#unknownProcess}}Refused: no process `{{unknownProcess}}` is declared here.{{#unknownReason}} {{unknownReason}}{{/unknownReason}} `process_status` lists the ones that are.{{/unknownProcess}}
 {{#noProcesses}}No process is declared here. Declare one as `.orkestra/processes/<name>.sh` in this checkout.{{/noProcesses}}

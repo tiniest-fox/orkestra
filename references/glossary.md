@@ -51,6 +51,10 @@ Where a word is ordinary English used narrowly, the narrowing is the definition.
 | **resume point** | the position approving a plan enters at: the first entry that has not run |
 | **splice** | how a revision lands — the run fills in the **ask** it was made for, the unrun tail behind it is truncated, and the remainder follows. **Nothing that ran is moved, replaced or renumbered** |
 | **reconsult** | the composer is owed a turn. Five things feed it: a step **raised** something — as does a child's **hand-up**, which arrives at the join as one — a person **replanned**, the world came back (**reentered** naming no agent — one that names an agent splices that turn into the plan and owes the composer nothing), a merge **conflicted**, or a person **recomposed** a failed agent or composer turn. A plan that **stops short** is not one of them — that is an entry the plan reaches, not a fact carried on the trak |
+| **conversation turn** | a composer turn a person's message to the composer starts, run beside whatever the trak is doing on the trak's one composer session. It ends in prose and moves nothing; what it decides is a `propose_plan` or `propose_hand_off` call |
+| **composer permit** | the per-trak lock every composer turn holds, so a conversation turn and a turn the trak's drive runs never resume the composer's session at once |
+| **mid-step plan** | a plan a conversation turn proposes beside the running step. It applies at once where the run mode would take the plan gate; otherwise it waits and holds the step at its gate, and is withdrawn if the trak leaves the step another way |
+| **fate** | what approving a mid-step plan does to the running step: `continue`, `interrupt` (a message it reads at its next tool call) or `stop` (killed, and run again on an instruction) |
 | **ask** | the compose entry the engine writes at the join the moment a reconsult is made, carrying its `why`. It is the entry that run lands on — and it goes again if the reason does, which is a person arguing away what an artifact raised |
 
 ## What a human declares once — `.orkestra/`

@@ -41,14 +41,14 @@ import { rejoinedLine, writtenBy } from "../agent/logic/rejoined.js"
 import { render, type Templates } from "../prompts/index.js"
 import { Prompts } from "../prompts/ports/prompts.js"
 import { type ElicitFailed, ProviderFailed } from "../agent/types/errors.js"
-import type {
+import {
   McpServer,
-  PromptImage,
-  SessionId,
-  SessionRequest,
-  SignIn,
-  SetupGate,
-  SteeredMessage,
+  type PromptImage,
+  type SessionId,
+  type SessionRequest,
+  type SignIn,
+  type SetupGate,
+  type SteeredMessage,
 } from "../agent/types/session.js"
 import type { ProviderEvent } from "../agent/types/provider-event.js"
 import { type Place, Places } from "../agent/types/place.js"
@@ -100,6 +100,7 @@ import {
   isCompose,
   isConversational,
   isSpawn,
+  type Proposal,
   type Spawn,
   splitOf,
   waitForOf,
@@ -123,6 +124,7 @@ import { applyEvent, replayHistory } from "./domain/replay.js"
 import {
   buildStepPrompt,
   buildComposerPrompt,
+  buildConversePrompt,
   buildSystemPrompt,
   type TurnProcess,
 } from "./domain/prompt.js"
@@ -1104,6 +1106,7 @@ const readyFor = (
   step: number | undefined,
   model: string,
   inProject?: CheckoutPlace,
+  paperwork = true,
 ): Effect.Effect<
   Either.Either<
     { readonly env: Readonly<Record<string, string>>; readonly credential: TurnCredential },
@@ -1113,7 +1116,7 @@ const readyFor = (
   Workspace | Environment | Provider
 > =>
   Effect.gen(function* () {
-    yield* projectTrak(trak, step)
+    if (paperwork) yield* projectTrak(trak, step)
     const environment = yield* Environment
     // In the project's sandbox where the turn runs there. Captured here, the dump of this
     // machine's whole environment would reach the sandbox as the turn's explicit `env`,
@@ -2296,6 +2299,27 @@ export const proposalRefusal = (trak: Trak, proposal: unknown) =>
   })
 
 /**
+ * A plan the composer's conversation proposed beside a running step, held to the decode
+ * its end-of-turn proposal is held to on this trak: the plan, or the decode's reason.
+ * `propose_plan` takes no `handOff`, so none reaches here — `propose_hand_off` is that call.
+ */
+export const midStepProposal = (
+  trak: Trak,
+  plan: Pick<Proposal, "title" | "rationale" | "steps" | "ambiguity">,
+) =>
+  Effect.gen(function* () {
+    const decoded = Schema.decodeUnknownEither(yield* composerOutputOn(trak))({
+      ...plan,
+      type: "proposal",
+    })
+    if (decoded._tag === "Left") return Either.left(refusalReason(decoded.left))
+    const out = decoded.right
+    return out.type === "proposal"
+      ? Either.right(out)
+      : yield* Effect.die("a proposal decoded as another answer")
+  })
+
+/**
  * Exported, unlike the other runner, so a caller can compose *without* running
  * the pipeline that follows — `pnpm real:compose`, and eventually `ork plan`,
  * which is a real command: "show me what you would do, don't do it".
@@ -2309,22 +2333,41 @@ export const Compose = Effect.fn("Compose")(function* (
   cmd: Extract<Command, { _tag: "Compose" }>,
   setupGate?: SetupGate,
 ) {
+  // Not under the composer permit here: a drive takes it around this turn *and* the append
+  // of its ending — `landed` — and the permit is not re-entrant.
+  return yield* composeTurn(trak, cmd, setupGate)
+})
+
+/**
+ * The trak's composer session as its log says now — read under the composer permit, so a
+ * conversation turn that ended while this one waited has its session counted. A trak with
+ * no log (`pnpm real:compose`) keeps the one it was handed.
+ */
+const composerSessionNow = (trak: Trak) =>
+  Effect.map(
+    Effect.flatMap(Store, (store) => store.events(trak.id)).pipe(
+      Effect.orElseSucceed((): readonly Event[] => []),
+    ),
+    (log) =>
+      log.length === 0 ? trak.composerSession : replayHistory(trak.id, log).composerSession,
+  )
+
+const composeTurn = Effect.fn("composeTurn")(function* (
+  trak: Trak,
+  cmd: Extract<Command, { _tag: "Compose" }>,
+  setupGate: SetupGate | undefined,
+) {
   const lib = yield* Lib
   const ids = yield* Ids
   const prompts = yield* Prompts
 
-  // One session for composing, reused when answers come back — so the composer
-  // still holds why it asked rather than re-deriving it from the answers alone.
-  //
-  // Being asked what the rest of the plan should be is the exception, and it
-  // starts over. A resumed composer defends the plan it wrote, and — the half that
-  // is not taste — it was handed the intent on its first turn and cannot be handed
-  // the decisions filed since, because those ride the fresh-session body only. So
-  // a new id is minted and nothing is resumed; recording it via `ComposerReturned`
-  // makes it the composer's session from then on, which is what a chat at the new
-  // plan's gate resumes.
-  const restart = cmd.trigger._tag === "Reconsulted"
-  const existing = restart ? undefined : trak.composerSession
+  // **One session for every composer turn on the trak**: answers, a chat at the plan
+  // gate, a conversation beside a running step and a reconsult all resume it, so the
+  // composer keeps why it planned what it did. A reconsult is told what was filed since
+  // — `composer-reconsulted.md` — which is the half a resumed session would otherwise
+  // lack. A recompose of a failed composer turn is the one fresh start: `recomposed` in
+  // `replay.ts` drops the session that failed.
+  const existing = yield* composerSessionNow(trak)
   const sessionId = existing ?? (yield* ids.newSessionId)
   // ComposerOutputFor, not ComposerOutput: an agent name that doesn't exist is
   // decoded as a parse failure, so elicit re-prompts with the reason. Left to
@@ -2367,6 +2410,7 @@ export const Compose = Effect.fn("Compose")(function* (
       deployed: lib.deploy !== undefined,
       stopped: stoppedOn(trak, resumeFrom),
       ...(yield* speakersField(trak, trigger)),
+      resumed: resumeFrom !== undefined,
     }),
     ...(yield* turnCwd(
       inProject?.path ?? workdir(trak),
@@ -4499,6 +4543,29 @@ export const advanceAfter = <E, R>(
     }),
   ).pipe(withProjectFiles)
 
+/**
+ * One command run and its ending put on the log, the decision not yet carried out.
+ *
+ * **A `Compose` holds the trak's composer permit until its ending is on the log**, not
+ * only while its turn runs. A conversation turn waiting on the permit reads
+ * `composerSession` off the log the moment it is let in: released between the turn and the
+ * append, the permit would let it read a trak that has no session yet — or the one the
+ * turn resumed rather than the one it announced — and start a second conversation. The
+ * decision is carried out after the permit is let go, so the step the plan enters never
+ * runs under it.
+ */
+const landed = (id: TrakId, trak: Trak, cmd: Command) => {
+  const ran = Effect.flatMap(asWork(runCommand(trak, cmd)), (next) =>
+    // The current project files, as `advance` takes them for each event.
+    withProjectFiles(onLog(id, next)).pipe(
+      Effect.withSpan("advance", { attributes: { trakId: id, event: next._tag } }),
+    ),
+  )
+  return cmd._tag === "Compose"
+    ? Effect.flatMap(Locks, (locks) => locks.withComposer(id)(ran))
+    : ran
+}
+
 /** What a decision owes once its event is on the log — `advance`'s second half. */
 const carriedOn = (
   id: TrakId,
@@ -4515,8 +4582,10 @@ const carriedOn = (
           Effect.reduce(r.commands, { trak, left: false }, (at, cmd) =>
             at.left
               ? Effect.succeed(at)
-              : asWork(runCommand(at.trak, cmd)).pipe(
-                  Effect.flatMap((next) => advance(id, next)),
+              : landed(id, at.trak, cmd).pipe(
+                  Effect.flatMap((on) =>
+                    withProjectFiles(carriedOn(id, on.trak, on.decision, "driving")),
+                  ),
                   Effect.map((t) => ({ trak: t, left: false })),
                   Effect.catchTag("TurnLeft", () => Effect.succeed({ trak: at.trak, left: true })),
                 ),
@@ -5102,5 +5171,176 @@ export const ComposeGoal = Effect.fn("ComposeGoal")(function* (
         Effect.logInfo(`${turn} interrupted, session ${sessionId}, after ${took}`),
       ),
     ),
+  )
+})
+
+/**
+ * Which side of a trak's tool server a session is: the route's `as`, and the variable the
+ * shim reads it from. A step's session is handed the server as it is; the composer's
+ * conversation is handed this side, which lists `propose_plan` and `propose_hand_off` and
+ * nothing a step's turn owns.
+ */
+export const COMPOSER_SIDE = "composer"
+
+const composerSide = (server: McpServer): McpServer =>
+  McpServer.$match(server, {
+    Stdio: (stdio) =>
+      McpServer.Stdio({ ...stdio, env: { ...stdio.env, ORK_TRAK_AS: COMPOSER_SIDE } }),
+    Http: (http) => McpServer.Http({ ...http, url: `${http.url}?as=${COMPOSER_SIDE}` }),
+  })
+
+/**
+ * What a conversation turn keeps while it runs: the trak's transcript under the composer's
+ * position, the live list, its usage, the session its provider announced, and the person's
+ * messages the provider reported read.
+ *
+ * **Not `withTranscript`.** That one keeps the step's own run record — its pid, its
+ * session, its spend — and steers the step's waiting messages, and this turn runs beside
+ * a step on the same trak: sharing it would write this turn's facts over the step's.
+ */
+const conversationRecorder = Effect.fn("conversationRecorder")(function* (
+  id: TrakId,
+  announced: Ref.Ref<SessionId | undefined>,
+  heard: Ref.Ref<readonly string[]>,
+) {
+  const store = yield* Store
+  const usage = yield* Ref.make(unmetered)
+  const thought = yield* Ref.make<string | undefined>(undefined)
+  const live = yield* Ref.make<LiveHeard>(() => Effect.void)
+  const kept = (e: ProviderEvent): Effect.Effect<void> =>
+    Effect.gen(function* () {
+      yield* Effect.flatMap(Ref.get(live), (h) => h(e))
+      yield* Ref.update(usage, (m) => metered(m, e))
+      if (e._tag === "SessionStarted" && (yield* Ref.get(announced)) === undefined) {
+        yield* Ref.set(announced, e.id)
+      }
+      if (e._tag === "MessageDelivered" && e.key !== undefined) {
+        const key = e.key
+        yield* Ref.update(heard, (all) => (all.includes(key) ? all : [...all, key]))
+      }
+      if (e._tag === "Occupancy" || e._tag === "ContextWindow") return
+      const last = yield* Ref.getAndSet(thought, e._tag === "Thinking" ? (e.text ?? "") : undefined)
+      if (e._tag === "Thinking" && last === (e.text ?? "")) return
+      const now = yield* Clock.currentTimeMillis
+      yield* store.appendTranscript(id, carried(entryOf(e), "composer", now)).pipe(Effect.ignore)
+    })
+  return { usage, live, record: kept }
+})
+
+/**
+ * One conversation turn of a trak's composer, run beside whatever the trak is doing, and
+ * ending in `ComposerConversed`.
+ *
+ * **A conversation that ends in prose**, as a goal composer's turn does: what it decides it
+ * decides by calling `propose_plan` or `propose_hand_off` on the composer side of the
+ * trak's tools, appended while this turn runs, so its own words are only ever drawn.
+ *
+ * **On the trak's one composer session**, which every composer turn resumes, and under the
+ * composer permit the caller holds. `sessionId` and `announced` are the caller's, because a
+ * person reaches a running turn through them: a message is steered down the pipe held by
+ * the id the turn was requested under. `heard` gathers what the provider reported read
+ * beside what the prompt carried, and the ending names both.
+ *
+ * **It writes no paperwork and keeps no run record.** The step running beside it owns
+ * both, and this turn reads the checkout and changes nothing in it: `read-only`, with the
+ * goal composer's reason for `full`.
+ *
+ * `tools` is the trak's tool server, absent where no engine listens for its calls — a flow
+ * test that answers them itself.
+ */
+export const ConverseComposer = Effect.fn("ConverseComposer")(function* (
+  trak: Trak,
+  tools: McpServer | undefined,
+  sessionId: SessionId,
+  announced: Ref.Ref<SessionId | undefined>,
+  heard: Ref.Ref<readonly string[]>,
+) {
+  const lib = yield* Lib
+  const prompts = yield* Prompts
+  const read = [
+    ...trak.composerMessages.map((m) => m.id),
+    ...trak.handOffProposals.flatMap((h) =>
+      h.outcome._tag === "Kept" && !h.outcome.told ? [h.id] : [],
+    ),
+  ]
+  yield* Ref.set(heard, read)
+  const inProject = trak.worktree === undefined ? yield* projectPlace : undefined
+  const ready = yield* readyFor(trak, undefined, lib.models.composer, inProject, false)
+  if (ready._tag === "Left") {
+    const reason = ready.left._tag === "TurnFailed" ? ready.left.reason : ready.left._tag
+    // Nothing started: the only session there is, is the one the turn would have resumed.
+    return Events.composerConversed(trak.composerSession, read, undefined, reason)
+  }
+  const reached =
+    trak.worktree === undefined ? undefined : yield* (yield* TurnTools).reached(trak.id)
+  const server = reached?.tools ?? tools
+  const own = server === undefined ? {} : { [TRAK_TOOLS]: composerSide(server) }
+  const servers = yield* sessionServers(trak.owner, own, trakNote(trak, "composer"), reached)
+  const running = trak.state._tag === "AgentWorking" ? trak.state.step : undefined
+  const speakers = yield* speakersOf(rootOf(trak), writersIn(undefined, trak.composerMessages))
+  const request: SessionRequest = {
+    prompt: buildConversePrompt(prompts, {
+      trak,
+      agentIndex: agentIndex(lib),
+      composition: lib.composition,
+      fresh: trak.composerSession === undefined,
+      running,
+      canHandOff: trak.parent === undefined && trak.goal === undefined,
+      ...(speakers === undefined ? {} : { speakers }),
+    }),
+    ...(yield* turnCwd(
+      inProject?.path ?? workdir(trak),
+      trak.composerMessages.flatMap((m) => m.attachments),
+      inProject,
+    )),
+    model: lib.models.composer,
+    effort: lib.models.efforts.get(lib.models.composer),
+    sessionId,
+    toolAccess: "read-only",
+    permission: "full",
+    // The composer's own contract, as every turn of this session is sent.
+    brief: buildSystemPrompt(prompts, { role: "composer" }),
+    resumeFrom: trak.composerSession,
+    inherited: false,
+    env: { ...ready.right.env, ...reached?.env },
+    ...servers,
+    ...signInOf(ready.right.credential),
+    ...(inProject === undefined ? {} : { inProject: true as const }),
+  }
+  const recorder = yield* conversationRecorder(trak.id, announced, heard)
+  const { usage, live } = recorder
+  const turnTools = yield* TurnTools
+  const run = Effect.scoped(
+    Effect.gen(function* () {
+      yield* Ref.set(
+        live,
+        yield* turnTools.live({ kind: "trak", id: trak.id, position: "composer" }),
+      )
+      if (reached !== undefined) yield* reached.reach(yield* noteOn(trak, "composer"))
+      return yield* converse(Schema.Never, Schema.Never, (text) => text, request)
+    }),
+  )
+  const ended = (reason?: string) =>
+    Effect.gen(function* () {
+      // The session the provider announced. Short of that, a turn that finished ran under
+      // the id it was requested under; one that failed before its session started created
+      // nothing, so it names the session it resumed, or none.
+      const session =
+        (yield* Ref.get(announced)) ?? (reason === undefined ? sessionId : trak.composerSession)
+      return Events.composerConversed(
+        session,
+        yield* Ref.get(heard),
+        (yield* Ref.get(usage)).usage,
+        reason,
+      )
+    })
+  return yield* run.pipe(
+    Effect.provideService(Transcript, { record: recorder.record }),
+    withSessionCopies(request, announced, yield* noteOn(trak, "composer")),
+    reportRefused(ready.right.credential.given),
+    Effect.flatMap(() => ended()),
+    // The trak carries on whatever this turn did: a failed conversation costs the
+    // conversation a turn, and the person reads why on the thread.
+    Effect.catchTag("ProviderFailed", (e) => ended(e.reason)),
   )
 })

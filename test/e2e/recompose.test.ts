@@ -100,11 +100,10 @@ describe("recomposing a failed step", () => {
             "ComposerReturned",
           ])
 
-          // On a fresh session, told the kind, the error and the note.
+          // On the trak's one composer session, told the kind, the error and the note.
           const runs = composerRuns(yield* agentLog)
           const asked = runs.at(-1)
-          expect(asked?.resumeFrom).toBeUndefined()
-          expect(asked?.sessionId).not.toBe(runs[0]?.sessionId)
+          expect(asked?.resumeFrom).toBe(runs[0]?.sessionId)
           expect(asked?.prompt).toContain("command line or its provider failed")
           expect(asked?.prompt).toContain(NO_PROVIDER)
           expect(asked?.prompt).toContain("use the plan agent")

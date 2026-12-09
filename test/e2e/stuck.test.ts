@@ -207,7 +207,7 @@ describe("a person asking the composer for a different rest of the plan", () => 
 })
 
 describe("what the re-consulted composer is handed", () => {
-  it("a fresh session, and the person's reason rather than the agent's account", async () => {
+  it("the composer's own session, and the person's reason rather than the agent's account", async () => {
     await runFlowWithAgentLog(stuckThenReplanned, (id, agentLog) =>
       Effect.gen(function* () {
         yield* createAndStart(id, "x")
@@ -216,10 +216,9 @@ describe("what the re-consulted composer is handed", () => {
 
         const runs = composerRuns(yield* agentLog)
         expect(runs).toHaveLength(2)
-        // Fresh, not resumed: a resumed composer defends the plan it wrote, and
-        // could never be handed the decisions filed since it wrote it.
-        expect(runs[1]?.resumeFrom).toBeUndefined()
-        expect(runs[1]?.sessionId).not.toBe(runs[0]?.sessionId)
+        // Resumed: every composer turn on a trak is one session, and the body it is sent
+        // carries the decisions filed since it last planned.
+        expect(runs[1]?.resumeFrom).toBe(runs[0]?.sessionId)
         // It is told what happened, what is kept, and what it may not re-propose.
         expect(runs[1]?.prompt).toContain("Where this has got to")
         expect(runs[1]?.prompt).toContain("`1-plan` — `.orkestra/.trak/1-plan.md`")

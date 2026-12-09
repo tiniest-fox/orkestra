@@ -223,7 +223,7 @@ type Pick = (typeof UnansweredTrigger.Type)["picks"][number]
  * the answer?
  *
  * `Message` only, and deliberately not `Reconsulted`, which a human also causes but
- * which starts a fresh session on the full prompt with nobody reading its reply.
+ * which nobody reads the reply of — it is the plan that is wanted.
  * Nor `CheckFailure`, which does resume a session but on nobody's behalf: a script
  * complained, and what it is owed is a fixed artifact rather than an explanation.
  * Nor `Unanswered` and `Unread`, which are the strongest case of all: they exist

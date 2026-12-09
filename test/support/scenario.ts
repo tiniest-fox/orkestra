@@ -57,6 +57,7 @@ import { PublicPeopleLayer } from "../../src/app/people.js"
 import { Drives, DrivesLayer } from "../../src/app/drive.js"
 import { MemoryLocksLayer } from "../../src/workflow/adapters/locks-memory.js"
 import { MemoryGoalStoreLayer } from "../../src/workflow/adapters/goal-store-memory.js"
+import { composerDrivesLayer } from "../../src/app/composer-drives.js"
 import { goalDrivesLayer } from "../../src/app/goal-drives.js"
 import { memoryPush } from "./push-memory.js"
 import { memoryOpeners } from "./openers-memory.js"
@@ -282,7 +283,9 @@ export const scenario = (
     )
     // A goal's turns over the drives, as `layers.ts` stacks them — and handed no tool
     // server: a flow about goals answers the composer's calls itself, through the route.
-    const goaling = goalDrivesLayer(undefined).pipe(Layer.provideMerge(driving))
+    // A trak composer's conversation turns over the drives, as `layers.ts` stacks them.
+    const composing = composerDrivesLayer.pipe(Layer.provideMerge(driving))
+    const goaling = goalDrivesLayer(undefined).pipe(Layer.provideMerge(composing))
     // The sweep, over the drives it asks for — as `layers.ts` stacks it. Nothing forks
     // it here: a flow that is about a wait runs `Conditions.sweep` by hand, on a clock
     // it controls.

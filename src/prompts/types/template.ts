@@ -57,6 +57,12 @@ export const TEMPLATE_NAMES = [
   "composer-answers",
   "composer-unanswered",
   "composer-interrupted",
+  // A reconsult on the session every composer turn on a trak resumes: only what is new
+  // since that session last planned.
+  "composer-reconsulted",
+  // A conversation turn of the composer, run beside whatever the trak is doing: what a
+  // person said to it, and where the plan stands.
+  "composer-converse",
   "elicit-retry",
   // Not a body: appended to whichever one a session is sent next after a filing of
   // its own stopped background work. See `withStopped` in `prompt.ts`.
@@ -159,6 +165,9 @@ export const TEMPLATE_NAMES = [
   "trak/tool-open_goal",
   "trak/tool-name_chat",
   "trak/tool-request_server",
+  // The composer's conversation alone: a plan beside the running step, and a hand-off.
+  "trak/tool-propose_plan",
+  "trak/tool-propose_hand_off",
   "trak/tool-process_status",
   "trak/tool-start_process",
   "trak/tool-restart_process",

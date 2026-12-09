@@ -230,8 +230,17 @@ export const ShareRefusedDto = Schema.TaggedStruct("ShareRefused", { reason: Sch
 export const AttachmentRefusedDto = Schema.TaggedStruct("AttachmentRefused", {
   reason: Schema.String,
 })
+/**
+ * An Open or a Keep of a hand-off the composer proposed, refused: `decided` where no
+ * hand-off under that id is still waiting on a person, and `noDefaultBranch` where the
+ * repository names no default branch to cut the new trak from. Nothing was appended.
+ */
+export const NoHandOffDto = Schema.TaggedStruct("NoHandOff", {
+  why: Schema.Literal("decided", "noDefaultBranch"),
+})
 export const RefusalDto = Schema.Union(
   DirtyDto,
+  NoHandOffDto,
   GoalBranchRefusedDto,
   SubgoalConflictedDto,
   SubgoalsLiveDto,

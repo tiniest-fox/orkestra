@@ -3,7 +3,7 @@
 // the leases of one on an external store.
 //
 // The map only grows, and that is deliberate rather than overlooked: it is bounded by
-// the number of traks this repository has, an entry is two semaphores with one permit
+// the number of traks this repository has, an entry is three semaphores with one permit
 // each, and evicting one would mean deciding it is safe to — which is exactly the fact
 // the lock exists because nobody has.
 //
@@ -17,10 +17,11 @@ import { Effect, HashMap, Layer, Option, SynchronizedRef } from "effect"
 import type { GoalId, TrakId } from "../domain/trak.js"
 import { Locks, type LocksShape } from "../ports/locks.js"
 
-/** The two permits one trak has. */
+/** The three permits one trak has. */
 interface Permits {
   readonly drive: Effect.Semaphore
   readonly log: Effect.Semaphore
+  readonly composer: Effect.Semaphore
 }
 
 export const MemoryLocksLayer = Layer.effect(
@@ -34,7 +35,11 @@ export const MemoryLocksLayer = Layer.effect(
           onSome: (made) => Effect.succeed([made, held] as const),
           onNone: () =>
             Effect.map(
-              Effect.all({ drive: Effect.makeSemaphore(1), log: Effect.makeSemaphore(1) }),
+              Effect.all({
+                drive: Effect.makeSemaphore(1),
+                log: Effect.makeSemaphore(1),
+                composer: Effect.makeSemaphore(1),
+              }),
               (made) => [made, HashMap.set(held, id, made)] as const,
             ),
         }),
@@ -71,6 +76,7 @@ export const MemoryLocksLayer = Layer.effect(
     const locks: LocksShape = {
       withDrive: holding("drive"),
       withLog: holding("log"),
+      withComposer: holding("composer"),
       withGoal,
       withGoalDrive: () => (effect) => effect,
       fenced: (_id, after) => Effect.succeed({ after }),

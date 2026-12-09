@@ -41,6 +41,7 @@ import type { CheckScript, ChecksLog } from "./scripted-checks.js"
 import { type FlowVcs, scenario } from "./scenario.js"
 import { openPromptLog } from "./prompt-log.js"
 import type { Views } from "../../src/app/views.js"
+import type { ComposerDrives } from "../../src/app/composer-drives.js"
 import type { GoalDrives } from "../../src/app/goal-drives.js"
 import type { People } from "../../src/app/people.js"
 import type { Reports } from "../../src/app/reports.js"
@@ -73,6 +74,7 @@ export type FlowDeps =
   | Views
   | GoalStore
   | GoalDrives
+  | ComposerDrives
   | EngineLog
   | People
   | Preparation

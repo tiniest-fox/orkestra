@@ -83,7 +83,7 @@ const drawn = (
       }}
       agents={[]}
       handOffBase={undefined}
-      failure={failure}
+      notice={failure}
       onPick={onPick}
     />,
   )

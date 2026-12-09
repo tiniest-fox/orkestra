@@ -70,8 +70,9 @@ const handOffOf = (trak: TrakDetailDto): HandOffBase =>
 const FOLLOWS: ReadonlySet<Level> = new Set(["step", "compose"])
 
 /**
- * The Compose tab, with the gate's presses and the stopped notice only where they act for
- * the trak it draws — the page's own.
+ * The Compose tab, with the gate's presses and the notice — the engine's block where it
+ * stands in the stopped notice's place, else that notice — only where they act for the
+ * trak it draws, the page's own.
  */
 const composeTab = (
   {
@@ -79,14 +80,14 @@ const composeTab = (
     here,
     bands,
     agents,
-    failure,
+    notice,
     onPick,
   }: {
     readonly trak: TrakDetailDto
     readonly here: TrakDetailDto
     readonly bands: readonly Band[]
     readonly agents: readonly AgentDto[]
-    readonly failure: ReactNode
+    readonly notice: ReactNode
     readonly onPick: (key: string) => void
   },
   gate: ComposeGate,
@@ -100,7 +101,7 @@ const composeTab = (
       gate={own ? gate : undefined}
       agents={agents}
       handOffBase={handOffOf(trak)}
-      failure={own ? failure : undefined}
+      notice={own ? notice : undefined}
       onPick={onPick}
     />
   )
@@ -374,7 +375,7 @@ const DrawerPane = ({
 
       {level === "compose" &&
         composeTab(
-          { trak, here, bands, agents, failure, onPick },
+          { trak, here, bands, agents, notice: engine ?? failure, onPick },
           { actions, answering, planning, cancelling },
         )}
 

@@ -1615,9 +1615,11 @@ const TrakDetailPage = (): ReactNode => {
    * The engine's block and the stopped notice for the trak that owns this position —
    * `engineAt` and `failureAt`, and never both: the block replaces the notice because it
    * is the same trak at the same position with the same press inside it. Where either
-   * goes, and what it displaces, is `DrawerPane`'s.
+   * goes, and what it displaces, is `DrawerPane`'s. Both are asked at `shownAt`, the
+   * gate's presses' position: on Compose that is where the trak rests, so the Resume press
+   * is on the thread whichever row the reader last stood on.
    */
-  const engine = engineAt(here, spot, restsAt, driving, ways.resumption, viewer)
+  const engine = engineAt(here, shownAt, restsAt, driving, ways.resumption, viewer)
   const failed = (t: TrakDetailDto, rests: string | undefined, run: boolean, w: FailureWays) =>
     failureAt(t, shownAt, rests, run, w, viewer, models.data)
   const failure = engine === undefined ? failed(here, restsAt, driving, ways) : undefined

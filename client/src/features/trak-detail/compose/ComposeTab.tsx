@@ -21,7 +21,7 @@ const ComposeTab = ({
   gate,
   agents,
   handOffBase,
-  failure,
+  notice,
   onPick,
 }: {
   readonly bands: readonly Band[]
@@ -30,11 +30,12 @@ const ComposeTab = ({
   readonly agents: readonly AgentDto[]
   readonly handOffBase: HandOffBase | undefined
   /**
-   * Why the page's trak stopped, and the presses out of it — the step tab's notice. It
-   * closes the row the trak stands at, which is where it stopped; with no row standing, it
-   * closes the thread.
+   * Why the page's trak stopped, and the press out of it — the step tab's stopped notice,
+   * or the engine's block where the engine was interrupted mid-command and the block takes
+   * the notice's place with its Resume. It closes the row the trak stands at, which is
+   * where it stopped; with no row standing, it closes the thread.
    */
-  readonly failure: ReactNode
+  readonly notice: ReactNode
   /** Open a position on its own tab. */
   readonly onPick: (key: string) => void
 }): ReactNode => {
@@ -42,7 +43,7 @@ const ComposeTab = ({
   if (thread.length === 0)
     return (
       <div className="flex min-w-0 flex-col gap-2 px-4 py-3">
-        {failure}
+        {notice}
         <p className="text-sm text-fg-subtle">
           The composer has not planned this trak yet. Its plan and every step it runs will show
           here.
@@ -50,12 +51,12 @@ const ComposeTab = ({
       </div>
     )
   const stands = standingIndex(thread)
-  const notice =
-    failure === undefined
+  const closing =
+    notice === undefined
       ? []
       : [
-          <li key="failure" className="min-w-0 pl-8">
-            {failure}
+          <li key="notice" className="min-w-0 pl-8">
+            {notice}
           </li>,
         ]
   return (
@@ -82,10 +83,10 @@ const ComposeTab = ({
                 handOffBase={handOffBase}
               />
             )),
-            at === stands ? notice : [],
+            at === stands ? closing : [],
           ),
         )}
-        {stands === -1 && notice}
+        {stands === -1 && closing}
       </ol>
     </div>
   )

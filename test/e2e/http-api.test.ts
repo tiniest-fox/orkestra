@@ -1852,6 +1852,8 @@ describe("starting a trak with one agent rather than a plan", () => {
               model: "opus",
             },
           ],
+          // Past the one entry: no compose entry stands for a composer turn to land at.
+          composing: 1,
         })
         // Standing *in* the conversation, not at a gate approving anything.
         expect(detail.state).toMatchObject({ _tag: "AwaitingHuman", kind: "conversation", step: 0 })

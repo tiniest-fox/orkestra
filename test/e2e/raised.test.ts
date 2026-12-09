@@ -110,9 +110,8 @@ describe("a raised requirement grows the plan, after the gate the artifact hit a
 
         const runs = composerRuns(yield* agentLog)
         expect(runs).toHaveLength(2)
-        // Fresh, not resumed — the same rule every re-consultation follows.
-        expect(runs[1]?.resumeFrom).toBeUndefined()
-        expect(runs[1]?.sessionId).not.toBe(runs[0]?.sessionId)
+        // On the trak's one composer session — the same rule every re-consultation follows.
+        expect(runs[1]?.resumeFrom).toBe(runs[0]?.sessionId)
         expect(runs[1]?.prompt).toContain("the footer wants designing first")
         // The tail with its instruction. Without it the cheapest answer — the
         // plan unchanged plus one entry — cannot be written down at all.

@@ -13,7 +13,10 @@
     its own. What it writes and what it reads back have to be one word; see
     `decided.ts` for why the stored name cannot move.
 
-    ON THE FRESH-SESSION BODIES ONLY, and not on any resume body. It cannot go
+    ON THE FRESH-SESSION BODIES ONLY, and on one resume body: a reconsult on the
+    composer's one session, which is asked after steps have filed — so the copy the
+    session holds is stale by exactly what this block carries. Not on any other resume
+    body. It cannot go
     stale mid-step: only an artifact carries requirements and an artifact ends a
     step, so nothing can be filed between two turns of one step. A schema
     re-prompt, answered questions, a failed check, a restart and a chat turn all

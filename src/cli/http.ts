@@ -111,17 +111,21 @@ export const handedGoal = (
 /**
  * The engine a step turn's tool server forwards to, its credential for that trak's tool
  * routes, and its trak, put in the server's environment by the MCP configuration its
- * session was handed.
+ * session was handed. `as` is the side of the tools it serves — `ORK_TRAK_AS`, set on the
+ * composer's conversation — and absent for a step's.
  */
 export const handedTrak = (
   env: Readonly<Record<string, string | undefined>>,
-): (Found & { readonly trak: string }) | undefined => {
+): (Found & { readonly trak: string; readonly as?: string }) | undefined => {
   const engine = env["ORK_TRAK_ENGINE"]
   const token = env["ORK_TRAK_TOKEN"]
   const trak = env["ORK_TRAK_ID"]
+  const as = env["ORK_TRAK_AS"]
   if (engine === undefined || token === undefined || trak === undefined) return undefined
   const port = Number(/:(\d+)\/?$/.exec(engine)?.[1])
-  return Number.isInteger(port) && port > 0 ? { port, token, trak } : undefined
+  return Number.isInteger(port) && port > 0
+    ? { port, token, trak, ...(as === undefined ? {} : { as }) }
+    : undefined
 }
 
 /** What to print when nothing is listening. It names the two ways to fix it. */
@@ -139,6 +143,10 @@ const decodeRefusal = Schema.decodeUnknownEither(RefusalDto)
 
 /** One trak's path. Outside the factory: it captures nothing from it. */
 const trak = (id: string): string => `/api/traks/${encodeURIComponent(id)}`
+
+/** The query naming the side of a trak's tools, or nothing for a step's. */
+const sideOf = (as: string | undefined): string =>
+  as === undefined ? "" : `?as=${encodeURIComponent(as)}`
 
 /** One goal's path. */
 const goalPath = (id: string): string => `/api/goals/${encodeURIComponent(id)}`
@@ -332,9 +340,13 @@ const makeHttpEngine = ({ port, token }: Found): EngineShape => {
     revokeSessions: () =>
       request("/api/session", { method: "DELETE" }, () => Promise.resolve(undefined)),
 
-    trakTools: (id) => json(`${trak(id)}/tools`, McpToolListDto),
-    trakToolCall: (id, name, call) =>
-      unboundedToolCall(at(`${trak(id)}/tools/${encodeURIComponent(name)}`), credential, call),
+    trakTools: (id, as) => json(`${trak(id)}/tools${sideOf(as)}`, McpToolListDto),
+    trakToolCall: (id, name, call, as) =>
+      unboundedToolCall(
+        at(`${trak(id)}/tools/${encodeURIComponent(name)}${sideOf(as)}`),
+        credential,
+        call,
+      ),
     goalTools: (goal) => json(`${goalPath(goal)}/tools`, McpToolListDto),
     goalToolCall: (goal, name, call) =>
       posted(`${goalPath(goal)}/tools/${encodeURIComponent(name)}`, call, McpToolResultDto),

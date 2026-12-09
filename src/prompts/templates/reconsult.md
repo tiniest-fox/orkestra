@@ -7,7 +7,7 @@
     every first compose. That is what lets one body serve both turns: this is not a
     different prompt, it is the same prompt with something to say here.
 
-    ONE BLOCK FOR SIX REASONS, because they are one question — what should the
+    ONE BLOCK FOR SEVEN REASONS, because they are one question — what should the
     rest of this plan be? — asked from a position. `kept` and `remaining` are the
     plan either side of that position and are the same fact whichever reason
     applies, so only the paragraph naming the reason branches — and that paragraph
@@ -31,8 +31,9 @@
     because it is the only one the composer already knows about.
 
     `remaining` carries INSTRUCTIONS, not just names, and that is load-bearing: the
-    session is fresh and has never seen the current plan, so without them the tail
-    cannot be handed back and every re-consultation rewrites it from scratch.
+    session may be fresh — a recompose of a failed composer turn — and has never seen the
+    current plan, so without them the tail cannot be handed back and every
+    re-consultation rewrites it from scratch.
 
     Headings stay at `##`, and the last paragraph is `isReplanned` only: it is
     about a slot that failed on its merits, and a person replanning is the one reason

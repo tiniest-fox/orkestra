@@ -9,7 +9,9 @@
 // **Every answer leaves with each secret value the engine holds taken out**, whichever
 // tool made it: a check's output, a process's log and a transcript can each quote one.
 //
-//   GET  /api/traks/:id/tools        the tools as MCP lists them, for the turn in flight
+//   GET  /api/traks/:id/tools        the tools as MCP lists them, for the turn in flight;
+//                                    `?as=composer` on either route is the composer side,
+//                                    `composer-tools.ts`, for its conversation turn
 //   POST /api/traks/:id/tools/:name  one call. A check answers once it has run: a run of
 //                                    minutes holds the request open that long, and the
 //                                    shim's own request has no timeout for that reason
@@ -41,6 +43,7 @@ import { TurnTools } from "../workflow/ports/turn-tools.js"
 import {
   CheckCall,
   offeredChecks,
+  COMPOSER_SIDE,
   noteRetitled,
   offersEngineTools,
   RUN_CHECK,
@@ -48,6 +51,7 @@ import {
   turnAgent,
   workdir,
 } from "./drive.js"
+import { composerToolCall, composerToolList } from "./composer-tools.js"
 import { goalOpenedBy, startGoal } from "./goals.js"
 import { isReadTool, READ_TOOLS, readCall, type ReadTool, readToolNames } from "./read-tools.js"
 import { type Answer, did, hidingAnswers, inputSchemaOf, refused, withArgs } from "./tool-answer.js"
@@ -175,9 +179,22 @@ export const trakToolList = (id: TrakId) =>
     return list
   })
 
+/**
+ * Whether a request is for the composer side — `?as=composer`, which a conversation turn's
+ * server is handed — rather than a step's.
+ */
+export const composerAsked = Effect.map(
+  ServerRequest.HttpServerRequest,
+  (request) => new URL(request.url, "http://engine").searchParams.get("as") === COMPOSER_SIDE,
+)
+
 const listRoute = Router.get(
   "/api/traks/:id/tools",
-  Effect.flatMap(pathTrak, (id) => Effect.flatMap(trakToolList(id), ServerResponse.json)),
+  Effect.gen(function* () {
+    const id = yield* pathTrak
+    const list = (yield* composerAsked) ? yield* composerToolList : yield* trakToolList(id)
+    return yield* ServerResponse.json(list)
+  }),
 )
 
 const said = (name: string, call: CheckCall): Answer =>
@@ -422,7 +439,9 @@ const callRoute = Router.post(
     const id = yield* pathTrak
     const name = (yield* Router.params)["name"] ?? ""
     const request = yield* ServerRequest.schemaBodyJson(McpToolCallDto)
-    const answered = yield* trakToolCall(id, name, request)
+    const answered = (yield* composerAsked)
+      ? yield* composerToolCall(id, name, request)
+      : yield* trakToolCall(id, name, request)
     return answered === undefined
       ? ServerResponse.empty({ status: 404 })
       : yield* ServerResponse.json(answered)

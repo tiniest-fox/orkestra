@@ -177,8 +177,11 @@ export const GoalForbidsAutoMergeDto = Schema.TaggedStruct("GoalForbidsAutoMerge
  */
 export const PlanRefusedDto = Schema.TaggedStruct("PlanRefused", { reason: Schema.String })
 /**
- * The edits were made against a proposal that is no longer the one at the gate: the
- * composer has answered again since, or the gate has gone past. Nothing was appended.
+ * The press was made against a plan that is no longer the one it names: edits over a
+ * proposal no longer at the gate, or an approval of a mid-step plan no longer waiting
+ * beside the running step. The composer has answered again since, or the trak has moved
+ * on. Nothing that moves the trak was appended: an approval that lost the race to the log
+ * is recorded and ignored.
  */
 export const ProposalMovedDto = Schema.TaggedStruct("ProposalMoved", {})
 
@@ -230,8 +233,17 @@ export const ShareRefusedDto = Schema.TaggedStruct("ShareRefused", { reason: Sch
 export const AttachmentRefusedDto = Schema.TaggedStruct("AttachmentRefused", {
   reason: Schema.String,
 })
+/**
+ * An Open or a Keep of a hand-off the composer proposed, refused: `decided` where no
+ * hand-off under that id is still waiting on a person, and `noDefaultBranch` where the
+ * repository names no default branch to cut the new trak from. Nothing was appended.
+ */
+export const NoHandOffDto = Schema.TaggedStruct("NoHandOff", {
+  why: Schema.Literal("decided", "noDefaultBranch"),
+})
 export const RefusalDto = Schema.Union(
   DirtyDto,
+  NoHandOffDto,
   GoalBranchRefusedDto,
   SubgoalConflictedDto,
   SubgoalsLiveDto,

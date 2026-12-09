@@ -267,83 +267,46 @@ describe("keptAt", () => {
 })
 
 describe("composerStatus", () => {
-  const composed: EventDto = makeComposerReturned({
-    sessionId: "s-1",
-    output: { type: "proposal", title: "Add a client", steps: [] },
-  })
-
   it("is running while the plan is being worked out", () => {
-    expect(composerStatus({ _tag: "Composing" }, [], "s-1", true)).toBe("running")
-    expect(composerStatus({ _tag: "Preparing" }, [], "s-1", true)).toBe("running")
+    expect(composerStatus({ _tag: "Composing" }, false, true)).toBe("running")
+    expect(composerStatus({ _tag: "Preparing" }, false, true)).toBe("running")
     // The composer's own turn being stopped is still that turn; a step's is past the plan.
-    expect(composerStatus({ _tag: "Stopping" }, [], "s-1", true)).toBe("running")
+    expect(composerStatus({ _tag: "Stopping" }, false, true)).toBe("running")
   })
 
   it("is a gate at the plan and at the questions before it", () => {
-    expect(composerStatus({ _tag: "AwaitingProposal" }, [], "s-1", true)).toBe("gate")
-    expect(composerStatus({ _tag: "AwaitingComposerAnswers" }, [], "s-1", true)).toBe("gate")
+    expect(composerStatus({ _tag: "AwaitingProposal" }, true, true)).toBe("gate")
+    expect(composerStatus({ _tag: "AwaitingComposerAnswers" }, false, true)).toBe("gate")
   })
 
-  it("is done once it has returned, wherever the trak has got to since", () => {
-    expect(composerStatus({ _tag: "AgentWorking", step: 1 }, [composed], "s-1", true)).toBe("done")
-    expect(composerStatus({ _tag: "Finished" }, [composed], "s-1", true)).toBe("done")
+  it("is done once it has landed, wherever the trak has got to since", () => {
+    expect(composerStatus({ _tag: "AgentWorking", step: 1 }, true, true)).toBe("done")
+    expect(composerStatus({ _tag: "Finished" }, true, true)).toBe("done")
   })
 
   // The one distinction the log is needed for: both of these are `Failed`, and only
   // the second one is the composer's failure.
-  it("blames the composer only when the trak never got a plan", () => {
+  it("blames the composer only when its entry never landed", () => {
     const failed: TrakStateDto = { _tag: "Failed", kind: "agent", error: "exited 1" }
-    expect(composerStatus(failed, [composed], "s-1", true)).toBe("done")
-    expect(composerStatus(failed, [], "s-1", true)).toBe("failed")
-  })
-
-  // A plan the composer stopped short of has an entry sitting there waiting for it, and
-  // a turn that asked a question instead of filling it in has produced nothing. Found in
-  // the lab: the composer asked, nobody answered, and the entry drew itself green.
-  it("does not call a run that only asked a question a plan", () => {
-    const asked: EventDto = makeComposerReturned({
-      sessionId: "s-2",
-      output: { type: "questions", questions: [{ question: "which of the two?", options: [] }] },
-    })
-    expect(composerStatus({ _tag: "AwaitingComposerAnswers" }, [asked], "s-2", true)).toBe("gate")
-    const failed: TrakStateDto = { _tag: "Failed", kind: "engine", error: "only answers apply" }
-    expect(composerStatus(failed, [composed, asked], "s-2", true)).toBe("failed")
-  })
-
-  // The other answer that lands a compose entry. Read as *did it return a proposal*,
-  // a trak the composer brought to rest drew its composer's row as not started — and
-  // nothing on that screen would have said otherwise.
-  it("counts the answer that says the work is already done", () => {
-    const ended: EventDto = makeComposerReturned({
-      sessionId: "s-3",
-      output: { type: "finished", reason: "the branch already carries it" },
-    })
-    expect(composerStatus({ _tag: "Finished" }, [ended], "s-3", true)).toBe("done")
-    expect(composerStatus({ _tag: "AgentWorking", step: 1 }, [ended], "s-3", false)).toBe("done")
+    expect(composerStatus(failed, true, true)).toBe("done")
+    expect(composerStatus(failed, false, true)).toBe("failed")
   })
 
   // A run the trak has moved past is settled, so the state says nothing about it and
-  // its own session is the whole answer.
-  it("answers a settled run from its own session alone", () => {
+  // whether it landed is the whole answer.
+  it("answers a settled run from whether it landed alone", () => {
     const working: TrakStateDto = { _tag: "AgentWorking", step: 1 }
-    expect(composerStatus(working, [composed], "s-1", false)).toBe("done")
-    expect(composerStatus(working, [composed], "s-2", false)).toBe("failed")
+    expect(composerStatus(working, true, false)).toBe("done")
+    expect(composerStatus(working, false, false)).toBe("failed")
   })
 
-  // The regression: a global "has one ever returned" is true the moment any compose
-  // succeeds, so every later run inherited its verdict.
-  it("does not let an earlier compose vouch for the run that failed", () => {
-    const failed: TrakStateDto = { _tag: "Failed", kind: "provider", error: "exited 1" }
-    expect(composerStatus(failed, [composed], "s-2", true)).toBe("failed")
-  })
-
-  // The same regression one entry earlier: an ask a step's raised work bought stands in
-  // the plan with no run of its own, and with no session to match it read `done` off the
-  // compose before it — at the gate where a person decides whether to buy the turn.
-  it("reads an entry with no run of its own as not started, whatever landed before it", () => {
+  // An ask a step's raised work bought stands in the plan with no run of its own, and must
+  // not read `done` off the compose before it — at the gate where a person decides whether
+  // to buy the turn.
+  it("reads an entry with nothing landed as not started past the plan", () => {
     const gate: TrakStateDto = { _tag: "AwaitingHuman", step: 1, kind: "approval" }
-    expect(composerStatus(gate, [composed], undefined, true)).toBe("todo")
+    expect(composerStatus(gate, false, true)).toBe("todo")
     // And as running the moment the composer is asked for it.
-    expect(composerStatus({ _tag: "Composing" }, [composed], undefined, true)).toBe("running")
+    expect(composerStatus({ _tag: "Composing" }, false, true)).toBe("running")
   })
 })

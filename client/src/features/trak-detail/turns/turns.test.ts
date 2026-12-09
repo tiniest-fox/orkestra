@@ -20,14 +20,7 @@ import {
   makeText,
   makeTool,
 } from "../../../fixtures"
-import {
-  composerRuns,
-  spokenBelow,
-  splitTurns,
-  stepTurns,
-  withoutFailure,
-  withoutSpoken,
-} from "./turns"
+import { spokenBelow, splitTurns, stepTurns, withoutFailure, withoutSpoken } from "./turns"
 import { withoutEnvelopes } from "../../../format/transcriptRows"
 
 const plan: EventDto = makeComposerReturned({
@@ -208,64 +201,6 @@ describe("splitTurns — which position a turn ran for", () => {
 
   it("is empty for a trak whose agent has never run", () => {
     expect(splitTurns([], [])).toEqual([])
-  })
-})
-
-describe("composerRuns", () => {
-  it("cuts a run at each new session, and not at the steps between them", () => {
-    const turns = splitTurns(
-      [...turn(1, "s-plan", "composer"), ...turn(2, "s-0", 0), ...turn(3, "s-plan-2", "composer")],
-      [],
-    )
-
-    const runs = composerRuns(turns)
-    expect(runs.map((r) => r.session)).toEqual(["s-plan", "s-plan-2"])
-    expect(runs.map((r) => r.turns.length)).toEqual([1, 1])
-  })
-
-  it("keeps a resumed session as one run, however many turns it took", () => {
-    // Asking for a different plan mints a session; a chat at the plan gate and a retry
-    // after a failure both resume one. So this is one ask that took two CLI runs, and
-    // it is one row.
-    const turns = splitTurns(
-      [...turn(1, "s-plan", "composer"), ...turn(2, "s-plan", "composer")],
-      [],
-    )
-
-    const runs = composerRuns(turns)
-    expect(runs).toHaveLength(1)
-    expect(runs[0]?.turns).toHaveLength(2)
-  })
-
-  it("gives a turn that died before it had a session a run of its own", () => {
-    // Filing a launch failure under the conversation that happens to follow it would
-    // read as that conversation's work.
-    const turns = splitTurns(
-      [
-        makeSpawned({ pid: 9, position: "composer" }),
-        makeNote({
-          text: "ApiError(auth: no credentials)",
-          position: "composer",
-        }),
-        ...turn(2, "s-plan", "composer"),
-      ],
-      [],
-    )
-
-    expect(composerRuns(turns).map((r) => r.session)).toEqual([undefined, "s-plan"])
-  })
-
-  it("cuts runs out of an old transcript too, through the log's session join", () => {
-    const turns = splitTurns(
-      [...unstamped(1, "s-plan"), ...unstamped(2, "s-0")],
-      [plan, returned(0, "s-0")],
-    )
-
-    expect(composerRuns(turns).map((r) => r.session)).toEqual(["s-plan"])
-  })
-
-  it("is empty for a trak whose composer has never run", () => {
-    expect(composerRuns([])).toEqual([])
   })
 })
 

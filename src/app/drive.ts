@@ -94,6 +94,7 @@ import {
   type Writer,
 } from "../workflow/domain/trak.js"
 import { replayHistory } from "../workflow/domain/replay.js"
+import type { HandOffProposal, MidStepPlan } from "../workflow/domain/outputs/mid-step.js"
 import {
   advance,
   advanceAfter,
@@ -118,6 +119,10 @@ export { proposalRefusal } from "../workflow/runtime.js"
 // outside every trak and takes no trak's custody: what keeps it single is the goal's own
 // map of turns.
 export { ComposeGoal } from "../workflow/runtime.js"
+// A trak composer's conversation turn, for `composer-drives.ts`, and the decode its
+// `propose_plan` is held to, for `composer-tools.ts` — through here for the same reason. The
+// turn runs beside the trak's drive and takes no custody: the composer permit keeps it single.
+export { COMPOSER_SIDE, ConverseComposer, midStepProposal } from "../workflow/runtime.js"
 // A lost sandbox made again, for `layers.ts` to hand the sandboxes at boot — through here
 // for the same reason. It runs inside the work that found the loss, and appends nothing.
 export { remakeSandbox, renewSandbox } from "../workflow/runtime.js"
@@ -1389,6 +1394,114 @@ export const holdMessage = (
     yield* (yield* Drives).sayWaiting(id)
     return yield* ServerResponse.json({ id } satisfies CreatedDto, { status: 202 })
   })
+
+/**
+ * Append what the composer's conversation did — a person's word to it, its turn's ending, a
+ * plan or a hand-off it proposed, a person's decision on one — `appendSetting`'s door: each
+ * moves nothing, and the conversation runs beside the trak's drive rather than holding it.
+ */
+export const noteComposer = (id: TrakId, event: Event) => record(id, event)
+
+/**
+ * Do to the running step what a mid-step plan said, as the plan is approved — by a person
+ * where it still waits, named by `by` where a host names them, or by the run mode where it
+ * is already applied: nothing more for
+ * `continue`; the composer's message down the turn's pipe for `interrupt`, which the plan
+ * left waiting on `Trak.messages` under its own id, so a turn with no open pipe reads it at
+ * its next start; and for `stop`, the drive taken over with `MidStepApproved`, which kills
+ * the turn and runs the step again on the plan's instruction.
+ *
+ * **A stop is only ever a take-over**, never `record`: under `record` the step it re-enters
+ * would start beside the turn still running. So it needs the turn's record, read before the
+ * kill for its session and spend — `false` where there is none, the window a replan off a
+ * gate is refused in too. A run mode's stop that finds none does nothing more: the plan,
+ * already applied, reruns the step once the turn ends. A `continue` or `interrupt` is
+ * `false` where the approval landed on a plan no longer waiting.
+ */
+export const carryOutFate = (id: TrakId, plan: MidStepPlan, cwd: string, by?: UserId) =>
+  Effect.gen(function* () {
+    const approved = (killed?: InFlightTurn) =>
+      Events.midStepApproved(
+        plan.id,
+        plan.step,
+        killed === undefined ? undefined : { sessionId: killed.sessionId, usage: killed.usage },
+        by,
+      )
+    const fate = plan.running
+    const turn = yield* (yield* Runs).inFlight(id)
+    if (fate.fate === "stop") {
+      if (turn === undefined) return false
+      yield* (yield* Drives).takeOver(id, () => approved(turn))
+      return true
+    }
+    // A waiting plan is a person's to approve, and `by` is absent on an engine no host names
+    // users on; a plan the run mode already applied is on the trak, so nothing is recorded.
+    // The log after the append is the authority: replay ignores an approval of a plan that
+    // stopped waiting since it was read, and that plan's message is not steered.
+    if (plan.outcome._tag === "Waiting") {
+      const after = yield* record(id, approved())
+      if (after.midStep.find((p) => p.id === plan.id)?.outcome._tag !== "Applied") return false
+    }
+    if (fate.fate === "interrupt" && turn !== undefined) {
+      const steered = yield* steeredMessage(yield* Prompts, plan.id, fate.message, [], cwd)
+      yield* (yield* Provider).steer(turn.minted ?? turn.sessionId, steered)
+    }
+    return true
+  })
+
+/** What a person's Open or Keep of a proposed hand-off came to. */
+export type HandOffAnswer =
+  | { readonly _tag: "Opened"; readonly trak: TrakId }
+  | { readonly _tag: "Kept" }
+  /** Another press decided it first, or the trak it opened is already born. */
+  | { readonly _tag: "Decided" }
+  | { readonly _tag: "NoDefaultBranch" }
+
+/** The hand-off's outcome on the trak an append left. */
+const handOffNow = (trak: Trak, id: string) =>
+  trak.handOffProposals.find((h) => h.id === id)?.outcome
+
+/**
+ * Open the trak a person opened a proposed hand-off as: cut from the default branch, as a
+ * plan gate's hand-off is, and never coming back here.
+ *
+ * **The log after the append is the authority, not the read the press began from.** The
+ * decision is recorded first, naming an id minted for this press, and only the press whose
+ * id the replayed outcome names births it: replay keeps the first `HandOffDecided` and
+ * ignores the rest, so of two Opens, or an Open beside a Keep, exactly one acts. A second
+ * Open of a hand-off whose trak was never born opens that same one rather than a twin, and
+ * none once it has a log.
+ */
+export const openHandOff = (from: Trak, hand: HandOffProposal, by?: UserId) =>
+  Effect.gen(function* () {
+    const base = yield* (yield* Vcs).defaultBranch()
+    if (base === undefined) return { _tag: "NoDefaultBranch" } satisfies HandOffAnswer
+    const decided: HandOffAnswer = { _tag: "Decided" }
+    const already = hand.outcome._tag === "Opened" ? hand.outcome.trak : undefined
+    const minted = already ?? (yield* (yield* Ids).newTrakId)
+    if (already === undefined) {
+      const after = yield* record(from.id, Events.handOffOpened(hand.id, minted, base, by))
+      const now = handOffNow(after, hand.id)
+      if (now?._tag !== "Opened" || now.trak !== minted) return decided
+    }
+    if ((yield* (yield* Store).events(minted)).length > 0) return decided
+    const started = yield* (yield* Drives).start(minted, () =>
+      Events.trakHandedOff(hand.description, base, from.id, from.mode, from.owner),
+    )
+    return started === "busy" ? decided : ({ _tag: "Opened", trak: minted } satisfies HandOffAnswer)
+  })
+
+/**
+ * Keep a proposed hand-off in this trak, which owes the composer's conversation a turn to
+ * fold it in — `Kept` only where the replayed outcome after the append is a keep, so a Keep
+ * that lost to an Open is refused rather than told it landed.
+ */
+export const keepHandOff = (from: TrakId, hand: string, by?: UserId) =>
+  Effect.map(
+    record(from, Events.handOffKept(hand, by)),
+    (after): HandOffAnswer =>
+      handOffNow(after, hand)?._tag === "Kept" ? { _tag: "Kept" } : { _tag: "Decided" },
+  )
 
 /**
  * Ask for a drive that overrides the one in flight, and answer the same `202`.

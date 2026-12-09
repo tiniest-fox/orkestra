@@ -125,7 +125,7 @@ views, its colocated hooks and its pure helpers together.
 **A feature too big to scan is grouped one level down, by what each group draws.**
 `trak-detail/` is: `changes/`, `pull-request/`, `checks/`, `turns/`, `tokens/`,
 `finished/`, `waits/`, `family/`, `cards/`, `openers/`, `deploy/`, `chat-bar/`,
-`failure/`, `run-mode/` and `report/`. A new file goes into the group whose word its name carries
+`failure/`, `run-mode/`, `report/` and `compose/`. A new file goes into the group whose word its name carries
 (`ChangeFoo.tsx` → `changes/`). The top level keeps the page shell and the hooks that act
 on the trak as a whole (`useApprove`, `useStop`, `useFile`). A group gets a
 subdirectory of its own once it splits the same way (`cards/gate/`, `finished/merge/`).
@@ -646,6 +646,24 @@ exist until it succeeds. `useDismissGoal`, in `traks-list/`, spends nothing and 
 nothing, since a goal at rest has no turn to race. Which
 `/act` presses a goal offers is `GoalDto.offers`, the engine's own list, and nothing in the
 client decides it again.
+
+**The Compose tab's three acting hooks, `useAskComposer`, `useHandOff` and
+`useApproveMidStep`, are outside the twenty-nine and keep the same contract.** All spend, and
+none takes `running`: the `compose`, `open` and `keep` routes and a mid-step Approve go beside
+the drive rather than starting one, and a step running is exactly when each is pressed.
+`useAskComposer` takes `blocked` — the trak at rest — and holds its draft per trak, for
+`useSendChat`'s reason. `useHandOff` is one mutation for Open and Keep on every hand-off row.
+`useApproveMidStep` sends the id of the plan drawn, so a press that lands after the step
+reached its gate or the composer proposed again is refused rather than approving something
+nobody saw. `useComposeTalk` reads the three from one place, as `useBreakOut` does.
+
+**A composer turn belongs to the compose entry `ComposerReturned.entry` names, never to its
+`sessionId`.** Every composer turn on a trak resumes one session, so a session id names the
+composer and not which of its rows; keyed by it, every reconsult and rework is drawn under the
+first compose row. A turn or failure with no return after it belongs to `PlanDto.composing`.
+**What the composer conversation adds is drawn on the Compose tab only** — a waiting mid-step
+plan, its rework, a hand-off row. The step's own tab stays the step page, and its chat bar
+still sends to the running step.
 
 **`useSetMode`, `useSetHold` and `useSkipChecks` take no `running` either, and for a
 third reason: the route takes no drive at all.** `POST /mode`, `POST /hold` and `POST

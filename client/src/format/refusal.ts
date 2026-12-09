@@ -40,6 +40,10 @@ export const refusalSaid = (refusal: RefusalDto): string => {
     // The engine's sentence: it names the pull request and carries git's own account.
     case "BranchNotMoved":
       return `Not re-entered: ${refusal.why}`
+    case "NoHandOff":
+      return refusal.why === "decided"
+        ? "That hand-off has already been decided."
+        : "This repository names no default branch to start the new trak from."
     case "NotWaiting":
       return "Nothing is holding that trak, so there is no wait to skip."
     case "NoFailedEffect":
@@ -73,7 +77,7 @@ export const refusalSaid = (refusal: RefusalDto): string => {
     case "PlanRefused":
       return `That plan can't run as edited: ${refusal.reason}.`
     case "ProposalMoved":
-      return "The composer has answered again since these edits were made. Look at the plan that is there now."
+      return "The plan has changed since you looked at it. Look at what is there now."
     case "DetachedHead":
       return "The checkout is on no branch, so there is nothing to pull into or push from."
     case "NoOrigin":

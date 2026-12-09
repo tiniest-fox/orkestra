@@ -555,6 +555,7 @@ const whyLine = (why: ReconsultWhy): string =>
     ),
     Match.tag("Reentered", (w) => `reentered — ${w.what}`),
     Match.tag("Refused", (w) => `refused @ ${w.step} — ${w.reason}`),
+    Match.tag("Reworked", (w) => `reworked @ ${w.step} — plan ${w.plan}`),
     Match.tag(
       "Conflicted",
       (w) => `conflicted → ${w.into ?? "a detached HEAD"} — ${w.paths.join(" · ")}`,

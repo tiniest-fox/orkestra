@@ -27,6 +27,7 @@ import {
 import {
   lateFrom,
   latestActivity,
+  recentActivity,
   groupCalls,
   groupEntries,
   groupFailures,
@@ -1291,6 +1292,21 @@ describe("latestActivity — the trak row's line", () => {
     expect(latestActivity([makeNote({ text: "Thinking: Planning the split" })], undefined)).toBe(
       "Planning the split",
     )
+  })
+
+  it("gives the newest rows, oldest first, ending on the row latestActivity names", () => {
+    const entries = [
+      said("First the reader."),
+      tool("Read", "Read", "a.ts"),
+      said("Now the mapper."),
+      tool("Edit", "Edit", "b.ts"),
+    ]
+    expect(recentActivity(entries, undefined, 3)).toEqual([
+      "Read code",
+      "Now the mapper.",
+      "Edited code",
+    ])
+    expect(recentActivity(entries, undefined, 3).at(-1)).toBe(latestActivity(entries, undefined))
   })
 
   it("draws the agent's words, and nothing once they were only the envelope", () => {

@@ -108,11 +108,9 @@ const newestFiled = (
     fallback,
   )
 
-/** How each turn at a row ended — by position at a step, by session at a run of the composer. */
-const endingsOf = (log: readonly EventDto[], { kind, at, turns }: MapRow) =>
-  kind === "step"
-    ? endedAt(log, at, turns.length)
-    : composerEndedIn(log, turns.at(-1)?.session, turns.length)
+/** How each turn at a row ended — by position at a step, by its endings at a run of the composer. */
+const endingsOf = (log: readonly EventDto[], { kind, at, turns, ends }: MapRow) =>
+  kind === "step" ? endedAt(log, at, turns.length) : composerEndedIn(log, ends, turns.length)
 
 /** The words the cards below a position's log say, so the log does not say them again. */
 const spokenIn = (
@@ -186,7 +184,7 @@ const TurnsView = ({
    * and a fact `rows.ts` adds reaches here without a hop being edited.
    *
    * `kind` picks which question to ask the log rather than which component to draw: a
-   * step's output is joined by `step`, a composer run's by its session, because
+   * step's output is joined by `step`, a composer run's by its endings (`row.ends`), because
    * `ComposerReturned` carries no position at all.
    */
   readonly row: MapRow
@@ -319,7 +317,7 @@ const TurnsView = ({
    * Only `Said`. A pending `CheckFailed` has the notice below saying the same thing with
    * its output attached, and a `Restarted` is not addressed to anyone.
    */
-  const composed = isStep ? undefined : composerFiledIn(log, turns.at(-1)?.session)
+  const composed = isStep ? undefined : composerFiledIn(log, row.ends)
   /**
    * What this position sent outside the checkout, once its work was committed.
    *
@@ -349,8 +347,8 @@ const TurnsView = ({
    * string arrived `undefined`, and both the fold and the notice went with it. The log
    * still knows, and knows which turn.
    *
-   * Keyed by session for a run of the composer, which has no position — the same split
-   * `composerFiledIn` takes and for the same reason.
+   * Keyed by the row's endings for a run of the composer, which has no position — the
+   * same split `composerFiledIn` takes and for the same reason.
    */
   const endings = endingsOf(log, row)
   /**
@@ -398,7 +396,7 @@ const TurnsView = ({
   // And the JSON those same cards were filed as, which the log holds as a code block
   // above each one. Read off the log rather than found in the text: the engine reports
   // the slice it took, so what drops out here is exactly what it consumed.
-  const envelopes = isStep ? envelopesAt(log, at) : composerEnvelopesIn(log, turns.at(-1)?.session)
+  const envelopes = isStep ? envelopesAt(log, at) : composerEnvelopesIn(log, row.ends)
   // Whether a prose reply is the newest thing this position filed — the case its card has
   // no slot for the gate's answer form, so `footForm` draws one at the foot below.
   const proseNewest = isStep && outputs[pressAt]?.output.type === "message"
@@ -463,10 +461,10 @@ const TurnsView = ({
           output={composed}
           // The gate's three slots and its mark, as the sections above are handed theirs.
           {...{ actions, answering, planning, atGate }}
-          // Keyed by session like the output above it, and joined to the ask by log order
+          // Keyed by the row's endings like the output above it, and joined to the ask by log order
           // rather than by `step` — a composer gate records a nominal `step: 0`, so a
           // position-keyed read would show position zero's answers here.
-          answered={composerAnswersIn(log, turns.at(-1)?.session)}
+          answered={composerAnswersIn(log, row.ends)}
           agents={agents}
           handOffBase={handOffBase}
           // Off this position's own log: the compose entry is the position the run

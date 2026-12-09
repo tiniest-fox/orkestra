@@ -1248,6 +1248,11 @@ const DISPLACED: Record<Reconsult["why"]["_tag"], readonly [Reconsult["why"], st
     "no provider named by model x/y",
     "the failure it describes still",
   ],
+  Reworked: [
+    { _tag: "Reworked", step: 1, plan: "p1" },
+    "sent your plan back to you to rework",
+    "the plan it names is still owed its",
+  ],
 }
 
 /**

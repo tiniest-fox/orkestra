@@ -120,7 +120,15 @@ const CardShell = ({
           place while the document scrolls under it, and it is pinned inside the card's
           own box, so the header of a finished card leaves with the card. `bg-surface`
           and the rounded top are what stop the body showing through as it passes. */}
-      <div className="sticky top-0 z-10 flex items-center justify-between gap-3 rounded-t-surface border-b border-border bg-surface px-3 py-2">
+      {/* **A header that folds is a press, and below the breakpoint it is 44px tall** — the
+          floor for anything that acts. The press takes the row's height rather than the row
+          padding around it, so a folding header is 44px on a phone, not 44 plus the 16px of
+          padding a header with nothing to press keeps. */}
+      <div
+        className={`sticky top-0 z-10 flex items-center justify-between gap-3 rounded-t-surface border-b border-border bg-surface px-3 py-2 ${
+          onToggle === undefined ? "" : "max-sm:py-0"
+        }`}
+      >
         {/* `flex-1` on the label's side: it takes what the presses leave rather than a
             share of the row, so when the two cannot both fit it is the head that is cut,
             and the presses only give way once they alone are wider than the card. */}
@@ -131,7 +139,7 @@ const CardShell = ({
             type="button"
             aria-expanded={open}
             onClick={onToggle}
-            className="flex min-w-0 flex-1 items-center gap-2 rounded-control text-left"
+            className="flex min-w-0 flex-1 items-center gap-2 rounded-control text-left max-sm:min-h-11"
           >
             {open === true ? (
               <ChevronDown size={12} className="shrink-0 text-fg-subtle" />

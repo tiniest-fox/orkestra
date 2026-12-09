@@ -404,6 +404,12 @@ export type ReconsultWhy =
    */
   | { readonly _tag: "Refused"; readonly step: number; readonly reason: string }
   /**
+   * A step that finished while a mid-step plan waited beside it, and whose document a
+   * person approved: the waiting plan, `plan` by its id, goes back to the composer to be
+   * reworked with that document in hand. The fresh plan takes the ordinary plan gate.
+   */
+  | { readonly _tag: "Reworked"; readonly step: number; readonly plan: string }
+  /**
    * A person sent a failed turn back to the composer rather than retrying it. `step` is
    * the entry whose turn failed, absent where the composer's own turn did; `kind` and
    * `error` are the failure as the trak recorded it, and `note` is what the person added,

@@ -32,6 +32,8 @@ import type {
   GoalDetailDto,
   GoalDto,
   EntryDto,
+  HandOffProposalDto,
+  MidStepPlanDto,
   EventDto,
   FileChangeDto,
   HostedProcessDto,
@@ -476,6 +478,65 @@ export const makeHandedOff = (over: Over<Event<"HandedOff">> = {}): Event<"Hande
   step: 0,
   base: "main",
   ids: ["quiet-emerald-capybara"],
+  ...over,
+})
+
+export const makeComposerAsked = (
+  over: Over<Event<"ComposerAsked">> = {},
+): Event<"ComposerAsked"> => ({
+  _tag: "ComposerAsked",
+  id: `m-${String(next())}`,
+  message: "what about the offline case?",
+  ...over,
+})
+
+export const makeComposerConversed = (
+  over: Over<Event<"ComposerConversed">> = {},
+): Event<"ComposerConversed"> => ({
+  _tag: "ComposerConversed",
+  sessionId: nextSession(),
+  read: [],
+  ...over,
+})
+
+export const makeMidStepProposed = (
+  over: Over<Event<"MidStepProposed">> = {},
+): Event<"MidStepProposed"> => ({
+  _tag: "MidStepProposed",
+  id: `p-${String(next())}`,
+  step: 1,
+  proposal: makeProposal(),
+  running: { fate: "continue" },
+  ...over,
+})
+
+export const makeHandOffProposed = (
+  over: Over<Event<"HandOffProposed">> = {},
+): Event<"HandOffProposed"> => ({
+  _tag: "HandOffProposed",
+  id: `h-${String(next())}`,
+  description: "Add an offline mode",
+  ...over,
+})
+
+/** A mid-step plan as `TrakDetailDto.midStep` carries it, waiting beside step 1. */
+export const makeMidStepPlan = (over: Partial<MidStepPlanDto> = {}): MidStepPlanDto => ({
+  id: `p-${String(next())}`,
+  step: 1,
+  proposal: makeProposal(),
+  running: { fate: "continue" },
+  outcome: "waiting",
+  held: true,
+  ...over,
+})
+
+/** A hand-off as `TrakDetailDto.handOffProposals` carries it, still to be decided. */
+export const makeHandOffProposal = (
+  over: Partial<HandOffProposalDto> = {},
+): HandOffProposalDto => ({
+  id: `h-${String(next())}`,
+  description: "Add an offline mode",
+  outcome: "proposed",
   ...over,
 })
 

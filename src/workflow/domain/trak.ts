@@ -11,6 +11,7 @@ import type { Library } from "../../library/types/library.js"
 import type { BranchName, CommitSha, MergeMethod, Worktree } from "../../vcs/index.js"
 import type { Ambiguity } from "./outputs/ambiguity.js"
 import type { Document } from "./outputs/artifact.js"
+import type { HandOffProposal, MidStepPlan } from "./outputs/mid-step.js"
 import type { Decided, Recorded } from "./outputs/decided.js"
 import {
   artifactKey,
@@ -1063,6 +1064,22 @@ export interface Trak {
    */
   readonly handUps: readonly string[]
   /**
+   * What a person said to the composer's conversation that no composer turn has read yet,
+   * oldest first — `ComposerAsked` adds one and the `ComposerConversed` that read it takes
+   * it out. Owed a conversation turn while it is not empty. Never sent to a step.
+   */
+  readonly composerMessages: readonly WaitingMessage[]
+  /**
+   * Every plan the composer's conversation proposed while a step ran, in log order, with
+   * where each stands — at most one `Waiting`. Read the waiting one through `waitingPlan`.
+   *
+   * Derived state like `decisions`, not scaffolding: what was proposed beside a running
+   * step and what became of it is a fact about the work, and it crosses the wire.
+   */
+  readonly midStep: readonly MidStepPlan[]
+  /** Every hand-off the composer's conversation proposed, and whether a person opened or kept it. */
+  readonly handOffProposals: readonly HandOffProposal[]
+  /**
    * position -> everything the trak has accumulated there. Read it with
    * `slotAt`, which is total; absent means nothing has happened at that
    * position yet.
@@ -1721,14 +1738,34 @@ export const nextCheckedPosition = (t: Trak): number | undefined => {
 }
 
 /**
- * Which entry, if any, is the compose run holding this session.
+ * The last compose entry holding this session, or `-1` where none does.
  *
- * `-1` means this run has not been written down yet — its first return. A run can
- * return more than once under one session, and this is what tells that from a new run:
- * the session is in the slot at the entry `landCompose` wrote for it.
+ * Every composer turn on a trak resumes one session, so more than one entry may hold it:
+ * the last is the newest run. Whether a return is another turn of that run is asked by
+ * `composeHead` in `replay.ts`, which also asks whether it stands last before the join.
  */
 export const composeAt = (t: Trak, session: SessionId): number =>
   (t.plan?.steps ?? []).findLastIndex((s, i) => isCompose(s) && slotAt(t, i).session === session)
+
+/**
+ * The compose entry a composer turn on `session` runs for, as a plan position, asked of
+ * the trak before the turn returns — where a landing fills it in or, past the plan's
+ * last compose, writes it.
+ *
+ * Three answers, and `composeHead` in `replay.ts` lands on the same one: the compose entry
+ * standing at the join, which is a re-cut the composer scheduled or an ask something
+ * wrote; the entry whose plan is on the table, when this is another turn of it — it asked,
+ * or a person chatted at its gate; and otherwise the join itself, where a new entry goes.
+ * Stamped on `ComposerReturned` because the session cannot say it: every composer turn on
+ * a trak resumes one.
+ */
+export const composingAt = (t: Trak, session: SessionId | undefined): number => {
+  const at = firstUnrun(t)
+  const here = t.plan?.steps[at]
+  if (here !== undefined && isCompose(here)) return at
+  const mine = session === undefined ? -1 : composeAt(t, session)
+  return mine >= 0 && at === mine + 1 ? mine : at
+}
 
 /** What the trak holds at `position`. Total — see `Slot`. */
 export const slotAt = (t: Trak, position: number): Slot => t.slots.get(position) ?? noSlot
@@ -2010,6 +2047,9 @@ export const emptyTrak = (id: TrakId): Trak => ({
   decisions: [],
   reconsult: undefined,
   handUps: [],
+  composerMessages: [],
+  midStep: [],
+  handOffProposals: [],
   slots: new Map(),
   worktree: undefined,
   setup: undefined,
@@ -2030,3 +2070,18 @@ export const emptyTrak = (id: TrakId): Trak => ({
  */
 export const stoppedOn = (t: Trak, resumed: SessionId | undefined): readonly StoppedTask[] =>
   resumed === undefined ? [] : (t.stopped.get(resumed) ?? [])
+
+/**
+ * The mid-step plan waiting at the plan gate beside its running step, or `undefined`
+ * where none is.
+ */
+export const waitingPlan = (t: Trak): MidStepPlan | undefined =>
+  t.midStep.find((p) => p.outcome._tag === "Waiting")
+
+/**
+ * Does the composer owe its conversation a turn: a person's message, or a kept hand-off,
+ * that no composer turn has read?
+ */
+export const owesConversation = (t: Trak): boolean =>
+  t.composerMessages.length > 0 ||
+  t.handOffProposals.some((h) => h.outcome._tag === "Kept" && !h.outcome.told)

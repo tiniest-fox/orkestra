@@ -248,6 +248,9 @@ const failedAt = (log: readonly EventDto[], step: number): boolean => {
       case "FilingAsked":
       case "HandedOff":
       case "GoalOpened":
+      // A plan proposed or approved beside the step while it ran: the step runs on.
+      case "MidStepProposed":
+      case "MidStepApproved":
       case "ModelSwitched":
       case "Restarted":
       case "StepRefused":
@@ -338,8 +341,9 @@ export const stepStatuses = (
  * How one of the composer's runs went.
  *
  * It cannot come from `stepStatuses` — that walks `steps`, and the composer is what
- * produced them. So it reads the state, with one fact from the log: whether *this run's
- * session* ever **landed its entry**. That is what tells a trak whose later step failed
+ * produced them. So it reads the state, with one fact from the log: whether *this run*
+ * ever **landed its entry** — `ComposeRun.landed`, which is asked per compose entry
+ * because every composer turn on a trak resumes one session. That is what tells a trak whose later step failed
  * from one that never got a plan at all, and both are `Failed` on the state.
  *
  * **Landed, not merely replied.** `ComposerReturned` is written for questions too, so a
@@ -355,24 +359,18 @@ export const stepStatuses = (
  * succeeded used to read `done`: `composed` was a global *has one ever returned*, and one
  * always had.
  *
- * **`session` is `undefined` where no session has landed this entry** — `rows.ts` reads
- * which one did off the log — and then nothing has: the placeholder row a trak with no
- * composer turns draws, a run still out or still asking, and the entry something asked
- * for whose turn has not started. That last one is written the moment a step raises work
+ * **`landed` is false where nothing has landed this entry**: the placeholder row a trak
+ * with no composer turns draws, a run still out or still asking, and the entry something
+ * asked for whose turn has not started. That last one is written the moment a step raises work
  * and stands in the plan while the person decides at the step's own gate; read against
  * *has any run landed*, it drew `done` off the plan that preceded it, before the composer
  * had been asked at all.
  */
 export const composerStatus = (
   state: TrakStateDto,
-  log: readonly EventDto[],
-  session: string | undefined,
+  composed: boolean,
   live: boolean,
 ): StepStatus => {
-  const returned = (e: EventDto): boolean =>
-    e._tag === "ComposerReturned" && landedEntry(e.output) && e.sessionId === session
-  const composed = session !== undefined && log.some(returned)
-
   // A run the trak has moved past cannot be running, and nobody is standing at its gate.
   if (!live) return composed ? "done" : "failed"
 

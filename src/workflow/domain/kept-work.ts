@@ -59,6 +59,14 @@ const RAN_IN_CHECKOUT: Readonly<Record<Event["_tag"], boolean>> = {
   ShareChanged: false,
   MessageWaiting: false,
   MessageDelivered: true,
+  // The composer's conversation reads the checkout and never writes it.
+  ComposerAsked: false,
+  ComposerConversed: false,
+  MidStepProposed: false,
+  // Ends a turn only where it stops one, which the take-over's own close accounts for.
+  MidStepApproved: false,
+  HandOffProposed: false,
+  HandOffDecided: false,
   ChildrenSpawned: false,
   HandedOff: false,
   GoalOpened: false,

@@ -24,6 +24,8 @@ const EVERY_REFUSAL: readonly RefusalDto[] = [
   },
   { _tag: "NotWaiting" },
   { _tag: "NoFailedEffect" },
+  { _tag: "NoHandOff", why: "decided" },
+  { _tag: "NoHandOff", why: "noDefaultBranch" },
   { _tag: "DetachedHead" },
   { _tag: "NoOrigin" },
   { _tag: "NoUpstream" },

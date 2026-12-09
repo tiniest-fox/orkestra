@@ -44,7 +44,6 @@ import {
   composerCaption,
   composerStatus,
   keptAt,
-  landedEntry,
   opensGate,
   planning,
   stepAt,
@@ -54,7 +53,8 @@ import {
   statusText,
 } from "./planView"
 import { outstandingJobs } from "../turns/jobs/outstanding"
-import { type ComposerRun, composerRuns, stepTurns, type Turn } from "../turns/turns"
+import { composerAtWork, conversationTurns, stepTurns, type Turn } from "../turns/turns"
+import { type ComposeRun, composeRuns, composerEntries } from "./composeRuns"
 import { waitGlyph, waitPhrase, waitSlot, waitTone } from "../waits/waiting"
 
 /**
@@ -170,6 +170,12 @@ export interface MapRow {
   readonly sha: string | undefined
   /** The turns that ran for this row, and no other row's. Empty is ordinary. */
   readonly turns: readonly Turn[]
+  /**
+   * The log indexes of the events that ended this row's composer turns, in log order —
+   * what `filed.ts` reads a composer row's output, answers, envelopes and endings off.
+   * Empty on a step's row and on the ending's: a step's are found by its position.
+   */
+  readonly ends: readonly number[]
   /**
    * What happened at this row's gate: it went past with nobody reading it and why, or a
    * pressed Hold held this step until a person accepted it. Absent on every row a person
@@ -299,6 +305,8 @@ const whyText = (why: ReconsultWhyDto): string => {
       return firstLine(why.what)
     case "Refused":
       return why.reason
+    case "Reworked":
+      return "The plan that waited, reworked with the finished step's document"
     case "Conflicted":
       // The files, not a count: the row is the only place this trak says which ones
       // disagreed, and the merge that reported them is over.
@@ -382,13 +390,12 @@ const heldAt = (
   at: number,
   entries: readonly EntryDto[],
   turns: readonly Turn[],
-  runs: readonly ComposerRun[],
+  runs: ReadonlyMap<number, ComposeRun>,
 ): readonly Turn[] => {
   const target = entries[at]
   if (target === undefined || target.type === "spawn") return []
   if (target.type === "agent") return stepTurns(turns, at)
-  const ordinal = entries.slice(0, at + 1).filter((e) => e.type === "compose").length - 1
-  return runs[ordinal]?.turns ?? []
+  return runs.get(at)?.turns ?? []
 }
 
 /**
@@ -407,7 +414,7 @@ const continuesOf = (
   own: readonly Turn[],
   entries: readonly EntryDto[],
   turns: readonly Turn[],
-  runs: readonly ComposerRun[],
+  runs: ReadonlyMap<number, ComposeRun>,
 ): Continues | undefined => {
   if (key === undefined) return undefined
   const session = own[0]?.session
@@ -496,30 +503,23 @@ type Marks = ReadonlyMap<number, MarkDto>
  * `opensGate`, shared with `failedAt` in `planView.ts` so the two cannot answer
  * differently — a stop opens a gate at either end, and a walk that missed it read a
  * stopped re-compose's plan gate as a step's. Which compose entry a plan gate belongs to
- * comes from the run that opened it: the engine writes one entry the first time a session
- * lands one, so the k-th session to do so is the k-th compose entry — the same fact
- * `mapRows` zips its runs on, asked of the log because this needs no transcript.
- * `landedEntry` is which returns count. Without that, a person answering the composer
- * would blank the mark on plan entry zero, and on a child trak — born holding a plan, so
- * its entry zero is a real step — it would blank a step's.
+ * is the entry the event that opened it ran for — `composerEntries`, the same answer
+ * `mapRows` hands each compose row its run by. Without that, a person answering the
+ * composer would blank the mark on plan entry zero, and on a child trak — born holding a
+ * plan, so its entry zero is a real step — it would blank a step's.
  */
-const stoodAt = (log: readonly EventDto[], entries: readonly EntryDto[]): ReadonlySet<number> => {
-  const composeAt = entries.flatMap((e, i) => (e.type === "compose" ? [i] : []))
+const stoodAt = (
+  log: readonly EventDto[],
+  entries: ReadonlyMap<number, number>,
+): ReadonlySet<number> => {
   const took = new Set<number>()
-  /** Sessions that have landed a compose entry, in order. */
-  const landed: string[] = []
   /** The entry whose gate is open, and whether it is the composer's. */
   let open: { readonly at: number | undefined; readonly compose: boolean } | undefined
 
-  for (const e of log) {
+  for (const [i, e] of log.entries()) {
     const opened = opensGate(e)
     if (opened?._tag === "Composer") {
-      const seen = opened.session === undefined ? -1 : landed.indexOf(opened.session)
-      open = { at: composeAt[seen >= 0 ? seen : landed.length], compose: true }
-      // Which runs have landed is the composer's own bookkeeping rather than the gate's,
-      // so it stays here: only a return carries an output to read `landedEntry` off.
-      if (e._tag === "ComposerReturned" && seen < 0 && landedEntry(e.output))
-        landed.push(e.sessionId)
+      open = { at: entries.get(i), compose: true }
     } else if (opened !== undefined) {
       open = { at: opened.at, compose: false }
     } else if (e._tag === "HumanActed") {
@@ -532,73 +532,6 @@ const stoodAt = (log: readonly EventDto[], entries: readonly EntryDto[]): Readon
   }
 
   return took
-}
-
-/**
- * The sessions of composer turns a recompose sent back, in log order — `undefined` for
- * one that failed before it had a session. Each is a failed composer turn (a `TurnFailed`
- * naming no step) followed by a `Recomposed` naming none, before anything landed.
- */
-const recomposedAway = (log: readonly EventDto[]): readonly (string | undefined)[] => {
-  const away: (string | undefined)[] = []
-  let failed: { readonly session: string | undefined } | undefined
-  for (const e of log) {
-    if (e._tag === "TurnFailed" && e.step === undefined) failed = { session: e.sessionId }
-    else if (e._tag === "ComposerReturned") failed = undefined
-    else if (e._tag === "Recomposed" && e.step === undefined && failed !== undefined) {
-      away.push(failed.session)
-      failed = undefined
-    }
-  }
-  return away
-}
-
-/**
- * The composer's runs, one per ask: a run a recompose sent back is folded into the run
- * that answered the same ask. **A recompose mints a fresh session and lands nothing of
- * its own**, so it is a run with no compose entry — and zipped against the entries by
- * order it took the entry the next run landed, drawing the failure where the plan gate
- * should be and pushing every later run one entry down. Its turns stay on the entry,
- * ahead of the answer's, because the failure is part of how that plan came to be.
- */
-const answeringRuns = (
-  runs: readonly ComposerRun[],
-  log: readonly EventDto[],
-): readonly ComposerRun[] => {
-  const away = [...recomposedAway(log)]
-  const folded: ComposerRun[] = []
-  const carried: Turn[] = []
-  for (const [i, run] of runs.entries()) {
-    const k = away.indexOf(run.session)
-    if (k >= 0 && i < runs.length - 1) {
-      away.splice(k, 1)
-      carried.push(...run.turns)
-    } else {
-      folded.push({ session: run.session, turns: [...carried.splice(0), ...run.turns] })
-    }
-  }
-  return folded
-}
-
-/**
- * The sessions that have landed a compose entry, in the order they did — which is the
- * order of the compose entries themselves: the engine writes one entry the first time a
- * session lands one, so the k-th session here is the k-th compose entry's. `stoodAt`
- * walks the same fact incrementally, because it needs the list as it stood at each gate.
- *
- * **Asked of the log rather than the transcript**, and that is the point of it. A run's
- * session is on both, but only the log says whether the entry has *landed*: an entry
- * something asked for stands in the plan before its turn has started, and a settled
- * entry whose transcript is not on the wire has no run to be found by either — and the
- * two have to read differently, *not started* and *done*. Zipping the transcript's runs
- * against the entries could not tell them apart.
- */
-const landedSessions = (log: readonly EventDto[]): readonly string[] => {
-  const landed: string[] = []
-  for (const e of log)
-    if (e._tag === "ComposerReturned" && landedEntry(e.output) && !landed.includes(e.sessionId))
-      landed.push(e.sessionId)
-  return landed
 }
 
 /**
@@ -671,6 +604,7 @@ const endRow = (
     // and for the ending that is where the work landed.
     sha: ending._tag === "Merged" ? ending.sha : undefined,
     turns: [],
+    ends: [],
     // Never marked: it has no plan entry behind it and therefore no gate anybody could
     // have been asked at. The presses it does offer are a person's alone.
     atGate: undefined,
@@ -724,6 +658,41 @@ const badgeOn = (entry: EntryDto, i: number, parked: Parked | undefined): Badge 
   return entry.type === "compose" && entry.why !== undefined ? ASKED : undefined
 }
 
+/** The one row a trak with no plan entries draws: the composer, holding every run it has. */
+const composerOnly = (
+  state: TrakStateDto,
+  plan: PlanDto | undefined,
+  runs: ReadonlyMap<number, ComposeRun>,
+  byEntry: Marks,
+): MapRow =>
+  mapRow(
+    {
+      key: "compose:0",
+      at: 0,
+      kind: "compose",
+      status: composerStatus(state, false, true),
+      mark: ListTree,
+      title: "composer",
+      caption: composerCaption(plan),
+      pieces: undefined,
+      sha: undefined,
+      // **Every composer turn there is, and not none.** A trak with no plan entries
+      // is not a trak nothing has run — it is one whose composer has not *landed* a
+      // plan, which is also every trak still composing and every trak whose first run
+      // asked a question instead. Handing this row an empty list drew *Nothing has run
+      // here yet* over a live transcript, and — because the question card rides in a
+      // turn — left a composer's first questions with no form to answer them in, on
+      // the one screen that is meant to ask them. All the runs rather than the newest:
+      // one row stands for the composer here, so it accounts for all of it.
+      turns: [...runs.values()].flatMap((run) => run.turns),
+      ends: [...runs.values()].flatMap((run) => run.ends).toSorted((a, b) => a - b),
+      continues: undefined,
+      ...NO_MODEL,
+      badge: undefined,
+    },
+    byEntry,
+  )
+
 /**
  * The three facts a row carries about the model its turn runs on, off the entry the
  * engine resolved them onto — all three absent together on an entry that is not an
@@ -750,47 +719,26 @@ export const mapRows = (
   parked: Parked | undefined,
 ): readonly MapRow[] => {
   const entries = plan?.steps ?? []
-  const byEntry = marksBy(marks, stoodAt(log, entries))
+  // Which compose entry each of the composer's events ran for — see `composeRuns.ts`.
+  const ranFor = composerEntries(log, plan)
+  const byEntry = marksBy(marks, stoodAt(log, ranFor))
   const statuses = stepStatuses(state, log, entries.length)
   const end = endRow(state, branchMoved(log), handedUp(log), parked)
-  // One run per compose entry, in the same order — the engine writes one entry the first
-  // time a session lands one, so zipping them is a fact rather than a guess once the runs
-  // a recompose sent back are folded into the ones that answered them (`answeringRuns`).
-  // The turns come from the transcript; whether the entry has landed comes from the log.
-  const runs = answeringRuns(composerRuns(turns), log)
-  const landed = landedSessions(log)
+  // One run per compose entry, keyed by its position. The turns come from the transcript;
+  // whether the entry has landed comes from the log. A conversation turn answered the
+  // Compose bar and planned nothing, so it is no compose entry's run; the Compose tab
+  // draws it.
+  const talking = conversationTurns(turns, log, composerAtWork(state))
+  const runs = composeRuns(
+    turns.filter((t) => !talking.has(t)),
+    log,
+    plan,
+    ranFor,
+  )
   const composes = entries.filter((e) => e.type === "compose").length
 
   if (entries.length === 0)
-    return [
-      mapRow(
-        {
-          key: "compose:0",
-          at: 0,
-          kind: "compose",
-          status: composerStatus(state, log, undefined, true),
-          mark: ListTree,
-          title: "composer",
-          caption: composerCaption(plan),
-          pieces: undefined,
-          sha: undefined,
-          // **Every composer turn there is, and not none.** A trak with no plan entries
-          // is not a trak nothing has run — it is one whose composer has not *landed* a
-          // plan, which is also every trak still composing and every trak whose first run
-          // asked a question instead. Handing this row an empty list drew *Nothing has run
-          // here yet* over a live transcript, and — because the question card rides in a
-          // turn — left a composer's first questions with no form to answer them in, on
-          // the one screen that is meant to ask them. All the runs rather than the newest:
-          // one row stands for the composer here, so it accounts for all of it.
-          turns: runs.flatMap((run) => run.turns),
-          continues: undefined,
-          ...NO_MODEL,
-          badge: undefined,
-        },
-        byEntry,
-      ),
-      ...(end === undefined ? [] : [end]),
-    ]
+    return [composerOnly(state, plan, runs, byEntry), ...(end === undefined ? [] : [end])]
 
   // A last entry with no run of its own is still to come — and only where the composer
   // scheduled it, which is what `why`'s absence says. An entry carrying one was written the
@@ -798,13 +746,14 @@ export const mapRows = (
   // including the first second of it, before the run has a line in the transcript to be
   // found by.
   //
-  // **`runs.length < composes` is what carries this, and the entry's own shape cannot.** A
-  // landed compose is usually not the last entry, because the engine appends the steps it
-  // proposed straight after it — but the answer that says the work is already done appends
-  // none, so that one ends the plan looking exactly like a turn nobody has taken. Counting
-  // runs against entries tells them apart; reading the entry does not.
+  // **Whether the entry has a run is what carries this, and the entry's own shape cannot.**
+  // A landed compose is usually not the last entry, because the engine appends the steps
+  // it proposed straight after it — but the answer that says the work is already done
+  // appends none, so that one ends the plan looking exactly like a turn nobody has taken.
+  // Its run tells them apart; reading the entry does not.
   const last = entries.at(-1)
-  const stillToCome = last?.type === "compose" && last.why === undefined && runs.length < composes
+  const stillToCome =
+    last?.type === "compose" && last.why === undefined && !runs.has(entries.length - 1)
   // **Which entry the state is describing, and it is not simply the last compose.** A plan
   // that ends in a re-cut the composer scheduled has an entry nothing has run, where the
   // state is answering about the run that landed several entries back — so reading it onto
@@ -829,6 +778,7 @@ export const mapRows = (
           pieces: piecesOf(entry),
           sha: keptAt(log, i),
           turns: own,
+          ends: [],
           continues:
             entry.type === "agent"
               ? continuesOf(entry.continues, own, entries, turns, runs)
@@ -839,16 +789,14 @@ export const mapRows = (
         byEntry,
       )
     }
-    const run = runs[seen]
-    // Which session landed this entry, off the log — `undefined` where none has yet.
-    const session = landed[seen]
+    const run = runs.get(i)
     const first = seen === 0
     // The newest run is the one the trak's state is describing; every earlier one is
     // settled and answers from its own session alone. Which entry that is, is `liveAt`.
     const live = seen === liveAt
     // The entry still to come reads `todo` rather than whatever the state is saying about
     // somewhere else. An ask nothing has run for yet reads `todo` too, by a different
-    // route: it is live, and with no landed session `composerStatus` has nothing to call
+    // route: it is live, and with nothing landed `composerStatus` has nothing to call
     // `done`.
     const pending = stillToCome && i === entries.length - 1
     seen += 1
@@ -857,7 +805,7 @@ export const mapRows = (
         key: `compose:${String(i)}`,
         at: i,
         kind: first ? "compose" : "recompose",
-        status: pending ? "todo" : composerStatus(state, log, session, live),
+        status: pending ? "todo" : composerStatus(state, run?.landed === true, live),
         // One family for both: a *list* is what the composer produces, and the second
         // says it was produced again. A rotating arrow would read as a retry.
         mark: first ? ListTree : ListRestart,
@@ -871,6 +819,7 @@ export const mapRows = (
         pieces: undefined,
         sha: undefined,
         turns: run?.turns ?? [],
+        ends: run?.ends ?? [],
         continues: undefined,
         ...NO_MODEL,
         badge: badgeOn(entry, i, parked),

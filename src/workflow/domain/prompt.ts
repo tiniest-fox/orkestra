@@ -32,8 +32,16 @@ import {
   type ReconsultWhy,
   type Step,
 } from "./outputs/proposal.js"
-import { firstUnrun, slotAt, splitWithSiblings, type StoppedTask, type Trak } from "./trak.js"
-import { type Speakers, voicesView } from "./voices.js"
+import {
+  firstUnrun,
+  slotAt,
+  splitWithSiblings,
+  type StoppedTask,
+  type Trak,
+  waitingPlan,
+  writerOf,
+} from "./trak.js"
+import { loginOf, type Speakers, voicesView } from "./voices.js"
 import type { Trigger } from "./trigger.js"
 import { spellLocal } from "./wait-until.js"
 
@@ -631,6 +639,12 @@ export interface ComposerContext {
   readonly stopped: readonly StoppedTask[]
   /** Who a person's message names, present only once the trak's root has been shared. */
   readonly speakers?: Speakers
+  /**
+   * Whether this turn resumes the trak's composer session. Every composer turn on a trak
+   * resumes the one session, so a reconsult on one renders only what is new — see
+   * `composer-reconsulted.md`. Absent is a fresh session.
+   */
+  readonly resumed?: boolean
 }
 
 /**
@@ -726,6 +740,10 @@ const NO_REASON = {
   isRefused: false,
   isConflicted: false,
   isRecomposed: false,
+  isReworked: false,
+  reworkInterrupt: false,
+  reworkStop: false,
+  reworkPath: undefined,
   hasDisplaced: false,
   isDisplaced: false,
   // Not a flag but read as one: the template branches on it, so it is stopped here too.
@@ -733,11 +751,11 @@ const NO_REASON = {
 }
 
 /**
- * Which of the six the composer is answering, and the words that came with it —
+ * Which of the seven the composer is answering, and the words that came with it —
  * or, with none of them, the turn it scheduled for itself.
  *
  * `planned`'s words are the composer's own, written onto the entry when it proposed
- * the plan that stops there; the other six are the payload of whatever asked.
+ * the plan that stops there; the other seven are the payload of whatever asked.
  *
  * **A `Replanned` or a `Recomposed` carrying the ask it displaced renders that ask under keys of its own**,
  * as one nested view, never spread beside the person's: `reason` is a key of `Refused` as
@@ -808,6 +826,8 @@ const whyView = (
       }
     case "Refused":
       return { ...NO_REASON, isRefused: true, refusedAt: at(why.step), reason: why.reason }
+    case "Reworked":
+      return { ...NO_REASON, ...reworkView(trak, why.step, why.plan), reworkedAt: at(why.step) }
     case "Conflicted":
       // `into` may be absent — a detached host has no branch name — so the template
       // renders that clause on the value rather than on a second flag.
@@ -826,6 +846,31 @@ const whyView = (
         recomposeNote: why.note,
         ...displacedView(trak, why.displaced),
       }
+  }
+}
+
+/**
+ * The plan that waited beside `step` and is being reworked: what it proposed, the fate it
+ * carried for a step that finished first, and where that step's document is. Every key is
+ * `rework`-prefixed, for `whyView`'s reason — this view is spread into one render with the
+ * intent and the plan either side of the join.
+ */
+const reworkView = (trak: Trak, step: number, id: string) => {
+  const plan = trak.midStep.find((p) => p.id === id)
+  const s = trak.plan?.steps[step]
+  const fate = plan?.running
+  return {
+    isReworked: true,
+    reworkPath: s === undefined ? undefined : named(trak)(s, step).path,
+    reworkTitle: plan?.proposal.title,
+    reworkSteps: (plan?.proposal.steps ?? []).map((p) => ({
+      name: "agent" in p ? p.agent : p.type,
+      instruction: p.instruction,
+    })),
+    reworkInterrupt: fate?.fate === "interrupt",
+    reworkMessage: fate?.fate === "interrupt" ? fate.message : undefined,
+    reworkStop: fate?.fate === "stop",
+    reworkInstruction: fate?.fate === "stop" ? fate.instruction : undefined,
   }
 }
 
@@ -861,10 +906,11 @@ const handUpsView = (trak: Trak, body: "full" | "message" | "framed") => ({
  * exhaustive `Match` choosing it — the full framing on the first turn, only the
  * new context when resuming a session that already holds the request.
  *
- * `Reconsulted` renders the full body, and genuinely needs it: it is a fresh
- * session by decision, so nothing about the request or the plan so far is already
- * in the conversation, and the intent has moved on by every decision filed since.
- * `reconsultView` is where what is being asked gets stated. Which also means an
+ * `Reconsulted` resumes the trak's one composer session, which already holds the
+ * request, the agents and the conventions, so it renders what is new: the intent as it
+ * stands — every decision filed since the session last planned is in it — what was
+ * handed up, and `reconsultView`, where what is being asked gets stated. On a session
+ * that does not exist yet it renders the full body. Which also means an
  * `Interrupted` compose that lost its session renders correctly: `promptTrigger`
  * falls back to `Initial`, and the block is on the trak either way.
  */
@@ -893,7 +939,17 @@ export const buildComposerPrompt = (templates: Templates, ctx: ComposerContext):
   const framed = handUpsView(ctx.trak, "framed")
   const body = Match.value(ctx.trigger).pipe(
     Match.tag("Initial", full),
-    Match.tag("Reconsulted", full),
+    Match.tag("Reconsulted", () =>
+      ctx.resumed === true
+        ? render(templates, "composer-reconsulted", {
+            description: ctx.description,
+            ...attachedView(ctx.trak.attachments),
+            ...intentView(ctx.trak.decisions),
+            ...handUpsView(ctx.trak, "full"),
+            ...reconsultView(ctx.trak),
+          })
+        : full(),
+    ),
     Match.tag("Message", (t) =>
       render(templates, "composer-message", {
         message: t.text,
@@ -944,4 +1000,76 @@ export const buildComposerPrompt = (templates: Templates, ctx: ComposerContext):
     Match.exhaustive,
   )
   return withStopped(templates, body, ctx.stopped)
+}
+
+/** What a conversation turn of the composer is told — see `composer-converse.md`. */
+export interface ConverseContext {
+  readonly trak: Trak
+  readonly agentIndex: string
+  readonly composition: string
+  /** A first turn on the composer's session, which has never seen the request. */
+  readonly fresh: boolean
+  /** The step running now, or `undefined` where none is. */
+  readonly running: number | undefined
+  /** Who each message was written by, once the trak's root has been shared. */
+  readonly speakers?: Speakers
+  /** Whether a plan on this trak may carry a hand-off — never on a child or a goal's trak. */
+  readonly canHandOff: boolean
+}
+
+/**
+ * The composer's conversation turn: where the plan stands, every message a person has
+ * sent it that no turn has read, and every hand-off kept here that it has not been told
+ * of. On a fresh session it carries the request and the team's agents too, because the
+ * conversation may well be what first asks the composer anything about this trak.
+ */
+export const buildConversePrompt = (templates: Templates, ctx: ConverseContext): string => {
+  const t = ctx.trak
+  const filed = new Set(visibleArtifacts(t, undefined).map(([name]) => name))
+  const from = firstUnrun(t)
+  const steps = (t.plan?.steps ?? []).flatMap((s, i) =>
+    isCompose(s)
+      ? []
+      : [
+          {
+            name: artifactKey(s, i),
+            path: filed.has(artifactKey(s, i)) ? artifactPath(artifactKey(s, i)) : undefined,
+            instruction: isSpawn(s) ? undefined : s.instruction,
+            running: i === ctx.running,
+            ran: i !== ctx.running && i < from,
+            planned: i !== ctx.running && i >= from,
+          },
+        ],
+  )
+  const waiting = waitingPlan(t)
+  const plan = t.plan?.steps
+  const waitingAt = waiting === undefined || plan === undefined ? undefined : plan[waiting.step]
+  return render(templates, "composer-converse", {
+    fresh: ctx.fresh,
+    ...(ctx.fresh
+      ? {
+          description: t.description,
+          ...attachedView(t.attachments),
+          agentIndex: ctx.agentIndex,
+          composition: ctx.composition,
+          ...intentView(t.decisions),
+        }
+      : {}),
+    hasSteps: steps.length > 0,
+    steps,
+    running: ctx.running !== undefined,
+    waiting:
+      waiting === undefined || waitingAt === undefined
+        ? undefined
+        : artifactKey(waitingAt, waiting.step),
+    messages: t.composerMessages.map((m) => ({
+      message: m.message,
+      login: ctx.speakers === undefined ? undefined : loginOf(ctx.speakers, writerOf(m)),
+      ...attachedView(m.attachments),
+    })),
+    kept: t.handOffProposals.flatMap((h) =>
+      h.outcome._tag === "Kept" && !h.outcome.told ? [{ description: h.description }] : [],
+    ),
+    canHandOff: ctx.canHandOff,
+  })
 }

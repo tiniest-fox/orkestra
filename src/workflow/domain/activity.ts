@@ -60,13 +60,20 @@ const touchedBy = (e: Event): boolean =>
   e._tag === "MergeMethodPicked" ||
   e._tag === "OwnerChanged" ||
   e._tag === "ShareChanged" ||
-  e._tag === "MessageWaiting"
+  e._tag === "MessageWaiting" ||
+  e._tag === "ComposerAsked" ||
+  // A stop the run mode approved is carried out with no `by`; nobody touched it.
+  (e._tag === "MidStepApproved" && e.by !== undefined) ||
+  e._tag === "HandOffDecided"
 
 /** A person's press, or a turn that finished — answered, or failed. */
 const activeBy = (e: Event): boolean =>
   touchedBy(e) ||
   e._tag === "AgentReturned" ||
   e._tag === "ComposerReturned" ||
+  e._tag === "ComposerConversed" ||
+  e._tag === "MidStepProposed" ||
+  e._tag === "HandOffProposed" ||
   e._tag === "TurnFailed"
 
 /**

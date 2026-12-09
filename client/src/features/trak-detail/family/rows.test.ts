@@ -47,6 +47,7 @@ import {
 } from "../../../fixtures"
 import { glyphFor } from "../../../format/glyph"
 import { mapRows, opensAt } from "./rows"
+import { oneSessionLog, oneSessionPlan, oneSessionTranscript, toolsOf } from "./oneSession.fixtures"
 import { splitTurns } from "../turns/turns"
 
 const step = (agent: string): PlanDto["steps"][number] =>
@@ -1143,5 +1144,42 @@ describe("mapRows, on the compose entry a step's raised work bought", () => {
       [],
     )
     expect(scheduled[2]?.badge).toBeUndefined()
+  })
+})
+
+/**
+ * Every composer turn on a trak resumes one session, so a reconsult's and a rework's
+ * re-compose rows are told from the first composer row by the entry each return names.
+ */
+describe("mapRows, with every composer turn on one session", () => {
+  const drawn = mapRows(
+    { _tag: "AwaitingProposal" },
+    oneSessionLog,
+    oneSessionPlan,
+    splitTurns(oneSessionTranscript, oneSessionLog),
+    READ,
+    [],
+    undefined,
+  )
+  const at = (key: string) => drawn.find((r) => r.key === key)
+
+  it("hands the reconsult and the rework their own turns, not the first row's", () => {
+    expect(toolsOf(at("compose:0")?.turns ?? [])).toEqual(["first"])
+    expect(toolsOf(at("compose:2")?.turns ?? [])).toEqual(["reconsult-failed", "reconsult"])
+    expect(toolsOf(at("compose:4")?.turns ?? [])).toEqual(["rework"])
+  })
+
+  it("hands each row the endings its own returns wrote", () => {
+    expect(at("compose:0")?.ends).toEqual([0])
+    expect(at("compose:2")?.ends).toEqual([2, 3])
+    expect(at("compose:4")?.ends).toEqual([5])
+  })
+
+  it("stands the reworked plan at its gate, and the earlier runs done", () => {
+    expect(["compose:0", "compose:2", "compose:4"].map((k) => at(k)?.status)).toEqual([
+      "done",
+      "done",
+      "gate",
+    ])
   })
 })

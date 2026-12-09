@@ -17,6 +17,7 @@ import { StepOutput } from "./outputs/step-output.js"
 import { HumanAction } from "./human-action.js"
 import { type Attachment, Attached, attachedField } from "./attachment.js"
 import { ComposerOutput } from "./outputs/composer-output.js"
+import { RunningFate } from "./outputs/mid-step.js"
 import {
   GoalId,
   Parent,
@@ -237,6 +238,13 @@ const ComposerReturned = Schema.TaggedStruct("ComposerReturned", {
   ...halted,
   sessionId: SessionId,
   output: ComposerOutput,
+  /**
+   * The plan position of the compose entry this turn ran for — `composingAt`, asked as
+   * the turn ends. Every composer turn on a trak resumes one session, so the session no
+   * longer says which run a return belongs to, and a surface reads this instead. Absent
+   * on every log written before it was recorded.
+   */
+  entry: Schema.optional(Schema.Number),
 })
 const AgentReturned = Schema.TaggedStruct("AgentReturned", {
   ...recorded,
@@ -1367,6 +1375,117 @@ const MessageDelivered = Schema.TaggedStruct("MessageDelivered", {
   id: Schema.String,
 })
 
+/**
+ * A person said something to the trak's composer — the Compose bar — and no composer turn
+ * has read it yet.
+ *
+ * `MessageWaiting`'s shape and a different listener: this goes to the composer's
+ * conversation, never to the step running beside it. On the log first, whatever happens
+ * next, so a restart still owes the conversation turn that reads it. Moves nothing.
+ */
+const ComposerAsked = Schema.TaggedStruct("ComposerAsked", {
+  ...recorded,
+  id: Schema.String,
+  message: Schema.String,
+  attachments: Attached,
+  /** The host user who wrote it — `HumanActed.by`'s. */
+  by: Schema.optional(UserId),
+})
+
+/**
+ * A conversation turn of the trak's composer ended — the turn a person's `ComposerAsked`
+ * started, run beside whatever the trak is doing.
+ *
+ * **Moves nothing.** Everything the conversation decides it decides by calling
+ * `propose_plan` or `propose_hand_off`, each appended while the turn runs; the turn's own
+ * words are only ever drawn. `sessionId` is the trak's one composer session, which every
+ * later composer turn resumes — the one the provider announced, or the one the turn
+ * resumed — and **absent where neither exists**: a turn that failed before its provider
+ * started a session on a trak with none names no session, because resuming one nobody
+ * created fails every composer turn after it. `read` names what the turn was given: the person's messages
+ * and the hand-offs a person kept in this trak. `failed` is the provider's reason where the
+ * turn did not finish, and the trak carries on regardless — only the conversation lost a
+ * turn.
+ */
+const ComposerConversed = Schema.TaggedStruct("ComposerConversed", {
+  ...recorded,
+  ...spent,
+  ...ranUnder,
+  sessionId: Schema.optional(SessionId),
+  read: Schema.Array(Schema.String),
+  failed: Schema.optional(Schema.String),
+})
+
+/**
+ * The composer's conversation proposed a plan while the step at `step` was still running,
+ * with what happens to that step — `running`.
+ *
+ * **Moves nothing on its own.** It waits beside the running step at the plan gate — a
+ * person's to approve unless the run mode takes it at once, which `recordFacts` asks as the
+ * plan gate does. Waiting, it holds the step: see `Trak.holding`. `sessionId` is the
+ * conversation's session, which the plan's compose entry is filed under once it applies.
+ */
+const MidStepProposed = Schema.TaggedStruct("MidStepProposed", {
+  ...recorded,
+  id: Schema.String,
+  step: Schema.Number,
+  proposal: Proposal,
+  running: RunningFate,
+  sessionId: SessionId,
+})
+
+/**
+ * The waiting mid-step plan `id` is approved while its step is still running — a person's
+ * press, with `by` where a host names the person — or a stop the run mode already approved
+ * is being carried out, with no `by`.
+ *
+ * Where the plan stops the step, this is what the drive is taken over with, so it carries
+ * the killed turn's session and spend, read before the kill for `Stopped`'s reason.
+ * Anywhere but the running step, it re-parks: approving at the step's own gate is the
+ * ordinary `Approve`.
+ */
+const MidStepApproved = Schema.TaggedStruct("MidStepApproved", {
+  ...recorded,
+  id: Schema.String,
+  step: Schema.Number,
+  sessionId: Schema.optional(SessionId),
+  ...spent,
+  by: Schema.optional(UserId),
+})
+
+/**
+ * The composer's conversation found work that belongs outside this trak. **Opens
+ * nothing**: only a person's Open does, whatever the run mode. Moves nothing.
+ */
+const HandOffProposed = Schema.TaggedStruct("HandOffProposed", {
+  ...recorded,
+  id: Schema.String,
+  description: Schema.String,
+})
+
+/**
+ * A person decided a proposed hand-off: `opened` names the trak it opened, cut from
+ * `base`, and is written before that trak's first event so a restart opens the same one;
+ * absent is Keep in this trak, which goes back to the composer. Moves nothing.
+ */
+const HandOffDecided = Schema.TaggedStruct("HandOffDecided", {
+  ...recorded,
+  id: Schema.String,
+  opened: Schema.optional(TrakId),
+  base: Schema.optional(BranchName),
+  by: Schema.optional(UserId),
+})
+
+/** The composer's conversation's events, each of which moves nothing. */
+const CONVERSATION = [
+  "ComposerAsked",
+  "ComposerConversed",
+  "MidStepProposed",
+  "MidStepApproved",
+  "HandOffProposed",
+  "HandOffDecided",
+] as const
+
 export const Event = Schema.Union(
   TrakCreated,
   ComposerReturned,
@@ -1407,6 +1526,12 @@ export const Event = Schema.Union(
   ShareChanged,
   MessageWaiting,
   MessageDelivered,
+  ComposerAsked,
+  ComposerConversed,
+  MidStepProposed,
+  MidStepApproved,
+  HandOffProposed,
+  HandOffDecided,
   ChildrenSpawned,
   HandedOff,
   GoalOpened,
@@ -1423,6 +1548,12 @@ export const Event = Schema.Union(
   AutoMergeStopped,
 )
 export type Event = Schema.Schema.Type<typeof Event>
+
+export type ConversationEvent = Extract<Event, { readonly _tag: (typeof CONVERSATION)[number] }>
+
+/** Whether `e` is one of the composer's conversation's events. */
+export const isConversation = (e: Event): e is ConversationEvent =>
+  CONVERSATION.some((tag) => tag === e._tag)
 
 /** The three events that say where the project's setup script stands. */
 export type SetupEvent = Extract<Event, { _tag: "SetupStarted" | "SetupPassed" | "SetupFailed" }>
@@ -1652,10 +1783,12 @@ export const Events = {
     usage?: Usage,
     envelope?: string,
     stopped: readonly StoppedTask[] = [],
+    entry?: number,
   ): Event =>
     ComposerReturned.make({
       sessionId,
       output,
+      ...(entry === undefined ? {} : { entry }),
       ...(usage === undefined ? {} : { usage }),
       ...(envelope === undefined ? {} : { envelope }),
       ...(Arr.isNonEmptyReadonlyArray(stopped) ? { stopped } : {}),
@@ -1916,6 +2049,56 @@ export const Events = {
   ): Event => MessageWaiting.make({ id, message, ...attachedField(attachments), ...writtenBy(by) }),
   shareChanged: (user: UserId, to: ShareTo): Event => ShareChanged.make({ user, to }),
   messageDelivered: (id: string): Event => MessageDelivered.make({ id }),
+  composerAsked: (
+    id: string,
+    message: string,
+    attachments?: readonly Attachment[],
+    by?: UserId,
+  ): Event =>
+    ComposerAsked.make({
+      id,
+      message,
+      ...attachedField(attachments),
+      ...(by === undefined ? {} : { by }),
+    }),
+  composerConversed: (
+    sessionId: SessionId | undefined,
+    read: readonly string[],
+    usage: Usage | undefined,
+    failed?: string,
+  ): Event =>
+    ComposerConversed.make({
+      ...(sessionId === undefined ? {} : { sessionId }),
+      read,
+      ...(usage === undefined ? {} : { usage }),
+      ...(failed === undefined ? {} : { failed }),
+    }),
+  midStepProposed: (
+    id: string,
+    step: number,
+    proposal: Proposal,
+    running: RunningFate,
+    sessionId: SessionId,
+  ): Event => MidStepProposed.make({ id, step, proposal, running, sessionId }),
+  midStepApproved: (
+    id: string,
+    step: number,
+    killed?: { readonly sessionId?: SessionId | undefined; readonly usage?: Usage | undefined },
+    by?: UserId,
+  ): Event =>
+    MidStepApproved.make({
+      id,
+      step,
+      ...(killed?.sessionId === undefined ? {} : { sessionId: killed.sessionId }),
+      ...(killed?.usage === undefined ? {} : { usage: killed.usage }),
+      ...(by === undefined ? {} : { by }),
+    }),
+  handOffProposed: (id: string, description: string): Event =>
+    HandOffProposed.make({ id, description }),
+  handOffOpened: (id: string, opened: TrakId, base: BranchName, by?: UserId): Event =>
+    HandOffDecided.make({ id, opened, base, ...(by === undefined ? {} : { by }) }),
+  handOffKept: (id: string, by?: UserId): Event =>
+    HandOffDecided.make({ id, ...(by === undefined ? {} : { by }) }),
   childrenSpawned: (step: number, ids: readonly [TrakId, ...TrakId[]]): Event =>
     ChildrenSpawned.make({ step, ids }),
   handedOff: (step: number, base: BranchName, ids: readonly [TrakId, ...TrakId[]]): Event =>

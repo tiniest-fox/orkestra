@@ -530,8 +530,9 @@ test("every control that acts on a gate clears 44px on both axes", async ({ page
 
   expect(
     await underFloor([
-      // The four surfaces, which are the phone's whole navigator.
+      // The five surfaces, which are the phone's whole navigator.
       ["tab Agent", drawer.getByRole("button", { name: "Agent" })],
+      ["tab Compose", drawer.getByRole("button", { name: "Compose", exact: true })],
       ["tab Map", drawer.getByRole("button", { name: "Map" })],
       ["tab Trak", drawer.getByRole("button", { name: "Trak", exact: true })],
       ["tab Changes", drawer.getByRole("button", { name: "Changes" })],
@@ -551,6 +552,29 @@ test("every control that acts on a gate clears 44px on both axes", async ({ page
   ).toEqual([])
 })
 
+test("the Compose tab's rows clear 44px, and the gate it owes keeps its presses there", async ({
+  page,
+}) => {
+  await stubbed(page)
+  await page.goto(`/traks/${GATED_ID}`)
+
+  const drawer = page.getByRole("complementary", { name: "Trak" })
+  await drawer.getByRole("button", { name: "Compose", exact: true }).click()
+  const thread = drawer.getByRole("list", { name: "Compose thread" })
+  await expect(thread).toBeVisible()
+
+  // Every press on the thread: each position's row, and the gate's own controls.
+  const rows = thread.getByRole("listitem").getByRole("button")
+  const presses = await rows.all()
+  expect(presses.length).toBeGreaterThan(2)
+  expect(
+    await underFloor([
+      ...presses.slice(0, 3).map((press, i) => [`row ${String(i)}`, press] as const),
+      ["Send answers", thread.getByRole("button", { name: "Send answers" })],
+    ]),
+  ).toEqual([])
+})
+
 test("the press that ends a running check clears the floor, and the band grows to hold it", async ({
   page,
 }) => {
@@ -562,11 +586,43 @@ test("the press that ends a running check clears the floor, and the band grows t
   await expect(press).toBeVisible()
   // The band is 32px on a desk and takes the press with it to 44 here: `client-style`'s
   // floor for a control drawn outside `Button`/`MenuItem`, paid in console height rather
-  // than by a hit target grown past the card's clip.
+  // than by a hit target grown past the card's clip. One pixel more for its own
+  // `border-b`, which would otherwise come out of the face tabs beside the press.
   expect(await underFloor([["end the check", press]])).toEqual([])
   const band = press.locator("xpath=ancestor::div[contains(@class, 'border-b')][1]")
-  expect((await sizeOf(band)).height).toBe(FLOOR)
+  expect((await sizeOf(band)).height).toBe(FLOOR + 1)
   // Nothing pressed it: the stub would have counted the POST, and a stop kills a script.
+  expect(acted.sent()).toBe(0)
+})
+
+test("the document card's header and its face tabs clear the floor on both tabs", async ({
+  page,
+}) => {
+  const acted = await stubbed(page)
+  await page.goto(`/traks/${CHECKING_ID}`)
+
+  const drawer = page.getByRole("complementary", { name: "Trak" })
+  // The card that draws the faces: its header folds it, so the header is a press.
+  const presses = () => {
+    const gate = drawer.getByRole("button", { name: "Gate", exact: true })
+    // `has` is queried inside each section, so it is rooted at the page, not the drawer.
+    const card = drawer.locator("section", {
+      has: page.getByRole("button", { name: "Gate", exact: true }),
+    })
+    return [
+      ["card header", card.locator("button[aria-expanded]").first()],
+      ["face Gate", gate],
+      ["face Document", drawer.getByRole("button", { name: "Document", exact: true })],
+    ] as const
+  }
+  await expect(drawer.getByRole("button", { name: "Gate", exact: true })).toBeVisible()
+  expect(await underFloor(presses())).toEqual([])
+
+  // The Compose tab draws the same card under its step, open while its check runs.
+  await drawer.getByRole("button", { name: "Compose", exact: true }).click()
+  await expect(drawer.getByRole("list", { name: "Compose thread" })).toBeVisible()
+  await expect(drawer.getByRole("button", { name: "Gate", exact: true })).toBeVisible()
+  expect(await underFloor(presses())).toEqual([])
   expect(acted.sent()).toBe(0)
 })
 

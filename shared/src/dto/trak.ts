@@ -10,9 +10,11 @@ import {
   ParentDto,
   PlaceDto,
   PlanDto,
+  ProposalDto,
   ReadingDto,
   RecordedDto,
   RunnerFailureDto,
+  RunningFateDto,
   TurnInFlightDto,
   WorktreeDto,
 } from "./log.js"
@@ -905,6 +907,35 @@ export const LandedDto = Schema.Struct({ sha: Schema.String })
 export type LandedDto = Schema.Schema.Type<typeof LandedDto>
 
 /**
+ * A plan the composer's conversation proposed while the step at `step` ran. `outcome` is
+ * where it stands: `waiting` at the plan gate beside that step — which it holds when `held`
+ * — `reworking` once its step finished first and the step's document was approved, so the
+ * composer is reworking it, `applied`, or `withdrawn` for `why`.
+ */
+export const MidStepPlanDto = Schema.Struct({
+  id: Schema.String,
+  step: Schema.Number,
+  proposal: ProposalDto,
+  running: RunningFateDto,
+  outcome: Schema.Literal("waiting", "reworking", "applied", "withdrawn"),
+  why: Schema.optional(Schema.Literal("replaced", "replanned", "reconsulted", "left")),
+  held: Schema.Boolean,
+})
+export type MidStepPlanDto = Schema.Schema.Type<typeof MidStepPlanDto>
+
+/**
+ * Work the composer's conversation proposed for a new trak: `proposed` until a person
+ * decides, then `opened` as the trak `trak`, or `kept` in this one.
+ */
+export const HandOffProposalDto = Schema.Struct({
+  id: Schema.String,
+  description: Schema.String,
+  outcome: Schema.Literal("proposed", "opened", "kept"),
+  trak: Schema.optional(Schema.String),
+})
+export type HandOffProposalDto = Schema.Schema.Type<typeof HandOffProposalDto>
+
+/**
  * What a trak *is* right now, as far as its log can say: every field a screen draws
  * that the engine derives by replaying the log — and nothing it holds in memory only.
  *
@@ -969,6 +1000,15 @@ export const TrakProjectionDto = Schema.Struct({
    * `returned`.
    */
   messages: Schema.Array(WaitingMessageDto),
+  /**
+   * What a person has said to the composer — the Compose bar — that no conversation turn
+   * has read yet, oldest first. Absent where there is none.
+   */
+  composerMessages: Schema.optional(Schema.Array(WaitingMessageDto)),
+  /** Every plan the composer's conversation proposed while a step ran, oldest first. Absent where none. */
+  midStep: Schema.optional(Schema.Array(MidStepPlanDto)),
+  /** Every hand-off the composer's conversation proposed, oldest first. Absent where none. */
+  handOffProposals: Schema.optional(Schema.Array(HandOffProposalDto)),
   /**
    * Messages that waited and were never sent — a stop takes every waiting message, and
    * so does the trak coming to rest. Offered back to the person, oldest first, until

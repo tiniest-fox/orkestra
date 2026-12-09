@@ -42,6 +42,7 @@ import type {
   PlaceDto,
   StepOutputDto,
   TranscriptEntryDto,
+  TrakStateDto,
 } from "../../../api/types"
 
 /** One run of the CLI, as the transcript wrote it down. */
@@ -147,40 +148,60 @@ export const splitTurns = (
 export const stepTurns = (turns: readonly Turn[], at: number): readonly Turn[] =>
   turns.filter((turn) => turn.at === at)
 
-/** One run of the composer: one session's worth of its turns, in transcript order. */
-export interface ComposerRun {
-  /** `undefined` when the turn died before a session existed. */
-  readonly session: string | undefined
-  readonly turns: readonly Turn[]
+/** How a conversation turn of the composer ended, or that it has not. */
+export interface Conversed {
+  /** The `ComposerConversed` that ended it, by its place in the log; absent while it runs. */
+  readonly ended: number | undefined
+  /** Why it did not finish, where it failed. */
+  readonly failed: string | undefined
 }
 
+/** Whether a turn of the composer's running now would be it composing — the one state
+ *  a compose turn runs in, and the composer's own stop. */
+export const composerAtWork = (state: TrakStateDto): boolean =>
+  state._tag === "Composing" || (state._tag === "Stopping" && state.step === undefined)
+
+/** Whether an event ends a turn of the composer, a conversation's or a compose's. */
+const endsComposerTurn = (e: EventDto): boolean =>
+  e._tag === "ComposerReturned" ||
+  e._tag === "ComposerConversed" ||
+  ((e._tag === "TurnFailed" || e._tag === "Restarted") &&
+    e.step === undefined &&
+    e.sessionId !== undefined)
+
 /**
- * The composer's turns, cut into the runs that produced them.
+ * The composer's turns that were conversation turns — the Compose bar answered beside a
+ * running step — rather than the composer planning.
  *
- * **One session is one run.** Being asked for a different plan mints a fresh session,
- * where a `Chat` or an `AnswerQuestions` at the plan gate resumes the one already there —
- * so asking for another plan starts a run and talking about this one does not. A retry
- * after a failure resumes as well, which is the same rule reading correctly: one ask, two
- * attempts, one run.
- *
- * A turn that died before a `Session` line gets a run of its own rather than joining a
- * neighbour's, because filing a launch failure under a conversation it was never part of
- * is worse than a run of one.
- *
- * Order is transcript order, which is append-only — so a run's index never moves once it
- * has been given, and a surface can hold one across a refresh.
+ * **Told apart by the ending each turn met, in time.** Every composer turn on a trak runs
+ * on one session and stamps its lines `"composer"`, so neither the stamp nor the session
+ * separates them. What does is that composer turns never overlap — one permit covers them
+ * all — so the first composer ending stamped at or after a turn's last line is that
+ * turn's, and only a conversation ends in `ComposerConversed`. A turn with no ending yet is
+ * a conversation where the trak is not composing (`composing`), since a compose turn runs
+ * only there. A turn whose lines carry no stamp is left a compose turn.
  */
-export const composerRuns = (turns: readonly Turn[]): readonly ComposerRun[] => {
-  const runs: { session: string | undefined; turns: Turn[] }[] = []
+export const conversationTurns = (
+  turns: readonly Turn[],
+  log: readonly EventDto[],
+  composing: boolean,
+): ReadonlyMap<Turn, Conversed> => {
+  const endings = log.flatMap((e, i) =>
+    endsComposerTurn(e) && e.at !== undefined ? [{ e, i, at: e.at }] : [],
+  )
+  const talks = new Map<Turn, Conversed>()
   for (const turn of turns) {
     if (turn.at !== "composer") continue
-    const open = runs.at(-1)
-    // An unknown session differs from every other, itself included.
-    if (open === undefined || open.session === undefined || open.session !== turn.session)
-      runs.push({ session: turn.session, turns: [] })
-    runs.at(-1)?.turns.push(turn)
+    const last = turn.entries.findLast((entry) => entry.at !== undefined)?.at
+    if (last === undefined) continue
+    const ending = endings.find((end) => end.at >= last)
+    if (ending === undefined) {
+      if (!composing) talks.set(turn, { ended: undefined, failed: undefined })
+    } else if (ending.e._tag === "ComposerConversed") {
+      talks.set(turn, { ended: ending.i, failed: ending.e.failed })
+    }
   }
-  return runs
+  return talks
 }
 
 /**

@@ -21,6 +21,7 @@ const spot = (key: string, title: string, trak = PARENT): Spot => ({
     pieces: undefined,
     sha: undefined,
     turns: [],
+    ends: [],
     atGate: undefined,
     handUp: undefined,
     outstanding: 0,

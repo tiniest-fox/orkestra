@@ -364,14 +364,20 @@ const enterStep = (t: Trak, p: Plan, i: number, trigger: Trigger): Decision => {
     // the work a human has not looked at yet.
     return holdAtRest()
   }
+  // A compose entry that has already run — the one a mid-step plan lands on, filed under
+  // the conversation's session while the step before it still ran — is passed over: its
+  // plan is the rest of this one.
+  if (isCompose(step) && t.slots.get(i)?.session !== undefined) {
+    return enterStep(t, p, i + 1, trigger)
+  }
   // The composer scheduled its own next turn, and the plan has reached it. Nothing
   // is inferred here: it is a step, so entering it is what running it means, and
   // `landCompose` fills this entry in rather than appending beside it.
   //
   // It ignores the incoming trigger for the reason a spawn does — that trigger is
   // for whatever runs at this position, and what runs here is the composer. Always
-  // `Reconsulted`, which is what mints a fresh session: a resumed composer would
-  // defend the plan it wrote and could not be handed the decisions filed since.
+  // `Reconsulted`, which resumes the trak's one composer session with what was filed
+  // since it last planned — `composer-reconsulted`.
   //
   // A compose entry the *engine* appended is never reached, because it is appended
   // at the end of what ran and approving the plan it wrote starts after it. There is
@@ -665,7 +671,11 @@ const runEffects = (i: number): Decision =>
  * Three are read later — the mode and a hold at the next gate, see `attention.ts`; a
  * skip by the next `RunChecks`. A landed child coming back again is folded by
  * `recordFacts` and ends on its own schedule. A message waiting or heard changes
- * `Trak.messages` alone, and a retitle the plan's title alone. A stop of auto-merge changes `Trak.autoMerge` alone, and is read
+ * `Trak.messages` alone, and a retitle the plan's title alone. The composer's
+ * conversation — a person's message to it, its turn ending, a plan it proposed beside a
+ * running step, a hand-off and a person's Open or Keep of one — changes what the trak
+ * holds and moves nothing: a waiting plan applies through `MidStepApproved`, and the step's
+ * own `Approve` sends it back to the composer to be reworked. A stop of auto-merge changes `Trak.autoMerge` alone, and is read
  * by the forge sweep and the goal's watcher; a person turning it on or off changes it too,
  * and turning it off clears `Trak.resolving`, which the next gate reads. Setup starting
  * or passing changes `Trak.setup` alone: the work already went on beside it. Never `unexpected`: each may arrive in any state a person can
@@ -692,6 +702,11 @@ type Inert = Extract<
       | "SetupPassed"
       | "GoalOpened"
       | "Retitled"
+      | "ComposerAsked"
+      | "ComposerConversed"
+      | "MidStepProposed"
+      | "HandOffProposed"
+      | "HandOffDecided"
   }
 >
 
@@ -710,7 +725,12 @@ const movesNothing = (e: Event): e is Inert =>
   e._tag === "SetupStarted" ||
   e._tag === "SetupPassed" ||
   e._tag === "GoalOpened" ||
-  e._tag === "Retitled"
+  e._tag === "Retitled" ||
+  e._tag === "ComposerAsked" ||
+  e._tag === "ComposerConversed" ||
+  e._tag === "MidStepProposed" ||
+  e._tag === "HandOffProposed" ||
+  e._tag === "HandOffDecided"
 
 // ============================================================================
 // decide
@@ -899,7 +919,32 @@ export const decide = (t: Trak, e: Event): Decision => {
 
     case "FilingAsked":
       return onFilingAsked(t, e)
+
+    case "MidStepApproved":
+      return onMidStepApproved(t, e)
   }
+}
+
+/**
+ * A mid-step plan approved while its step runs — `recordFacts` has already laid it over
+ * the plan. **Only a stop moves anything**: the route took the drive over to kill the
+ * turn, so what is left is the move a replan off a gate makes — keep what the turn
+ * edited, and enter the next entry, which is the step run again. A plan that lets the
+ * step go on moves nothing, and neither does a stop that lands after the turn already
+ * ended: the step's own gate is where the rerun follows from. `reparked`, for
+ * `onStopped`'s reason.
+ */
+const onMidStepApproved = (
+  t: Trak,
+  e: Extract<Event, { readonly _tag: "MidStepApproved" }>,
+): Decision => {
+  const plan = t.midStep.find((p) => p.id === e.id)
+  const stops =
+    plan?.outcome._tag === "Applied" &&
+    plan.running.fate === "stop" &&
+    t.state._tag === "AgentWorking" &&
+    t.state.step === e.step
+  return stops ? keepStep(e.step) : reparked(t)
 }
 
 /**
@@ -1404,7 +1449,8 @@ const onWorkMerged = (t: Trak, e: Extract<Event, { _tag: "WorkMerged" }>): Decis
  * boundary, splice again, and — where that next position is a spawn — drop the
  * children and spawn them again, forever.
  *
- * `Raised` is a step that filed and sent the plan back with it. `Replanned` reaches a
+ * `Raised` is a step that filed and sent the plan back with it. `Reworked` is a plan that
+ * waited beside the step, sent back by the approval of the step's document. `Replanned` reaches a
  * commit at every gate — `onHumanAction` keeps the work first, as every forward move
  * past a step does, and the composer runs here after it. The other two feeders, the
  * world coming back and a merge that conflicted, go straight to the composer and never
@@ -1415,7 +1461,10 @@ const onWorkMerged = (t: Trak, e: Extract<Event, { _tag: "WorkMerged" }>): Decis
  */
 const reconsultHere = (t: Trak, step: number): boolean => {
   const why = t.reconsult?.why
-  return (why?._tag === "Raised" || why?._tag === "Replanned") && why.step === step
+  return (
+    (why?._tag === "Raised" || why?._tag === "Replanned" || why?._tag === "Reworked") &&
+    why.step === step
+  )
 }
 
 /**

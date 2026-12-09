@@ -69,6 +69,18 @@ export interface LocksShape {
     id: TrakId,
   ) => <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
   /**
+   * Run `effect` as this trak's one composer turn, waiting if another is running — a
+   * conversation turn beside a step, or the drive's own `Compose`. One session serves
+   * every composer turn on a trak, and two turns resuming it at once would write one
+   * conversation from two ends. **Held until the turn's ending is on the log**, so the next
+   * turn reads the session this one left. Inside a drive it is taken after the drive permit; a
+   * conversation turn takes it and never the drive permit, so the two cannot wait on each
+   * other.
+   */
+  readonly withComposer: (
+    id: TrakId,
+  ) => <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
+  /**
    * Run `effect` as this goal's one appender — the read, the check and the append a
    * tool call, a press and the watcher each make. One permit, because a goal's turn is
    * kept single by the map that runs it rather than by a permit, and every writer of

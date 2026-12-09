@@ -321,3 +321,37 @@ stands.
 {{/displaced}}
 {{/hasDisplaced}}
 {{/isRecomposed}}
+{{#isReworked}}
+While `{{reworkedAt}}` was running, you proposed a plan beside it, and it waited for the
+person. `{{reworkedAt}}` finished first. The person approved its document{{#reworkPath}},
+`{{reworkPath}}`{{/reworkPath}}, and sent your plan back to you to rework with that
+document in hand. **The document is accepted and kept; it is not what is being asked
+about.**
+
+The plan that waited{{#reworkTitle}}, "{{reworkTitle}}"{{/reworkTitle}}:
+
+{{#reworkSteps}}
+- `{{name}}` — {{instruction}}
+{{/reworkSteps}}
+{{#reworkInterrupt}}
+
+It would have told the running step: {{reworkMessage}}
+The step finished first, so that message was never sent.
+{{/reworkInterrupt}}
+{{#reworkStop}}
+
+It would have stopped the running step and run it again on: {{reworkInstruction}}
+The step finished first, so it was neither stopped nor run again.
+{{/reworkStop}}
+
+{{^isDisplaced}}
+What is being asked is that plan again, reworked against the document: keep what still
+holds, drop what the document already did, and add what it shows is missing. Read the
+document before you answer. Say in the plan's rationale what changed from the plan that
+waited, and why.
+{{/isDisplaced}}
+{{#isDisplaced}}
+This was standing when the press above landed, and the plan it names is still owed its
+rework.
+{{/isDisplaced}}
+{{/isReworked}}

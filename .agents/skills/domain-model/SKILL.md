@@ -577,15 +577,58 @@ plan carrying none, so a surface drawing from those alone shows nothing of it an
 person approves work nobody named to them. Attaching a consequence to a gate is
 therefore a change to every surface that offers the press, not only to `decide`.
 
+## The composer's conversation runs beside the trak
+
+**A person can talk to the composer while a step runs, and nothing it does moves the trak.**
+`ComposerAsked` keeps the message on `Trak.composerMessages` — never `Trak.messages`, so the
+step is never handed it. A **conversation turn** (`ConverseComposer` in `runtime.ts`, driven
+per trak by `app/composer-drives.ts`) reads it on the trak's one composer session, under the
+trak's **composer permit** (`Locks.withComposer`). A drive's `Compose` takes it too, and
+every composer turn holds it **until its ending is on the log** (`landed` in `runtime.ts`), so
+the next turn reads the session the last one left. It ends in `ComposerConversed`, which files
+the session — none where the turn failed before its provider started one, which leaves
+`composerSession` as it was — and takes what it read off the list. All six of the conversation's events are inert
+in `decide` but one.
+
+**What it decides it decides by tool call**, on the composer side of the trak's tools
+(`?as=composer`, `app/composer-tools.ts`):
+
+- **`propose_plan`** — a **mid-step plan**: the rest of the plan beside the running step, and
+  its **fate** for that step — `continue`, `interrupt` (a message the running turn reads at
+  its next tool call) or `stop` (the turn killed and the step run again on an instruction).
+  `MidStepProposed` asks the run mode as the plan gate would (`warrantFor` of the compose
+  entry it lands on): taken at once, it applies; otherwise it **waits**, and sets
+  `Trak.holding` so the step stops at its own gate. Applied, the plan keeps every entry up
+  to the running step, then a compose entry filed under the composer's session, then — for
+  a stop — the step again, then what was proposed. `MidStepApproved` is a person's approve
+  while the step still runs, or a run mode's stop being carried out; **only a stop moves
+  anything** (`keepStep`), and it is always a take-over of the drive. **A person's mid-step
+  Approve names the plan it drew** (`midStep` on `approve`), and `/act` refuses it `409
+  ProposalMoved`, appending nothing, unless that plan still waits beside its running step. An
+  unnamed Approve at a held step's gate is the gate's, so a press sent without the id after
+  the step stopped would accept a document nobody was shown. **Approve at the step's
+  own gate accepts only the step's document**: the plan turns `Reworking` and a `Reworked`
+  ask sends it back to the composer at the step's boundary (`reconsultHere`), on the trak's
+  one session. The plan the composer files takes the ordinary plan gate, and the old one is
+  withdrawn as `replaced` — as `left` where the ask goes or the trak rests first
+  (`reworkSettled`). A reconsult, a replan, or the trak leaving the step any other way
+  **withdraws** a waiting plan, in `applyEvent` (`leftStep`) after every event, so whichever
+  of two appends lands second still finds it withdrawn.
+- **`propose_hand_off`** — `HandOffProposed`, which only a person's Open opens, on every run mode, cut from the
+  default branch; Keep owes the conversation a turn to fold it in. Replay keeps the first
+  `HandOffDecided`, and a press acts only where the outcome after its append is its own. Refused on a child and on
+  a goal's trak.
+
 ## Triggers say why an iteration is happening
 
 - **`Reconsulted`** is the composer's: what should the rest of this plan be? **One
   trigger for every reason** it gets asked — a step raised something, a person replanned,
   the world came back, a merge conflicted, the plan ran out where the composer said it
   would — because they are one question asked from different positions, and the position
-  is on the trak. It carries no payload for the same reason, and it starts a **fresh** composer
-  session, which is what lets the fresh body carry the requirements filed since the
-  original plan.
+  is on the trak. It carries no payload for the same reason. It **resumes the trak's one
+  composer session**, as every composer turn does but a recompose of a failed composer turn, and is sent `composer-reconsulted`: the
+  requirements, what was handed up and where the work stands, which the session's own copy
+  predates.
 - **`Interrupted`** is a turn re-run by a human's choice — a crash *or* a retry of a
   failed trak. It names no cause, because `restartFrom` issues it for an `agent` failure
   too. It resumes the session and still owes an artifact.
@@ -677,7 +720,7 @@ else. They carry a fact that would otherwise be one event back in the log:
 |---|---|---|
 | `lastGate` | the gate a conversational reply returns to | **yes** — survives into `AgentWorking` on purpose |
 | `failedFrom` | the position a `Failed` trak retries at | no — clears by construction |
-| `composerSession` | the composer's session **while it is in flight**, before its run has landed on an entry | no |
+| `composerSession` | the trak's one composer session, which every composer turn resumes — a run, a chat at the plan gate, a reconsult and a conversation turn. A recompose of a failed composer turn clears it, so the compose it asks for starts fresh | no |
 | `reconsult` | the composer is owed a turn, and what it is answering. It carries no join — nothing that ran is replaced, so a revision appends. Its **ask** stands in the plan meanwhile | mostly no — cleared by whatever *begins* the plan that answers it, which is the next `AgentReturned` **or** `ChildrenSpawned`, and by a re-entry that names an agent, which owes the composer nothing. Either way the ask goes with it if its turn never happened. A composer answering `finished` begins no plan, so it survives onto the `Finished` trak — **not inert there**: `onWorktreeReady` reads this field before it reads the plan, which is why the second door discharges it rather than stepping around it |
 
 **A mechanism field never crosses a boundary.** It is not part of what a trak *is*; it
@@ -729,7 +772,7 @@ keyed on the position, so both halves have to be wrong before it loops.
 `AgentReturned` and by `ChildrenJoined`, which is what a child's composer handed up;
 `Replanned` by `HumanActed`; `Reentered` by `Reentered` — but only where it names no
 agent, since one that does splices that turn into the plan and owes the
-composer nothing — `Conflicted` by `Conflicted`, and `Recomposed` by `Recomposed`, a person sending a failed agent or composer turn back to the composer. That one marks the failed slot `failed`, so `ran` skips it on every later run and restart; its `ReconsultWhy` carries the failure's `kind`, its `error` and the person's `note`; the composer answers it on a fresh session; and its plan stops at the plan gate whatever the mode. `decide` only ever asks the field, and a second copy of any of these in
+composer nothing — `Conflicted` by `Conflicted`, and `Recomposed` by `Recomposed`, a person sending a failed agent or composer turn back to the composer. That one marks the failed slot `failed`, so `ran` skips it on every later run and restart; its `ReconsultWhy` carries the failure's `kind`, its `error` and the person's `note`; the composer answers it on the trak's one session, or on a fresh one where the composer's own turn failed; and its plan stops at the plan gate whatever the mode. `decide` only ever asks the field, and a second copy of any of these in
 `decide` is two callers who can disagree. One ask stands at a time, and the two writers
 that can find another already standing — a `Replanned` landing off a gate, and a
 `Recomposed` of a failed composer turn — carry it inside as `displaced` rather than

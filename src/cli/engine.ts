@@ -99,8 +99,11 @@ export interface EngineShape {
     call: McpToolCallDto,
   ) => Effect.Effect<McpToolResultDto, EngineError>
 
-  /** A step turn's engine tools, as its `orkestra trak-tools` server lists them. Spends nothing. */
-  readonly trakTools: (id: string) => Effect.Effect<McpToolListDto, EngineError>
+  /**
+   * A step turn's engine tools, as its `orkestra trak-tools` server lists them — or, with
+   * `as`, the side of them a composer's conversation is handed. Spends nothing.
+   */
+  readonly trakTools: (id: string, as?: string) => Effect.Effect<McpToolListDto, EngineError>
   /**
    * One call, forwarded, answered once the engine has finished it — a check that waits for
    * the exclusive turn and then runs for minutes holds this open as long, with no timeout.
@@ -109,6 +112,7 @@ export interface EngineShape {
     id: string,
     name: string,
     call: McpToolCallDto,
+    as?: string,
   ) => Effect.Effect<McpToolResultDto, EngineError>
 
   /**

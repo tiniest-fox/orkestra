@@ -5,7 +5,7 @@
 //   pnpm ork list                 ← every live trak here, and how many are archived
 //   pnpm ork resume <id>          ← pick a trak back up: gate, crash, or failure
 //   pnpm ork recompose <id> ["<note>"] ← a failed agent or composer turn, sent back to the
-//                                    composer on a fresh session instead of retried
+//                                    composer instead of retried
 //   pnpm ork record <id>          ← how one trak went, computed from its log
 //   pnpm ork records              ← every trak whose checkout is gone, under .orkestra/records/
 //   pnpm ork merge <id>           ← its branch into the one you are on; the checkout goes
@@ -294,7 +294,7 @@ const asSkip = (text: string): ActRequestDto | undefined => {
  * `replan <why>`, and the reason is not optional: it is the whole action, and the only
  * thing the composer is told. A bare `replan` is a person reaching for the word before
  * they have decided what to say, so the hint asks again rather than sending an empty
- * sentence to a fresh session.
+ * sentence to the composer.
  */
 const asReplan = (text: string): ActRequestDto | undefined => {
   if (!text.toLowerCase().startsWith(`${REPLAN_WORD} `)) return undefined
@@ -651,7 +651,7 @@ const reportFailure = Effect.fn("reportFailure")(function* (id: string, detail: 
   // provider, a conversation the CLI can no longer read.
   if (detail.state.kind === "agent" || detail.state.kind === "provider") {
     yield* Console.log(`│`)
-    yield* Console.log(`│ or send the rest of the plan back to the composer on a fresh session:`)
+    yield* Console.log(`│ or send the rest of the plan back to the composer:`)
     yield* Console.log(`│`)
     yield* Console.log(`│     pnpm ork recompose ${id} ["<anything it should know>"]`)
   }
@@ -879,7 +879,7 @@ const recomposeTrak = Effect.fn("recomposeTrak")(function* (id: string, note: st
   yield* Console.log(
     `│ this drops the failed turn's uncommitted edits and asks the composer for the`,
   )
-  yield* Console.log(`│ rest of the plan on a fresh session. the new plan stops for you.`)
+  yield* Console.log(`│ rest of the plan. the new plan stops for you.`)
   if (!(yield* confirm(`│ send it back to the composer? [y/N] > `))) {
     yield* Console.log(`│ leaving it as it is — nothing was spent`)
     yield* closeRun
@@ -1061,6 +1061,11 @@ const explain = (refusal: RefusalDto): string => {
       return "it is still going. re-entering is for work that had stopped."
     case "BranchNotMoved":
       return `not re-entered: ${refusal.why}`
+    // The terminal has no verb for a hand-off, so nothing here can earn this.
+    case "NoHandOff":
+      return refusal.why === "decided"
+        ? "that hand-off has already been decided."
+        : "the repository names no default branch to start the new trak from."
     case "NotWaiting":
       return "nothing is holding it, so there is no wait to skip."
     // The terminal has no skip verb for effects, so nothing here can earn this.
@@ -1233,8 +1238,9 @@ if (isTrakTools) {
   }
   await serveTools(handed, {
     name: "orkestra-trak",
-    list: Effect.flatMap(Engine, (e) => e.trakTools(handed.trak)),
-    call: (name, call) => Effect.flatMap(Engine, (e) => e.trakToolCall(handed.trak, name, call)),
+    list: Effect.flatMap(Engine, (e) => e.trakTools(handed.trak, handed.as)),
+    call: (name, call) =>
+      Effect.flatMap(Engine, (e) => e.trakToolCall(handed.trak, name, call, handed.as)),
   })
   process.exit(0)
 }

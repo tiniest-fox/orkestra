@@ -68,7 +68,7 @@ import {
   ServerRequestDto,
 } from "@orkestra/shared/dto/trak"
 import type {
-  ActRequestDto,
+  GateRequestDto,
   MergePreviewDto,
   ResumePreviewDto,
   StepEditDto,
@@ -172,6 +172,12 @@ import {
   HoldChangedDto,
   MessageDeliveredDto,
   MessageWaitingDto,
+  ComposerAskedDto,
+  ComposerConversedDto,
+  MidStepProposedDto,
+  MidStepApprovedDto,
+  HandOffProposedDto,
+  HandOffDecidedDto,
   SkipChecksChangedDto,
   AutoMergeChangedDto,
   MergeMethodPickedDto,
@@ -275,6 +281,8 @@ import {
   ViewResultDto,
   SpawningDto,
   type TrakDetailDto,
+  type MidStepPlanDto,
+  type HandOffProposalDto,
   type SpeakersDto,
   type HandoffDto,
   type TrakProjectionDto,
@@ -349,7 +357,13 @@ import type { HostGitView, Pressed } from "./host-git.js"
 import { ProjectFile } from "./project-tree.js"
 import type { ProjectFiles, ProjectGrep } from "../vcs/types/project-files.js"
 import { render, type Templates } from "../prompts/index.js"
-import { Event, isSetupEvent, type SetupEvent } from "../workflow/domain/event.js"
+import {
+  type ConversationEvent,
+  Event,
+  isConversation,
+  isSetupEvent,
+  type SetupEvent,
+} from "../workflow/domain/event.js"
 import {
   type ActionRequest,
   type Goal,
@@ -406,6 +420,7 @@ import {
   supersededBy,
 } from "../workflow/domain/outputs/decided.js"
 import type { ComposerOutput } from "../workflow/domain/outputs/composer-output.js"
+import type { HandOffProposal, MidStepPlan } from "../workflow/domain/outputs/mid-step.js"
 import {
   type AgentStep,
   type Child,
@@ -1300,9 +1315,52 @@ const toTurnFailedDto = (event: Extract<Event, { readonly _tag: "TurnFailed" }>)
   return TurnFailedDto.make({ ...fields, reason: event.reason, ...toSpentDto(event.usage) })
 }
 
+/** The composer's conversation as the wire carries it — `eventBody`'s, split for length. */
+const conversationBody = (event: ConversationEvent): EventDto => {
+  switch (event._tag) {
+    case "ComposerAsked":
+      return ComposerAskedDto.make({
+        id: event.id,
+        message: event.message,
+        ...attachedField(event.attachments),
+        ...(event.by === undefined ? {} : { by: event.by }),
+      })
+    case "ComposerConversed":
+      return ComposerConversedDto.make({
+        sessionId: event.sessionId,
+        read: [...event.read],
+        ...(event.failed === undefined ? {} : { failed: event.failed }),
+        ...toSpentDto(event.usage),
+      })
+    case "MidStepProposed":
+      return MidStepProposedDto.make({
+        id: event.id,
+        step: event.step,
+        proposal: toProposalDto(event.proposal, event.at),
+        running: event.running,
+      })
+    case "MidStepApproved":
+      return MidStepApprovedDto.make({
+        id: event.id,
+        step: event.step,
+        ...(event.by === undefined ? {} : { by: event.by }),
+        ...toSpentDto(event.usage),
+      })
+    case "HandOffProposed":
+      return HandOffProposedDto.make({ id: event.id, description: event.description })
+    case "HandOffDecided":
+      return HandOffDecidedDto.make({
+        id: event.id,
+        ...(event.opened === undefined ? {} : { opened: event.opened }),
+        ...(event.by === undefined ? {} : { by: event.by }),
+      })
+  }
+}
+
 const eventBody = (event: Event): EventDto => {
   if (isSetupEvent(event)) return toSetupDto(event)
   if (isSetting(event)) return toSettingDto(event)
+  if (isConversation(event)) return conversationBody(event)
   switch (event._tag) {
     case "TrakCreated":
       return toTrakCreatedDto(event)
@@ -2146,6 +2204,38 @@ const toAutoMergeDto = (a: AutoMerge): AutoMergeDto =>
     ...(a.stopped === undefined ? {} : { stopped: a.stopped }),
   })
 
+/** A mid-step plan as the wire carries it: its outcome a word, and why beside a withdrawal. */
+const toMidStepPlanDto = (plan: MidStepPlan): MidStepPlanDto => {
+  const base = {
+    id: plan.id,
+    step: plan.step,
+    proposal: toProposalDto(plan.proposal, undefined),
+    running: plan.running,
+    held: plan.held,
+  }
+  const outcome = plan.outcome
+  switch (outcome._tag) {
+    case "Waiting":
+      return { ...base, outcome: "waiting" }
+    case "Applied":
+      return { ...base, outcome: "applied" }
+    case "Withdrawn":
+      return { ...base, outcome: "withdrawn", why: outcome.why }
+  }
+}
+
+const toHandOffProposalDto = (hand: HandOffProposal): HandOffProposalDto => {
+  const outcome = hand.outcome
+  switch (outcome._tag) {
+    case "Proposed":
+      return { id: hand.id, description: hand.description, outcome: "proposed" }
+    case "Kept":
+      return { id: hand.id, description: hand.description, outcome: "kept" }
+    case "Opened":
+      return { id: hand.id, description: hand.description, outcome: "opened", trak: outcome.trak }
+  }
+}
+
 /**
  * What the trak is, as far as its log can say — the fields `TrakDetailDto` and
  * `AppendedFrameDto` share, built once so neither can be missing one the other has.
@@ -2164,6 +2254,13 @@ const toProjectionDto = (trak: Trak, lib: Library): TrakProjectionDto => ({
   holding: trak.holding,
   skippingChecks: trak.skippingChecks,
   messages: trak.messages.map(waitingDto),
+  ...(trak.composerMessages.length === 0
+    ? {}
+    : { composerMessages: trak.composerMessages.map(waitingDto) }),
+  ...(trak.midStep.length === 0 ? {} : { midStep: trak.midStep.map(toMidStepPlanDto) }),
+  ...(trak.handOffProposals.length === 0
+    ? {}
+    : { handOffProposals: trak.handOffProposals.map(toHandOffProposalDto) }),
   returned: [...trak.returned],
   state: toStateDto(trak.state, trak.failedFrom),
   ...toWaitingDto(trak),
@@ -2720,7 +2817,7 @@ const editFromDto = (e: StepEditDto): PlanEdit => {
  * `edits.steps`. Whether the edits fit the plan at the gate is the route's to ask, before
  * anything is appended — `proposal` is that question's and does not reach the domain.
  */
-export const actFromDto = (req: ActRequestDto): HumanAction => {
+export const actFromDto = (req: GateRequestDto): HumanAction => {
   switch (req.action) {
     case "approve":
       return Actions.approve(

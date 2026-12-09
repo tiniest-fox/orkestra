@@ -89,6 +89,7 @@ import { holdsCheckout, TrakId, waitsOnPerson } from "../workflow/domain/trak.js
 import { SHIPPED_AGENTS, TEMPLATES, version } from "./packaged.js"
 import { type Push, StoredPushLayer } from "./push.js"
 import { NoReportsLayer, type Reports } from "./reports.js"
+import { composerDrivesLayer } from "./composer-drives.js"
 import { goalDrivesLayer } from "./goal-drives.js"
 import {
   goalToolsServer,
@@ -543,10 +544,13 @@ export const engineLayers = (cwd: string, options: EngineOptions = {}) => {
   const driving = Layer.effectDiscard(leftBehindToDrives).pipe(
     Layer.provideMerge(DrivesLayer.pipe(Layer.provideMerge(remembering))),
   )
+  // A trak composer's conversation turns, over the drives: a mid-step plan that stops its
+  // step takes the trak's drive over.
+  const composing = composerDrivesLayer.pipe(Layer.provideMerge(driving))
   // Over the drives, because a goal's moves on its traks are drives — and its turns run on
   // a worker this layer's scope holds, so they end with the engine.
   const goals = Layer.unwrapEffect(
     Effect.map(goalToolsServer(cwd, hosting), (tools) => goalDrivesLayer(tools)),
-  ).pipe(Layer.provideMerge(driving))
+  ).pipe(Layer.provideMerge(composing))
   return watched(ConditionsLayer.pipe(Layer.provideMerge(goals)), seams.watch)
 }

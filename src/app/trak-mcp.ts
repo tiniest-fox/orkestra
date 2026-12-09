@@ -64,7 +64,8 @@ import { TurnTools } from "../workflow/ports/turn-tools.js"
 import { RUN_CHECK, TRAK_TOOLS } from "./drive.js"
 import { goalGate, goalToolCall, goalToolList } from "./goals.js"
 import { version } from "./packaged.js"
-import { trakToolCall, trakToolList } from "./trak-tools.js"
+import { composerToolCall, composerToolList } from "./composer-tools.js"
+import { composerAsked, trakToolCall, trakToolList } from "./trak-tools.js"
 
 /** `-32602`: a call naming no tool of the engine's. */
 const INVALID_PARAMS = -32602
@@ -139,7 +140,7 @@ const connectionResent = (incoming: Incoming) => {
 }
 
 /** The line one message is answered with, or `undefined` for one owed no answer. */
-const answer = (id: TrakId, incoming: Incoming) => {
+const answer = (id: TrakId, incoming: Incoming, composer: boolean) => {
   switch (incoming.kind) {
     case "ignored":
       return Effect.succeed<string | undefined>(undefined)
@@ -151,24 +152,31 @@ const answer = (id: TrakId, incoming: Incoming) => {
       return Effect.succeed(result(incoming.id, {}))
     case "unknown":
       return Effect.succeed(rpcError(incoming.id, NO_METHOD, `no ${incoming.method}`))
+    // The composer side waits for no step's turn: its conversation runs beside one, or none.
     case "list":
-      return Effect.map(Effect.zipRight(turnOpened(id), trakToolList(id)), (listed) =>
-        result(incoming.id, { tools: listed.tools }),
-      )
-    case "call":
       return Effect.map(
-        Effect.zipRight(
-          turnOpened(id),
-          trakToolCall(id, incoming.name, {
-            arguments: incoming.arguments,
-            ...(incoming.call === undefined ? {} : { call: incoming.call }),
-          }),
-        ),
+        Effect.gen(function* () {
+          if (composer) return yield* composerToolList
+          return yield* Effect.zipRight(turnOpened(id), trakToolList(id))
+        }),
+        (listed) => result(incoming.id, { tools: listed.tools }),
+      )
+    case "call": {
+      const call = {
+        arguments: incoming.arguments,
+        ...(incoming.call === undefined ? {} : { call: incoming.call }),
+      }
+      return Effect.map(
+        Effect.gen(function* () {
+          if (composer) return yield* composerToolCall(id, incoming.name, call)
+          return yield* Effect.zipRight(turnOpened(id), trakToolCall(id, incoming.name, call))
+        }),
         (answered): string | undefined =>
           answered === undefined
             ? rpcError(incoming.id, INVALID_PARAMS, `no tool ${incoming.name}`)
             : result(incoming.id, toolResult(answered.text, answered.isError)),
       )
+    }
   }
 }
 
@@ -177,11 +185,13 @@ const answer = (id: TrakId, incoming: Incoming) => {
  * CLI reads why beside the request that asked — as the shim answers an engine it could
  * not reach.
  */
-const answered = (id: TrakId, message: unknown, resent: boolean) => {
+const answered = (id: TrakId, message: unknown, resent: boolean, composer: boolean) => {
   const incoming = readMessage(message)
   // Only a call runs anything; the rest are answered as ever.
   const reply =
-    resent && incoming.kind === "call" ? lostCall(incoming.id, incoming.name) : answer(id, incoming)
+    resent && incoming.kind === "call"
+      ? lostCall(incoming.id, incoming.name)
+      : answer(id, incoming, composer)
   return reply.pipe(
     Effect.catchAll((e) =>
       Effect.succeed<string | undefined>(
@@ -214,7 +224,8 @@ const toolsRoute = Router.post(
     Effect.gen(function* () {
       const id = yield* pathTrak
       const resent = yield* isResent
-      return yield* rpcBody((m) => answered(id, m, resent))
+      const composer = yield* composerAsked
+      return yield* rpcBody((m) => answered(id, m, resent, composer))
     }),
   ),
 )

@@ -28,6 +28,7 @@ import {
   NotSwitchableDto,
   ModelRefusedDto,
   NothingToStopDto,
+  NoHandOffDto,
   PlanRefusedDto,
   ProposalMovedDto,
   AttachmentRefusedDto,
@@ -53,7 +54,10 @@ import {
   recomposeAt,
   switchModelAt,
   type Trak,
+  type TrakId,
+  type UserId,
   waitingAt,
+  waitingPlan,
 } from "../../workflow/domain/trak.js"
 import { type Event, Events } from "../../workflow/domain/event.js"
 import type { HumanAction } from "../../workflow/domain/human-action.js"
@@ -68,9 +72,12 @@ import { Vcs } from "../../vcs/ports/vcs.js"
 import { actFromDto, toResumePreviewDto } from "../dto.js"
 import {
   abandonChildren,
+  carryOutFate,
   Drives,
   holdMessage,
   ENDING,
+  noteComposer,
+  openHandOff,
   proposalRefusal,
   recomposeDrive,
   reenterDrive,
@@ -81,6 +88,7 @@ import {
   takeOverDrive,
   workdir,
 } from "../drive.js"
+import { ComposerDrives, holdComposerMessage } from "../composer-drives.js"
 import { pressedBy } from "../guard.js"
 import { claimUploads, placeUploads } from "../attachments.js"
 import { heldNow, pathId, refuse } from "./common.js"
@@ -295,6 +303,9 @@ const actRoute = Router.post(
   Effect.gen(function* () {
     const id = yield* pathId
     const req = yield* ServerRequest.schemaBodyJson(ActRequestDto)
+    if (req.action === "compose" || req.action === "open" || req.action === "keep") {
+      return yield* composerAct(id, req)
+    }
     const action = actFromDto(req)
 
     const store = yield* Store
@@ -327,6 +338,7 @@ const actRoute = Router.post(
     const state = trak.state
     const gate = asGate(state)
     if (gate === undefined) {
+      if (action._tag === "Approve") return yield* approveMidStep(trak, by)
       if (state._tag === "AgentWorking" && action._tag === "Replan") {
         const runs = yield* Runs
         const turn = yield* runs.inFlight(id)
@@ -380,6 +392,83 @@ const actRoute = Router.post(
     return answer
   }),
 )
+
+/**
+ * An Approve off a gate: the mid-step plan waiting beside the running step, approved while
+ * that step still runs — `carryOutFate` does to the step what the plan said. Refused where
+ * no plan waits beside the step running, and for a stop where no turn is recorded yet, as a
+ * replan off a gate is.
+ */
+const approveMidStep = (trak: Trak, by: UserId | undefined) =>
+  Effect.gen(function* () {
+    const plan = waitingPlan(trak)
+    const state = trak.state
+    if (plan === undefined || state._tag !== "AgentWorking" || state.step !== plan.step) {
+      return yield* refuse(409, NotParkedDto.make({}))
+    }
+    if (!(yield* carryOutFate(trak.id, plan, workdir(trak), by))) {
+      return yield* refuse(409, NothingToStopDto.make({}))
+    }
+    return yield* ServerResponse.json({ id: trak.id } satisfies CreatedDto, { status: 202 })
+  })
+
+/**
+ * The composer's three presses, none of them a gate's and none taking the drive.
+ *
+ * - **`compose`**, at `ask` as a chat is: a person's word to the composer's conversation —
+ *   `holdComposerMessage` — on any trak short of rest, whatever it is doing.
+ * - **`open`**, at `drive`, because it spends: the hand-off opened as a new trak —
+ *   `openHandOff`. Pressed again on one opened whose trak was never born, it opens that one.
+ * - **`keep`**, at `ask`: the hand-off goes back to the composer to fold into this trak,
+ *   and a conversation turn is owed for it.
+ *
+ * 404 unknown id · 403 below the level · 409 at rest, or a hand-off already decided ·
+ * 422 the repository names no default branch, or an attachment the engine does not hold.
+ */
+const composerAct = (
+  id: TrakId,
+  req: Extract<ActRequestDto, { readonly action: "compose" | "open" | "keep" }>,
+) =>
+  Effect.gen(function* () {
+    const events = yield* (yield* Store).events(id)
+    if (events.length === 0) return ServerResponse.empty({ status: 404 })
+    const trak = replayHistory(id, events)
+    const below = yield* needs({ trak: id }, req.action === "open" ? "drive" : "ask")
+    if (below !== undefined) return below
+    const by = yield* pressedBy
+    if (req.action === "compose") {
+      if (atRest(trak.state)) return yield* refuse(409, AtRestDto.make({}))
+      const ids = req.attachments ?? []
+      const unheld = ids.length === 0 ? [] : yield* claimUploads(ids)
+      if (typeof unheld === "string") {
+        return yield* refuse(422, AttachmentRefusedDto.make({ reason: unheld }))
+      }
+      const files = yield* placedFor(trak, ids)
+      if (typeof files === "string") {
+        return yield* refuse(422, AttachmentRefusedDto.make({ reason: files }))
+      }
+      const held = yield* holdComposerMessage(id, req.message, files.attachments, workdir(trak), by)
+      yield* files.release
+      return held
+    }
+    const hand = trak.handOffProposals.find((h) => h.id === req.handOff)
+    const open =
+      hand !== undefined &&
+      (hand.outcome._tag === "Proposed" ||
+        (req.action === "open" && hand.outcome._tag === "Opened"))
+    if (hand === undefined || !open)
+      return yield* refuse(409, NoHandOffDto.make({ why: "decided" }))
+    if (req.action === "keep") {
+      yield* noteComposer(id, Events.handOffKept(hand.id, by))
+      yield* (yield* ComposerDrives).kick(id)
+      return ServerResponse.empty({ status: 204 })
+    }
+    const opened = yield* openHandOff(trak, hand, by)
+    if (opened === undefined) {
+      return yield* refuse(422, NoHandOffDto.make({ why: "noDefaultBranch" }))
+    }
+    return yield* ServerResponse.json({ id: opened } satisfies CreatedDto, { status: 202 })
+  })
 
 /**
  * The level a press of `action` needs: a chat `ask`, the owner's answer to a `server` gate

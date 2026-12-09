@@ -7,7 +7,13 @@
 import { Array as Arr, Struct } from "effect"
 import type { SessionId } from "../../agent/types/session.js"
 import type { CommitSha } from "../../vcs/index.js"
-import { type Event, isSetupEvent, type SetupEvent } from "./event.js"
+import {
+  type ConversationEvent,
+  type Event,
+  isConversation,
+  isSetupEvent,
+  type SetupEvent,
+} from "./event.js"
 
 /** A trak's event log. Named, because it is a domain concept, not just an array. */
 export type History = readonly Event[]
@@ -69,9 +75,12 @@ import {
   type TrakId,
   type TrakState,
   type Warrant,
+  waitingPlan,
+  COMPOSER,
   writerOf,
   writtenBy,
 } from "./trak.js"
+import type { MidStepPlan, Withdrawal } from "./outputs/mid-step.js"
 
 /**
  * The composer is owed a turn, and the plan says where: the ask stands in it as the
@@ -469,6 +478,7 @@ const carriesSession = (
 const recordFacts = (t: Trak, e: Exclude<Event, SetupEvent>): Trak => {
   if (carriesSession(e)) return e.sessionId === undefined ? t : filedSession(t, e.sessionId)
   if (e._tag === "ServerRequested") return onServerRequested(t, e)
+  if (isConversation(e)) return conversationFacts(t, e)
   switch (e._tag) {
     case "TrakCreated":
       return born(t, e)
@@ -709,6 +719,234 @@ const recordFacts = (t: Trak, e: Exclude<Event, SetupEvent>): Trak => {
   }
 }
 
+/** The composer's conversation: what a person said to it, what it proposed, and what came of it. */
+const conversationFacts = (t: Trak, e: ConversationEvent): Trak => {
+  switch (e._tag) {
+    case "ComposerAsked":
+      return {
+        ...t,
+        composerMessages: [
+          ...t.composerMessages,
+          {
+            id: e.id,
+            message: e.message,
+            attachments: e.attachments ?? [],
+            ...writtenBy(e.by),
+          },
+        ],
+      }
+
+    case "ComposerConversed":
+      return conversed(t, e.sessionId, e.read)
+
+    case "MidStepProposed":
+      return midStepProposed(t, e)
+
+    // A stop the mode already approved is carried out under the same event, and finds
+    // nothing waiting — the plan is on the trak already.
+    case "MidStepApproved": {
+      const waiting = waitingPlan(t)
+      const stood = e.sessionId === undefined ? t : filedSession(t, e.sessionId)
+      return waiting?.id === e.id && turnStep(t.state) === waiting.step
+        ? midStepApplied(stood, waiting, true, e.at)
+        : stood
+    }
+
+    case "HandOffProposed":
+      return {
+        ...t,
+        handOffProposals: [
+          ...t.handOffProposals,
+          { id: e.id, description: e.description, outcome: { _tag: "Proposed" } },
+        ],
+      }
+
+    case "HandOffDecided":
+      return {
+        ...t,
+        handOffProposals: t.handOffProposals.map((h) =>
+          h.id !== e.id || h.outcome._tag !== "Proposed"
+            ? h
+            : {
+                ...h,
+                outcome:
+                  e.opened === undefined
+                    ? { _tag: "Kept", told: false }
+                    : { _tag: "Opened", trak: e.opened },
+              },
+        ),
+      }
+  }
+}
+
+/**
+ * What a conversation turn of the composer leaves: its session, which is the trak's one
+ * composer session from now on, and what it read taken off the list of what it owes.
+ */
+const conversed = (t: Trak, session: SessionId, read: readonly string[]): Trak => ({
+  ...t,
+  composerSession: session,
+  composerMessages: t.composerMessages.filter((m) => !read.includes(m.id)),
+  handOffProposals: t.handOffProposals.map((h) =>
+    h.outcome._tag === "Kept" && read.includes(h.id)
+      ? { ...h, outcome: { _tag: "Kept", told: true } }
+      : h,
+  ),
+})
+
+/**
+ * A plan the composer's conversation proposed beside a running step: applied at once where
+ * the run mode takes the plan gate, and waiting otherwise, holding the step.
+ *
+ * **The mode is asked as the plan gate asks it** — `warrantFor` of the compose entry the
+ * plan lands on — so a mid-step plan stops exactly where an ordinary plan would, and the
+ * mark it leaves is the one an ordinary plan's would be. A plan already waiting is
+ * replaced: the composer proposing again is its answer to whatever was asked of it.
+ *
+ * **Waiting, it holds the step** — the one-shot `holding` a person's Hold sets, so the
+ * step stops at its gate whatever the mode says, and is spent the way that hold is. Where
+ * a person's hold already stands, the hold is theirs and this plan does not lift it.
+ */
+const midStepProposed = (
+  t: Trak,
+  e: Extract<Event, { readonly _tag: "MidStepProposed" }>,
+): Trak => {
+  const replaced: Trak = {
+    ...withdrawnAll(t, "replaced"),
+    composerSession: e.sessionId,
+  }
+  const plan: MidStepPlan = {
+    id: e.id,
+    step: e.step,
+    proposal: e.proposal,
+    running: e.running,
+    outcome: { _tag: "Waiting" },
+    held: false,
+  }
+  const applied = midStepApplied(
+    { ...replaced, midStep: [...replaced.midStep, plan] },
+    plan,
+    true,
+    e.at,
+  )
+  const why =
+    replaced.reconsult === undefined && turnStep(t.state) === e.step
+      ? warrantFor(applied, e.step + 1)
+      : undefined
+  if (why !== undefined) return { ...applied, marks: new Map(applied.marks).set(e.step + 1, why) }
+  const held = !replaced.holding && replaced.mode !== "manual"
+  return {
+    ...replaced,
+    midStep: [...replaced.midStep, { ...plan, held }],
+    holding: replaced.holding || held,
+  }
+}
+
+/**
+ * A mid-step plan laid over the trak's plan: everything up to the running step kept, then
+ * a compose entry for the conversation's run, then what it proposed — the plan any
+ * proposal lands as, joined after the running step rather than at the first unrun entry.
+ *
+ * `running` is whether the step is still running, where the plan's first entry — its fate
+ * — still means something: a stop puts the step run again on the composer's instruction in
+ * front of the proposal, and an interrupt waits on `Trak.messages` for the running turn,
+ * written as the composer's. Approved at the step's own gate, the step has already finished
+ * and the plan applies without it.
+ *
+ * The compose entry is filed under the conversation's session, so it reads as run and the
+ * entry after the running step is the plan's first.
+ */
+const midStepApplied = (
+  t: Trak,
+  plan: MidStepPlan,
+  running: boolean,
+  at: number | undefined,
+): Trak => {
+  const steps = t.plan?.steps ?? []
+  const entry = steps[plan.step]
+  const session = t.composerSession
+  if (entry === undefined || session === undefined) return t
+  const compose: Step = { type: "compose" }
+  const rerun: readonly Step[] =
+    running && plan.running.fate === "stop" && !isCompose(entry) && !isSpawn(entry)
+      ? [{ agent: entry.agent, instruction: plan.running.instruction }]
+      : []
+  const join = plan.step + 1
+  const landed = withSlot(
+    {
+      ...t,
+      plan: revise([...steps.slice(0, join), compose, ...rerun], plan.proposal),
+      planAt: at,
+      midStep: t.midStep.map((p) =>
+        p.id === plan.id ? { ...p, outcome: { _tag: "Applied" } } : p,
+      ),
+      holding: plan.held ? false : t.holding,
+    },
+    join,
+    {
+      session,
+      ...(plan.proposal.ambiguity === undefined ? {} : { ambiguity: plan.proposal.ambiguity }),
+      handOffs: [],
+      goal: undefined,
+    },
+  )
+  const told =
+    running && plan.running.fate === "interrupt"
+      ? {
+          messages: [
+            ...landed.messages,
+            {
+              id: plan.id,
+              message: plan.running.message,
+              attachments: [],
+              ...writtenBy(COMPOSER),
+            },
+          ],
+        }
+      : {}
+  return { ...bumpIteration(landed, join), ...told }
+}
+
+/** Every waiting mid-step plan taken off the table for `why`, lifting the hold it put on. */
+const withdrawnAll = (t: Trak, why: Withdrawal): Trak => {
+  const waiting = waitingPlan(t)
+  if (waiting === undefined) return t
+  return {
+    ...t,
+    midStep: t.midStep.map((p) =>
+      p.id === waiting.id ? { ...p, outcome: { _tag: "Withdrawn", why } } : p,
+    ),
+    holding: waiting.held ? false : t.holding,
+  }
+}
+
+/**
+ * Is the trak still at the running step a waiting plan was proposed beside — running it,
+ * checking it, standing at one of its gates, or failed there? Anywhere else, it has left.
+ */
+const atStep = (t: Trak, step: number): boolean => {
+  const s = t.state._tag === "Failed" ? t.failedFrom : t.state
+  if (s === undefined) return false
+  if (s._tag === "AwaitingHuman") return s.step === step
+  return turnStep(s) === step
+}
+
+/**
+ * A waiting plan withdrawn because the trak left its step some other way than the step's
+ * own gate applying it — a reconsult the step raised, a person's replan, a stop that ended
+ * the trak, a skip, a gate taken with the hold released. The ordinary plan gate is where
+ * whatever happens next is decided, and a plan written against a step that is no longer
+ * running is a stale one; withdrawing costs a composer turn only where it is.
+ */
+const leftStep = (t: Trak): Trak => {
+  const waiting = waitingPlan(t)
+  if (waiting === undefined) return t
+  if (t.reconsult !== undefined) {
+    return withdrawnAll(t, t.reconsult.why._tag === "Replanned" ? "replanned" : "reconsulted")
+  }
+  return atStep(t, waiting.step) ? t : withdrawnAll(t, "left")
+}
+
 /** Every waiting message moved to `returned`, after whatever was returned before. */
 const handedBack = (t: Trak): Pick<Trak, "messages" | "returned"> => ({
   messages: [],
@@ -845,6 +1083,17 @@ const pressFacts = (t: Trak, e: Extract<Event, { readonly _tag: "HumanActed" }>)
     return withSlot(t, e.step, { skipped: true, skipNote: action.message })
   }
   if (action._tag === "Approve") {
+    // One Approve at a held step's gate accepts the step and applies the plan waiting
+    // beside it, whose running entry is moot now that the step has finished.
+    const waiting = waitingPlan(t)
+    if (
+      waiting !== undefined &&
+      t.state._tag === "AwaitingHuman" &&
+      t.state.step === waiting.step &&
+      e.step === waiting.step
+    ) {
+      return midStepApplied(t, waiting, false, e.at)
+    }
     return action.edits === undefined || t.plan === undefined || t.state._tag !== "AwaitingProposal"
       ? t
       : { ...t, plan: editedPlan(t.plan, firstUnrun(t), action.edits) }
@@ -1229,12 +1478,13 @@ const bumpIteration = (t: Trak, step: number): Trak =>
  * it in by writing the session into its slot. Only a run with no entry to land on writes
  * one, which is the first compose of a trak.
  *
- * **One entry per composer *session*, not per event.** A run can return more than once
- * under the same session — it asks `questions`, a person answers, it returns a proposal;
- * or a person chats at the plan gate and it revises. Only being asked for a different
- * plan mints a fresh session (`runtime.ts`, `Reconsulted`), so the session is what tells
- * a second turn of one run from a second run. Both cases reduce to the same sentence:
- * *keep everything up to and including this run's own entry, then append its steps.*
+ * **One entry per composer *run*, not per event.** A run can return more than once — it
+ * asks `questions`, a person answers, it returns a proposal; or a person chats at the
+ * plan gate and it revises. Every composer turn on a trak resumes one session, so the
+ * session alone cannot tell a second turn of one run from a second run: `composeHead`
+ * asks whether the entry holding it is the one standing last before the join. Both cases
+ * reduce to the same sentence: *keep everything up to and including this run's own entry,
+ * then append its steps.*
  *
  * **Nothing is dropped that ran, and nothing that ran is renumbered**, so no slot needs
  * truncating: unrun entries never had one. Re-doing work is a *new entry at a new index*,
@@ -1302,26 +1552,21 @@ const landFinish = (t: Trak, before: Trak, session: SessionId, answer: Finished)
  */
 const composeHead = (t: Trak, before: Trak, session: SessionId): readonly Step[] => {
   const steps = t.plan?.steps ?? []
-  // **Whether this run already has an entry, not whether it holds the session.** A
-  // reconsult that asks questions first sets `composerSession` to its new id while
-  // nothing is written down yet, so comparing against that field would read the
-  // answering return as another turn of an entry that never existed — and truncate
-  // the plan back to the previous compose. The slot is the honest test: it is
-  // written by the caller, at the moment the entry is.
-  const mine = composeAt(t, session)
   const at = firstUnrun(before)
   const here = steps[at]
-  return mine >= 0
-    ? // Another turn of a run already on the plan: keep its entry, and drop the steps it
-      // proposed last time so this answer replaces them.
-      steps.slice(0, mine + 1)
-    : // The entry this run was going to land at, filled in rather than appended
-      // beside. Both kinds sit at the join: the composer's own scheduled re-cut, and
-      // the ask `withAsk` wrote when something asked — which is why nothing here has
-      // to tell them apart.
-      here !== undefined && isCompose(here)
-      ? steps.slice(0, at + 1)
-      : [...steps.slice(0, at), { type: "compose", ...whyOf(before) }]
+  // The entry this run was going to land at, filled in rather than appended beside. Both
+  // kinds sit at the join: the composer's own scheduled re-cut, and the ask `withAsk`
+  // wrote when something asked — which is why nothing here has to tell them apart.
+  if (here !== undefined && isCompose(here)) return steps.slice(0, at + 1)
+  // **Another turn of the run whose plan is on the table** — it asked, or a person chatted
+  // at its gate: keep its entry, and drop the steps it proposed last time so this answer
+  // replaces them. Told by the entry holding this session *and* standing last before the
+  // join, never by the session alone: every composer turn on a trak resumes one session,
+  // so an older compose entry holds it too, and landing there would truncate every step
+  // that ran since.
+  const mine = composeAt(t, session)
+  if (mine >= 0 && at === mine + 1) return steps.slice(0, mine + 1)
+  return [...steps.slice(0, at), { type: "compose", ...whyOf(before) }]
 }
 
 /**
@@ -1402,13 +1647,16 @@ export const applyEvent = (
   // pending (`warrantFor` refuses), and nothing brings the trak back to a gate on a
   // step it has accepted. The order is settled anyway, so the rule survives that moving.
   const marked = taken === undefined ? absorbed.marks : new Map(absorbed.marks).set(...taken)
+  const moved: Trak = {
+    ...absorbed,
+    state: decision.next,
+    failedFrom,
+    holding,
+  }
   return {
     trak: {
-      ...absorbed,
-      state: decision.next,
+      ...leftStep(moved),
       lastGate,
-      failedFrom,
-      holding,
       // A conflict's re-entry is over once the trak rests: the next one the engine makes
       // sets it again.
       resolving: absorbed.resolving && !atRest(decision.next),

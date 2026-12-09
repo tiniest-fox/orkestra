@@ -398,6 +398,26 @@ const everyEvent: Record<Event["_tag"], readonly Event[]> = {
     Events.messageWaiting("m3", "from the goal", undefined, COMPOSER),
   ],
   MessageDelivered: [Events.messageDelivered("m1")],
+  ComposerAsked: [Events.composerAsked("c1", "could the docs go in this one?")],
+  ComposerConversed: [
+    Events.composerConversed(sid, ["c1"], undefined),
+    Events.composerConversed(sid, [], undefined, "exit 1"),
+  ],
+  // Every fate, because a stop is the one that moves the trak once it is approved.
+  MidStepProposed: [
+    Events.midStepProposed("p1", 0, proposal(1), { fate: "continue" }, sid),
+    Events.midStepProposed("p2", 0, proposal(1), { fate: "interrupt", message: "add docs" }, sid),
+    Events.midStepProposed("p3", 0, proposal(1), { fate: "stop", instruction: "redo it" }, sid),
+  ],
+  MidStepApproved: [
+    Events.midStepApproved("p1", 0),
+    Events.midStepApproved("p3", 0, { sessionId: sid }, UserId.make("gh:2")),
+  ],
+  HandOffProposed: [Events.handOffProposed("h1", "fix the flaky test on main")],
+  HandOffDecided: [
+    Events.handOffKept("h1"),
+    Events.handOffOpened("h1", TrakId.make("t-other"), BranchName.make("main")),
+  ],
   TurnFailed: [
     Events.turnFailed(0, sid, "exit 1: connection closed mid-response"),
     Events.turnFailed(undefined, sid, "usage limit reached"),

@@ -144,15 +144,15 @@ describe("the new trak drawer", () => {
     server.use(emptyList, library())
     renderNew()
     // The bar is the real one with no map behind it — the position, the arrows, and the
-    // trak's three surfaces — so every control it draws is there and disabled. Drawn
+    // trak's four surfaces — so every control it draws is there and disabled. Drawn
     // rather than absent so that nothing moves when the map arrives; disabled rather than
     // inert markup so that what cannot be pressed says so to a pointer and to a screen
     // reader alike.
     const nav = await screen.findByRole("navigation")
     const controls = within(nav).getAllByRole("button")
-    expect(controls).toHaveLength(6)
+    expect(controls).toHaveLength(7)
     for (const control of controls) expect(control).toHaveProperty("disabled", true)
-    for (const surface of ["Map", "Trak", "Changes"])
+    for (const surface of ["Compose", "Map", "Trak", "Changes"])
       expect(within(nav).getByRole("button", { name: surface })).toBeDefined()
   })
 

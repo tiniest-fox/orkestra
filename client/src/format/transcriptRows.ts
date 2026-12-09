@@ -1001,6 +1001,25 @@ export const groupFailures = (group: readonly TranscriptEntryDto[]): number =>
 export const runningSince = (group: readonly TranscriptEntryDto[]): number | undefined =>
   unansweredCalls(group)[0]?.at
 
+/** One live-log row in the words `latestActivity` gives it. */
+const rowWords = (last: Card | readonly TranscriptEntryDto[]): string | undefined => {
+  if (isDelegation(last)) return activityText(last.head)
+  if (isJob(last)) return `Backgrounded ${last.description ?? last.head.detail ?? last.head.name}`
+  if (isViewed(last)) return `${last.view.server}/${last.view.tool}`
+  if (isChecked(last)) return `${last.checked.server}/${last.checked.tool} ${last.checked.name}`
+  const calls = groupCalls(last)
+  if (calls.length > 0) return phraseForRun(calls)
+  const pause = last.findLast(isPause)
+  if (pause !== undefined) {
+    const retry = pauseRetry(last)
+    const name = pauseText(pause) ?? "Thinking"
+    return retry === undefined ? name : `${name} · ${retryText(retry)}`
+  }
+  // Any other group is one entry, drawn as its own row.
+  const entry = last.at(-1)
+  return entry === undefined ? undefined : activityText(entry)
+}
+
 /**
  * The newest row the live log would draw, as the one line a trak's row has room for — the
  * agent's words, `Thinking` or the model's name for what it is working out, or a run's
@@ -1023,26 +1042,24 @@ export const runningSince = (group: readonly TranscriptEntryDto[]): number | und
 export const latestActivity = (
   entries: readonly TranscriptEntryDto[],
   envelope: string | undefined,
-): string | undefined => {
+): string | undefined => recentActivity(entries, envelope, 1).at(-1)
+
+/**
+ * The newest `n` rows the live log would draw, oldest first, each as `latestActivity`
+ * words it — the Compose tab's window onto a running step. A row that would draw no words
+ * is left out rather than counted, so the window holds `n` real rows where there are any.
+ */
+export const recentActivity = (
+  entries: readonly TranscriptEntryDto[],
+  envelope: string | undefined,
+  n: number,
+): readonly string[] => {
   const filed = new Set(envelope === undefined ? [] : [envelope])
-  const last = withoutEndedPauses(
-    groupEntries(withoutEnvelopes(workOnly(entries), filed)),
-    true,
-  ).at(-1)
-  if (last === undefined) return undefined
-  if (isDelegation(last)) return activityText(last.head)
-  if (isJob(last)) return `Backgrounded ${last.description ?? last.head.detail ?? last.head.name}`
-  if (isViewed(last)) return `${last.view.server}/${last.view.tool}`
-  if (isChecked(last)) return `${last.checked.server}/${last.checked.tool} ${last.checked.name}`
-  const calls = groupCalls(last)
-  if (calls.length > 0) return phraseForRun(calls)
-  const pause = last.findLast(isPause)
-  if (pause !== undefined) {
-    const retry = pauseRetry(last)
-    const name = pauseText(pause) ?? "Thinking"
-    return retry === undefined ? name : `${name} · ${retryText(retry)}`
-  }
-  // Any other group is one entry, drawn as its own row.
-  const entry = last.at(-1)
-  return entry === undefined ? undefined : activityText(entry)
+  const rows = withoutEndedPauses(groupEntries(withoutEnvelopes(workOnly(entries), filed)), true)
+  return rows
+    .flatMap((row) => {
+      const words = rowWords(row)
+      return words === undefined ? [] : [words]
+    })
+    .slice(-n)
 }

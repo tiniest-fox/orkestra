@@ -15,7 +15,7 @@
  * flinching. Every segment holds its rect to 0.0px across the switch.
  *
  * **One bar for a trak with a map behind it and one without.** The New Trak drawer and the
- * detail page's cold open draw the same three segments, `disabled`, so that nothing moves
+ * detail page's cold open draw the same segments, `disabled`, so that nothing moves
  * when the map arrives — where a second, inert copy of this geometry drifted from it
  * instead. It lives in `components/` because both features draw it and neither may import
  * the other, which is the rule that already moved `ChatBar` here.
@@ -34,7 +34,15 @@
 
 import type { LucideIcon } from "lucide-react"
 import type { ReactNode } from "react"
-import { ChevronLeft, ChevronRight, FileText, GitBranch, GitCompare, ListTree } from "lucide-react"
+import {
+  ChevronLeft,
+  ChevronRight,
+  FileText,
+  GitBranch,
+  GitCompare,
+  ListTree,
+  MessagesSquare,
+} from "lucide-react"
 import Button from "./Button"
 import Marker from "./Marker"
 import Plate from "./Plate"
@@ -42,16 +50,19 @@ import Tab from "./Tab"
 import TabBar from "./TabBar"
 
 /** Which surface the drawer is showing. `step` is the agent's own turns. */
-export type Level = "step" | "map" | "trak" | "changes"
+export type Level = "step" | "compose" | "map" | "trak" | "changes"
 
 const SURFACES: readonly {
   readonly key: Level
   readonly label: string
   readonly glyph: LucideIcon
 }[] = [
+  // First, beside the position: the conversation with the composer runs alongside the
+  // step a reader is standing on, and is the trak's whole history read as one thread.
+  { key: "compose", label: "Compose", glyph: MessagesSquare },
   { key: "map", label: "Map", glyph: GitBranch },
   { key: "trak", label: "Trak", glyph: FileText },
-  // Last of the three, and beside them rather than among the position's controls: what the
+  // Last of the four, and beside them rather than among the position's controls: what the
   // work did to the files is a fact about the trak, like its map and its details, not about
   // the row a reader is standing on. Which slice of it is the picker's question, one line
   // further down.

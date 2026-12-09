@@ -1,13 +1,13 @@
 /**
- * The phone's four surfaces, as one bar of equal tabs: Agent, Map, Trak, Changes.
+ * The phone's five surfaces, as one bar of equal tabs: Agent, Compose, Map, Trak, Changes.
  *
  * The desk's `StepBar` is a navigator doing two jobs — the wide segment names the
- * position, the three tabs name the trak's surfaces. On the phone the strip and the
+ * position, the four tabs name the trak's surfaces. On the phone the strip and the
  * directive block under the Agent tab have the first job, so this bar has only the
- * second, and the step level becomes an ordinary tab beside the other three.
+ * second, and the step level becomes an ordinary tab beside the other four.
  *
  * **It is called `Agent`, not `Step`** — the truer word, and `StepBar`'s own docstring
- * says so: the step level is the agent's own turns, read against three surfaces of the
+ * says so: the step level is the agent's own turns, read against four surfaces of the
  * whole trak. The desktop bar still says `Step` by carrying no label at all; whether it
  * should follow is an open question the phone rounds left open, and this file does not
  * decide it.
@@ -17,13 +17,14 @@
  */
 
 import type { ReactNode } from "react"
-import { Bot, FileText, GitBranch, GitCompare } from "lucide-react"
+import { Bot, FileText, GitBranch, GitCompare, MessagesSquare } from "lucide-react"
 import type { Level } from "../../components/StepBar"
 import Tab from "../../components/Tab"
 import TabBar from "../../components/TabBar"
 
 const SURFACES = [
   { key: "step", label: "Agent", glyph: Bot },
+  { key: "compose", label: "Compose", glyph: MessagesSquare },
   { key: "map", label: "Map", glyph: GitBranch },
   { key: "trak", label: "Trak", glyph: FileText },
   { key: "changes", label: "Changes", glyph: GitCompare },

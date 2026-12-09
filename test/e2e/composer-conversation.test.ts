@@ -540,10 +540,10 @@ describe("a waiting plan withdrawn by a reconsult the step raises", () => {
           yield* until(id, allRead)
           yield* Deferred.succeed(step1, undefined)
           yield* idle(id)
-          // Accepting the step is what sends the raised requirement to the composer.
-          if ((yield* current(id)).state._tag === "AwaitingHuman") {
-            yield* act(id, 1, human.approve())
-          }
+          // On manual the finished step stops at its gate, and accepting it is what sends
+          // the raised requirement to the composer.
+          expect((yield* current(id)).state._tag).toBe("AwaitingHuman")
+          yield* act(id, 1, human.approve())
 
           const after = yield* current(id)
           expect(after.midStep[0]?.outcome).toStrictEqual({

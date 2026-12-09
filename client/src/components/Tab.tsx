@@ -36,8 +36,12 @@ const Tab = ({
   onClick,
 }: {
   readonly label: string
-  /** A `lucide-react` component, not a name. */
-  readonly icon: LucideIcon
+  /**
+   * A `lucide-react` component, not a name. `undefined` draws the word alone — the phone's
+   * surface bar, where five words are the whole band and a glyph beside each would be
+   * squeezed. A glyph that is drawn never shrinks: a sliver of one reads as a broken mark.
+   */
+  readonly icon: LucideIcon | undefined
   readonly current?: boolean
   readonly disabled?: boolean
   /** Share the bar's width equally with the other growing segments — the phone's
@@ -72,7 +76,7 @@ const Tab = ({
     }`}
   >
     {current && <Marker />}
-    <Glyph size={13} aria-hidden />
+    {Glyph !== undefined && <Glyph size={13} aria-hidden className="shrink-0" />}
     {bare ? <span className="max-sm:sr-only">{label}</span> : label}
     {/* The parentheses are for a screen reader alone, so the name reads `Changes (6)`
         rather than running the number into the word. */}

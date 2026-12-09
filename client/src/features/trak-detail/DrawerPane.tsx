@@ -1,8 +1,9 @@
 /**
  * What the drawer is showing at whichever altitude it is at.
  *
- * Four surfaces and nothing else: the agent's turns at this position, the map of the
- * plan, the trak, and what the work did to the files. Split out of `TrakDetailPage`
+ * Five surfaces and nothing else: the agent's turns at this position, the thread of every
+ * position and what each raised, the map of the plan, the trak, and what the work did to
+ * the files. Split out of `TrakDetailPage`
  * because the page was over the hundred-line limit, which is the rule doing its job — a
  * page composes, and a switch over what fills a pane is a view.
  *
@@ -35,6 +36,7 @@ import type { AgentDto, TrakDetailDto } from "../../api/types"
 import { type Band, type Spot, walk } from "./family/family"
 import type { Answering } from "./useAnswer"
 import type { PlanGate } from "./cards/plan/ProposalCard"
+import type { HandOffBase } from "./cards/plan/handOff"
 import type { Stopping } from "./useStop"
 import type { StoppingJob } from "./useStopJob"
 import type { Level } from "../../components/StepBar"
@@ -42,15 +44,67 @@ import { atBottom } from "../../format/scroll"
 import StepPane from "./StepPane"
 import TrakDetailsView from "./TrakDetailsView"
 import TrakMap from "./family/map/TrakMap"
+import ComposeTab from "./compose/ComposeTab"
+import type { ComposeGate } from "./compose/RaisedView"
 import type { TrakUsage } from "./tokens/usage"
 import type { Viewer } from "./viewer"
 
 /** Who pays the home indicator's inset under the pane, by altitude — see the pane's class. */
 const INSET: Readonly<Record<Level, string>> = {
   step: "",
+  compose: "",
   map: " pb-safe-b",
   trak: " pb-safe-b",
   changes: "",
+}
+
+/**
+ * Where a hand-off goes: the page's trak's, not a piece's — a hand-off is refused on a
+ * child, so the only card that draws the branch is on the page's own plan. Where a hand-off
+ * goes to a goal, the engine names the goal and sends no branch.
+ */
+const handOffOf = (trak: TrakDetailDto): HandOffBase =>
+  trak.handOffGoal === undefined ? trak.handOffBase : { goal: trak.handOffGoal }
+
+/** The surfaces that grow under a reader, and so follow the bottom. */
+const FOLLOWS: ReadonlySet<Level> = new Set(["step", "compose"])
+
+/**
+ * The Compose tab, with the gate's presses and the notice — the engine's block where it
+ * stands in the stopped notice's place, else that notice — only where they act for the
+ * trak it draws, the page's own.
+ */
+const composeTab = (
+  {
+    trak,
+    here,
+    bands,
+    agents,
+    notice,
+    onPick,
+  }: {
+    readonly trak: TrakDetailDto
+    readonly here: TrakDetailDto
+    readonly bands: readonly Band[]
+    readonly agents: readonly AgentDto[]
+    readonly notice: ReactNode
+    readonly onPick: (key: string) => void
+  },
+  gate: ComposeGate,
+): ReactNode => {
+  // Everything the page built for the position's trak is the piece's at a piece's
+  // position, and the thread draws the page's own: none of it is handed over there.
+  const own = here.id === trak.id
+  return (
+    <ComposeTab
+      bands={bands}
+      gate={own ? gate : undefined}
+      agents={agents}
+      handOffBase={handOffOf(trak)}
+      notice={own ? notice : undefined}
+      onPick={onPick}
+    />
+  )
 }
 
 /** A stable empty list, for every row that draws no waiting message. */
@@ -260,9 +314,9 @@ const DrawerPane = ({
       showing.current = at
       following.current = true
     }
-    // Only the transcript grows under a reader. The map and the trak change when the
+    // Only the transcript and the Compose thread grow under a reader. The map and the trak change when the
     // trak does, and yanking either to the bottom would be the poll moving the page.
-    if (level === "step" && following.current) node.scrollTop = node.scrollHeight
+    if (FOLLOWS.has(level) && following.current) node.scrollTop = node.scrollHeight
     // `log` as well as `transcript`: what a turn filed is a card at the end of the pane
     // and arrives on the log alone, so a pane keyed only to the transcript stops one
     // card short of the thing a person is being asked about.
@@ -309,12 +363,7 @@ const DrawerPane = ({
           answering={answering}
           planning={planning}
           {...{ failure, pageFailure, finish, engine, agents }}
-          // The page's trak's, not the piece's: a hand-off is refused on a child, so the
-          // only card that draws the branch is on the page's own plan. Where a hand-off
-          // goes to a goal, the engine names the goal and sends no branch.
-          handOffBase={
-            trak.handOffGoal === undefined ? trak.handOffBase : { goal: trak.handOffGoal }
-          }
+          handOffBase={handOffOf(trak)}
           cancelling={cancelling}
           stopJob={stopJob}
           waiting={waitingAt(here, spot, bands)}
@@ -323,6 +372,12 @@ const DrawerPane = ({
           onPick={onPick}
         />
       )}
+
+      {level === "compose" &&
+        composeTab(
+          { trak, here, bands, agents, notice: engine ?? failure, onPick },
+          { actions, answering, planning, cancelling },
+        )}
 
       {/* No empty state: the composer is a row at every age of a trak, so there is
           always something to draw here. */}

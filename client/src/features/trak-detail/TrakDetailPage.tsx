@@ -142,7 +142,7 @@ import {
 } from "./controls"
 import { lastFiledAt } from "./filed"
 import { engineWork } from "./engineWork"
-import { type Band, familyBands, restingFor, type Spot } from "./family/family"
+import { type Band, familyBands, restingFor, type Spot, walk } from "./family/family"
 import { type OutstandingJob, outstandingNow } from "./turns/jobs/outstanding"
 import { type StoppingJob, useStopJob } from "./useStopJob"
 import OfTrak from "./turns/OfTrak"
@@ -200,6 +200,7 @@ import StepMark from "./family/map/StepMark"
 import PlacePill from "../../components/PlacePill"
 import { placeOfTurn } from "./turns/turns"
 import SurfaceBar from "./SurfaceBar"
+import ComposeBar from "./compose/ComposeBar"
 import TrakRail from "./family/map/TrakRail"
 import { usePhone } from "../../hooks/usePhone"
 import { useTyping } from "./useTyping"
@@ -1038,6 +1039,22 @@ const footerOf = (footer: ReturnType<typeof footerFor>, viewer: Viewer) =>
       }
 
 /**
+ * The position the gate's presses are built against: the one on screen, except on the
+ * Compose tab, which draws every position at once — there it is where the trak on screen
+ * rests, so Approve lands on the document actually waiting.
+ */
+const slotSpot = (
+  level: Level,
+  spot: Spot | undefined,
+  bands: readonly Band[],
+  resting: string | undefined,
+): Spot | undefined => {
+  if (level !== "compose") return spot
+  const rests = walk(bands).find((s) => s.key === resting)
+  return rests?.trak.id === spot?.trak.id ? rests : spot
+}
+
+/**
  * What stands in the chat bar's place, at the step altitude only: `undefined` where the bar
  * is drawn, and `false` at the other altitudes, where nothing is. A watcher may not chat, and
  * an ask holder may not at a trak at rest — a chat there goes through `/reenter`, which is a
@@ -1052,6 +1069,26 @@ const footerBand = (viewer: Viewer, here: TrakDetailDto, atStep: boolean): React
     return <ChatWithheld why="rest" owner={viewer.owner} drivers={viewer.drivers} />
   return undefined
 }
+
+/**
+ * What stands in the chat bar's place at each altitude: on Compose the composer's bar,
+ * which sits beside the step's rather than replacing it, so the step's own tab keeps its
+ * direct line; elsewhere `footerBand`'s answer, `undefined` where the step's bar is drawn.
+ * The presses beside the step's bar — Approve where a prose reply took it off its card,
+ * File it, Recompose — are owed on Compose too, so they move beside the composer's.
+ */
+const footFor = (
+  level: Level,
+  viewer: Viewer,
+  here: TrakDetailDto,
+  { approving, filing, recomposing }: ReturnType<typeof chatSlots>["footer"],
+  phone: boolean,
+): ReactNode =>
+  level === "compose" ? (
+    <ComposeBar {...{ approving, filing, recomposing, phone }} />
+  ) : (
+    footerBand(viewer, here, level === "step")
+  )
 
 const finishFor = (
   trak: TrakDetailDto,
@@ -1124,8 +1161,8 @@ const menuOf = (viewing: Viewing, onReport: (id: string) => void, phone: boolean
  * Below the breakpoint the surface bar replaces the step bar, and the step level becomes
  * the Agent tab. **On that tab alone** the strip of marks and the directive block sit under
  * it — the strip does the desk rail's job and the block the wide segment's, arrows
- * included. Map, Trak and Changes draw neither: the map already shows every position, and
- * the person chose to keep the other two clear. One layout in the tree at a time, which is
+ * included. Compose, Map, Trak and Changes draw neither: Compose and the map already show
+ * every position, and the person chose to keep the other two clear. One layout in the tree at a time, which is
  * `usePhone`'s contract. Out here for `bandEnding`'s reason: the page was over the
  * hundred-line limit, and a band built from facts it already holds is not a decision.
  */
@@ -1563,7 +1600,9 @@ const TrakDetailPage = (): ReactNode => {
 
   // The gate's presses, the gate's form, and the footer band — `chatSlots` places them, and
   // a viewer who may not drive keeps none of the presses.
-  const slots = chatSlots(here, spot, driving, gate, presses, stoppingJob, viewer)
+  const shownAt = slotSpot(level, spot, bands, resting)
+  const slots = chatSlots(here, shownAt, driving, gate, presses, stoppingJob, viewer)
+  const chatBar = <TrakChatBar chat={chat} phone={phone} {...slots.footer} />
 
   /** Where the trak that owns the position on screen is standing. Asked once, because both
    *  things drawn at that row and nowhere else — the stopped notice and the engine's own
@@ -1576,11 +1615,13 @@ const TrakDetailPage = (): ReactNode => {
    * The engine's block and the stopped notice for the trak that owns this position —
    * `engineAt` and `failureAt`, and never both: the block replaces the notice because it
    * is the same trak at the same position with the same press inside it. Where either
-   * goes, and what it displaces, is `DrawerPane`'s.
+   * goes, and what it displaces, is `DrawerPane`'s. Both are asked at `shownAt`, the
+   * gate's presses' position: on Compose that is where the trak rests, so the Resume press
+   * is on the thread whichever row the reader last stood on.
    */
-  const engine = engineAt(here, spot, restsAt, driving, ways.resumption, viewer)
+  const engine = engineAt(here, shownAt, restsAt, driving, ways.resumption, viewer)
   const failed = (t: TrakDetailDto, rests: string | undefined, run: boolean, w: FailureWays) =>
-    failureAt(t, spot, rests, run, w, viewer, models.data)
+    failureAt(t, shownAt, rests, run, w, viewer, models.data)
   const failure = engine === undefined ? failed(here, restsAt, driving, ways) : undefined
 
   const chrome = chromeFor(
@@ -1645,9 +1686,7 @@ const TrakDetailPage = (): ReactNode => {
               moves away from it rather than two things to talk to. It closes rather than
               disappearing whenever it is *here* and there is nothing to say — a shut bar
               with the reason in it, which is not the same as no bar. */}
-          {footerBand(viewer, here, level === "step") ?? (
-            <TrakChatBar chat={chat} phone={phone} {...slots.footer} />
-          )}
+          {footFor(level, viewer, here, slots.footer, phone) ?? chatBar}
           {sheetFor(here, presses.recomposing)}
           {endings.sheet}
           {shareSheetFor(viewing, phone)}

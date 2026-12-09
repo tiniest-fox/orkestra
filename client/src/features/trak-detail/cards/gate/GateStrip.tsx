@@ -93,8 +93,10 @@ const GateStrip = ({
 }): ReactNode => {
   const press = run.phase === "running" && cancelling !== undefined ? cancelling : undefined
   return (
+    // Below the breakpoint the band is 44px plus its own `border-b`, for `TabBar`'s reason:
+    // at a plain `h-11` the border comes out of the face tabs, which then measure 43.
     <div
-      className={`flex h-8 shrink-0 items-stretch justify-between gap-2 border-b border-border bg-surface max-sm:h-11 ${
+      className={`flex h-8 shrink-0 items-stretch justify-between gap-2 border-b border-border bg-surface max-sm:h-[calc(--spacing(11)+1px)] ${
         press === undefined ? "pr-3" : "pr-2"
       }`}
     >

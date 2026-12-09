@@ -933,6 +933,34 @@ describe("a position the engine is working at", () => {
     })
   })
 
+  it("draws the stopped block on Compose too, wherever the reader last stood", async () => {
+    // The block is asked at the row the trak rests at on Compose, not at the row on screen:
+    // a reader who walked elsewhere and then opened Compose still gets the Resume press.
+    let sent = 0
+    server.use(
+      emptyList,
+      answers(detail({ state: { _tag: "Committing", step: 2 }, worktree: WORKTREE })),
+      resumes(() => {
+        sent += 1
+        return HttpResponse.json({ id: ID }, { status: 202 })
+      }),
+    )
+    renderDetail()
+
+    expect(await screen.findByText("Stopped while committing the work")).toBeDefined()
+    await goTo("planner — sketch the routes")
+    expect(screen.queryByText("Stopped while committing the work")).toBeNull()
+
+    fireEvent.click(screen.getByRole("button", { name: "Compose" }))
+    const thread = await screen.findByRole("list", { name: "Compose thread" })
+    expect(within(thread).getByText("Stopped while committing the work")).toBeDefined()
+    fireEvent.click(within(thread).getByRole("button", { name: "Resume" }))
+
+    await waitFor(() => {
+      expect(sent).toBe(1)
+    })
+  })
+
   /**
    * The parent bringing its pieces back together, which draws nothing new by decision: the
    * parent has no row at a spawn, so the only pane available belongs to a piece — and

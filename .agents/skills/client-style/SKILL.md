@@ -125,7 +125,7 @@ views, its colocated hooks and its pure helpers together.
 **A feature too big to scan is grouped one level down, by what each group draws.**
 `trak-detail/` is: `changes/`, `pull-request/`, `checks/`, `turns/`, `tokens/`,
 `finished/`, `waits/`, `family/`, `cards/`, `openers/`, `deploy/`, `chat-bar/`,
-`failure/`, `run-mode/` and `report/`. A new file goes into the group whose word its name carries
+`failure/`, `run-mode/`, `report/` and `compose/`. A new file goes into the group whose word its name carries
 (`ChangeFoo.tsx` → `changes/`). The top level keeps the page shell and the hooks that act
 on the trak as a whole (`useApprove`, `useStop`, `useFile`). A group gets a
 subdirectory of its own once it splits the same way (`cards/gate/`, `finished/merge/`).

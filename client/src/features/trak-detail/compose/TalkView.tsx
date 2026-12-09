@@ -13,15 +13,15 @@ import type { MapRow } from "../family/rows"
 import type { HandOffBase } from "../cards/plan/handOff"
 import AgentMessage from "../turns/activity/AgentMessage"
 import Said from "../turns/output/Said"
-import type { Approval } from "../useApprove"
 import HandOffView from "./HandOffView"
 import MidStepView from "./MidStepView"
 import type { Talk } from "./talk"
+import type { MidStepApproval } from "./useApproveMidStep"
 import type { HandingOff } from "./useHandOff"
 
 /** The presses on talk: a waiting plan's Approve, and a hand-off's Open and Keep. */
 export interface ComposeActs {
-  readonly approval: Approval | undefined
+  readonly approval: MidStepApproval | undefined
   readonly deciding: HandingOff | undefined
 }
 

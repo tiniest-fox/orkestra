@@ -91,6 +91,17 @@ export const approve = async (id: string, edits?: PlanEditsDto): Promise<void> =
 }
 
 /**
+ * `POST /api/traks/:id/act` with `Approve`, naming the mid-step plan the person saw. **Spends
+ * money**: an `interrupt` steers the running turn and a `stop` runs its step again.
+ *
+ * The id is what keeps the press on that plan: the engine answers `409 ProposalMoved` rather
+ * than act where the step has reached its gate since, or the composer proposed again.
+ */
+export const approveMidStep = async (id: string, plan: string): Promise<void> => {
+  await post(`${trakPath(id)}/act`, { action: "approve", midStep: plan })
+}
+
+/**
  * `POST /api/traks/:id/act` with `Chat`. **Spends money**: whatever is said resumes the
  * session of whoever last spoke, which is a real `claude`.
  *

@@ -1,7 +1,7 @@
 import type { ReactNode } from "react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react"
-import type { EventDto, PlanEditsDto, TrakDetailDto } from "../../../api/types"
+import type { EventDto, TrakDetailDto } from "../../../api/types"
 import {
   makeAgentReturned,
   makeAgentStep,
@@ -167,20 +167,14 @@ describe("ComposeTab", () => {
 
 const acts = (): {
   readonly acts: ComposeActs
-  readonly approve: ReturnType<typeof vi.fn<() => void>>
+  readonly approve: ReturnType<typeof vi.fn<(plan: string) => void>>
   readonly open: ReturnType<typeof vi.fn<(id: string) => void>>
   readonly keep: ReturnType<typeof vi.fn<(id: string) => void>>
 } => {
-  const approve = vi.fn<() => void>()
+  const approve = vi.fn<(plan: string) => void>()
   const open = vi.fn<(id: string) => void>()
   const keep = vi.fn<(id: string) => void>()
-  const approval = {
-    approve,
-    approveWith: vi.fn<(edits: PlanEditsDto) => void>(),
-    isPending: false,
-    disabled: false,
-    said: undefined,
-  }
+  const approval = { approve, isPending: false, disabled: false, said: undefined }
   const deciding = { open, keep, isPending: false, disabled: false, said: undefined }
   return { acts: { approval, deciding }, approve, open, keep }
 }
@@ -205,7 +199,8 @@ describe("ComposeTab talk with the composer", () => {
     const entry = screen.getByRole("listitem", { name: "review · running now" })
     expect(within(entry).getByText("Running now · reads this at its next tool call")).toBeTruthy()
     fireEvent.click(screen.getByRole("button", { name: "Approve" }))
-    expect(pressed.approve).toHaveBeenCalledTimes(1)
+    // The id of the plan drawn, so a newer plan or the step's gate is refused, not approved.
+    expect(pressed.approve.mock.calls).toEqual([["p-1"]])
   })
 
   it("folds a plan whose step finished first to what it waits on, with no press", () => {

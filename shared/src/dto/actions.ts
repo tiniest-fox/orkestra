@@ -217,8 +217,14 @@ export const PlanEditsDto = Schema.Struct({
 export type PlanEditsDto = Schema.Schema.Type<typeof PlanEditsDto>
 
 export const ActRequestDto = Schema.Union(
-  // `edits` is the plan gate's alone, and absent is taking the plan as proposed.
-  Schema.Struct({ action: Schema.Literal("approve"), edits: Schema.optional(PlanEditsDto) }),
+  // `edits` is the plan gate's alone, and absent is taking the plan as proposed. `midStep`
+  // is the id of the mid-step plan the person saw: present, the press approves that plan
+  // beside the running step and nothing else.
+  Schema.Struct({
+    action: Schema.Literal("approve"),
+    edits: Schema.optional(PlanEditsDto),
+    midStep: Schema.optional(Schema.String),
+  }),
   Schema.Struct({ action: Schema.Literal("replan"), reason: Schema.String }),
   // `attachments` are upload ids from `POST /api/attachments`, placed in the checkout.
   Schema.Struct({

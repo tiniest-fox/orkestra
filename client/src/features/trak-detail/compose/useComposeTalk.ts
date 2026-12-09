@@ -12,9 +12,9 @@
 
 import type { TrakStateDto } from "../../../api/types"
 import { modeSettable } from "../controls"
-import { useApprove } from "../useApprove"
 import type { Viewer } from "../viewer"
 import type { ComposeActs } from "./TalkView"
+import { useApproveMidStep } from "./useApproveMidStep"
 import { type Asking, useAskComposer } from "./useAskComposer"
 import { useHandOff } from "./useHandOff"
 
@@ -33,8 +33,7 @@ export const useComposeTalk = (id: string, state: TrakStateDto | undefined): Com
   const closed =
     state !== undefined && !modeSettable(state) ? "The trak has ended — nothing to ask" : undefined
   const asking = useAskComposer(id, closed !== undefined)
-  // `false` for custody: the route applies the plan beside the running step's drive.
-  const approval = useApprove(id, false)
+  const approval = useApproveMidStep(id)
   const deciding = useHandOff(id)
   return { asking, closed, acts: { approval, deciding } }
 }

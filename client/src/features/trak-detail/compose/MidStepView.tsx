@@ -17,8 +17,8 @@ import { useSecond } from "../../../hooks/useSecond"
 import type { MapRow } from "../family/rows"
 import ProposalCard from "../cards/plan/ProposalCard"
 import type { HandOffBase } from "../cards/plan/handOff"
-import type { Approval } from "../useApprove"
 import Folded from "./Folded"
+import type { MidStepApproval } from "./useApproveMidStep"
 import { midStepFace, runningWords } from "./midStep"
 import RunningEntry from "./RunningEntry"
 import { rowSpan } from "./thread"
@@ -36,7 +36,7 @@ const MidStepView = ({
   readonly agents: readonly AgentDto[]
   readonly handOffBase: HandOffBase | undefined
   /** The Approve that applies a waiting plan beside its running step; absent for a watcher. */
-  readonly approval: Approval | undefined
+  readonly approval: MidStepApproval | undefined
 }): ReactNode => {
   const face = midStepFace(plan, row.status, row.title)
   const live = face._tag === "Open"
@@ -65,7 +65,9 @@ const MidStepView = ({
             icon={Check}
             busy={approval.isPending}
             disabled={approval.disabled}
-            onClick={approval.approve}
+            onClick={() => {
+              approval.approve(plan.id)
+            }}
           >
             Approve
           </Button>

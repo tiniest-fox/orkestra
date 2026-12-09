@@ -1415,7 +1415,8 @@ export const noteComposer = (id: TrakId, event: Event) => record(id, event)
  * would start beside the turn still running. So it needs the turn's record, read before the
  * kill for its session and spend — `false` where there is none, the window a replan off a
  * gate is refused in too. A run mode's stop that finds none does nothing more: the plan,
- * already applied, reruns the step once the turn ends.
+ * already applied, reruns the step once the turn ends. A `continue` or `interrupt` is
+ * `false` where the approval landed on a plan no longer waiting.
  */
 export const carryOutFate = (id: TrakId, plan: MidStepPlan, cwd: string, by?: UserId) =>
   Effect.gen(function* () {
@@ -1435,7 +1436,12 @@ export const carryOutFate = (id: TrakId, plan: MidStepPlan, cwd: string, by?: Us
     }
     // A waiting plan is a person's to approve, and `by` is absent on an engine no host names
     // users on; a plan the run mode already applied is on the trak, so nothing is recorded.
-    if (plan.outcome._tag === "Waiting") yield* record(id, approved())
+    // The log after the append is the authority: replay ignores an approval of a plan that
+    // stopped waiting since it was read, and that plan's message is not steered.
+    if (plan.outcome._tag === "Waiting") {
+      const after = yield* record(id, approved())
+      if (after.midStep.find((p) => p.id === plan.id)?.outcome._tag !== "Applied") return false
+    }
     if (fate.fate === "interrupt" && turn !== undefined) {
       const steered = yield* steeredMessage(yield* Prompts, plan.id, fate.message, [], cwd)
       yield* (yield* Provider).steer(turn.minted ?? turn.sessionId, steered)

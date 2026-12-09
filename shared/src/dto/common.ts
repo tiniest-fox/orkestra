@@ -177,8 +177,10 @@ export const GoalForbidsAutoMergeDto = Schema.TaggedStruct("GoalForbidsAutoMerge
  */
 export const PlanRefusedDto = Schema.TaggedStruct("PlanRefused", { reason: Schema.String })
 /**
- * The edits were made against a proposal that is no longer the one at the gate: the
- * composer has answered again since, or the gate has gone past. Nothing was appended.
+ * The press was made against a plan that is no longer the one it names: edits over a
+ * proposal no longer at the gate, or an approval of a mid-step plan no longer waiting
+ * beside the running step. The composer has answered again since, or the trak has moved
+ * on. Nothing was appended.
  */
 export const ProposalMovedDto = Schema.TaggedStruct("ProposalMoved", {})
 

@@ -87,8 +87,7 @@ export const approveMutationOptions = (
 /**
  * `running` is the detail's `custody.holder !== undefined` — read by the caller rather
  * than fetched here, because this hook must not hold a second opinion about a trak the
- * page already has in hand. A mid-step plan's Approve passes `false`: the route applies
- * that plan beside the running step's drive rather than starting one.
+ * page already has in hand. A mid-step plan's Approve is `useApproveMidStep`, not this.
  */
 export const useApprove = (id: string, running: boolean): Approval => {
   const cache = useQueryClient()

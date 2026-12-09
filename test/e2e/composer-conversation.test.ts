@@ -7,6 +7,7 @@
 // is held, or hangs, so there is a running step for the plan to be proposed beside.
 
 import { Deferred, Effect, Schedule } from "effect"
+import { toWeb, type HttpServerResponse } from "@effect/platform/HttpServerResponse"
 import { describe, expect, it } from "vitest"
 import { composer, onGit, runFlowWithAgentLog, step, stepHangs } from "../support/flow.js"
 import { git } from "../support/git.js"
@@ -361,9 +362,11 @@ describe("Approve on the act route, with no user named", () => {
           yield* runningAndTalking(id)
           yield* turnRecorded(id)
           yield* propose(id, running)
-          expect(waitingPlan(yield* current(id))).toBeDefined()
+          const waiting = waitingPlan(yield* current(id))
+          if (waiting === undefined) return expect.fail("no plan waiting")
 
-          expect((yield* post(id, "act", { action: "approve" })).status).toBe(202)
+          const pressed = yield* post(id, "act", { action: "approve", midStep: waiting.id })
+          expect(pressed.status).toBe(202)
           if (running.fate === "stop") yield* idle(id)
           const log = yield* events(id)
           expect(tagged(log, "MidStepApproved")).toBe(1)
@@ -376,6 +379,80 @@ describe("Approve on the act route, with no user named", () => {
       )
     })
   }
+})
+
+/** The body the act route answered with. */
+const refusalOf = (response: HttpServerResponse) =>
+  Effect.promise(async (): Promise<unknown> => {
+    const parsed: unknown = JSON.parse(await toWeb(response).text())
+    return parsed
+  })
+
+/**
+ * The Compose tab's Approve names the plan it drew. Pressed after that plan stopped waiting
+ * beside the running step, it is refused and the log does not move: no gate's Approve, no
+ * newer plan's.
+ */
+const approvedTooLate = (id: TrakId, plan: string) =>
+  Effect.gen(function* () {
+    const before = yield* events(id)
+    const response = yield* post(id, "act", { action: "approve", midStep: plan })
+    expect(response.status).toBe(409)
+    expect(yield* refusalOf(response)).toStrictEqual({ _tag: "ProposalMoved" })
+    const after = yield* events(id)
+    expect(after).toHaveLength(before.length)
+    expect([tagged(after, "HumanActed"), tagged(after, "MidStepApproved")]).toStrictEqual([
+      tagged(before, "HumanActed"),
+      0,
+    ])
+  })
+
+describe("a mid-step Approve that names a plan no longer waiting", () => {
+  it("is refused once the step has reached its held gate, rather than approving the document", async () => {
+    const step1 = Effect.runSync(Deferred.make<void>())
+    const talk = Effect.runSync(Deferred.make<void>())
+    await runFlowWithAgentLog([composer("work"), hearing(step1), conversation(talk)], (id) =>
+      Effect.gen(function* () {
+        // Smart takes a plan with no ambiguity at once; this one is unsure, so it waits.
+        yield* runningAndTalking(id, "smart")
+        yield* propose(id, { fate: "continue" }, "a_lot")
+        const seen = waitingPlan(yield* current(id))
+        if (seen === undefined) return expect.fail("no plan waiting")
+        yield* Deferred.succeed(talk, undefined)
+        yield* until(id, allRead)
+        yield* Deferred.succeed(step1, undefined)
+        yield* until(id, atGate)
+
+        yield* approvedTooLate(id, seen.id)
+        const held = yield* current(id)
+        expect(held.state).toMatchObject({ _tag: "AwaitingHuman", step: 1 })
+        expect(held.midStep[0]?.outcome._tag).toBe("Waiting")
+      }),
+    )
+  })
+
+  it("is refused once the composer has proposed a newer plan, rather than approving that one", async () => {
+    const step1 = Effect.runSync(Deferred.make<void>())
+    const talk = Effect.runSync(Deferred.make<void>())
+    await runFlowWithAgentLog([composer("work"), hearing(step1), conversation(talk)], (id) =>
+      Effect.gen(function* () {
+        yield* runningAndTalking(id)
+        yield* propose(id, { fate: "continue" })
+        const seen = waitingPlan(yield* current(id))
+        if (seen === undefined) return expect.fail("no plan waiting")
+        yield* propose(id, { fate: "interrupt", message: "Leave the config file alone." })
+        const newer = waitingPlan(yield* current(id))
+        expect(newer?.id).not.toBe(seen.id)
+
+        yield* approvedTooLate(id, seen.id)
+        expect(waitingPlan(yield* current(id))?.id).toBe(newer?.id)
+
+        yield* Deferred.succeed(talk, undefined)
+        yield* Deferred.succeed(step1, undefined)
+        yield* idle(id)
+      }),
+    )
+  })
 })
 
 describe("a plan proposed beside the running step, by run mode", () => {

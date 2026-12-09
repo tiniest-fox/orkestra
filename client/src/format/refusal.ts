@@ -77,7 +77,7 @@ export const refusalSaid = (refusal: RefusalDto): string => {
     case "PlanRefused":
       return `That plan can't run as edited: ${refusal.reason}.`
     case "ProposalMoved":
-      return "The composer has answered again since these edits were made. Look at the plan that is there now."
+      return "The plan has changed since you looked at it. Look at what is there now."
     case "DetachedHead":
       return "The checkout is on no branch, so there is nothing to pull into or push from."
     case "NoOrigin":

@@ -647,14 +647,15 @@ nothing, since a goal at rest has no turn to race. Which
 `/act` presses a goal offers is `GoalDto.offers`, the engine's own list, and nothing in the
 client decides it again.
 
-**The Compose tab's two acting hooks, `useAskComposer` and `useHandOff`, are outside the
-twenty-nine and keep the same contract.** Both spend, and neither takes `running`: the
-`compose`, `open` and `keep` routes go beside the drive rather than starting one, and a
-step running is exactly when each is pressed. `useAskComposer` takes `blocked` — the trak
-at rest — and holds its draft per trak, for `useSendChat`'s reason. `useHandOff` is one
-mutation for Open and Keep on every hand-off row. A mid-step plan's Approve is `useApprove`
-with `running` passed `false`, because that route applies the plan beside the running step.
-`useComposeTalk` reads the three from one place, as `useBreakOut` does.
+**The Compose tab's three acting hooks, `useAskComposer`, `useHandOff` and
+`useApproveMidStep`, are outside the twenty-nine and keep the same contract.** All spend, and
+none takes `running`: the `compose`, `open` and `keep` routes and a mid-step Approve go beside
+the drive rather than starting one, and a step running is exactly when each is pressed.
+`useAskComposer` takes `blocked` — the trak at rest — and holds its draft per trak, for
+`useSendChat`'s reason. `useHandOff` is one mutation for Open and Keep on every hand-off row.
+`useApproveMidStep` sends the id of the plan drawn, so a press that lands after the step
+reached its gate or the composer proposed again is refused rather than approving something
+nobody saw. `useComposeTalk` reads the three from one place, as `useBreakOut` does.
 
 **`useSetMode`, `useSetHold` and `useSkipChecks` take no `running` either, and for a
 third reason: the route takes no drive at all.** `POST /mode`, `POST /hold` and `POST

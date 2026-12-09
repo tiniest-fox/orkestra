@@ -583,9 +583,11 @@ therefore a change to every surface that offers the press, not only to `decide`.
 `ComposerAsked` keeps the message on `Trak.composerMessages` — never `Trak.messages`, so the
 step is never handed it. A **conversation turn** (`ConverseComposer` in `runtime.ts`, driven
 per trak by `app/composer-drives.ts`) reads it on the trak's one composer session, under the
-trak's **composer permit** (`Locks.withComposer`), which `Compose` takes too, so two composer
-turns never resume one session at once. It ends in `ComposerConversed`, which files the
-session and takes what it read off the list. All six of the conversation's events are inert
+trak's **composer permit** (`Locks.withComposer`). A drive's `Compose` takes it too, and
+every composer turn holds it **until its ending is on the log** (`landed` in `runtime.ts`), so
+the next turn reads the session the last one left. It ends in `ComposerConversed`, which files
+the session — none where the turn failed before its provider started one, which leaves
+`composerSession` as it was — and takes what it read off the list. All six of the conversation's events are inert
 in `decide` but one.
 
 **What it decides it decides by tool call**, on the composer side of the trak's tools
@@ -606,7 +608,8 @@ in `decide` but one.
   `applyEvent` (`leftStep`) after every event, so whichever of two appends lands second
   still finds it withdrawn.
 - **`propose_hand_off`** — `HandOffProposed`, which only a person's Open opens, cut from the
-  default branch; Keep owes the conversation a turn to fold it in. Refused on a child and on
+  default branch; Keep owes the conversation a turn to fold it in. Replay keeps the first
+  `HandOffDecided`, and a press acts only where the outcome after its append is its own. Refused on a child and on
   a goal's trak.
 
 ## Triggers say why an iteration is happening

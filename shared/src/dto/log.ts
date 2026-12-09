@@ -1307,7 +1307,8 @@ export const ComposerAskedDto = Schema.TaggedStruct("ComposerAsked", {
  * hand-offs it was given; `failed` is why it did not finish, and the trak carried on.
  */
 export const ComposerConversedDto = Schema.TaggedStruct("ComposerConversed", {
-  sessionId: Schema.String,
+  /** Absent where the turn failed before any session existed. */
+  sessionId: Schema.optional(Schema.String),
   read: Schema.Array(Schema.String),
   failed: Schema.optional(Schema.String),
   ...spent,

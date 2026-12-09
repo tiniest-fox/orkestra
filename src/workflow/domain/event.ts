@@ -1392,7 +1392,10 @@ const ComposerAsked = Schema.TaggedStruct("ComposerAsked", {
  * **Moves nothing.** Everything the conversation decides it decides by calling
  * `propose_plan` or `propose_hand_off`, each appended while the turn runs; the turn's own
  * words are only ever drawn. `sessionId` is the trak's one composer session, which every
- * later composer turn resumes. `read` names what the turn was given: the person's messages
+ * later composer turn resumes — the one the provider announced, or the one the turn
+ * resumed — and **absent where neither exists**: a turn that failed before its provider
+ * started a session on a trak with none names no session, because resuming one nobody
+ * created fails every composer turn after it. `read` names what the turn was given: the person's messages
  * and the hand-offs a person kept in this trak. `failed` is the provider's reason where the
  * turn did not finish, and the trak carries on regardless — only the conversation lost a
  * turn.
@@ -1401,7 +1404,7 @@ const ComposerConversed = Schema.TaggedStruct("ComposerConversed", {
   ...recorded,
   ...spent,
   ...ranUnder,
-  sessionId: SessionId,
+  sessionId: Schema.optional(SessionId),
   read: Schema.Array(Schema.String),
   failed: Schema.optional(Schema.String),
 })
@@ -2050,13 +2053,13 @@ export const Events = {
       ...(by === undefined ? {} : { by }),
     }),
   composerConversed: (
-    sessionId: SessionId,
+    sessionId: SessionId | undefined,
     read: readonly string[],
     usage: Usage | undefined,
     failed?: string,
   ): Event =>
     ComposerConversed.make({
-      sessionId,
+      ...(sessionId === undefined ? {} : { sessionId }),
       read,
       ...(usage === undefined ? {} : { usage }),
       ...(failed === undefined ? {} : { failed }),

@@ -72,7 +72,8 @@ export interface LocksShape {
    * Run `effect` as this trak's one composer turn, waiting if another is running — a
    * conversation turn beside a step, or the drive's own `Compose`. One session serves
    * every composer turn on a trak, and two turns resuming it at once would write one
-   * conversation from two ends. Inside a drive it is taken after the drive permit; a
+   * conversation from two ends. **Held until the turn's ending is on the log**, so the next
+   * turn reads the session this one left. Inside a drive it is taken after the drive permit; a
    * conversation turn takes it and never the drive permit, so the two cannot wait on each
    * other.
    */

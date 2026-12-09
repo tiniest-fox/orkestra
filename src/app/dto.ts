@@ -1327,7 +1327,7 @@ const conversationBody = (event: ConversationEvent): EventDto => {
       })
     case "ComposerConversed":
       return ComposerConversedDto.make({
-        sessionId: event.sessionId,
+        ...(event.sessionId === undefined ? {} : { sessionId: event.sessionId }),
         read: [...event.read],
         ...(event.failed === undefined ? {} : { failed: event.failed }),
         ...toSpentDto(event.usage),

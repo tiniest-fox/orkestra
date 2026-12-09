@@ -1440,25 +1440,59 @@ export const carryOutFate = (id: TrakId, plan: MidStepPlan, cwd: string, by?: Us
     return true
   })
 
+/** What a person's Open or Keep of a proposed hand-off came to. */
+export type HandOffAnswer =
+  | { readonly _tag: "Opened"; readonly trak: TrakId }
+  | { readonly _tag: "Kept" }
+  /** Another press decided it first, or the trak it opened is already born. */
+  | { readonly _tag: "Decided" }
+  | { readonly _tag: "NoDefaultBranch" }
+
+/** The hand-off's outcome on the trak an append left. */
+const handOffNow = (trak: Trak, id: string) =>
+  trak.handOffProposals.find((h) => h.id === id)?.outcome
+
 /**
  * Open the trak a person opened a proposed hand-off as: cut from the default branch, as a
- * plan gate's hand-off is, and never coming back here. **The decision is on the log before
- * the new trak's first event**, naming its id, so a second Open of a hand-off whose trak was
- * never born opens that same one rather than a twin. `undefined` where the repository says
- * no branch is its default.
+ * plan gate's hand-off is, and never coming back here.
+ *
+ * **The log after the append is the authority, not the read the press began from.** The
+ * decision is recorded first, naming an id minted for this press, and only the press whose
+ * id the replayed outcome names births it: replay keeps the first `HandOffDecided` and
+ * ignores the rest, so of two Opens, or an Open beside a Keep, exactly one acts. A second
+ * Open of a hand-off whose trak was never born opens that same one rather than a twin, and
+ * none once it has a log.
  */
 export const openHandOff = (from: Trak, hand: HandOffProposal, by?: UserId) =>
   Effect.gen(function* () {
-    const opened = hand.outcome._tag === "Opened" ? hand.outcome.trak : undefined
     const base = yield* (yield* Vcs).defaultBranch()
-    if (base === undefined) return undefined
-    const id = opened ?? (yield* (yield* Ids).newTrakId)
-    if (opened === undefined) yield* record(from.id, Events.handOffOpened(hand.id, id, base, by))
-    yield* (yield* Drives).start(id, () =>
+    if (base === undefined) return { _tag: "NoDefaultBranch" } satisfies HandOffAnswer
+    const decided: HandOffAnswer = { _tag: "Decided" }
+    const already = hand.outcome._tag === "Opened" ? hand.outcome.trak : undefined
+    const minted = already ?? (yield* (yield* Ids).newTrakId)
+    if (already === undefined) {
+      const after = yield* record(from.id, Events.handOffOpened(hand.id, minted, base, by))
+      const now = handOffNow(after, hand.id)
+      if (now?._tag !== "Opened" || now.trak !== minted) return decided
+    }
+    if ((yield* (yield* Store).events(minted)).length > 0) return decided
+    const started = yield* (yield* Drives).start(minted, () =>
       Events.trakHandedOff(hand.description, base, from.id, from.mode, from.owner),
     )
-    return id
+    return started === "busy" ? decided : ({ _tag: "Opened", trak: minted } satisfies HandOffAnswer)
   })
+
+/**
+ * Keep a proposed hand-off in this trak, which owes the composer's conversation a turn to
+ * fold it in — `Kept` only where the replayed outcome after the append is a keep, so a Keep
+ * that lost to an Open is refused rather than told it landed.
+ */
+export const keepHandOff = (from: TrakId, hand: string, by?: UserId) =>
+  Effect.map(
+    record(from, Events.handOffKept(hand, by)),
+    (after): HandOffAnswer =>
+      handOffNow(after, hand)?._tag === "Kept" ? { _tag: "Kept" } : { _tag: "Decided" },
+  )
 
 /**
  * Ask for a drive that overrides the one in flight, and answer the same `202`.

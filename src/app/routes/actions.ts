@@ -76,7 +76,7 @@ import {
   Drives,
   holdMessage,
   ENDING,
-  noteComposer,
+  keepHandOff,
   openHandOff,
   proposalRefusal,
   recomposeDrive,
@@ -458,16 +458,23 @@ const composerAct = (
         (req.action === "open" && hand.outcome._tag === "Opened"))
     if (hand === undefined || !open)
       return yield* refuse(409, NoHandOffDto.make({ why: "decided" }))
-    if (req.action === "keep") {
-      yield* noteComposer(id, Events.handOffKept(hand.id, by))
-      yield* (yield* ComposerDrives).kick(id)
-      return ServerResponse.empty({ status: 204 })
+    const answer =
+      req.action === "keep"
+        ? yield* keepHandOff(id, hand.id, by)
+        : yield* openHandOff(trak, hand, by)
+    switch (answer._tag) {
+      case "Kept":
+        yield* (yield* ComposerDrives).kick(id)
+        return ServerResponse.empty({ status: 204 })
+      case "Opened":
+        return yield* ServerResponse.json({ id: answer.trak } satisfies CreatedDto, {
+          status: 202,
+        })
+      case "Decided":
+        return yield* refuse(409, NoHandOffDto.make({ why: "decided" }))
+      case "NoDefaultBranch":
+        return yield* refuse(422, NoHandOffDto.make({ why: "noDefaultBranch" }))
     }
-    const opened = yield* openHandOff(trak, hand, by)
-    if (opened === undefined) {
-      return yield* refuse(422, NoHandOffDto.make({ why: "noDefaultBranch" }))
-    }
-    return yield* ServerResponse.json({ id: opened } satisfies CreatedDto, { status: 202 })
   })
 
 /**

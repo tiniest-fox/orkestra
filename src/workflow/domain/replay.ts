@@ -781,11 +781,12 @@ const conversationFacts = (t: Trak, e: ConversationEvent): Trak => {
 
 /**
  * What a conversation turn of the composer leaves: its session, which is the trak's one
- * composer session from now on, and what it read taken off the list of what it owes.
+ * composer session from now on, and what it read taken off the list of what it owes. A turn
+ * that names no session — it failed before one started — leaves the trak's as it was.
  */
-const conversed = (t: Trak, session: SessionId, read: readonly string[]): Trak => ({
+const conversed = (t: Trak, session: SessionId | undefined, read: readonly string[]): Trak => ({
   ...t,
-  composerSession: session,
+  composerSession: session ?? t.composerSession,
   composerMessages: t.composerMessages.filter((m) => !read.includes(m.id)),
   handOffProposals: t.handOffProposals.map((h) =>
     h.outcome._tag === "Kept" && read.includes(h.id)

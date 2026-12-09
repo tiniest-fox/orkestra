@@ -2333,9 +2333,9 @@ export const Compose = Effect.fn("Compose")(function* (
   cmd: Extract<Command, { _tag: "Compose" }>,
   setupGate?: SetupGate,
 ) {
-  // The trak's one composer turn: a conversation turn running beside a step holds the
-  // same permit, and this waits for it rather than resuming the session from a second end.
-  return yield* (yield* Locks).withComposer(trak.id)(composeTurn(trak, cmd, setupGate))
+  // Not under the composer permit here: a drive takes it around this turn *and* the append
+  // of its ending — `landed` — and the permit is not re-entrant.
+  return yield* composeTurn(trak, cmd, setupGate)
 })
 
 /**
@@ -4543,6 +4543,29 @@ export const advanceAfter = <E, R>(
     }),
   ).pipe(withProjectFiles)
 
+/**
+ * One command run and its ending put on the log, the decision not yet carried out.
+ *
+ * **A `Compose` holds the trak's composer permit until its ending is on the log**, not
+ * only while its turn runs. A conversation turn waiting on the permit reads
+ * `composerSession` off the log the moment it is let in: released between the turn and the
+ * append, the permit would let it read a trak that has no session yet — or the one the
+ * turn resumed rather than the one it announced — and start a second conversation. The
+ * decision is carried out after the permit is let go, so the step the plan enters never
+ * runs under it.
+ */
+const landed = (id: TrakId, trak: Trak, cmd: Command) => {
+  const ran = Effect.flatMap(asWork(runCommand(trak, cmd)), (next) =>
+    // The current project files, as `advance` takes them for each event.
+    withProjectFiles(onLog(id, next)).pipe(
+      Effect.withSpan("advance", { attributes: { trakId: id, event: next._tag } }),
+    ),
+  )
+  return cmd._tag === "Compose"
+    ? Effect.flatMap(Locks, (locks) => locks.withComposer(id)(ran))
+    : ran
+}
+
 /** What a decision owes once its event is on the log — `advance`'s second half. */
 const carriedOn = (
   id: TrakId,
@@ -4559,8 +4582,10 @@ const carriedOn = (
           Effect.reduce(r.commands, { trak, left: false }, (at, cmd) =>
             at.left
               ? Effect.succeed(at)
-              : asWork(runCommand(at.trak, cmd)).pipe(
-                  Effect.flatMap((next) => advance(id, next)),
+              : landed(id, at.trak, cmd).pipe(
+                  Effect.flatMap((on) =>
+                    withProjectFiles(carriedOn(id, on.trak, on.decision, "driving")),
+                  ),
                   Effect.map((t) => ({ trak: t, left: false })),
                   Effect.catchTag("TurnLeft", () => Effect.succeed({ trak: at.trak, left: true })),
                 ),
@@ -5243,7 +5268,8 @@ export const ConverseComposer = Effect.fn("ConverseComposer")(function* (
   const ready = yield* readyFor(trak, undefined, lib.models.composer, inProject, false)
   if (ready._tag === "Left") {
     const reason = ready.left._tag === "TurnFailed" ? ready.left.reason : ready.left._tag
-    return Events.composerConversed(sessionId, read, undefined, reason)
+    // Nothing started: the only session there is, is the one the turn would have resumed.
+    return Events.composerConversed(trak.composerSession, read, undefined, reason)
   }
   const reached =
     trak.worktree === undefined ? undefined : yield* (yield* TurnTools).reached(trak.id)
@@ -5296,7 +5322,11 @@ export const ConverseComposer = Effect.fn("ConverseComposer")(function* (
   )
   const ended = (reason?: string) =>
     Effect.gen(function* () {
-      const session = (yield* Ref.get(announced)) ?? sessionId
+      // The session the provider announced. Short of that, a turn that finished ran under
+      // the id it was requested under; one that failed before its session started created
+      // nothing, so it names the session it resumed, or none.
+      const session =
+        (yield* Ref.get(announced)) ?? (reason === undefined ? sessionId : trak.composerSession)
       return Events.composerConversed(
         session,
         yield* Ref.get(heard),

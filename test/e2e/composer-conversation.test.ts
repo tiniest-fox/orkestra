@@ -8,16 +8,23 @@
 
 import { Deferred, Effect, Schedule } from "effect"
 import { describe, expect, it } from "vitest"
-import { composer, runFlowWithAgentLog, step, stepHangs } from "../support/flow.js"
+import { composer, onGit, runFlowWithAgentLog, step, stepHangs } from "../support/flow.js"
+import { git } from "../support/git.js"
 import { act, create, human, idle } from "../support/scenario.js"
-import type { Turn } from "../support/scripted-agent.js"
+import { type AgentLog, failsToStartOn, reply, type Turn } from "../support/scripted-agent.js"
 import { ComposerDrives, holdComposerMessage } from "../../src/app/composer-drives.js"
 import { composerToolCall } from "../../src/app/composer-tools.js"
-import { carryOutFate, Drives } from "../../src/app/drive.js"
+import {
+  carryOutFate,
+  Drives,
+  type HandOffAnswer,
+  keepHandOff,
+  openHandOff,
+} from "../../src/app/drive.js"
 import { type Event, Events } from "../../src/workflow/domain/event.js"
 import type { SessionRequest } from "../../src/agent/types/session.js"
 import type { MidStepPlan, RunningFate } from "../../src/workflow/domain/outputs/mid-step.js"
-import type { Step } from "../../src/workflow/domain/outputs/proposal.js"
+import { Proposal, type Step } from "../../src/workflow/domain/outputs/proposal.js"
 import { replayHistory } from "../../src/workflow/domain/replay.js"
 import {
   type RunMode,
@@ -423,6 +430,225 @@ describe("a waiting plan is withdrawn", () => {
           expect(waitingPlan(after)).toBeUndefined()
           expect(after.midStep.every(notApplied)).toBe(true)
           expect(after.holding).toBe(false)
+        }),
+    )
+  })
+})
+
+/** Wait until the agent has been asked `n` times — a turn the test holds has started. */
+const asked = (log: Effect.Effect<AgentLog>, n: number) =>
+  log.pipe(
+    Effect.repeat({ until: (l) => l.requests.length >= n, schedule: Schedule.spaced("1 millis") }),
+    Effect.timeout("20 seconds"),
+    Effect.orDie,
+  )
+
+const composing = (t: Trak): boolean => t.state._tag === "Composing"
+const created = (): Event => Events.trakCreated("Add a --json flag")
+/** A trak born on a named agent, which no composer planned: it has no composer session. */
+const openedWithWork = (): Event =>
+  Events.trakOpenedWith(
+    "Add a --json flag",
+    Proposal.make({ title: "Look", steps: [{ agent: "work", instruction: "look" }] }),
+  )
+const isTalk = promptHas("## What the person said")
+const returnedSession = (log: readonly Event[]) =>
+  log.flatMap((e) => (e._tag === "ComposerReturned" ? [e.sessionId] : []))
+const conversedSessions = (log: readonly Event[]) =>
+  log.flatMap((e) => (e._tag === "ComposerConversed" ? [e.sessionId] : []))
+
+describe("a Compose-bar message sent while the first composer turn runs", () => {
+  it("waits for that turn's ending, and resumes the one session it recorded", async () => {
+    const plan = Effect.runSync(Deferred.make<void>())
+    const talk = Effect.runSync(Deferred.make<void>())
+    Effect.runSync(Deferred.succeed(talk, undefined))
+    await runFlowWithAgentLog(
+      [{ ...composer("work"), until: Deferred.await(plan) }, conversation(talk)],
+      (id, agentLog) =>
+        Effect.gen(function* () {
+          const drives = yield* Drives
+          yield* drives.start(id, created)
+          yield* until(id, composing)
+          // The composer turn has started, so it holds the composer permit.
+          yield* asked(agentLog, 1)
+          yield* say(id, SAID)
+
+          yield* Deferred.succeed(plan, undefined)
+          yield* until(id, allRead)
+          yield* idle(id)
+
+          const log = yield* events(id)
+          const [first] = returnedSession(log)
+          expect(first).toBeDefined()
+          // The conversation read the session the composer turn recorded, never a fresh one.
+          const talked = (yield* agentLog).requests.find(isTalk)
+          expect(talked?.resumeFrom).toBe(first)
+          expect(conversedSessions(log)).toStrictEqual([first])
+          expect((yield* current(id)).composerSession).toBe(first)
+        }),
+    )
+  })
+})
+
+describe("a conversation turn that fails before its session starts", () => {
+  it("names no session on a trak with none, and the next composer turn starts fresh", async () => {
+    const step0 = Effect.runSync(Deferred.make<void>())
+    await runFlowWithAgentLog(
+      [
+        { ...step(0, "work", ARTIFACT), until: Deferred.await(step0) },
+        failsToStartOn(/## What the person said/, "the CLI is not installed"),
+        { label: "talk again", when: isTalk, reply: "Here now." },
+      ],
+      (id, agentLog) =>
+        Effect.gen(function* () {
+          yield* (yield* Drives).start(id, openedWithWork)
+          yield* until(id, working)
+          yield* say(id, SAID)
+          yield* until(id, allRead)
+          const failed = yield* current(id)
+          expect(failed.composerSession).toBeUndefined()
+          expect(conversedSessions(yield* events(id))).toStrictEqual([undefined])
+
+          yield* say(id, "Are you there?")
+          yield* until(id, allRead)
+          const talks = (yield* agentLog).requests.filter(isTalk)
+          expect(talks.map(resumedFrom)).toStrictEqual([undefined, undefined])
+          expect((yield* current(id)).composerSession).toBe(talks[1]?.sessionId)
+          yield* Deferred.succeed(step0, undefined)
+          yield* idle(id)
+        }),
+    )
+  })
+})
+
+describe("a waiting plan withdrawn by a reconsult the step raises", () => {
+  it("is withdrawn as `reconsulted`, lifts no hold it never set, and the reconsult resumes the one session", async () => {
+    const step1 = Effect.runSync(Deferred.make<void>())
+    const talk = Effect.runSync(Deferred.make<void>())
+    const raises: Turn = {
+      ...step(1, "work", reply.raising("done", ["we should also update the README"])),
+      until: Deferred.await(step1),
+    }
+    await runFlowWithAgentLog(
+      [composer("work"), raises, conversation(talk), askedAgain],
+      (id, agentLog) =>
+        Effect.gen(function* () {
+          yield* runningAndTalking(id)
+          yield* propose(id, { fate: "continue" })
+          expect(waitingPlan(yield* current(id))).toBeDefined()
+          yield* Deferred.succeed(talk, undefined)
+          yield* until(id, allRead)
+          yield* Deferred.succeed(step1, undefined)
+          yield* idle(id)
+          // Accepting the step is what sends the raised requirement to the composer.
+          if ((yield* current(id)).state._tag === "AwaitingHuman") {
+            yield* act(id, 1, human.approve())
+          }
+
+          const after = yield* current(id)
+          expect(after.midStep[0]?.outcome).toStrictEqual({
+            _tag: "Withdrawn",
+            why: "reconsulted",
+          })
+          expect(after.holding).toBe(false)
+          const requests = (yield* agentLog).requests
+          const again = requests.find(promptHas("## Asked again"))
+          expect(again?.resumeFrom).toBe(requests[0]?.sessionId)
+        }),
+    )
+  })
+})
+
+/**
+ * What a clone records and a `git init` does not: which branch `origin` points at —
+ * `hand-off.test.ts`'s, so an Open has a default branch to cut from.
+ */
+const withDefaultBranch = (repoDir: string): void => {
+  git(repoDir, "update-ref", "refs/remotes/origin/main", "main")
+  git(repoDir, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+}
+
+/** The composer's `propose_hand_off` call, and the hand-off it left on the trak. */
+const proposedHandOff = (id: TrakId) =>
+  Effect.gen(function* () {
+    const answered = yield* composerToolCall(id, "propose_hand_off", {
+      arguments: { description: "Fix the README's install section." },
+    }).pipe(Effect.orDie)
+    expect(answered?.isError).toBe(false)
+    const trak = yield* current(id)
+    const hand = trak.handOffProposals[0]
+    if (hand === undefined) return yield* Effect.die("no hand-off proposed")
+    return { trak, hand }
+  })
+
+/** The traks born from this one's hand-offs. */
+const bornFrom = (id: TrakId) =>
+  Effect.gen(function* () {
+    const store = yield* Store
+    const ids = yield* store.list().pipe(Effect.orDie)
+    const traks = yield* Effect.forEach(ids, current)
+    return traks.filter((t) => t.handedOffFrom === id)
+  })
+
+const tagOf = (a: HandOffAnswer): HandOffAnswer["_tag"] => a._tag
+const isDecided = (a: HandOffAnswer): boolean => a._tag === "Decided"
+const acted = (a: HandOffAnswer): boolean => a._tag !== "Decided"
+
+describe("two presses on one proposed hand-off at once", () => {
+  it("two Opens open one trak, and the second is refused", async () => {
+    const step1 = Effect.runSync(Deferred.make<void>())
+    const talk = Effect.runSync(Deferred.make<void>())
+    await onGit.runFlowWithAgentLog(
+      [composer("work"), hearing(step1), conversation(talk), composer("work")],
+      (id, _agent, _checks, repoDir) =>
+        Effect.gen(function* () {
+          withDefaultBranch(repoDir)
+          yield* runningAndTalking(id)
+          const { trak, hand } = yield* proposedHandOff(id)
+          // Both presses decide on the same read, as two requests do.
+          const answers = yield* Effect.all(
+            [
+              openHandOff(trak, hand, PERSON).pipe(Effect.orDie),
+              openHandOff(trak, hand, PERSON).pipe(Effect.orDie),
+            ],
+            { concurrency: "unbounded" },
+          )
+          expect(answers.map(tagOf).toSorted()).toStrictEqual(["Decided", "Opened"])
+          const born = yield* bornFrom(id)
+          expect(born).toHaveLength(1)
+          expect((yield* current(id)).handOffProposals[0]?.outcome).toStrictEqual({
+            _tag: "Opened",
+            trak: born[0]?.id,
+          })
+          yield* Deferred.succeed(talk, undefined)
+          yield* Deferred.succeed(step1, undefined)
+          yield* idle(id)
+        }),
+    )
+  })
+
+  it("an Open beside a Keep: one wins, and a trak is born only if the Open did", async () => {
+    const step1 = Effect.runSync(Deferred.make<void>())
+    const talk = Effect.runSync(Deferred.make<void>())
+    await onGit.runFlowWithAgentLog(
+      [composer("work"), hearing(step1), conversation(talk), composer("work")],
+      (id, _agent, _checks, repoDir) =>
+        Effect.gen(function* () {
+          withDefaultBranch(repoDir)
+          yield* runningAndTalking(id)
+          const { trak, hand } = yield* proposedHandOff(id)
+          const answers = yield* Effect.all(
+            [openHandOff(trak, hand, PERSON).pipe(Effect.orDie), keepHandOff(id, hand.id, PERSON)],
+            { concurrency: "unbounded" },
+          )
+          const won = answers.find(acted)
+          expect(answers.filter(isDecided)).toHaveLength(1)
+          const outcome = (yield* current(id)).handOffProposals[0]?.outcome
+          expect(outcome?._tag).toBe(won?._tag)
+          expect(yield* bornFrom(id)).toHaveLength(won?._tag === "Opened" ? 1 : 0)
+          yield* Deferred.succeed(talk, undefined)
+          yield* Deferred.succeed(step1, undefined)
+          yield* idle(id)
         }),
     )
   })

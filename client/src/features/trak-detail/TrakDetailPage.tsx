@@ -1054,6 +1054,13 @@ const slotSpot = (
   return rests?.trak.id === spot?.trak.id ? rests : spot
 }
 
+/**
+ * What stands in the chat bar's place, at the step altitude only: `undefined` where the bar
+ * is drawn, and `false` at the other altitudes, where nothing is. A watcher may not chat, and
+ * an ask holder may not at a trak at rest — a chat there goes through `/reenter`, which is a
+ * driver's — so each reads `ChatWithheld` instead. Asked of the trak owning the position,
+ * which is where a chat would go.
+ */
 const footerBand = (viewer: Viewer, here: TrakDetailDto, atStep: boolean): ReactNode => {
   if (!atStep) return false
   if (!viewer.chats)
@@ -1082,14 +1089,6 @@ const footFor = (
   ) : (
     footerBand(viewer, here, level === "step")
   )
-
-/**
- * What stands in the chat bar's place, at the step altitude only: `undefined` where the bar
- * is drawn, and `false` at the other altitudes, where nothing is. A watcher may not chat, and
- * an ask holder may not at a trak at rest — a chat there goes through `/reenter`, which is a
- * driver's — so each reads `ChatWithheld` instead. Asked of the trak owning the position,
- * which is where a chat would go.
- */
 
 const finishFor = (
   trak: TrakDetailDto,

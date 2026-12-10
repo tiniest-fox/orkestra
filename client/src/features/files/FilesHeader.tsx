@@ -1,7 +1,7 @@
 /**
  * The Files drawer's top band: `components/ScreenHeader` naming what is being browsed —
- * the checkout, its branch and how many files — with Search on the title row and no
- * actions row.
+ * the checkout, its branch and how many folders and files the tree shows — with Search on
+ * the title row and no actions row.
  *
  * **Desk only**, so the way out is always Close, and it closes by state rather than by a
  * route: the panel is not a route. It stays over an open file as well, so the title and
@@ -13,18 +13,19 @@ import type { ReactNode } from "react"
 import { GitBranch, Search } from "lucide-react"
 import Button from "../../components/Button"
 import ScreenHeader from "../../components/ScreenHeader"
+import { type Counts, totalWords } from "./treeCounts"
 
 const FilesHeader = ({
   branch,
-  count,
+  totals,
   hint,
   onSearch,
   onClose,
 }: {
   /** The checkout's branch as the git strip names it, or nothing before git answers. */
   readonly branch: string | undefined
-  /** How many files the tree holds, or nothing before it answers. */
-  readonly count: number | undefined
+  /** How many folders and files the tree shows, or nothing before it answers. */
+  readonly totals: Counts | undefined
   /** The chord that opens the palette on this platform. */
   readonly hint: string
   readonly onSearch: () => void
@@ -43,7 +44,7 @@ const FilesHeader = ({
                 <span className="truncate">{branch}</span>
               </span>,
             ]),
-        ...(count === undefined ? [] : [`${String(count)} ${count === 1 ? "file" : "files"}`]),
+        ...(totals === undefined ? [] : [totalWords(totals)]),
       ]}
       phone={false}
       onClose={onClose}

@@ -400,7 +400,7 @@ refreshes, and nothing errors.
 | `["usage"]` | each CLI's plan usage as the engine last read it — daemon memory, which only a running Claude turn refreshes. Polled as a backstop, and patched whole by every `Usage` frame; no press touches it |
 | `["deploy", id]` | what the project's `deploy.sh` says about one trak's merge commit — the finished pane's deploy block. Asked only where the project has the script (`TrakDetailDto.deployScript`) and a wait has landed the branch or the trak ended `Merged`, because every answer but `none` may run it; never persisted, since a deploy's status moves while nobody is looking |
 | `["goals"]` | every goal the project started — the traks list's banners read every one not dismissed, and a trak's header the title of the goal that opened it. Polled, and invalidated by every `Goal` frame |
-| `["files"]` | every file git sees in the project checkout — the file browser's tree, and what the palette matches paths against. Asked only while the Files panel or the palette is open, and polled then |
+| `["files"]` | every file git sees in the project checkout, with its size — the file browser's tree, and what the palette matches paths against. Asked only while the Files panel or the palette is open, and polled then |
 | `["files", "content", path]` | one file as the viewer draws it — its text, or its size where it is binary or over 1 MB. Polled while open; no `keepPreviousData`, since the path is the subject |
 | `["files", "search", q]` | the lines of those files holding `q`. Asked once the typing settles and from two characters, with `keepPreviousData` |
 | `["archived", q]` | the put-away traks whose title or id holds `q`, off the engine's archived set. Its own root, so no acting hook's sweep of `["traks"]` reaches it |

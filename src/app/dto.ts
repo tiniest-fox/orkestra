@@ -354,8 +354,8 @@ import type { Rebuild } from "../vcs/ports/sandboxes.js"
 import { PreparingPhase } from "../vcs/types/preparing.js"
 import { MergeVerdict, type PullRequest } from "../vcs/types/pull-request.js"
 import type { HostGitView, Pressed } from "./host-git.js"
-import { ProjectFile } from "./project-tree.js"
-import type { ProjectFiles, ProjectGrep } from "../vcs/types/project-files.js"
+import { ProjectFile, type SizedFiles } from "./project-tree.js"
+import type { ProjectGrep } from "../vcs/types/project-files.js"
 import { render, type Templates } from "../prompts/index.js"
 import {
   type ConversationEvent,
@@ -2878,9 +2878,10 @@ export const toCliUsageDto = (usage: CliUsage): CliUsageDto => ({
   usage: toPlanUsageDto(usage.usage),
 })
 
-/** The browser's tree: the paths alone — the root is the engine's and names its disk. */
-export const toProjectFilesDto = (files: ProjectFiles): ProjectFilesDto => ({
+/** The browser's tree: the paths and their sizes — never the root, which names the engine's disk. */
+export const toProjectFilesDto = (files: SizedFiles): ProjectFilesDto => ({
   paths: files.paths,
+  bytes: files.bytes,
 })
 
 export const toFileContentDto = (file: ProjectFile): FileContentDto =>

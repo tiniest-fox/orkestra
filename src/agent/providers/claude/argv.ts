@@ -264,8 +264,13 @@ export const claudeStopTaskLine = (taskId: string, requestId: string): string =>
  * What every `claude` spawn carries. `CLAUDE_CODE_MCP_APPS_HOST` is what makes the CLI
  * tell each MCP server it dials that views are understood; a server that checks for
  * that before offering a tool with a view offers none without it.
+ * `CLAUDE_CODE_ARTIFACT` is there because the CLI turns its artifact tools off in every
+ * headless run, which every turn is, unless that variable is set.
  */
-export const CLAUDE_ENV: Readonly<Record<string, string>> = { CLAUDE_CODE_MCP_APPS_HOST: "1" }
+export const CLAUDE_ENV: Readonly<Record<string, string>> = {
+  CLAUDE_CODE_MCP_APPS_HOST: "1",
+  CLAUDE_CODE_ARTIFACT: "1",
+}
 
 const controlRequest = (requestId: string, request: Record<string, unknown>): string =>
   JSON.stringify({ type: "control_request", request_id: requestId, request })

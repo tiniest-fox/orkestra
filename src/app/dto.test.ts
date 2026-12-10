@@ -399,6 +399,20 @@ describe("toDetailDto — the model a plan entry runs on", () => {
   })
 })
 
+describe("toDetailDto — the composer's label on a plan entry", () => {
+  it("carries the label an entry has, and no key where it has none", () => {
+    const [labelled, bare] =
+      detailOf(
+        planned([
+          { agent: "work", label: "Add the limiter", instruction: "do it" },
+          { agent: "work", instruction: "check it" },
+        ]),
+      ).plan?.steps ?? []
+    expect(labelled).toMatchObject({ label: "Add the limiter" })
+    expect(bare !== undefined && "label" in bare).toBe(false)
+  })
+})
+
 describe("toDetailDto — the effort a plan entry runs at", () => {
   const withEfforts: Library = {
     ...LIB,

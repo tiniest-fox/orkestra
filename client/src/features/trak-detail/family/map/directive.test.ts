@@ -18,6 +18,7 @@ const spot = (key: string, title: string, trak = PARENT): Spot => ({
     mark: Hammer,
     title,
     caption: `${title} ran`,
+    label: undefined,
     pieces: undefined,
     sha: undefined,
     turns: [],

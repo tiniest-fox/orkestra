@@ -196,6 +196,12 @@ export type DocumentDto = Schema.Schema.Type<typeof DocumentDto>
  */
 export const ChildDto = Schema.Struct({
   agent: Schema.String,
+  /**
+   * The composer's few words naming what the entry is for, and absent wherever it wrote
+   * none — every entry written before it was asked for. A card with none draws the
+   * instruction's first line instead. The same on every entry and on a proposal.
+   */
+  label: Schema.optional(Schema.String),
   instruction: Schema.String,
   /**
    * The model a person picked for this step at the parent's plan gate, and absent for the
@@ -219,6 +225,8 @@ export type ChildDto = Schema.Schema.Type<typeof ChildDto>
 export const AgentStepDto = Schema.Struct({
   type: Schema.tag("agent"),
   agent: Schema.String,
+  /** See `ChildDto.label`. */
+  label: Schema.optional(Schema.String),
   instruction: Schema.String,
   /** Whether the artifact is owed on the first turn, or when the talking settles. */
   conversational: Schema.Boolean,
@@ -297,11 +305,13 @@ export const AgentStepDto = Schema.Struct({
 /** `children` is one entry per piece, holding that piece's plan in order. */
 export const SpawnStepDto = Schema.Struct({
   type: Schema.tag("spawn"),
+  label: Schema.optional(Schema.String),
   instruction: Schema.String,
   children: Schema.Array(Schema.Array(ChildDto)),
 })
 export const ProposedComposeDto = Schema.Struct({
   type: Schema.tag("compose"),
+  label: Schema.optional(Schema.String),
   instruction: Schema.String,
 })
 export const StepDto = Schema.Union(AgentStepDto, SpawnStepDto, ProposedComposeDto)
@@ -418,6 +428,8 @@ export const ComposeEntryDto = Schema.Struct({
   type: Schema.tag("compose"),
   why: Schema.optional(ReconsultWhyDto),
   instruction: Schema.optional(Schema.String),
+  /** See `ChildDto.label` — only beside an `instruction`, on a compose the composer proposed. */
+  label: Schema.optional(Schema.String),
 })
 export type ComposeEntryDto = Schema.Schema.Type<typeof ComposeEntryDto>
 
@@ -428,6 +440,12 @@ export type EntryDto = Schema.Schema.Type<typeof EntryDto>
 export const ProposalDto = Schema.Struct({
   type: Schema.tag("proposal"),
   title: Schema.String,
+  /**
+   * What this run of the composer did, in a few words — its own card's line on the
+   * Compose tab, where `title` names the whole work and repeats on every re-cut. See
+   * `ChildDto.label`.
+   */
+  label: Schema.optional(Schema.String),
   /**
    * What the composer found that shaped the sequence, and **absent on most
    * plans** — which is the point. It is news, not a justification: a field that

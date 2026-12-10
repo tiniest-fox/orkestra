@@ -1,25 +1,37 @@
 /**
  * The Compose tab: the trak's history and its conversation with the composer as one
- * thread — each position a row on a rail, in plan order, with what it raised under it, and
- * the position at work pinned in view.
+ * thread — each position a card, in plan order, holding what it raised and the talk said
+ * beside it.
  *
- * **Talk with the composer hangs under the step it was said beside**, after what that step
- * raised — `talk.ts` places it.
+ * **A card's size is its state** — `card.ts` decides which. What needs a person, runs or
+ * stopped is an open card (`StepCard`); what ran is one line (`StepLine`); what nothing has
+ * reached is a dashed line.
  *
- * **One list, flat.** A row and the things it raised are siblings on the rail rather than
- * a row wrapping them, because the pinned row's `sticky` holds it inside its parent's box,
- * and the parent has to be the whole thread for it to stay in view at both ends.
+ * **Talk with the composer sits inside the card it was said beside** — `talk.ts` places
+ * it — and the stopped notice, or the engine's block, inside the card the trak stands at.
+ *
+ * **The standing card's head floats at the top once the card has scrolled away above.**
+ * Inside the card it pins by `sticky`, which holds it within the card's box; the copy is
+ * what keeps it in view after that. Zero-height, so drawing it moves nothing under it.
  */
 
-import type { ReactNode } from "react"
+import { type ReactNode, useState } from "react"
 import type { AgentDto, TrakDetailDto } from "../../../api/types"
 import type { HandOffBase } from "../cards/plan/handOff"
 import type { Band } from "../family/family"
-import ComposeStepRow from "./ComposeStepRow"
-import RaisedView, { type ComposeGate } from "./RaisedView"
+import { cardShape } from "./card"
+import type { CardPresses } from "./CardContent"
+import CardHeader from "./CardHeader"
+import type { ComposeGate } from "./RaisedView"
+import StepCard from "./StepCard"
+import StepLine from "./StepLine"
 import { talkByItem } from "./talk"
-import TalkView, { type ComposeActs } from "./TalkView"
+import type { ComposeActs } from "./TalkView"
 import { composeThread, standingIndex } from "./thread"
+import { useGoneAbove } from "./useGoneAbove"
+
+/** Nothing said beside a position. */
+const NO_TALK: readonly never[] = []
 
 const ComposeTab = ({
   trak,
@@ -43,13 +55,15 @@ const ComposeTab = ({
   /**
    * Why the page's trak stopped, and the press out of it — the step tab's stopped notice,
    * or the engine's block where the engine was interrupted mid-command and the block takes
-   * the notice's place with its Resume. It closes the row the trak stands at, which is
-   * where it stopped; with no row standing, it closes the thread.
+   * the notice's place with its Resume. It ends the card the trak stands at, which is
+   * where it stopped; with no position standing, it closes the thread.
    */
   readonly notice: ReactNode
   /** Open a position on its own tab. */
   readonly onPick: (key: string) => void
 }): ReactNode => {
+  const [card, setCard] = useState<HTMLElement | null>(null)
+  const gone = useGoneAbove(card)
   const thread = composeThread(bands)
   if (thread.length === 0)
     return (
@@ -63,52 +77,53 @@ const ComposeTab = ({
     )
   const stands = standingIndex(thread)
   const talk = talkByItem(thread, trak, stands)
-  const closing =
-    notice === undefined
-      ? []
-      : [
-          <li key="notice" className="min-w-0 pl-8">
-            {notice}
-          </li>,
-        ]
+  const live = trak.custody.holder !== undefined
+  const presses: CardPresses = { gate, acts, agents, handOffBase, onPick }
+  const standing = thread[stands]
+  const floats =
+    gone && standing !== undefined && cardShape(standing.spot.row) === "open" ? standing : undefined
   return (
     <div className="relative min-w-0 px-3 py-3">
-      {/* The rail, through the plates' centers, under every row: the list's padding, the
-          row's edge and padding, and half a plate. */}
-      <span aria-hidden className="absolute inset-y-3 left-[33px] w-px bg-border" />
-      <ol aria-label="Compose thread" className="relative flex min-w-0 flex-col gap-2">
-        {thread.flatMap((item, at) =>
-          [
-            <ComposeStepRow
-              key={item.spot.key}
-              spot={item.spot}
-              pinned={item.pinned}
+      {floats !== undefined && (
+        <div className="sticky top-0 z-30 h-0">
+          <div className="absolute inset-x-0 top-0 rounded-surface border border-border bg-surface shadow-menu">
+            <CardHeader
+              spot={floats.spot}
+              live={live && floats.spot.row.status === "running"}
               onPick={onPick}
-            />,
-          ].concat(
-            item.raised.map((raised, i) => (
-              <RaisedView
-                key={`${item.spot.key}:${String(i)}`}
-                raised={raised}
-                gate={gate}
-                agents={agents}
-                handOffBase={handOffBase}
-              />
-            )),
-            (talk.get(at) ?? []).map((said) => (
-              <TalkView
-                key={said.key}
-                talk={said}
-                row={item.spot.row}
-                agents={agents}
-                handOffBase={handOffBase}
-                acts={acts}
-              />
-            )),
-            at === stands ? closing : [],
-          ),
-        )}
-        {stands === -1 && closing}
+            />
+          </div>
+        </div>
+      )}
+      <ol aria-label="Compose thread" className="flex min-w-0 flex-col gap-1.5">
+        {thread.map((item, at) => {
+          const shape = cardShape(item.spot.row)
+          const said = talk.get(at) ?? NO_TALK
+          const here = at === stands ? notice : undefined
+          return (
+            <li key={item.spot.key} className={`min-w-0 ${shape === "open" ? "my-1" : ""}`}>
+              {shape === "open" ? (
+                <StepCard
+                  item={item}
+                  live={live}
+                  talk={said}
+                  notice={here}
+                  presses={presses}
+                  cardRef={at === stands ? setCard : undefined}
+                />
+              ) : (
+                <StepLine
+                  item={item}
+                  ghost={shape === "ghost"}
+                  talk={said}
+                  notice={here}
+                  presses={presses}
+                />
+              )}
+            </li>
+          )
+        })}
+        {stands === -1 && notice !== undefined && <li className="min-w-0 pl-8">{notice}</li>}
       </ol>
     </div>
   )

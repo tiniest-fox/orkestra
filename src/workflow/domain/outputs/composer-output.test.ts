@@ -523,3 +523,58 @@ describe("`wait_for`, a step's own wait on the branch", () => {
     expect(decode([waitingPiece, step("review")])).toContain("not a step of a spawn's piece")
   })
 })
+
+describe("`label`, the few words a card leads with", () => {
+  const labelled = (fields: Record<string, unknown>): unknown =>
+    Either.match(
+      Schema.decodeUnknownEither(ComposerOutputFor(AGENTS, true, false, false, noMerge))({
+        type: "proposal",
+        title: "Rate-limit the public API",
+        ambiguity: "none",
+        steps: [step("build")],
+        ...fields,
+      }),
+      { onLeft: (e) => e.message, onRight: (p) => p },
+    )
+
+  it("carries the proposal's label and each entry's onto the decoded plan", () => {
+    const steps = [
+      { ...step("build"), label: "Add the limiter" },
+      { ...spawn("review"), label: "Review in parallel" },
+      {
+        type: "spawn",
+        label: "Two pieces",
+        instruction: "split",
+        children: [
+          {
+            steps: [{ agent: "build", label: "One piece", instruction: "do it" }],
+          },
+        ],
+      },
+      {
+        type: "compose",
+        label: "Decide the store",
+        instruction: "once the numbers land",
+      },
+    ]
+    expect(labelled({ label: "Plan the limiter", steps })).toMatchObject({
+      label: "Plan the limiter",
+      steps: [
+        { label: "Add the limiter" },
+        { label: "Review in parallel" },
+        {
+          label: "Two pieces",
+          children: [{ steps: [{ label: "One piece" }] }],
+        },
+        { label: "Decide the store" },
+      ],
+    })
+  })
+
+  it("decodes a proposal written before it existed, with no label anywhere", () => {
+    const decoded = labelled({})
+    expect(decoded).toMatchObject({ steps: [{ agent: "build" }] })
+    expect(decoded).not.toHaveProperty("label")
+    expect(decoded).not.toHaveProperty("steps.0.label")
+  })
+})

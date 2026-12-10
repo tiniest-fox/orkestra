@@ -7,6 +7,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  rmSync,
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
@@ -182,6 +183,17 @@ describe("a check under the project's env script", () => {
   })
 })
 
+/** Asks again every few milliseconds until `ready` holds; the caller's timeout bounds it. */
+const until = <A>(read: Effect.Effect<A>, ready: (a: A) => boolean): Effect.Effect<A> =>
+  Effect.flatMap(read, (a) =>
+    ready(a) ? Effect.succeed(a) : Effect.andThen(Effect.sleep("10 millis"), until(read, ready)),
+  )
+
+const theirsStarted = (text: string) => text.includes("start theirs")
+
+const saysWaiting = (live: { readonly output: string } | undefined) =>
+  (live?.output ?? "").includes("Waiting for another trak's check to finish")
+
 describe("exclusive checks", () => {
   const log = join(scratch, "exclusive.log")
 
@@ -239,19 +251,30 @@ describe("exclusive checks", () => {
 
   it("hold an agent's run queued behind another trak's, saying so under its call, then run it", async () => {
     writeFileSync(log, "")
+    // The first run holds the turn until the test releases it, so nothing here races a
+    // clock: its "start" line proves it has the permit, and the second is read as queued
+    // before the first can end.
+    const release = join(scratch, "exclusive.release")
+    rmSync(release, { force: true })
+    const theirs: Check = {
+      ...script(
+        "theirs",
+        `echo "start theirs" >> ${log}; while [ ! -e ${release} ]; do sleep 0.02; done; echo "end theirs" >> ${log}`,
+      ),
+      exclusive: true,
+    }
+    const logged = Effect.sync(() => readFileSync(log, "utf8"))
     const [queued, settled] = await Effect.runPromise(
       Effect.scoped(
         Effect.flatMap(Checks, (checks) =>
           Effect.gen(function* () {
             const other = { trak: TrakId.make("other"), step: 1 }
             const mine = { trak: TrakId.make("mine"), step: 1, call: "toolu_1" }
-            const first = yield* Effect.fork(
-              checks.run(marked("theirs", true, 0.6), scratch, other),
-            )
-            yield* Effect.sleep("150 millis")
+            const first = yield* Effect.fork(checks.run(theirs, scratch, other))
+            yield* until(logged, theirsStarted)
             const second = yield* Effect.fork(checks.run(marked("mine", true, 0.1), scratch, mine))
-            yield* Effect.sleep("150 millis")
-            const waiting = yield* checks.live(mine.trak)
+            const waiting = yield* until(checks.live(mine.trak), saysWaiting)
+            writeFileSync(release, "")
             yield* Fiber.join(first)
             yield* Fiber.join(second)
             return [waiting, yield* checks.live(mine.trak)] as const

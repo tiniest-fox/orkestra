@@ -471,6 +471,12 @@ and no line says a view is missing. The view check in `pnpm smoke` is the only r
 all four off a real `claude` — its fixture offers the view only to a client that
 declares view support, so the tool list is also the check on the variable.
 
+**`CLAUDE_CODE_ARTIFACT=1` rides every `claude` spawn the same way**, because the CLI
+turns its artifact tools off in a headless run without it. It is just as undocumented,
+and nothing checks it. **An inherited `CLAUDE_CODE_ARTIFACT=0` loses to it**, since
+`spawnEnv` lays explicit entries over the inherited base; a project turns the tools off
+with a `.claude/settings.json` `env` block or by exporting `0` from its env script.
+
 - **An answer is read before the line is normalized.** Both normalizers drop the line, so
   an answer nobody waits for is nothing — and a reader placed after the normalizer never
   sees one.

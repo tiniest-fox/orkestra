@@ -2,8 +2,9 @@
 // search — against the scenario's real repository, since which files git sees is the
 // subject.
 //
-// What is pinned here is the surface: what the tree lists and leaves out, the uncommitted
-// edit the search finds, and every path the content route refuses. The refusals are the
+// What is pinned here is the surface: what the tree lists and leaves out and how it sizes
+// each file, the uncommitted edit the search finds, and every path the content route
+// refuses. The refusals are the
 // security boundary — `src/app/project-tree.ts` says why membership in the tree is the
 // guard — so each way out of the checkout has a case of its own.
 
@@ -29,6 +30,7 @@ import { onGit } from "../support/flow.js"
 import { commitOnHost, git } from "../support/git.js"
 import { mount } from "../support/http.js"
 import { fileRoutes } from "../../src/app/routes/files.js"
+import { sizedFiles } from "../../src/app/project-tree.js"
 
 const { call } = mount(fileRoutes)
 
@@ -91,6 +93,35 @@ describe("the file browser's tree", () => {
         expect(paths).not.toContain("gone.md")
       }),
     )
+  })
+
+  it("sizes every listed file as it is on disk, and a link as the link", async () => {
+    await runFlow([], (_id, _agent, _checks, repoDir) =>
+      Effect.gen(function* () {
+        furnish(repoDir)
+        const { paths, bytes } = yield* decoded(ProjectFilesDto, "")
+        expect(bytes).toHaveLength(paths.length)
+        const sized = { get: (path: string) => bytes[paths.indexOf(path)] }
+        expect(sized.get("lib/decide.ts")).toBe(
+          Buffer.byteLength("export const decide = 1\n// Uncommitted marker\n"),
+        )
+        expect(sized.get("logo.bin")).toBe(4)
+        expect(sized.get("big.txt")).toBe(1024 * 1024 + 1)
+        // The link's own size — the length of what it points at — never its target's.
+        expect(sized.get("alias")).toBe("lib/decide.ts".length)
+        expect(sized.get("hostname")).toBe("/etc/hostname".length)
+      }),
+    )
+  })
+
+  it("drops a file deleted between the listing and the measuring from both lists", async () => {
+    // A listing that names files no longer there, as one read just before a delete does.
+    const root = mkdtempSync(join(tmpdir(), "sized-"))
+    writeFileSync(join(root, "kept.txt"), "kept\n")
+    const sized = await Effect.runPromise(
+      sizedFiles({ root, paths: ["kept.txt", "vanished.txt", "lib/vanished.ts"] }),
+    )
+    expect(sized).toStrictEqual({ paths: ["kept.txt"], bytes: [5] })
   })
 })
 

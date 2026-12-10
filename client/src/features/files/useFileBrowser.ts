@@ -1,10 +1,11 @@
 /**
  * Where the file browser stands: shut, showing the tree, or showing one file — at a line
- * where a search result opened it — and which folders of the tree are open.
+ * where a search result opened it — which folders of the tree are open, and what the
+ * filter box holds.
  *
  * **Held by the traks list rather than the panel**, because two things open it: the Files
- * cell or mark, and a line the ⌘K palette found. The folders live here too, so stepping
- * into a file and back finds the tree as it was left.
+ * cell or mark, and a line the ⌘K palette found. The folders and the filter live here
+ * too, so stepping into a file and back finds the tree as it was left.
  *
  * Kind `hook`: local state and nothing fetched.
  */
@@ -35,6 +36,9 @@ export interface FileBrowser {
   /** `undefined` while the tree is showing. */
   readonly file: OpenFile | undefined
   readonly folders: ReadonlySet<string>
+  /** What the filter box holds; the tree shows only paths containing it. */
+  readonly query: string
+  readonly setQuery: (query: string) => void
   /** Open on the tree, or shut, as the cell's press toggles it. */
   readonly toggle: () => void
   /** Open on this file, with every folder above it open behind it. */
@@ -51,10 +55,13 @@ export const useFileBrowser = (): FileBrowser => {
   const [open, setOpen] = useState(false)
   const [file, setFile] = useState<OpenFile | undefined>(undefined)
   const [folders, setFolders] = useState<ReadonlySet<string>>(() => new Set())
+  const [query, setQuery] = useState("")
   return {
     open,
     file,
     folders,
+    query,
+    setQuery,
     toggle: () => {
       setOpen(!open)
       setFile(undefined)

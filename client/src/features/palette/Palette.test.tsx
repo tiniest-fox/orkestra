@@ -28,6 +28,7 @@ const ARCHIVED: ArchivedTrakListDto = {
 
 const FILES: ProjectFilesDto = {
   paths: ["README.md", "src/workflow/decide.ts", "src/app/server.ts"],
+  bytes: [120, 2048, 512],
 }
 
 const SEARCH: FileSearchDto = {

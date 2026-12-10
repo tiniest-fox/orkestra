@@ -17,7 +17,7 @@ import { makeHostGit, makeTrak, makeCliUsage, makeModels } from "../../fixtures"
 import { setPaletteOpen } from "../../hooks/usePalette"
 import { routeTree } from "../../routes"
 
-const FILES: ProjectFilesDto = { paths: ["README.md", "src/app/server.ts"] }
+const FILES: ProjectFilesDto = { paths: ["README.md", "src/app/server.ts"], bytes: [8, 940] }
 
 const README: FileContentDto = { _tag: "Text", path: "README.md", text: "# Hello\n", lines: 1 }
 
@@ -93,6 +93,19 @@ describe("the file browser on a phone", () => {
 
     fireEvent.click(within(file).getByRole("button", { name: "Back to the tree" }))
     expect(await screen.findByRole("dialog", { name: "Project files" })).toBeTruthy()
+  })
+
+  it("counts the project's folders and files in its label, and only the filter's matches", async () => {
+    await renderList()
+    fireEvent.click(screen.getByRole("button", { name: "Project files" }))
+    const sheet = await screen.findByRole("dialog", { name: "Project files" })
+    expect(await within(sheet).findByText("Project checkout · 2 folders · 2 files")).toBeTruthy()
+
+    fireEvent.change(within(sheet).getByRole("searchbox", { name: "Filter files" }), {
+      target: { value: "readme" },
+    })
+    expect(within(sheet).getByText("Project checkout · 0 folders · 1 file")).toBeTruthy()
+    expect(within(sheet).queryByRole("button", { name: "src/app" })).toBeNull()
   })
 
   it("opens search full screen from the top bar's glyph", async () => {

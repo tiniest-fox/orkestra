@@ -1,15 +1,17 @@
 /**
  * The tree in its four states: the rows, the first read, an empty checkout, and a read
  * that failed with nothing earlier to show. A poll that fails behind rows already drawn
- * leaves them drawn.
+ * leaves them drawn. While the filter holds text, only the matching paths are drawn, with
+ * every folder holding one open, and a filter matching nothing says so.
  */
 
 import type { ReactNode } from "react"
 import Button from "../../components/Button"
-import { browseRows } from "./browseTree"
+import { browseRows, openFor } from "./browseTree"
 import FileTreeView from "./FileTreeView"
 import type { FileBrowser } from "./useFileBrowser"
 import type { FilesRead } from "./useProjectFiles"
+import { matching, sizedPaths } from "./treeCounts"
 
 const Said = ({ children }: { readonly children: ReactNode }): ReactNode => (
   <div className="flex flex-col items-start gap-3 px-3 py-4 text-sm text-fg-muted">{children}</div>
@@ -42,9 +44,11 @@ const FilesTree = ({
   }
   if (files.data.paths.length === 0)
     return <Said>Git sees no files in the project checkout. A file added there appears here.</Said>
+  const shown = matching(sizedPaths(files.data), browser.query)
+  if (shown.length === 0) return <Said>No path contains “{browser.query.trim()}”.</Said>
   return (
     <FileTreeView
-      rows={browseRows(files.data.paths, browser.folders)}
+      rows={browseRows(shown, openFor(shown, browser.query, browser.folders))}
       selected={browser.file?.path}
       tap={tap}
       onFolder={browser.toggleFolder}

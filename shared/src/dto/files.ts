@@ -11,8 +11,14 @@ import { Schema } from "effect"
  * `GET /api/files`: every file git sees in the project checkout, on disk now — tracked
  * files still there, and untracked ones `.gitignore` does not exclude. Relative to the
  * checkout's root, in git's order, which is the tree's.
+ *
+ * `bytes` is each file's size, the same length and order as `paths`. A symlink's is its
+ * own, never its target's.
  */
-export const ProjectFilesDto = Schema.Struct({ paths: Schema.Array(Schema.String) })
+export const ProjectFilesDto = Schema.Struct({
+  paths: Schema.Array(Schema.String),
+  bytes: Schema.Array(Schema.Number),
+})
 export type ProjectFilesDto = Schema.Schema.Type<typeof ProjectFilesDto>
 
 /** A file the viewer can draw: its text, and how many lines that is. */

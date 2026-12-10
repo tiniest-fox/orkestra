@@ -1897,7 +1897,7 @@ describe("TraksListPage — one drawer at a time", () => {
   const ID = "11111111-2222-4333-8444-555555555555"
   const files = () => [
     answers(traks),
-    http.get("*/api/files", () => HttpResponse.json({ paths: ["README.md"] })),
+    http.get("*/api/files", () => HttpResponse.json({ paths: ["README.md"], bytes: [8] })),
     http.get("*/api/files/search", () => HttpResponse.json({ matches: [], cut: false })),
     http.get("*/api/traks/archived", () => HttpResponse.json({ traks: [] })),
     http.get("*/api/traks/:id", () => HttpResponse.json(makeDetail({ id: ID }))),

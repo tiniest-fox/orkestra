@@ -1,4 +1,5 @@
-// One file out of the project checkout, for the file browser to draw.
+// One file out of the project checkout, for the file browser to draw, and the size of
+// every file the tree lists.
 //
 // Here rather than in `vcs/` for `images.ts`'s reason: it reads a file and says what it
 // is, and git's part — which files there are — is already answered by `Vcs.projectFiles`.
@@ -11,8 +12,8 @@
 // link to `~/.ssh` passes the first ask and fails the second. A link to another listed file
 // still opens.
 
-import { readFile, realpath, stat } from "node:fs/promises"
-import { relative, sep } from "node:path"
+import { lstat, readFile, realpath, stat } from "node:fs/promises"
+import { join, relative, sep } from "node:path"
 import { Data, type Cause, Effect } from "effect"
 import type { ProjectFiles } from "../vcs/types/project-files.js"
 import { absent, fileInside } from "./images.js"
@@ -78,3 +79,44 @@ export const projectFile = (
         ),
       )
     : Effect.succeed(undefined)
+
+/** The tree's files with each one's size, two lists of one length and one order. */
+export interface SizedFiles {
+  readonly paths: readonly string[]
+  readonly bytes: readonly number[]
+}
+
+/** One listed file's own size, or `undefined` for one gone since git listed it. */
+const sizeOf = async (root: string, path: string): Promise<number | undefined> => {
+  try {
+    return (await lstat(join(root, path))).size
+  } catch (failure) {
+    if (absent(failure)) return undefined
+    throw failure
+  }
+}
+
+/**
+ * Every file the tree lists, with its size on disk now. **`lstat`, never `stat`**: a
+ * committed link is sized as the link, so a link to a file git did not list says nothing
+ * about that file — the guard `projectFile` holds for the content holds for the size too.
+ * A file deleted between the listing and the measuring leaves both lists, so `paths` still
+ * means files on disk now. Concurrent, because the panel polls this read.
+ */
+export const sizedFiles = (
+  files: ProjectFiles,
+): Effect.Effect<SizedFiles, Cause.UnknownException> =>
+  Effect.map(
+    Effect.tryPromise(() => Promise.all(files.paths.map((path) => sizeOf(files.root, path)))),
+    (sizes) => {
+      const paths: string[] = []
+      const bytes: number[] = []
+      files.paths.forEach((path, at) => {
+        const size = sizes[at]
+        if (size === undefined) return
+        paths.push(path)
+        bytes.push(size)
+      })
+      return { paths, bytes }
+    },
+  )

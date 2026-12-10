@@ -14,7 +14,7 @@ import {
   toFileSearchDto,
   toProjectFilesDto,
 } from "../dto.js"
-import { projectFile } from "../project-tree.js"
+import { projectFile, sizedFiles } from "../project-tree.js"
 import { levelsHere } from "../people.js"
 
 /** The most matching lines one search answers; the palette shows them grouped by file. */
@@ -31,15 +31,16 @@ const searchParam = (name: string) =>
   })
 
 /**
- * The file browser's tree: every file git sees in the project checkout, on disk now.
- * Free, two `git` processes, and like the git bar it reads the checkout no trak owns, so
- * no custody is asked for.
+ * The file browser's tree: every file git sees in the project checkout, on disk now, and
+ * each one's size. Free, two `git` processes and an `lstat` a file, and like the git bar it
+ * reads the checkout no trak owns, so no custody is asked for.
  */
 const filesRoute = Router.get(
   "/api/files",
-  Effect.flatMap(Vcs, (vcs) =>
-    Effect.flatMap(vcs.projectFiles(), (files) => ServerResponse.json(toProjectFilesDto(files))),
-  ),
+  Effect.gen(function* () {
+    const files = yield* sizedFiles(yield* (yield* Vcs).projectFiles())
+    return yield* ServerResponse.json(toProjectFilesDto(files))
+  }),
 )
 
 /**

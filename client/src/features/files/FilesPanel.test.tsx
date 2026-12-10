@@ -1,8 +1,8 @@
 /**
  * Tier 2: the desk's Files panel over the real browser state, with the files it reads
  * answered from a table — what a markdown file draws, how the Rendered | Source toggle
- * moves it, what a search hit opens on, which link presses the panel takes, and the header
- * that stays over both the tree and a file.
+ * moves it, what a search hit opens on, which link presses the panel takes, the header
+ * that stays over both the tree and a file, and what the tree counts and the filter keeps.
  */
 
 import type { ReactNode } from "react"
@@ -29,7 +29,8 @@ const CONTENT: Readonly<Record<string, FileContentDto>> = {
   "src/a.ts": text("src/a.ts", "export const a = 1\n"),
 }
 
-const PATHS = ["README.md", "docs/setup.md", "src/a.ts"]
+const PATHS = ["README.md", "docs/setup.md", "src/a.ts", "src/lib/b.ts", "src/lib/c.ts"]
+const BYTES = [965, 2048, 19, 4300, 1_572_864]
 
 /** The browser as the traks list holds it, and two presses standing in for the palette. */
 const Harness = (): ReactNode => {
@@ -50,7 +51,7 @@ const Harness = (): ReactNode => {
       {browser.open && (
         <FilesPanel
           browser={browser}
-          files={{ data: { paths: PATHS }, failed: undefined, retry: () => {} }}
+          files={{ data: { paths: PATHS, bytes: BYTES }, failed: undefined, retry: () => {} }}
           reading={reading}
           branch="main"
           onSearch={() => {}}
@@ -138,10 +139,10 @@ describe("the Files panel's header", () => {
   it("names the checkout, its branch and how many files, over the tree and over a file", () => {
     render(<Harness />)
     fireEvent.click(screen.getByRole("button", { name: "Files" }))
-    expect(header()).toBe("project checkout·main·3 files")
+    expect(header()).toBe("project checkout·main·3 folders · 5 files")
 
     fireEvent.click(within(panel()).getByRole("button", { name: "README.md" }))
-    expect(header()).toBe("project checkout·main·3 files")
+    expect(header()).toBe("project checkout·main·3 folders · 5 files")
   })
 
   it("puts back on the file's band and nowhere else, and back returns to the tree", () => {
@@ -167,5 +168,59 @@ describe("the Files panel's header", () => {
       key: "Escape",
     })
     expect(screen.queryByRole("dialog", { name: "Project files" })).toBeNull()
+  })
+})
+
+/** A tree row's press, and what it says beside its name. */
+const row = (name: string): { readonly press: HTMLElement; readonly says: string } => {
+  const press = within(panel()).getByRole("button", { name })
+  const id = press.getAttribute("aria-describedby") ?? ""
+  return { press, says: document.getElementById(id)?.textContent ?? "" }
+}
+
+/** Which of `names` the tree draws a row for. */
+const drawn = (names: readonly string[]): readonly string[] =>
+  names.filter((name) => within(panel()).queryByRole("button", { name }) !== null)
+
+describe("the Files panel's counts", () => {
+  it("counts each folder's direct children, open or shut, and sizes each file", () => {
+    render(<Harness />)
+    fireEvent.click(screen.getByRole("button", { name: "Files" }))
+    expect(row("src").says).toBe("1 folder · 1 file")
+    expect(row("docs").says).toBe("1 file")
+    expect(row("README.md").says).toBe("965 bytes")
+    expect(row("README.md").press.textContent).toBe("README.md965 bytes")
+
+    fireEvent.click(row("src").press)
+    expect(row("src").says).toBe("1 folder · 1 file")
+    expect(row("lib").says).toBe("2 files")
+    fireEvent.click(row("lib").press)
+    expect(row("c.ts").says).toBe("1.5 MB")
+  })
+
+  it("narrows the tree and every count to the paths holding the filter, and clearing it restores them", () => {
+    render(<Harness />)
+    fireEvent.click(screen.getByRole("button", { name: "Files" }))
+    const box = within(panel()).getByRole("searchbox", { name: "Filter files" })
+
+    fireEvent.change(box, { target: { value: "LIB/" } })
+    // `src` now holds only `lib`, so the two fold into one row, opened though nobody
+    // opened it, and counted as `lib`.
+    expect(drawn(["src/lib", "b.ts", "c.ts", "a.ts", "docs", "README.md"])).toStrictEqual([
+      "src/lib",
+      "b.ts",
+      "c.ts",
+    ])
+    expect(row("src/lib").says).toBe("2 files")
+    expect(header()).toBe("project checkout·main·2 folders · 2 files")
+
+    fireEvent.change(box, { target: { value: "nothing-here" } })
+    expect(within(panel()).getByText("No path contains “nothing-here”.")).toBeTruthy()
+    expect(header()).toBe("project checkout·main·0 folders · 0 files")
+
+    fireEvent.change(box, { target: { value: "" } })
+    expect(header()).toBe("project checkout·main·3 folders · 5 files")
+    expect(row("src").says).toBe("1 folder · 1 file")
+    expect(within(panel()).queryByRole("button", { name: "lib" })).toBeNull()
   })
 })

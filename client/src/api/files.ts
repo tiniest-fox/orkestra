@@ -15,7 +15,8 @@ const decodeFileSearch = Schema.decodeUnknownSync(FileSearchSchema)
 
 /**
  * `GET /api/files`. Free: two `git ls-files` against the project checkout. Every file git
- * sees there on disk now — ignored ones are not in it, and nothing else can be opened.
+ * sees there on disk now, with its size — ignored ones are not in it, and nothing else can
+ * be opened.
  */
 export const projectFiles = async (): Promise<ProjectFilesDto> =>
   decodeProjectFiles(await get("/api/files"))

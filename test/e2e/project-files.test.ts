@@ -4,9 +4,9 @@
 //
 // What is pinned here is the surface: what the tree lists and leaves out and how it sizes
 // each file, the uncommitted edit the search finds, and every path the content route
-// refuses. The refusals are the
-// security boundary — `src/app/project-tree.ts` says why membership in the tree is the
-// guard — so each way out of the checkout has a case of its own.
+// refuses. The refusals are the security boundary — `src/app/project-tree.ts` says why
+// membership in the tree is the guard — so each way out of the checkout has a case of its
+// own.
 
 import {
   appendFileSync,

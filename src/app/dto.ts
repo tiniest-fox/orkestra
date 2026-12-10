@@ -2878,7 +2878,7 @@ export const toCliUsageDto = (usage: CliUsage): CliUsageDto => ({
   usage: toPlanUsageDto(usage.usage),
 })
 
-/** The browser's tree: the paths alone — the root is the engine's and names its disk. */
+/** The browser's tree: the paths and their sizes — never the root, which names the engine's disk. */
 export const toProjectFilesDto = (files: SizedFiles): ProjectFilesDto => ({
   paths: files.paths,
   bytes: files.bytes,

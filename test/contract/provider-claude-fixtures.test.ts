@@ -546,9 +546,13 @@ describe("the environment a turn is given", () => {
         return yield* Ref.get(spawnedWith)
       }),
     )
-    // Over the one variable every `claude` spawn carries, which is what makes the CLI
-    // tell an MCP server that views are understood.
-    expect(seen).toEqual({ CLAUDE_CODE_MCP_APPS_HOST: "1", RUBY_ROOT: "/r" })
+    // Over the variables every `claude` spawn carries: the one that makes the CLI tell an
+    // MCP server that views are understood, and the one that keeps its artifact tools on.
+    expect(seen).toEqual({
+      CLAUDE_CODE_MCP_APPS_HOST: "1",
+      CLAUDE_CODE_ARTIFACT: "1",
+      RUBY_ROOT: "/r",
+    })
   })
 })
 

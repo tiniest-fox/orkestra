@@ -54,7 +54,7 @@
     "@types/mustache": "^4.2.6",
     "effect": "^3.22.5",
     "happy-dom": "^21.0.4",
-    "mermaid": "^11.16.1",
+    "mermaid": "^12.4.1",
     "mustache": "^4.2.0",
     "unique-names-generator": "^4.7.1",
     "web-push": "^4.0.0",

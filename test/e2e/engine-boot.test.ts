@@ -2,11 +2,17 @@
 // says it is migrating, and then for as long as it keeps printing. `test/support/fake-engine.ts`
 // holds its bind back to stand in for a migration, and the limits are shortened to seconds.
 // Beside it, what `startEngine` does when a child exits before it answers: a lost bind is
-// tried again on the next pair, and any other exit is reported.
+// searched again from the same pair — attaching when this project's own engine took it —
+// and any other exit is reported.
 
 import { rmSync } from "node:fs"
 import { afterAll, describe, expect, it } from "vitest"
-import { type EngineLaunch, startEngine, stopEngine } from "../../src/supervisor/engine.js"
+import {
+  type Engine,
+  type EngineLaunch,
+  startEngine,
+  stopEngine,
+} from "../../src/supervisor/engine.js"
 import { FAKE_LAUNCH, project } from "../support/host.js"
 
 const roots: string[] = []
@@ -65,10 +71,11 @@ describe("an engine's boot", () => {
     expect(booted.ms).toBeLessThan(10_000)
   }, 30_000)
 
-  it("moves to the next pair when the port is taken between the probe and the child's bind", async () => {
+  it("tries the lost pair again when what took it between the probe and the bind has let go", async () => {
     // The first child loses the race on purpose and for real: it binds its port and then
     // binds it a second time, so Node's own listener refuses with `EADDRINUSE` exactly as
-    // a child does whose port something else took after `pickPair` found it free.
+    // a child does whose port something else took after `pickPair` found it free. Its exit
+    // frees the port, so the search from the same pair finds it free and boots there.
     const ports: number[] = []
     const loser = `const net = require("node:net"); const port = Number(process.env.ORKESTRA_API_PORT); net.createServer().listen(port, "127.0.0.1", () => net.createServer().listen(port, "127.0.0.1"))`
     const launch: EngineLaunch = {
@@ -85,8 +92,36 @@ describe("an engine's boot", () => {
     const engine = await startEngine(p.path, launch)
     await stopEngine(engine)
     expect(ports).toHaveLength(2)
-    expect(engine.port).toBe(ports[1])
-    expect(engine.port).not.toBe(ports[0])
+    expect(ports[1]).toBe(ports[0])
+    expect(engine.child).toBeDefined()
+    expect(engine.port).toBe(ports[0])
+  }, 30_000)
+
+  it("attaches to this project's own engine when it took the port between the probe and the bind", async () => {
+    // A second caller starts the same project at the moment this one spawns: its engine
+    // boots on the pair this caller chose. This caller's child waits until something
+    // listens on its port and only then binds, so it loses to that engine every time.
+    const ports: number[] = []
+    let other: Promise<Engine> | undefined
+    const loser = `const net = require("node:net"); const port = Number(process.env.ORKESTRA_API_PORT); const bindOnceTaken = () => { const probe = net.connect(port, "127.0.0.1"); probe.once("connect", () => { probe.destroy(); net.createServer().listen(port, "127.0.0.1") }); probe.once("error", () => setTimeout(bindOnceTaken, 50)) }; bindOnceTaken()`
+    const launch: EngineLaunch = {
+      ...FAKE_LAUNCH,
+      command: (root, port) => {
+        ports.push(port)
+        other = startEngine(root, FAKE_LAUNCH)
+        return { file: process.execPath, args: ["-e", loser] }
+      },
+    }
+    const p = project("own-took")
+    roots.push(p.path)
+    const engine = await startEngine(p.path, launch)
+    const winner = await other
+    if (winner !== undefined) await stopEngine(winner)
+    expect(ports).toHaveLength(1)
+    expect(engine.child).toBeUndefined()
+    expect(engine.port).toBe(ports[0])
+    expect(winner?.child).toBeDefined()
+    expect(winner?.port).toBe(ports[0])
   }, 30_000)
 
   it("reports any other exit before serving as it is, without trying another pair", async () => {

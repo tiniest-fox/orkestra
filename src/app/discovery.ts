@@ -11,7 +11,9 @@
 // started from here for two repositories get two pairs and two records.
 //
 // **The bind is the mutex; the record is a hint.** Two daemons cannot share a port, so
-// whichever binds first is the engine for that checkout and the other fails loudly.
+// whichever binds first is the engine for that checkout. The other attaches to it where its
+// caller can (`startEngine` in `src/supervisor/engine.ts`) and fails loudly where it cannot
+// (`pnpm ui`); it never moves to another pair while the winner is this project's own.
 // `daemon.json` exists only so a client does not have to probe — it is written after
 // binding, removed on a clean exit, and may be stale after a kill -9, which is why
 // anything reading it confirms with `GET /api/health` rather than trusting it.
@@ -150,9 +152,10 @@ const HOST = "127.0.0.1"
 /**
  * Whether a port can be bound right now. Racy by construction — something may take it
  * between this closing and a daemon binding — so a probe only chooses where to try, and
- * the daemon's own bind decides: `startEngine` in `src/supervisor/engine.ts` steps to the
- * next pair when its child loses that race, and `pnpm ui` fails loudly rather than two
- * servers sharing a number.
+ * the daemon's own bind decides. `startEngine` in `src/supervisor/engine.ts` searches again
+ * from a pair its child lost, which attaches when this project's own engine took it and
+ * moves on when another's did; `pnpm ui` fails loudly rather than two servers sharing a
+ * number.
  */
 export const portFree = (port: number): Promise<boolean> =>
   new Promise((done) => {

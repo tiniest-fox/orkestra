@@ -8,7 +8,8 @@
 // on its own Node. It binds a pair the way `pnpm ui` does — the one derived from the
 // project's path, stepping past a pair another project holds — and the caller then talks to
 // the engine's own loopback URL. A probe only says where to try: when the child's own bind
-// finds the port taken after all, the next pair is tried with a fresh child.
+// finds the port taken after all, the search runs again from that pair, attaching when the
+// engine that took it is this project's own.
 //
 // **One engine per project, so a running one is attached to rather than doubled.** The
 // bind is the mutex and `daemon.json` is the hint: a record whose port answers
@@ -29,7 +30,6 @@ import {
   answeringFor,
   basePort,
   MIGRATING,
-  nextPair,
   PAIR_ATTEMPTS,
   pickPair,
   readDaemonRecord,
@@ -141,7 +141,7 @@ const tokenFor = async (root: string, port: number): Promise<string | undefined>
 }
 
 /**
- * The token the child `pid` announced, polled until it has or the deadline passes.
+ * The token `child` announced, polled until it has, it exits, or the deadline passes.
  *
  * **The pid, not only the port**: an engine that crashed left its record behind, and its
  * successor binds the same derived port and answers health before `announce` rewrites the
@@ -151,14 +151,15 @@ const tokenFor = async (root: string, port: number): Promise<string | undefined>
 const awaitToken = async (
   root: string,
   port: number,
-  pid: number | undefined,
+  child: ChildProcess,
   deadline: number,
 ): Promise<string | undefined> => {
   const record = await readRecord(root)
+  const pid = child.pid
   if (record?.port === port && (pid === undefined || record.pid === pid)) return record.token
-  if (Date.now() > deadline) return undefined
+  if (exited(child) || Date.now() > deadline) return undefined
   await wait(POLL_MS)
-  return awaitToken(root, port, pid, deadline)
+  return awaitToken(root, port, child, deadline)
 }
 
 const urlOf = (port: number): string => `http://127.0.0.1:${String(port)}/`
@@ -223,8 +224,16 @@ const lostBind = async (
   return new RegExp(`EADDRINUSE\\b.*:${String(port)}\\b`, "u").test(tail())
 }
 
+const exitedEarly = (root: string, child: ChildProcess, tail: () => string): Error =>
+  new Error(
+    `the engine for ${root} exited with ${String(child.exitCode ?? child.signalCode)} before serving.\n\n${tail()}`,
+  )
+
 /**
- * Poll until the engine answers for `root`, or the child exits. Recursive rather than
+ * Poll until the engine answers for `root`, or the child exits. **An answer is not proof
+ * the child is serving**: this project's engine started by another caller answers for
+ * `root` on the same port while a child that lost the bind to it is still exiting, so
+ * `bootFrom` checks the child again once its record is in. Recursive rather than
  * a loop for `pickPair`'s reason: the next probe is worth making only once this one has
  * come back.
  */
@@ -235,11 +244,7 @@ const awaitBoot = async (
   tail: () => string,
   deadline: () => number,
 ): Promise<void> => {
-  if (exited(child)) {
-    throw new Error(
-      `the engine for ${root} exited with ${String(child.exitCode ?? child.signalCode)} before serving.\n\n${tail()}`,
-    )
-  }
+  if (exited(child)) throw exitedEarly(root, child, tail)
   if ((await answeringFor(port)) === root) return
   if (Date.now() > deadline()) {
     throw new Error(`the engine for ${root} did not answer on ${String(port)}.\n\n${tail()}`)
@@ -309,14 +314,17 @@ export const startEngine = async (
 }
 
 /**
- * Start a child on the first free pair from `from`, and start another on the pair after
- * it when this one loses the bind — **the bind decides, not the probe.** A port free when
+ * Start a child on the first free pair from `from`, and search again from the same pair
+ * when this child loses the bind — **the bind decides, not the probe.** A port free when
  * `pickPair` looked can be taken by the time the child listens; the child then exits
- * naming `EADDRINUSE`, and that is the one failure worth a second child. Every other exit
+ * naming `EADDRINUSE`, and that is the one failure worth a second search. Every other exit
  * is the engine's own fault and is reported as it is.
  *
- * A pair found to be this project's own on the way is attached to, as `attached` would:
- * another caller started the engine while this one was looking.
+ * **The second search starts at the lost pair, never the one after it**, because who took
+ * it decides what happens next. This project's own engine, started by another caller in
+ * the same moment, answers `/api/health` with `root`, and `pickPair` attaches to it —
+ * stepping past instead would boot a second engine over the same `.orkestra/.database/`.
+ * Another project's socket is stepped past, and a socket already let go is tried again.
  */
 const bootFrom = async (
   root: string,
@@ -364,12 +372,13 @@ const bootFrom = async (
   // runs before a retry, so the next child starts from what a stopped engine leaves.
   try {
     await awaitBoot(root, pair.api, child, tail, deadline)
-    const token = await awaitToken(root, pair.api, child.pid, Date.now() + RECORD_TIMEOUT_MS)
+    const token = await awaitToken(root, pair.api, child, Date.now() + RECORD_TIMEOUT_MS)
+    if (exited(child)) throw exitedEarly(root, child, tail)
     return started(token)
   } catch (e) {
     await stopEngine(started(undefined))
     if (left > 1 && (await lostBind(child, closed, tail, pair.api))) {
-      return bootFrom(root, launch, limits, nextPair(pair.api), left - 1)
+      return bootFrom(root, launch, limits, pair.api, left - 1)
     }
     throw e
   }

@@ -220,6 +220,13 @@ const claim = (name: string) => ({
   supersedes: [name],
 })
 
+const aliased = (name: string, type: "artifact" | "stuck") =>
+  seeing(
+    type === "artifact"
+      ? { type, sections: { Summary: "s" }, decisions: [claim(name)] }
+      : { ...account, decisions: [claim(name)] },
+  )
+
 describe("StepOutputFor — a supersedes names what the step was shown", () => {
   it("takes one naming a document filed before this step, one inherited, or a requirement's id", () => {
     const own = {
@@ -275,12 +282,6 @@ describe("StepOutputFor — a supersedes names what the step was shown", () => {
   it("holds an entry filed under the legacy `decisions` name to the same list", () => {
     // Replay records from `requirementsIn`, which reads either name — so a guard
     // that read `requirements` alone let the alias land with an unreachable key.
-    const aliased = (name: string, type: "artifact" | "stuck") =>
-      seeing(
-        type === "artifact"
-          ? { type, sections: { Summary: "s" }, decisions: [claim(name)] }
-          : { ...account, decisions: [claim(name)] },
-      )
     expect(whyNot(aliased("no-such-doc", "artifact"))).toContain("no-such-doc")
     expect(whyNot(aliased("no-such-doc", "stuck"))).toContain("no-such-doc")
     expect(aliased("1-investigate", "artifact")._tag).toBe("Right")
@@ -423,10 +424,10 @@ describe("StepOutputFor — the rung a live turn owes", () => {
   })
 })
 
-describe("a question's recommended option", () => {
-  const ask = (options: readonly Record<string, unknown>[]) =>
-    raw({ type: "questions", questions: [{ question: "which flag?", options }] })
+const ask = (options: readonly Record<string, unknown>[]) =>
+  raw({ type: "questions", questions: [{ question: "which flag?", options }] })
 
+describe("a question's recommended option", () => {
   it("takes one mark, or none, or an explicit false", () => {
     // `false` is what an agent writing by hand puts for *not this one*; refusing it
     // would spend a paid retry on a slip that meant nothing.

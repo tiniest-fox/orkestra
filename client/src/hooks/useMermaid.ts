@@ -107,7 +107,7 @@ const SIZE = 11
  *
  * Nodes stand on `surface`, lines are `guide`, ink is `fg`, and every edge, arrowhead and
  * start dot is `accent` — the arrows carry the emphasis. `stateBorder` stays `guide`
- * although mermaid 11 also fills the end state's inner disc from it: the disc is turned to
+ * although mermaid also fills the end state's inner disc from it: the disc is turned to
  * `accent` by the one rule in `styles.css` instead, because no variable reaches it alone.
  */
 const themeFor = (p: Palette, isDark: boolean, font: string): Record<string, unknown> => ({
@@ -262,13 +262,19 @@ const load = async (): Promise<Mermaid> => {
  * of those cases — the source as written. A flag telling them apart would decide nothing.
  */
 export const useMermaid = (source: string): string | undefined => {
-  const [svg, setSvg] = useState<string | undefined>(undefined)
-
+  // Kept beside the source it was drawn from, so a new source reads as not drawn yet
+  // without the effect having to clear it first.
+  const [drawing, setDrawing] = useState<{
+    readonly source: string
+    readonly svg: string | undefined
+  }>({ source, svg: undefined })
   useEffect(() => {
     // Guards the state write rather than the render: a diagram whose block unmounted
     // mid-parse would otherwise set state on a component that is gone.
     let live = true
-    setSvg(undefined)
+    const setSvg = (svg: string | undefined): void => {
+      setDrawing({ source, svg })
+    }
     seq += 1
     const id = `mermaid-${String(seq)}`
     const draw = async (): Promise<void> => {
@@ -292,5 +298,5 @@ export const useMermaid = (source: string): string | undefined => {
     }
   }, [source])
 
-  return svg
+  return drawing.source === source ? drawing.svg : undefined
 }

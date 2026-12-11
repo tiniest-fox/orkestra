@@ -73,6 +73,7 @@ const BandPiece = ({
   // A piece idle on its own inside a live group fades like an idle row and says its age
   // after its state word; the group stays live, so the piece keeps its place on the band.
   const idle = trak.idle === true
+  // oxlint-disable-next-line react/purity -- read once per render on purpose: the poll redraws it, and no compiler memoizes this render
   const age = idle ? idleAge(trak.active, Date.now()) : undefined
 
   return (

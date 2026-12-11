@@ -111,6 +111,7 @@ const InertHalf = ({
       title={locked ? "Locked to the conversation it continues" : undefined}
       className={`${HALF} -ml-px rounded-r-control bg-surface-2 text-fg-muted`}
     >
+      {/* oxlint-disable-next-line react/static-components -- a module-level icon picked by a pure function; nothing is created here */}
       <Glyph size={locked ? 12 : 13} aria-hidden className="shrink-0 text-fg-subtle" />
       <span className="font-mono">{bareName(model)}</span>
     </span>

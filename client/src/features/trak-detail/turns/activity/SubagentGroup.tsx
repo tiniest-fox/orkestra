@@ -84,6 +84,7 @@ const SubagentGroup = ({
   const open = pressed ?? result === undefined
   /** Whether the subagent is still working — the card's own liveness, asked three ways. */
   const driving = live && result === undefined
+  // oxlint-disable-next-line react/purity -- read once per render on purpose: the poll redraws it, and no compiler memoizes this render
   const elapsed = driving ? elapsedText(head.at, Date.now()) : undefined
 
   // A card still working keeps the pause at its tail and drops the earlier ones; one that

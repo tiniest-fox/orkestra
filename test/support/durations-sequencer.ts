@@ -71,6 +71,9 @@ const listInto = (out: string | undefined, specs: readonly TestSpecification[]):
   writeFileSync(out, specs.map((spec) => `${relative(ROOT, spec.moduleId)}\n`).join(""))
 }
 
+/** A spec's path from the root. */
+const fromRoot = (spec: TestSpecification): string => relative(ROOT, spec.moduleId)
+
 export class DurationsSequencer extends BaseSequencer {
   override async shard(files: TestSpecification[]): Promise<TestSpecification[]> {
     const from = process.env["TEST_DURATIONS_IN"]
@@ -94,8 +97,7 @@ export class DurationsSequencer extends BaseSequencer {
 
   private byDuration(files: TestSpecification[], took: Map<string, number>): TestSpecification[] {
     const { index, count } = this.ctx.config.shard ?? { index: 1, count: 1 }
-    const path = (spec: TestSpecification): string => relative(ROOT, spec.moduleId)
-    const picked = new Set(shardByDuration(files.map(path), took, index, count))
-    return files.filter((spec) => picked.has(path(spec)))
+    const picked = new Set(shardByDuration(files.map(fromRoot), took, index, count))
+    return files.filter((spec) => picked.has(fromRoot(spec)))
   }
 }

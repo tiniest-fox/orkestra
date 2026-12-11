@@ -144,6 +144,7 @@ const GateStrip = ({
               takes its duration from too. A timer here would be a second clock. */}
           {/* Cut rather than the tabs: at phone width a verdict naming two checks is wider
               than what the tabs leave it, and drawn whole it runs under them. */}
+          {/* oxlint-disable-next-line react/purity -- read once per render on purpose: the poll redraws it, and no compiler memoizes this render */}
           <span className="min-w-0 shrink! truncate">{verdictText(run, Date.now())}</span>
         </span>
         {press === undefined ? undefined : (

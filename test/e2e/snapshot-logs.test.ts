@@ -119,18 +119,15 @@ const seed = Effect.gen(function* () {
 /** Ann's reads where Ben shares the project: one person's `People`, with Ben's work unreadable. */
 const annReads = Layer.effect(
   People,
-  Effect.map(
-    People,
-    (people): PeopleShape => ({
-      ...people,
-      readable: () =>
-        Effect.succeed({
-          trak: (id) => !id.startsWith("ben-"),
-          goal: (id) => !id.startsWith("ben-"),
-          readsOnly: { seenBy: "@ann" },
-        }),
-    }),
-  ),
+  Effect.map(People, (people): PeopleShape => ({
+    ...people,
+    readable: () =>
+      Effect.succeed({
+        trak: (id) => !id.startsWith("ben-"),
+        goal: (id) => !id.startsWith("ben-"),
+        readsOnly: { seenBy: "@ann" },
+      }),
+  })),
 ).pipe(Layer.provide(PublicPeopleLayer))
 
 /** A runner that holds every checkout, and keeps each `place` it was asked to make. */
@@ -319,13 +316,13 @@ describe("what a snapshot holds", () => {
   })
 })
 
-describe("the window and the filters", () => {
-  const selected = async (args: Parameters<typeof snapshotLogs>[1]) => {
-    const checkout = checkoutOf()
-    await snapshot(checkout, args)
-    return dirsIn(written(checkout))
-  }
+const selected = async (args: Parameters<typeof snapshotLogs>[1]) => {
+  const checkout = checkoutOf()
+  await snapshot(checkout, args)
+  return dirsIn(written(checkout))
+}
 
+describe("the window and the filters", () => {
   it("narrow by time, by state and by name, and write a transcript only when asked", async () => {
     expect(await selected({ hours: 80 })).toEqual([
       "goals/ann-goal",

@@ -47,6 +47,7 @@ const PositionStrip = ({
     const strip = node.getBoundingClientRect()
     const here = mark.getBoundingClientRect()
     node.scrollLeft += here.left - strip.left - (strip.width - here.width) / 2
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- each dependency is a trigger: it changes the DOM this effect measures or scrolls
   }, [at])
 
   return (

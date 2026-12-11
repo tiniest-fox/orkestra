@@ -606,28 +606,28 @@ const readRecordJson = (scratchDir: string, id: TrakId): unknown => {
   return record
 }
 
+/** A detached turn's record as a shutdown leaves it, its holder's pid now `alive`. */
+const reapedOver = async (start: string | undefined, now: string | undefined) => {
+  const scratchDir = newScratch()
+  const id = TrakId.make("holder-reissued")
+  seedRun(scratchDir, id, {
+    holder: { pid: 999_040, startedAt: 0, ...(start === undefined ? {} : { start }) },
+    turn: { step: 2, sessionId: sid, agentPid: 999_041, execId: "exec-10", detached: true },
+  })
+  const proc = {
+    alive: new Set([999_040]),
+    startTimes: new Map(now === undefined ? [] : [[999_040, now]]),
+  }
+  const held = await Effect.runPromise(
+    Effect.flatMap(Runs, (runs) => runs.holder(id)).pipe(
+      Effect.provide(FileRunsLayer(scratchDir).pipe(Layer.provide(scriptedProcess(proc, [])))),
+    ),
+  )
+  return { held, ...(await reapWith(scratchDir, proc)), id }
+}
+
 describe("Runs contract: file — a holder whose pid was given to another process", () => {
   const LATER = "Thu Sep 17 10:15:00 2026"
-
-  /** A detached turn's record as a shutdown leaves it, its holder's pid now `alive`. */
-  const reapedOver = async (start: string | undefined, now: string | undefined) => {
-    const scratchDir = newScratch()
-    const id = TrakId.make("holder-reissued")
-    seedRun(scratchDir, id, {
-      holder: { pid: 999_040, startedAt: 0, ...(start === undefined ? {} : { start }) },
-      turn: { step: 2, sessionId: sid, agentPid: 999_041, execId: "exec-10", detached: true },
-    })
-    const proc = {
-      alive: new Set([999_040]),
-      startTimes: new Map(now === undefined ? [] : [[999_040, now]]),
-    }
-    const held = await Effect.runPromise(
-      Effect.flatMap(Runs, (runs) => runs.holder(id)).pipe(
-        Effect.provide(FileRunsLayer(scratchDir).pipe(Layer.provide(scriptedProcess(proc, [])))),
-      ),
-    )
-    return { held, ...(await reapWith(scratchDir, proc)), id }
-  }
 
   // A start that cannot be read now is what `ps` answers for a thread id, which `kill`
   // passes: the likely reissue after a container restart.

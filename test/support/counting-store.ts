@@ -20,16 +20,12 @@ export const noReads = (): Reads => ({ events: [], transcript: [] })
 export const countingStore = (reads: Reads): Layer.Layer<Store, StoreFailed> =>
   Layer.effect(
     Store,
-    Effect.map(
-      Store,
-      (inner): StoreShape => ({
-        ...inner,
-        events: (id) =>
-          Effect.tap(inner.events(id), () => Effect.sync(() => reads.events.push(id))),
-        transcript: (id) =>
-          Effect.tap(inner.transcript(id), () => Effect.sync(() => reads.transcript.push(id))),
-      }),
-    ),
+    Effect.map(Store, (inner): StoreShape => ({
+      ...inner,
+      events: (id) => Effect.tap(inner.events(id), () => Effect.sync(() => reads.events.push(id))),
+      transcript: (id) =>
+        Effect.tap(inner.transcript(id), () => Effect.sync(() => reads.transcript.push(id))),
+    })),
   ).pipe(Layer.provide(MemoryStoreLayer))
 
 /** How many times one trak's file has been opened. */

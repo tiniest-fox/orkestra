@@ -288,6 +288,7 @@ const DeployBlock = ({
   const counting = held !== undefined && !held.stopped && answer?.answer !== "live"
   const left = useCountdown(counting ? nextAsk : undefined)
   // Read once here, so the rows measure against the same moment the poll redraws on.
+  // oxlint-disable-next-line react/purity -- read once per render on purpose: the poll redraws it, and no compiler memoizes this render
   const now = Date.now()
   const rechecking = fetching && !checking
   return (

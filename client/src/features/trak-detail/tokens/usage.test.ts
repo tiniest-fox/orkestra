@@ -116,9 +116,9 @@ describe("turnSpends", () => {
   })
 })
 
-describe("occupancy", () => {
-  const read = (n: number, window?: number): Context => ({ held: only(n), window })
+const read = (n: number, window?: number): Context => ({ held: only(n), window })
 
+describe("occupancy", () => {
   it("is the last reading any turn carries, never a figure made from the counts", () => {
     // A turn's spend is the conversation re-read at every call; the reading is what one
     // call saw. 2,000 spent over a 500 reading is the ordinary shape, not a contradiction.

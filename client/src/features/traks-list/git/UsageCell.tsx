@@ -64,6 +64,7 @@ const UsageCell = ({
         <span
           className={`flex items-center gap-1.5 ${cell._tag === "Meter" && cell.stale ? "opacity-50" : ""}`}
         >
+          {/* oxlint-disable-next-line react/static-components -- a module-level icon picked by a pure function; nothing is created here */}
           <Mark size={14} aria-hidden className="shrink-0 text-fg-muted" />
           {cell._tag === "Meter" ? (
             <>

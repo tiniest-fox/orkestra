@@ -49,6 +49,14 @@ const STATES: Record<HostedStateDto["_tag"], HostedStateDto> = {
 
 const of = (tag: HostedStateDto["_tag"]) => makeHostedProcess({ name: "dev", state: STATES[tag] })
 
+const at = (stage: { readonly _tag: "Readying" } | { readonly _tag: "Launching" }) =>
+  hostedLine(
+    makeHostedProcess({
+      state: { _tag: "Preparing", port: 1, startedAt: AT, stage },
+    }),
+    AT,
+  )
+
 describe("a hosted process's state in words", () => {
   it("says each state's line, with the port and the clock", () => {
     expect(hostedLine(of("NotStarted"), AT)).toBe("dev.sh has not run in this checkout")
@@ -80,13 +88,6 @@ describe("a hosted process's state in words", () => {
   })
 
   it("says each stage a start waits on before its script runs", () => {
-    const at = (stage: { readonly _tag: "Readying" } | { readonly _tag: "Launching" }) =>
-      hostedLine(
-        makeHostedProcess({
-          state: { _tag: "Preparing", port: 1, startedAt: AT, stage },
-        }),
-        AT,
-      )
     expect(at({ _tag: "Readying" })).toBe("Waking the sandbox · 0s")
     expect(at({ _tag: "Launching" })).toBe("Starting its script · 0s")
     expect(hostedTone("Preparing")).toBe("working")

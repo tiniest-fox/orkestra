@@ -890,14 +890,28 @@ const acted = (sent: { id: string; body: unknown }[]) =>
     return HttpResponse.json({ id: C1 }, { status: 202 })
   })
 
-describe("what an acting hook holds when the position moves", () => {
-  const talkingTo = (base: TrakDetailDto): TrakDetailDto =>
-    parkedPiece(
-      base,
-      { type: "message", text: `what ${base.description} came back with` },
-      { _tag: "AwaitingHuman", step: 1, kind: "conversation" },
-    )
+const talkingTo = (base: TrakDetailDto): TrakDetailDto =>
+  parkedPiece(
+    base,
+    { type: "message", text: `what ${base.description} came back with` },
+    { _tag: "AwaitingHuman", step: 1, kind: "conversation" },
+  )
 
+const asks = (base: TrakDetailDto, question: string): TrakDetailDto =>
+  parkedPiece(
+    base,
+    { type: "questions", questions: [{ question, options: [] }] },
+    { _tag: "AwaitingHuman", step: 1, kind: "answers" },
+  )
+
+const filedAt = (base: TrakDetailDto, summary: string): TrakDetailDto =>
+  parkedPiece(
+    base,
+    { type: "artifact", sections: { Summary: summary } },
+    { _tag: "AwaitingHuman", step: 1, kind: "approval" },
+  )
+
+describe("what an acting hook holds when the position moves", () => {
   /**
    * The bar never unmounts as the drawer steps, so the draft and the addressee are two things
    * that can come apart — and a send after they have spawns a `claude` on a trak nobody was
@@ -942,12 +956,6 @@ describe("what an acting hook holds when the position moves", () => {
 
   /** The same rule for the form, which is a typed draft the pane holds rather than a hook. */
   it("keeps one piece's answers out of the next piece's form", async () => {
-    const asks = (base: TrakDetailDto, question: string): TrakDetailDto =>
-      parkedPiece(
-        base,
-        { type: "questions", questions: [{ question, options: [] }] },
-        { _tag: "AwaitingHuman", step: 1, kind: "answers" },
-      )
     server.use(
       emptyList,
       answers(spawner()),
@@ -973,12 +981,6 @@ describe("what an acting hook holds when the position moves", () => {
    * there has had nothing said about it.
    */
   it("leaves a refusal at the piece that earned it", async () => {
-    const filedAt = (base: TrakDetailDto, summary: string): TrakDetailDto =>
-      parkedPiece(
-        base,
-        { type: "artifact", sections: { Summary: summary } },
-        { _tag: "AwaitingHuman", step: 1, kind: "approval" },
-      )
     server.use(
       emptyList,
       answers(spawner()),

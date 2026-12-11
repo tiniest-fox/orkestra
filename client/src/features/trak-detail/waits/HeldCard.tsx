@@ -91,11 +91,13 @@ const HeldCard = ({
       <div className="flex min-w-0 flex-wrap items-start gap-x-3 gap-y-2">
         <span className="pt-0.5">
           <Plate tone={tone}>
+            {/* oxlint-disable-next-line react/static-components -- a module-level icon picked by a pure function; nothing is created here */}
             <Glyph size={14} aria-hidden />
           </Plate>
         </span>
 
         <span className="flex min-w-44 flex-1 flex-wrap items-baseline gap-x-2">
+          {/* oxlint-disable-next-line react/purity -- read once per render on purpose: the poll redraws it, and no compiler memoizes this render */}
           <span className="font-mono text-base text-fg">{waitSlot(waiting, Date.now())}</span>
           {/* The stop is said in the tone's ink, as the deploy block says its head word;
               every other phrase is a fact about a wait still being asked, and stays muted. */}

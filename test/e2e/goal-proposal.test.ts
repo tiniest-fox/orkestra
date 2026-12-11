@@ -148,8 +148,8 @@ const draftGoal = (goal: GoalId) =>
         body: JSON.stringify({ call: "toolu_d", arguments: DRAFTED }),
       }),
     )
-    const body: unknown = yield* Effect.promise(
-      async (): Promise<unknown> => JSON.parse(await toWeb(response).text()),
+    const body: unknown = yield* Effect.promise(async (): Promise<unknown> =>
+      JSON.parse(await toWeb(response).text()),
     )
     return Schema.decodeUnknownSync(McpToolResultDto)(body)
   })

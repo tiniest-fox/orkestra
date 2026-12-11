@@ -380,15 +380,16 @@ describe("the pull request panel's login line", () => {
   })
 })
 
+const cells = async (): Promise<readonly Element[]> => [
+  ...((await trakHeader()).firstElementChild?.children ?? []),
+]
+
 describe("the split layout", () => {
   it("keeps the header's cells beside the panel, Close apart from the actions", async () => {
     server.use(...serving([RUNNING]))
     renderDetail()
     // Shut: the title, the actions holding the side panel's opener, and the title row's
     // presses — three cells of one grid, whichever row the width puts the actions on.
-    const cells = async (): Promise<readonly Element[]> => [
-      ...((await trakHeader()).firstElementChild?.children ?? []),
-    ]
     const shut = await cells()
     expect(shut).toHaveLength(3)
     expect(shut[1]).toContainElement(screen.getByRole("button", { name: "Side panel" }))

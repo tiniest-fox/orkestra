@@ -35,11 +35,10 @@ import type { MapRow } from "../family/rows"
 import { ALL, UNCOMMITTED, showing, slicesFor, type Slice } from "./slices"
 
 /**
- * What TanStack reads as *never re-ask*. Annotated rather than asserted: inferred as
- * `boolean` it stops being assignable to `refetchInterval`, and `as const` is the assertion
- * style this repo bans outright.
+ * What TanStack reads as *never re-ask*. Kept as the literal `false`: inferred as `boolean`
+ * it stops being assignable to `refetchInterval`.
  */
-const NEVER: false = false
+const NEVER = false as const
 
 export const changesQueryOptions = (
   id: string,

@@ -21,6 +21,7 @@ const PullRequestGlyph = ({
 }): ReactNode => {
   const Glyph = headingIcon(pull)
   return (
+    // oxlint-disable-next-line react/static-components -- a module-level icon picked by a pure function; nothing is created here
     <Glyph
       size={12}
       aria-hidden

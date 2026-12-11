@@ -456,10 +456,8 @@ const withTrak = <B, E, R>(
   named: string,
   move: (trak: Trak) => Effect.Effect<B, E, R>,
 ): Effect.Effect<B | Outcome, E | StoreFailed | StoreUndecodable, R | Store> =>
-  Effect.flatMap(
-    goalTrak(goal, named),
-    (found): Effect.Effect<B | Outcome, E, R> =>
-      Either.isLeft(found) ? Effect.succeed(found.left) : move(found.right),
+  Effect.flatMap(goalTrak(goal, named), (found): Effect.Effect<B | Outcome, E, R> =>
+    Either.isLeft(found) ? Effect.succeed(found.left) : move(found.right),
   )
 
 /**
@@ -833,13 +831,10 @@ export const callTool = (id: GoalId, name: ToolName, call: string, args: unknown
   )
 
 const answered = (outcome: Outcome) =>
-  Effect.map(
-    Prompts,
-    (prompts): McpToolResultDto => ({
-      text: render(prompts, "goal/tool-result", outcome.said),
-      isError: outcome.refused,
-    }),
-  )
+  Effect.map(Prompts, (prompts): McpToolResultDto => ({
+    text: render(prompts, "goal/tool-result", outcome.said),
+    isError: outcome.refused,
+  }))
 
 // ============================================================================
 // Pause, resume and drop — a person's presses that reach the goal's traks
@@ -1883,23 +1878,20 @@ const readToolCall = (id: GoalId, name: ReadTool, args: unknown) =>
  * own, then the read tools a trak's turn has, but for `snapshot_logs`. What the shim's
  * route and the HTTP endpoint a session in the project's sandbox dials both answer.
  */
-export const goalToolList = Effect.map(
-  Prompts,
-  (prompts): McpToolListDto => ({
-    tools: [
-      ...toolNames().map((name) => ({
-        name,
-        description: render(prompts, descriptionOf(name), {}),
-        inputSchema: inputSchemaOf(TOOLS[name]),
-      })),
-      ...goalReadToolNames().map((name) => ({
-        name,
-        description: render(prompts, `trak/tool-${name}`, {}),
-        inputSchema: inputSchemaOf(READ_TOOLS[name]),
-      })),
-    ],
-  }),
-)
+export const goalToolList = Effect.map(Prompts, (prompts): McpToolListDto => ({
+  tools: [
+    ...toolNames().map((name) => ({
+      name,
+      description: render(prompts, descriptionOf(name), {}),
+      inputSchema: inputSchemaOf(TOOLS[name]),
+    })),
+    ...goalReadToolNames().map((name) => ({
+      name,
+      description: render(prompts, `trak/tool-${name}`, {}),
+      inputSchema: inputSchemaOf(READ_TOOLS[name]),
+    })),
+  ],
+}))
 
 const toolsRoute = Router.get(
   "/api/goals/:id/tools",

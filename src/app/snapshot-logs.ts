@@ -294,8 +294,7 @@ const spend = (
   hide: Hide,
 ) =>
   Effect.gen(function* () {
-    const entry = (json: string) => hide(json)
-    const index: IndexParts = { meta: entry(meta), selected: [], files: [], omitted: [] }
+    const index: IndexParts = { meta: hide(meta), selected: [], files: [], omitted: [] }
     const files: Planned[] = []
     const omitted: Omitted[] = [...unread]
     const newestFirst = candidates.toSorted((a, b) => b.last - a.last)
@@ -308,13 +307,13 @@ const spend = (
     let left =
       maxBytes -
       Buffer.byteLength(renderIndex(index)) -
-      [...unread, ...reserved].reduce((sum, o) => sum + costOf(entry(JSON.stringify(o))), 0)
+      [...unread, ...reserved].reduce((sum, o) => sum + costOf(hide(JSON.stringify(o))), 0)
 
     const kept: Candidate[] = []
     let fitting = true
     for (const c of newestFirst) {
-      const pieces = c.files.map((f) => entry(fileEntry(f)))
-      const head = entry(selectedEntry(c))
+      const pieces = c.files.map((f) => hide(fileEntry(f)))
+      const head = hide(selectedEntry(c))
       const cost =
         c.files.reduce((sum, f) => sum + f.bytes, 0) +
         pieces.reduce((sum, p) => sum + costOf(p), costOf(head))
@@ -349,7 +348,7 @@ const spend = (
       }
       if (read.right.length === 0) continue
       const f = planned(path, transcriptLines(read.right), hide)
-      const piece = entry(fileEntry(f))
+      const piece = hide(fileEntry(f))
       const cost = f.bytes + costOf(piece)
       if (cost <= left) {
         files.push(f)
@@ -360,7 +359,7 @@ const spend = (
         omitted.push(sizeBound(f))
       }
     }
-    index.omitted.push(...omitted.map((o) => entry(JSON.stringify(o))))
+    index.omitted.push(...omitted.map((o) => hide(JSON.stringify(o))))
     return { files, omitted, index, kept }
   })
 

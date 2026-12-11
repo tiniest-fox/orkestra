@@ -308,6 +308,13 @@ const bornOfCrab: readonly Event[] = childHistory.map((e) =>
     : e,
 )
 
+const ended = (reason: string): readonly Event[] => [
+  ...history.slice(0, 3),
+  Events.abandoned(reason),
+  Events.workCommitted(undefined),
+  Events.worktreeRemoved(),
+]
+
 describe("record", () => {
   it("splits a trak's time into the work and the waiting", () => {
     const r = record(id, history)
@@ -379,12 +386,6 @@ describe("record", () => {
     // Ending an agent's turn never required an explanation, so the reason is
     // routinely empty — and a separator with nothing after it reads as a reason the
     // record lost rather than one nobody gave.
-    const ended = (reason: string): readonly Event[] => [
-      ...history.slice(0, 3),
-      Events.abandoned(reason),
-      Events.workCommitted(undefined),
-      Events.worktreeRemoved(),
-    ]
     expect(record(id, ended("the API moved under it")).outcome).toBe(
       "abandoned — the API moved under it",
     )

@@ -25,6 +25,7 @@ const UsageTabRow = ({
   const Mark = cliGlyph(`${cli}/`)
   return (
     <span className={`flex h-3.5 items-center gap-1 ${dim ? "opacity-50" : ""}`}>
+      {/* oxlint-disable-next-line react/static-components -- a module-level icon picked by a pure function; nothing is created here */}
       <Mark size={12} aria-hidden className="shrink-0 text-fg-muted" />
       {cell._tag === "Meter" ? (
         <>

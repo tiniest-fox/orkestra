@@ -96,6 +96,7 @@ export const useForgeMemory = (): ForgeMemory => {
           at: client.getQueryState(key)?.dataUpdatedAt ?? 0,
         })),
     ),
+    // oxlint-disable-next-line react/purity -- read once per render on purpose: the poll redraws it, and no compiler memoizes this render
     Date.now(),
   )
 }

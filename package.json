@@ -54,23 +54,23 @@
     "@types/mustache": "^4.2.6",
     "effect": "^3.22.5",
     "happy-dom": "^21.0.4",
-    "mermaid": "^11.16.1",
+    "mermaid": "^12.4.1",
     "mustache": "^4.2.0",
     "unique-names-generator": "^4.7.1",
     "web-push": "^4.0.0",
-    "yaml": "^2.9.0"
+    "yaml": "^2.9.1"
   },
   "devDependencies": {
     "@tiniestfox/skore": "^0.1.1",
-    "@types/node": "^26.1.1",
+    "@types/node": "^26.6.11",
     "@types/web-push": "^3.6.4",
-    "concurrently": "^10.0.7",
-    "esbuild": "0.28.1",
-    "knip": "^6.49.0",
-    "oxfmt": "^0.60.0",
-    "oxlint": "1.75.0",
-    "oxlint-tsgolint": "^7.0.2001",
-    "tsx": "^4.23.1",
+    "concurrently": "^10.1.0",
+    "esbuild": "0.28.2",
+    "knip": "^6.53.0",
+    "oxfmt": "^0.82.0",
+    "oxlint": "1.97.0",
+    "oxlint-tsgolint": "^7.0.2009",
+    "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
   }

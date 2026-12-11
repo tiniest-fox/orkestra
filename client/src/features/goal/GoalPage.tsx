@@ -80,6 +80,7 @@ const Goal = ({ id }: { readonly id: string }): ReactNode => {
       drop={drop}
       settings={settings}
       stopping={stopping}
+      // oxlint-disable-next-line react/purity -- read once per render on purpose: the poll redraws it, and no compiler memoizes this render
       now={Date.now()}
       share={{
         access,

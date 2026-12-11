@@ -128,6 +128,7 @@ const Field = ({
     const node = box.current
     if (node === null) return
     fit(node)
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- each dependency is a trigger: it changes the DOM this effect measures or scrolls
   }, [value, fonts])
 
   /**

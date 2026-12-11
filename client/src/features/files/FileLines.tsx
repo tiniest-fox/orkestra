@@ -46,6 +46,7 @@ const FileLines = ({
     const hit = node.querySelector("[data-hit]")
     // A few rows of context above the hit, so it does not sit on the pane's top edge.
     node.scrollTop = hit instanceof HTMLElement ? Math.max(0, hit.offsetTop - 80) : 0
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- each dependency is a trigger: it changes the DOM this effect measures or scrolls
   }, [path, line])
   const gutter = `${String(String(rows.length).length + 3)}ch`
   return (

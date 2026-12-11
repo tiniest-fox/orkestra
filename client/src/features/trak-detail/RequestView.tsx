@@ -46,6 +46,7 @@ const RequestView = ({ description }: { readonly description: string }): ReactNo
     // The 1px allowance is for sub-pixel line heights, which otherwise report a
     // one-pixel overflow on text that visibly fits.
     if (el !== null) setClipped(el.scrollHeight > el.clientHeight + 1)
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- each dependency is a trigger: it changes the DOM this effect measures or scrolls
   }, [description])
 
   return (

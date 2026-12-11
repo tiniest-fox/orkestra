@@ -105,6 +105,7 @@ const PullRequestPane = ({
 
   // Read once here, so every row on this pane measures its elapsed time against the same
   // moment. The pane redraws on the poll, which is what the number is measuring against.
+  // oxlint-disable-next-line react/purity -- read once per render on purpose: the poll redraws it, and no compiler memoizes this render
   const now = Date.now()
   // Only ever true where nothing has been confirmed: a background poll behind a card that
   // is already right is not worth a moving mark on a screen somebody is reading.

@@ -60,6 +60,11 @@ describe("what a trak holds at a position nothing has reached", () => {
 /** The answer for a trak stood at `state`, so a row is the state and the number. */
 const at = (t: Trak, state: TrakState): number | undefined => nextCheckedPosition({ ...t, state })
 
+const planned = (...steps: readonly [Step, ...Step[]]): Trak => ({
+  ...emptyTrak(id),
+  plan: { title: "the work", steps },
+})
+
 describe("the position whose checks run next", () => {
   // Names, so a row reads as the engine's: entry 0 is a turn, 1 a spawn, 2 a turn, 3
   // the composer's own entry — the four kinds of neighbour the walk has to answer for.
@@ -70,10 +75,6 @@ describe("the position whose checks run next", () => {
     children: [{ agent: "work", instruction: "a piece" }],
   }
   const compose: Step = { type: "compose" }
-  const planned = (...steps: readonly [Step, ...Step[]]): Trak => ({
-    ...emptyTrak(id),
-    plan: { title: "the work", steps },
-  })
   it("answers nothing before there is a plan", () => {
     expect(at(emptyTrak(id), TrakState.AgentWorking({ step: 0 }))).toBeUndefined()
   })
@@ -162,6 +163,19 @@ describe("what is put away", () => {
   })
 })
 
+/** The minting entry ran on `minter` and the borrower continues it. */
+const borrowing = (minter: string): Trak => ({
+  ...emptyTrak(id),
+  plan: {
+    title: "the work",
+    steps: [
+      { agent: minter, instruction: "ask", conversational: true },
+      { agent: "work", instruction: "fix it", continues: `0-${minter}` },
+    ],
+  },
+  slots: new Map([[0, { ...noSlot, session: SessionId.make("s-0") }]]),
+})
+
 describe("a borrowed conversation the library can no longer price", () => {
   // The hole this closes: an agent file renamed or deleted while the trak runs. The
   // entry that minted the session still names it, so nothing can say what model that
@@ -205,19 +219,6 @@ describe("a borrowed conversation the library can no longer price", () => {
     goals: "",
     guidance: "",
   }
-
-  /** The minting entry ran on `minter` and the borrower continues it. */
-  const borrowing = (minter: string): Trak => ({
-    ...emptyTrak(id),
-    plan: {
-      title: "the work",
-      steps: [
-        { agent: minter, instruction: "ask", conversational: true },
-        { agent: "work", instruction: "fix it", continues: `0-${minter}` },
-      ],
-    },
-    slots: new Map([[0, { ...noSlot, session: SessionId.make("s-0") }]]),
-  })
 
   it("is borrowed and priced together where the minting entry still resolves", () => {
     const t = borrowing("work")
@@ -268,6 +269,17 @@ const work: Agent = {
 /** `chat` declares its own level; `work` runs at whatever `opus` defaults to. */
 const chat: Agent = { ...work, name: "chat", model: "sonnet", effort: "max" }
 
+const plannedWithSessions = (
+  steps: NonNullable<Trak["plan"]>["steps"],
+  sessions: readonly number[] = [],
+): Trak => ({
+  ...emptyTrak(id),
+  plan: { title: "the work", steps },
+  slots: new Map(
+    sessions.map((i) => [i, { ...noSlot, session: SessionId.make(`s-${String(i)}`) }]),
+  ),
+})
+
 describe("effortAt — the effort a step runs at, off the entry that minted its session", () => {
   const libWith = (efforts: ReadonlyMap<string, string>, ...agents: readonly Agent[]): Library => ({
     agents: new Map(agents.map((a) => [a.name, a])),
@@ -288,19 +300,9 @@ describe("effortAt — the effort a step runs at, off the entry that minted its 
     work,
     chat,
   )
-  const planned = (
-    steps: NonNullable<Trak["plan"]>["steps"],
-    sessions: readonly number[] = [],
-  ): Trak => ({
-    ...emptyTrak(id),
-    plan: { title: "the work", steps },
-    slots: new Map(
-      sessions.map((i) => [i, { ...noSlot, session: SessionId.make(`s-${String(i)}`) }]),
-    ),
-  })
 
   it("is the agent file's own level, else the model's default, else nothing", () => {
-    const t = planned([
+    const t = plannedWithSessions([
       { agent: "chat", instruction: "ask", conversational: true },
       { agent: "work", instruction: "do it" },
     ])
@@ -311,20 +313,26 @@ describe("effortAt — the effort a step runs at, off the entry that minted its 
 
   it("is the picked model's default where New Chat picked one, and never the file's level", () => {
     // `chat`'s `max` was checked against its own model's CLI; the pick may be on the other.
-    const t = planned([{ agent: "chat", instruction: "ask", conversational: true, model: "opus" }])
+    const t = plannedWithSessions([
+      { agent: "chat", instruction: "ask", conversational: true, model: "opus" },
+    ])
     expect(effortAt(t, 0, lib)).toBe("high")
     expect(
-      effortAt(planned([{ agent: "chat", instruction: "ask", model: "sonnet" }]), 0, lib),
+      effortAt(
+        plannedWithSessions([{ agent: "chat", instruction: "ask", model: "sonnet" }]),
+        0,
+        lib,
+      ),
     ).toBeUndefined()
   })
 
   it("is the composer's model's default on a compose entry", () => {
-    expect(effortAt(planned([{ type: "compose" }]), 0, lib)).toBe("low")
+    expect(effortAt(plannedWithSessions([{ type: "compose" }]), 0, lib)).toBe("low")
   })
 
   it("follows the minting entry for a step continuing its conversation, not its own file", () => {
     // `work` on its own runs at `high`; continuing `chat`'s session, it runs at `max`.
-    const t = planned(
+    const t = plannedWithSessions(
       [
         { agent: "chat", instruction: "ask", conversational: true },
         { agent: "work", instruction: "fix it", continues: "0-chat" },
@@ -338,7 +346,7 @@ describe("effortAt — the effort a step runs at, off the entry that minted its 
   it("carries a minting entry's *absence* of effort too, rather than falling back to its own", () => {
     // The trap: `modelAt`'s `??` copied for effort would hand the borrower `work`'s
     // `high` here, and no test would fail. The conversation declared none, so none.
-    const t = planned(
+    const t = plannedWithSessions(
       [
         { agent: "plain", instruction: "ask", conversational: true },
         { agent: "work", instruction: "fix it", continues: "0-plain" },
@@ -350,7 +358,7 @@ describe("effortAt — the effort a step runs at, off the entry that minted its 
   })
 
   it("falls back to the step's own where the minting entry's agent is gone, as the model does", () => {
-    const t = planned(
+    const t = plannedWithSessions(
       [
         { agent: "gone", instruction: "ask", conversational: true },
         { agent: "work", instruction: "fix it", continues: "0-gone" },

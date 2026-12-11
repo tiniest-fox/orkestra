@@ -487,9 +487,9 @@ describe("over the real router", () => {
   })
 })
 
-describe("a turn's own token", () => {
-  const bearer = (trak: string) => ({ authorization: `Bearer ${trakToken(TOKEN, trak)}` })
+const trakBearer = (trak: string) => ({ authorization: `Bearer ${trakToken(TOKEN, trak)}` })
 
+describe("a turn's own token", () => {
   it("reaches its own trak's tool routes, and the MCP and GitHub token routes a session in a sandbox dials", async () => {
     await withGuard(gated, (guard) =>
       Effect.gen(function* () {
@@ -504,7 +504,7 @@ describe("a turn's own token", () => {
           const { app, reached } = stub()
           const response = yield* through(
             guard(app),
-            new Request(`http://localhost${path}`, { method, headers: bearer("t") }),
+            new Request(`http://localhost${path}`, { method, headers: trakBearer("t") }),
           )
           expect([path, response.status, reached()]).toEqual([path, 200, true])
         }
@@ -530,7 +530,7 @@ describe("a turn's own token", () => {
           const { app, reached } = stub()
           const response = yield* through(
             guard(app),
-            new Request(`http://localhost${path}`, { method, headers: bearer("t") }),
+            new Request(`http://localhost${path}`, { method, headers: trakBearer("t") }),
           )
           expect([path, response.status, reached()]).toEqual([path, 401, false])
         }
@@ -544,7 +544,7 @@ describe("a turn's own token", () => {
         const { app, reached } = stub()
         const response = yield* through(
           guard(app),
-          new Request("http://localhost/api/traks/t/tools", { headers: bearer("t") }),
+          new Request("http://localhost/api/traks/t/tools", { headers: trakBearer("t") }),
         )
         expect([response.status, reached()]).toEqual([401, false])
       }),
@@ -552,9 +552,9 @@ describe("a turn's own token", () => {
   })
 })
 
-describe("a goal composer's token", () => {
-  const bearer = (goal: string) => ({ authorization: `Bearer ${goalToken(TOKEN, goal)}` })
+const goalBearer = (goal: string) => ({ authorization: `Bearer ${goalToken(TOKEN, goal)}` })
 
+describe("a goal composer's token", () => {
   it("reaches its own goal's tool routes and nothing else", async () => {
     await withGuard(gated, (guard) =>
       Effect.gen(function* () {
@@ -570,7 +570,7 @@ describe("a goal composer's token", () => {
           const { app, reached } = stub()
           const response = yield* through(
             guard(app),
-            new Request(`http://localhost${path}`, { method, headers: bearer("g") }),
+            new Request(`http://localhost${path}`, { method, headers: goalBearer("g") }),
           )
           expect([path, response.status, reached()]).toEqual([path, status, status === 200])
         }

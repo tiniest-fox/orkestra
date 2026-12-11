@@ -427,6 +427,13 @@ const acted = (sent: { id: string; body: unknown }[]) =>
     return HttpResponse.json({ id: C1 }, { status: 202 })
   })
 
+const asking = (over: Partial<TrakDetailDto> = {}): TrakDetailDto =>
+  standing(
+    { _tag: "AwaitingHuman", step: 1, kind: "answers" },
+    { type: "questions", questions: [{ question: "Which plate size?", options: [] }] },
+    over,
+  )
+
 /**
  * The other two presses on a piece, and the one thing that must stop all of them.
  *
@@ -436,13 +443,6 @@ const acted = (sent: { id: string; body: unknown }[]) =>
  * at and answering the parent at a position nobody is on.
  */
 describe("acting on a piece from its parent's drawer", () => {
-  const asking = (over: Partial<TrakDetailDto> = {}): TrakDetailDto =>
-    standing(
-      { _tag: "AwaitingHuman", step: 1, kind: "answers" },
-      { type: "questions", questions: [{ question: "Which plate size?", options: [] }] },
-      over,
-    )
-
   it("answers the piece's own gate, without leaving the parent", async () => {
     const sent: { id: string; body: unknown }[] = []
     server.use(emptyList, answers(spawner()), ...answersFor(asking(), secondPiece), acted(sent))

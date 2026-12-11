@@ -43,6 +43,7 @@ const Row = ({
       }}
       className={`flex min-h-8 w-full items-center gap-2 rounded-control px-2 text-left text-base text-fg max-sm:min-h-11 hover:bg-hover-bare disabled:cursor-not-allowed disabled:opacity-45 ${chosen ? "bg-hover-row" : ""}`}
     >
+      {/* oxlint-disable-next-line react/static-components -- a module-level icon picked by a pure function; nothing is created here */}
       <Glyph size={13} aria-hidden className="shrink-0 text-fg-subtle" />
       <span className={`font-mono ${chosen ? "font-medium text-accent" : ""}`}>
         {bareName(row.model)}

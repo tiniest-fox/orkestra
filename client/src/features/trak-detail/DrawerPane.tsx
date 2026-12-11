@@ -333,6 +333,7 @@ const DrawerPane = ({
     // card short of the thing a person is being asked about.
     // And a message a person has just sent, which is drawn at the foot before any line
     // answers it.
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- each dependency is a trigger: it changes the DOM this effect measures or scrolls
   }, [at, level, here.transcript.length, here.log.length, here.messages.length])
 
   return (

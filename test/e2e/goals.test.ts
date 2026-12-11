@@ -1712,9 +1712,9 @@ describe("a message sent while the composer works", () => {
   })
 })
 
-describe("stopping a goal's composer turn", () => {
-  const stop = (id: GoalId) => post(`/${id}/stop`, {})
+const stop = (id: GoalId) => post(`/${id}/stop`, {})
 
+describe("stopping a goal's composer turn", () => {
   it("settles at the gate the turn asked for, and answers NothingToStop once nothing runs", async () => {
     await runFlow(
       [hangsOn(STARTED)],

@@ -77,6 +77,7 @@ const TrakRail = ({
   const box = useRef<HTMLOListElement>(null)
   useLayoutEffect(() => {
     box.current?.querySelector('[aria-current="step"]')?.scrollIntoView({ block: "nearest" })
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- each dependency is a trigger: it changes the DOM this effect measures or scrolls
   }, [picked])
 
   return (

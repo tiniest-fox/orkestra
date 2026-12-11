@@ -156,6 +156,13 @@ const rowsOf = (
   )
 const rows = rowsOf(working(3), log, recut, splitTurns(transcript, log))
 
+const details = (key: string): readonly (string | undefined)[] =>
+  rows
+    .find((r) => r.key === key)
+    ?.turns.flatMap((t) => t.entries)
+    .filter((e) => e._tag === "Tool")
+    .map((e) => e.detail) ?? []
+
 describe("mapRows", () => {
   it("draws the plan in the order the engine wrote it", () => {
     expect(keys(rows)).toEqual(["compose:0", "step:1", "compose:2", "step:3"])
@@ -172,12 +179,6 @@ describe("mapRows", () => {
   it("hands each row its own turns and no other row's", () => {
     // Every composer turn stamps its lines `"composer"`, so anything asking for *the
     // composer's* turns gets all of them at once. This is what that cannot happen.
-    const details = (key: string): readonly (string | undefined)[] =>
-      rows
-        .find((r) => r.key === key)
-        ?.turns.flatMap((t) => t.entries)
-        .filter((e) => e._tag === "Tool")
-        .map((e) => e.detail) ?? []
 
     expect(details("compose:0")).toEqual(["first-compose.ts"])
     expect(details("compose:2")).toEqual(["second-compose.ts"])

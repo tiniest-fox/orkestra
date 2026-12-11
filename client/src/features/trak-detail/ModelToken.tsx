@@ -49,6 +49,7 @@ const ModelToken = ({
       className="flex min-w-0 items-center overflow-hidden rounded-pill border border-guide font-mono text-2xs text-fg-muted"
     >
       <span className="flex shrink-0 items-center gap-1 px-1.5 py-px">
+        {/* oxlint-disable-next-line react/static-components -- a module-level icon picked by a pure function; nothing is created here */}
         <Glyph size={11} aria-hidden className="shrink-0 opacity-70" />
         <span>{name}</span>
       </span>

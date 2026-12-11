@@ -184,6 +184,7 @@ import {
   declaredServers,
   Environment,
   type GivenCredential,
+  sandboxFlag,
   type TurnCredential,
 } from "./ports/environment.js"
 import { GoalStore, type GoalStoreShape } from "./ports/goal-store.js"
@@ -1533,7 +1534,7 @@ const runSetup = (trakId: string, worktree: Worktree): Effect.Effect<Event, neve
     const outcome = yield* preparing(
       trakId,
       PreparingPhase.SettingUp(),
-      runner.run(lib.setup, worktree.path),
+      runner.run(lib.setup, worktree.path, undefined, [], undefined, flagOf(place)),
     )
     return outcome.passed
       ? Events.worktreeReady(worktree, place)
@@ -1556,6 +1557,17 @@ const checkoutPlace = (trakId: string): Effect.Effect<Place> =>
     }
     return Places.remote(runner.description, yield* sandboxes.idOf(trakId))
   })
+
+/** What `setup.sh` and `teardown.sh` are told of `place` — see `sandboxFlag`. */
+const flagOf = (place: Place): Readonly<Record<string, string>> =>
+  sandboxFlag(place._tag === "Remote")
+
+/**
+ * The same, for the trak's checkout as `SetupStarted` records it — so every route that runs
+ * the setup, and the teardown that undoes it, runs the same branch of the script.
+ */
+const checkoutFlag = (trakId: string): Effect.Effect<Readonly<Record<string, string>>> =>
+  Effect.map(checkoutPlace(trakId), flagOf)
 
 /** What a failed setup says, as the trak's error. */
 const setupReason = (worktree: Worktree, outcome: CheckOutcome): string =>
@@ -1625,7 +1637,8 @@ const unreportedFailure = (id: TrakId, worktree: Worktree, outcome: CheckOutcome
  */
 const setupRun = (id: TrakId, worktree: Worktree, setup: Check) =>
   Effect.gen(function* () {
-    const outcome = yield* (yield* Checks).run(setup, worktree.path)
+    const flag = yield* checkoutFlag(id)
+    const outcome = yield* (yield* Checks).run(setup, worktree.path, undefined, [], undefined, flag)
     const setups = yield* Setups
     if (outcome.passed) {
       yield* statusWritten(worktree, "passed\n")
@@ -1896,7 +1909,14 @@ export const remakeSandbox = Effect.fn("remakeSandbox")(function* (trakId: strin
   const outcome = yield* preparing(
     trakId,
     PreparingPhase.SettingUp(),
-    (yield* Checks).run(lib.setup, worktree.path),
+    (yield* Checks).run(
+      lib.setup,
+      worktree.path,
+      undefined,
+      [],
+      undefined,
+      yield* checkoutFlag(trakId),
+    ),
   )
   if (!outcome.passed) {
     return yield* new GitFailed({
@@ -2123,7 +2143,15 @@ export const runTeardown = Effect.fn("runTeardown")(function* (trak: TrakId, wor
       `${trak}: the teardown runs in the sandbox before it is released; declare \`reaches: local\` on it to skip it, or \`reaches: external\` to say it drops something the release cannot reach`,
     )
   }
-  const outcome = yield* (yield* Checks).run(teardown, worktree.path)
+  const flag = yield* checkoutFlag(trak)
+  const outcome = yield* (yield* Checks).run(
+    teardown,
+    worktree.path,
+    undefined,
+    [],
+    undefined,
+    flag,
+  )
   const ran: Teardown = outcome.place === undefined ? {} : { place: outcome.place }
   return outcome.passed
     ? ran

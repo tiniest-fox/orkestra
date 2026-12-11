@@ -33,6 +33,7 @@ const appended = (seq: number): Frame =>
     seq,
     event: Events.trakCreated(`event ${String(seq)}`),
     trak: emptyTrak(ID),
+    was: emptyTrak(ID).state,
   })
 
 const seqsOf = (frames: readonly Framed[]): readonly number[] =>

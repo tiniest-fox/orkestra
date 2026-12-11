@@ -25,6 +25,7 @@ import {
   toDetailDto,
   toEventDto,
   toFrameDto,
+  toLogDto,
   toOwnersEntryDto,
   toGoalDto,
   toGoalLogDto,
@@ -36,6 +37,7 @@ import { Event, Events, stamped } from "../workflow/domain/event.js"
 import { replayHistory } from "../workflow/domain/replay.js"
 import { GoalEvent, GoalEvents, replayGoal } from "../workflow/domain/goal.js"
 import { Actions } from "../workflow/domain/human-action.js"
+import { message } from "../workflow/domain/outputs/message.js"
 import { Edits } from "../workflow/domain/plan-edit.js"
 import {
   emptyTrak,
@@ -463,7 +465,13 @@ describe("the append frame and the detail are one projection", () => {
   it("carries on the frame every derived field the detail carries", () => {
     const detail = detailOf(projected)
     const frame = toFrameDto(
-      Frame.Appended({ id: projected.id, seq: 1, event: Events.trakCreated("d"), trak: projected }),
+      Frame.Appended({
+        id: projected.id,
+        seq: 1,
+        event: Events.trakCreated("d"),
+        trak: projected,
+        was: emptyTrak(projected.id).state,
+      }),
       LIB,
     )
     expect(frame).toMatchObject({
@@ -484,7 +492,13 @@ describe("the append frame and the detail are one projection", () => {
     const bare = { ...emptyTrak(TrakId.make("t1")), description: "d" }
     const detail = detailOf(bare)
     const frame = toFrameDto(
-      Frame.Appended({ id: bare.id, seq: 1, event: Events.trakCreated("d"), trak: bare }),
+      Frame.Appended({
+        id: bare.id,
+        seq: 1,
+        event: Events.trakCreated("d"),
+        trak: bare,
+        was: emptyTrak(bare.id).state,
+      }),
       LIB,
     )
     expect(["plan" in detail, "worktree" in detail, "plan" in frame, "worktree" in frame]).toEqual([
@@ -2148,5 +2162,47 @@ describe("toDetailDto — the report offer", () => {
     expect("report" in withReport(undefined)).toBe(false)
     expect(withReport({}).report).toEqual({})
     expect(withReport({ name: "inbox" }).report).toEqual({ destination: "inbox" })
+  })
+})
+
+/**
+ * **Who a press was made to is projected from the state it landed in**, on the detail's log
+ * and on the stream's frame alike, so a reload and a watcher draw the same thread.
+ */
+describe("toLogDto and the Appended frame — `toComposer`", () => {
+  const id = TrakId.make("t1")
+  const talked = [
+    Events.trakCreated("d"),
+    Events.worktreeReady(wt()),
+    Events.composerReturned(sid, message("it lives in src/parse")),
+    Events.humanActed(0, Actions.chat("then plan a fix")),
+  ]
+
+  it("marks a chat at the composer's conversation gate as said to it", () => {
+    expect(toLogDto(id, talked)[3]).toMatchObject({ _tag: "HumanActed", toComposer: true })
+  })
+
+  it("leaves a press anywhere else unmarked", () => {
+    expect(
+      toLogDto(id, [Events.trakCreated("d"), Events.humanActed(1, Actions.chat("x"))])[1],
+    ).not.toHaveProperty("toComposer")
+  })
+
+  it("marks the frame's press off the state the frame says it landed in", () => {
+    const at = (was: TrakState) =>
+      toFrameDto(
+        Frame.Appended({
+          id,
+          seq: 3,
+          event: talked[3] ?? Events.closed(),
+          trak: emptyTrak(id),
+          was,
+        }),
+        LIB,
+      )
+    expect(at(TrakState.AwaitingProposal())).toMatchObject({ event: { toComposer: true } })
+    expect(at(TrakState.AwaitingHuman({ step: 1, kind: "conversation" }))).not.toHaveProperty(
+      "event.toComposer",
+    )
   })
 })

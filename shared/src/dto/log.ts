@@ -856,6 +856,12 @@ export const HumanActedDto = Schema.TaggedStruct("HumanActed", {
    * is `SpeakersDto`'s, asked of the host on each read rather than kept on the log.
    */
   by: Schema.optional(Schema.String),
+  /**
+   * `true` where the press was made at one of the composer's own gates, and absent
+   * elsewhere. `step` is nominal there, so this — projected from the state the trak stood
+   * in as the press landed — is what says the person was speaking to the composer.
+   */
+  toComposer: Schema.optional(Schema.Literal(true)),
 })
 /**
  * Where a turn, a check or a process ran. `Local` is the engine's own machine, and a

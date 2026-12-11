@@ -9,12 +9,14 @@ import {
   makeDetail,
   makeHandOffProposal,
   makeHandOffProposed,
+  makeAgentReturned,
   makeHumanActed,
   makeMidStepPlan,
   makeMidStepProposed,
   makePlan,
   makeSession,
   makeSpawned,
+  makeStopped,
   makeText,
   makeTool,
   makeTrakCreated,
@@ -137,6 +139,7 @@ describe("talkByItem", () => {
         makeHumanActed({
           step: 0,
           action: { _tag: "Chat", message: "then plan a fix" },
+          toComposer: true,
           at: 200,
         }),
         makeComposerReturned({
@@ -152,5 +155,61 @@ describe("talkByItem", () => {
     expect(
       all.map((t) => (t._tag === "Asked" ? t.message : t._tag === "Replied" ? t.text : "")),
     ).toEqual(["It lives in src/parse.", "then plan a fix", "Do you want tests too?"])
+  })
+})
+
+/**
+ * Who a chat was said to is the engine's `toComposer`, never what ended next. These two
+ * orderings are the ones a guess from the next ending gets wrong, each way round.
+ */
+describe("who a chat in the thread was said to", () => {
+  const words = (trak: TrakDetailDto): readonly (string | undefined)[] =>
+    [...placed(trak).talk.values()]
+      .flat()
+      .map((t) => (t._tag === "Asked" ? t.message : t._tag === "Replied" ? t.text : undefined))
+
+  it("keeps a composer chat whose turn was stopped and a step's return came next", () => {
+    const trak = makeDetail({
+      id: "t-1",
+      state: { _tag: "AgentWorking", step: 1 },
+      plan,
+      log: [
+        makeTrakCreated({ at: 10 }),
+        makeComposerReturned({ sessionId: "s-c", at: 100 }),
+        makeHumanActed({
+          step: 0,
+          action: { _tag: "Chat", message: "name the step by its instruction" },
+          toComposer: true,
+          at: 200,
+        }),
+        makeStopped({ at: 300 }),
+        makeHumanActed({ step: 0, action: { _tag: "Approve" }, toComposer: true, at: 400 }),
+        makeAgentReturned({ step: 1, at: 500 }),
+      ],
+      transcript: [],
+    })
+    expect(words(trak)).toEqual(["name the step by its instruction"])
+  })
+
+  it("leaves out a step chat whose turn a mid-turn replan cut, though the composer ended next", () => {
+    const trak = makeDetail({
+      id: "t-1",
+      state: { _tag: "AwaitingProposal" },
+      plan,
+      log: [
+        makeTrakCreated({ at: 10 }),
+        makeComposerReturned({ sessionId: "s-c", at: 100 }),
+        makeHumanActed({ step: 1, action: { _tag: "Chat", message: "keep it small" }, at: 200 }),
+        makeHumanActed({
+          step: 1,
+          action: { _tag: "Replan", reason: "rethink the plan" },
+          sessionId: "s-1",
+          at: 300,
+        }),
+        makeComposerReturned({ sessionId: "s-c", at: 400 }),
+      ],
+      transcript: [],
+    })
+    expect(words(trak)).not.toContain("keep it small")
   })
 })

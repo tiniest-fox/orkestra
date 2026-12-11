@@ -121,8 +121,9 @@ const decorator = Layer.effect(
         let trak = before.trak
         for (const event of events) {
           seq += 1
+          const was = trak.state
           trak = applyEvent(trak, event).trak
-          yield* feed.publish(Frame.Appended({ id, seq, event, trak }))
+          yield* feed.publish(Frame.Appended({ id, seq, event, trak, was }))
         }
         yield* Ref.update(cursors, (m) => HashMap.set(m, id, { ...before, log: seq, trak }))
         // From what the whole append left, not per event: a close is `Closed` then

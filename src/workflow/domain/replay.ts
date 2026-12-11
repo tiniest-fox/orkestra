@@ -1738,3 +1738,17 @@ const stopHeld = (t: Trak, e: Event): Trak =>
 
 export const replayHistory = (id: TrakId, history: History): Trak =>
   history.reduce((t, e) => applyEvent(t, e).trak, emptyTrak(id))
+
+/**
+ * The state the trak stood in as each event landed, index for index — what a reader needs
+ * where the event itself does not say, such as who a press at a nominal step was made to.
+ */
+export const statesBefore = (id: TrakId, history: History): readonly TrakState[] => {
+  const states: TrakState[] = []
+  let t = emptyTrak(id)
+  for (const e of history) {
+    states.push(t.state)
+    t = applyEvent(t, e).trak
+  }
+  return states
+}

@@ -65,25 +65,8 @@ const replyText = (log: readonly EventDto[], ended: number, turn: Turn): string 
   return e?._tag === "ComposerConversed" && e.text !== undefined ? e.text : lastWords(turn)
 }
 
-/**
- * Whether the person's chat at log index `at` was said to the composer: the turn it
- * started ended as the composer's, not a step's. A chat at either of the composer's gates
- * records a nominal step, so the ending is what tells the two apart.
- */
-const toComposer = (log: readonly EventDto[], at: number): boolean => {
-  const ending = log
-    .slice(at + 1)
-    .find(
-      (e) => e._tag === "ComposerReturned" || e._tag === "AgentReturned" || e._tag === "TurnFailed",
-    )
-  return (
-    ending?._tag === "ComposerReturned" ||
-    (ending?._tag === "TurnFailed" && ending.step === undefined)
-  )
-}
-
 /** The words a log event says to or from the composer on its own drive, or `undefined`. */
-const driveTalk = (log: readonly EventDto[], i: number, e: EventDto): Talk | undefined => {
+const driveTalk = (i: number, e: EventDto): Talk | undefined => {
   if (e._tag === "ComposerReturned" && e.output.type === "message")
     return {
       _tag: "Replied",
@@ -92,7 +75,9 @@ const driveTalk = (log: readonly EventDto[], i: number, e: EventDto): Talk | und
       live: false,
       failed: undefined,
     }
-  if (e._tag === "HumanActed" && e.action._tag === "Chat" && toComposer(log, i))
+  // Who it was said to is the engine's answer — the gate it was pressed at — never what
+  // ended next: a stop or a mid-turn replan puts somebody else's ending there.
+  if (e._tag === "HumanActed" && e.action._tag === "Chat" && e.toComposer === true)
     return {
       _tag: "Asked",
       key: `chat:${String(i)}`,
@@ -158,7 +143,7 @@ const said = (trak: TrakDetailDto): readonly Said[] => {
         step: undefined,
         at: e.at,
       })
-    const spoken = driveTalk(trak.log, i, e)
+    const spoken = driveTalk(i, e)
     if (spoken !== undefined) out.push({ talk: spoken, step: undefined, at: e.at })
     const reply = ended.get(i)
     // Above what the turn filed while it ran — a plan or a hand-off lands before the turn

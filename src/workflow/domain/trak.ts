@@ -796,6 +796,16 @@ export const asGate = (state: TrakState): Gate | undefined =>
     ? state
     : undefined
 
+/**
+ * Whether a press made in `state` was made to the composer: at one of its three gates. A
+ * press records a step, and at these gates that step is nominal — the state is the only
+ * thing that says who was spoken to.
+ */
+export const atComposerGate = (state: TrakState): boolean =>
+  state._tag === "AwaitingProposal" ||
+  state._tag === "AwaitingComposerAnswers" ||
+  state._tag === "AwaitingComposerChat"
+
 // ============================================================================
 // Trak — the replayHistory of an event log
 // ============================================================================

@@ -28,7 +28,10 @@ export interface UnitCheckout {
   readonly sources: UnitSources
   /** The units the trak's log says passed in this checkout, which are not run again. */
   readonly passed: ReadonlySet<string>
-  /** Append one of `UnitStarted`, `UnitPassed` or `UnitFailed` to the trak's log. */
+  /**
+   * Append one of `UnitStarted`, `UnitPassed`, `UnitFailed` or `CheckoutRemade` to the
+   * trak's log.
+   */
   readonly report: (event: Event) => Effect.Effect<void>
 }
 

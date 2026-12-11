@@ -1590,7 +1590,7 @@ export type SetupEvent = Extract<Event, { _tag: "SetupStarted" | "SetupPassed" |
 export const isSetupEvent = (e: Event): e is SetupEvent =>
   e._tag === "SetupStarted" || e._tag === "SetupPassed" || e._tag === "SetupFailed"
 
-/** The three events that say where one of a checkout's units stands. */
+/** The events that say where a checkout's units stand, and that the checkout was made again. */
 export type UnitEvent = Extract<
   Event,
   { _tag: "UnitStarted" | "UnitPassed" | "UnitFailed" | "CheckoutRemade" }

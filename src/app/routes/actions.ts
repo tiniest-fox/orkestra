@@ -429,17 +429,18 @@ const approveMidStep = (trak: Trak, by: UserId | undefined, named?: string) =>
   })
 
 /**
- * The composer's three presses, none of them a gate's and none taking the drive.
+ * The composer's three presses, none of them a gate's.
  *
- * - **`compose`**, at `ask` as a chat is: a person's word to the composer's conversation —
- *   `holdComposerMessage` — on any trak short of rest, whatever it is doing.
+ * - **`compose`**, at `ask` as a chat is — `drive` at rest, as a re-entry is: a person's
+ *   word to the composer, in every state — `composeAct`.
  * - **`open`**, at `drive`, because it spends: the hand-off opened as a new trak —
  *   `openHandOff`. Pressed again on one opened whose trak was never born, it opens that one.
  * - **`keep`**, at `ask`: the hand-off goes back to the composer to fold into this trak,
  *   and a conversation turn is owed for it.
  *
- * 404 unknown id · 403 below the level · 409 at rest, or a hand-off already decided ·
- * 422 the repository names no default branch, or an attachment the engine does not hold.
+ * 404 unknown id · 403 below the level · 409 a hand-off already decided, or a re-entry
+ * refused · 422 the repository names no default branch, or an attachment the engine does
+ * not hold or a trak at rest cannot take.
  */
 const composerAct = (
   id: TrakId,
@@ -452,21 +453,7 @@ const composerAct = (
     const below = yield* needs({ trak: id }, req.action === "open" ? "drive" : "ask")
     if (below !== undefined) return below
     const by = yield* pressedBy
-    if (req.action === "compose") {
-      if (atRest(trak.state)) return yield* refuse(409, AtRestDto.make({}))
-      const ids = req.attachments ?? []
-      const unheld = ids.length === 0 ? [] : yield* claimUploads(ids)
-      if (typeof unheld === "string") {
-        return yield* refuse(422, AttachmentRefusedDto.make({ reason: unheld }))
-      }
-      const files = yield* placedFor(trak, ids)
-      if (typeof files === "string") {
-        return yield* refuse(422, AttachmentRefusedDto.make({ reason: files }))
-      }
-      const held = yield* holdComposerMessage(id, req.message, files.attachments, workdir(trak), by)
-      yield* files.release
-      return held
-    }
+    if (req.action === "compose") return yield* composeAct(trak, req, by)
     const hand = trak.handOffProposals.find((h) => h.id === req.handOff)
     const open =
       hand !== undefined &&
@@ -492,6 +479,71 @@ const composerAct = (
         return yield* refuse(422, NoHandOffDto.make({ why: "noDefaultBranch" }))
     }
   })
+
+/**
+ * A person's word to the composer, routed by where the trak stands — the one action the
+ * bar on the composer's thread sends, whatever the state.
+ *
+ * - **At the composer's own conversation gate, or its plan gate**: a chat there, which
+ *   runs `Compose` on the trak's drive — the press the act route makes at either gate.
+ * - **At rest**: a re-entry to the composer, as `reenterRoute` makes with no agent, so it
+ *   needs `drive`. `Reentered` carries no files, so one sent here is refused before
+ *   anything is claimed.
+ * - **Anywhere else**: kept for a conversation turn of the composer's own, beside whatever
+ *   the trak is doing — `holdComposerMessage`. The composer's question gate is among
+ *   them: it takes answers, and a chat there would settle the trak `Failed{engine}`.
+ */
+const composeAct = (
+  trak: Trak,
+  req: Extract<ActRequestDto, { readonly action: "compose" }>,
+  by: UserId | undefined,
+) =>
+  Effect.gen(function* () {
+    const id = trak.id
+    const ids = req.attachments ?? []
+    if (atRest(trak.state)) {
+      const below = yield* needs({ trak: id }, "drive")
+      if (below !== undefined) return below
+      if (ids.length > 0) {
+        return yield* refuse(422, AttachmentRefusedDto.make({ reason: AT_REST_FILES }))
+      }
+      const outcome = yield* reenterDrive(id, (moved) =>
+        Events.reentered(req.message, undefined, req.base, moved),
+      )
+      if (outcome === "busy") return yield* refuse(409, DrivingDto.make({}))
+      if (Either.isLeft(outcome)) return yield* refuse(409, outcome.left)
+      return yield* ServerResponse.json({ id } satisfies CreatedDto, { status: 202 })
+    }
+    const unheld = ids.length === 0 ? [] : yield* claimUploads(ids)
+    if (typeof unheld === "string") {
+      return yield* refuse(422, AttachmentRefusedDto.make({ reason: unheld }))
+    }
+    const atGate =
+      trak.state._tag === "AwaitingComposerChat" || trak.state._tag === "AwaitingProposal"
+    // Asked before the files are written, for the act route's reason.
+    if (atGate && ids.length > 0 && (yield* (yield* Drives).running(id))) {
+      return yield* refuse(409, DrivingDto.make({}))
+    }
+    const files = yield* placedFor(trak, ids)
+    if (typeof files === "string") {
+      return yield* refuse(422, AttachmentRefusedDto.make({ reason: files }))
+    }
+    if (atGate) {
+      const said = chatWith(trak, req.message, files.attachments, by)
+      const answer = yield* startDrive(id, () =>
+        Events.humanActed(0, said, undefined, undefined, by),
+      )
+      if (answer.status === 202) yield* files.release
+      return answer
+    }
+    const held = yield* holdComposerMessage(id, req.message, files.attachments, workdir(trak), by)
+    yield* files.release
+    return held
+  })
+
+/** Why a file sent to a trak at rest is refused, in the words the bar shows. */
+const AT_REST_FILES =
+  "A finished trak takes words, not files. Send the files once it is working again."
 
 /**
  * The level a press of `action` needs: a chat `ask`, the owner's answer to a `server` gate

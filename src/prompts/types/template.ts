@@ -56,6 +56,7 @@ export const TEMPLATE_NAMES = [
   "composer-message",
   "composer-answers",
   "composer-unanswered",
+  "composer-unread",
   "composer-interrupted",
   // A reconsult on the session every composer turn on a trak resumes: only what is new
   // since that session last planned.
@@ -94,6 +95,9 @@ export const TEMPLATE_NAMES = [
   // that lands spends `Trak.handUps` whichever body it was sent, so each has to show
   // them. Nothing on most turns.
   "handed-up",
+  // The composer's: what people said to the steps since it last answered, and what the
+  // steps said back. Included by the bodies that follow steps running; nothing on most.
+  "talked",
   // The files a person sent with what they wrote, as paths: included after the words in
   // every body that carries them, and nothing where none were sent.
   "attached",

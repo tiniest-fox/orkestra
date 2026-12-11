@@ -69,6 +69,7 @@ export const stepAt = (state: TrakStateDto): number | undefined => {
     case "Composing":
     case "AwaitingProposal":
     case "AwaitingComposerAnswers":
+    case "AwaitingComposerChat":
     case "Integrating":
     case "Abandoning":
     case "Finished":
@@ -323,6 +324,7 @@ export const stepStatuses = (
       case "Composing":
       case "AwaitingProposal":
       case "AwaitingComposerAnswers":
+      case "AwaitingComposerChat":
       case "Integrating":
       case "Abandoning":
       case "Finished":
@@ -387,6 +389,7 @@ export const composerStatus = (
     // or the questions it asked before writing one.
     case "AwaitingProposal":
     case "AwaitingComposerAnswers":
+    case "AwaitingComposerChat":
       return "gate"
 
     // Everything past the plan. `composed` is what keeps a trak that died before the

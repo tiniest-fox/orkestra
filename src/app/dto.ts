@@ -232,6 +232,7 @@ import {
   AwaitingHumanDto,
   AwaitingProposalDto,
   AwaitingComposerAnswersDto,
+  AwaitingComposerChatDto,
   CheckRunDto,
   HostedDidNotComeUpDto,
   HostedExitedDto,
@@ -382,6 +383,7 @@ import { activeAt, leftSince, mayIdle, touchedAt } from "../workflow/domain/acti
 import {
   composingAt,
   asGate,
+  atComposerGate,
   atRest,
   recomposeFrom,
   type AutoMerge,
@@ -393,10 +395,12 @@ import {
   type GoalId,
   type HumanGate,
   type Trak,
+  type TrakId,
   type TrakState,
   timeWaitOf,
   waitingAt,
 } from "../workflow/domain/trak.js"
+import { statesBefore } from "../workflow/domain/replay.js"
 import { resolveWaitUntil } from "../workflow/domain/wait-until.js"
 import type { ArchivedTrak } from "../workflow/ports/archive.js"
 import type { CheckRun } from "../workflow/ports/checks.js"
@@ -498,6 +502,8 @@ export const toStateDto = (state: TrakState, failedFrom?: TrakState): TrakStateD
       return AwaitingProposalDto.make({})
     case "AwaitingComposerAnswers":
       return AwaitingComposerAnswersDto.make({})
+    case "AwaitingComposerChat":
+      return AwaitingComposerChatDto.make({})
     case "AgentWorking":
       return AgentWorkingDto.make({ step: state.step })
     case "Stopping":
@@ -944,7 +950,25 @@ const toChildRefiledDto = (event: Extract<Event, { _tag: "ChildRefiled" }>) =>
  * the mechanism rather than a convenience: a new `Event` variant gets its
  * timestamp on the wire without anyone remembering to add it.
  */
-export const toEventDto = (event: Event): EventDto => ({ ...eventBody(event), ...stamp(event) })
+export const toEventDto = (event: Event): EventDto => landedDto(event, undefined)
+
+/**
+ * The same, told the state the event landed in — a separate name rather than an optional
+ * argument, because `events.map(toEventDto)` would hand it the index.
+ */
+const landedDto = (event: Event, was: TrakState | undefined): EventDto => ({
+  ...eventBody(event, was),
+  ...stamp(event),
+})
+
+/**
+ * A trak's whole log as the wire carries it, each event told the state it landed in — the
+ * same fact the stream's `Appended` frame carries, so a read and a watcher agree.
+ */
+export const toLogDto = (id: TrakId, events: readonly Event[]): readonly EventDto[] => {
+  const was = statesBefore(id, events)
+  return events.map((e, i) => landedDto(e, was[i]))
+}
 
 /**
  * A server request and its answer, which name a server the trak's owner has not connected
@@ -1095,14 +1119,22 @@ const toAgentReturnedDto = (event: Extract<Event, { readonly _tag: "AgentReturne
 const toOwnerAskedDto = (event: Extract<Event, { readonly _tag: "ServerRequested" }>) =>
   OwnerAskedDto.make({ step: event.step, sessionId: event.sessionId, ...toSpentDto(event.usage) })
 
-/** The press's shape, and the killed turn's session and spend on the one press that kills. */
-const toHumanActedDto = (event: Extract<Event, { readonly _tag: "HumanActed" }>) =>
+/**
+ * The press's shape, and the killed turn's session and spend on the one press that kills.
+ * `was` is the state it landed in, where the caller knows it — which is what says whether
+ * it was said to the composer.
+ */
+const toHumanActedDto = (
+  event: Extract<Event, { readonly _tag: "HumanActed" }>,
+  was: TrakState | undefined,
+) =>
   HumanActedDto.make({
     step: event.step,
     action: toHumanActionDto(event.action),
     ...(event.sessionId === undefined ? {} : { sessionId: event.sessionId }),
     ...toSpentDto(event.usage),
     ...(event.by === undefined ? {} : { by: event.by }),
+    ...(was !== undefined && atComposerGate(was) ? { toComposer: true as const } : {}),
   })
 
 /** The reason, and the killed turn's three fields where the archive killed one. */
@@ -1343,6 +1375,7 @@ const conversationBody = (event: ConversationEvent): EventDto => {
         ...(event.sessionId === undefined ? {} : { sessionId: event.sessionId }),
         read: [...event.read],
         ...(event.failed === undefined ? {} : { failed: event.failed }),
+        ...(event.text === undefined ? {} : { text: event.text }),
         ...toSpentDto(event.usage),
       })
     case "MidStepProposed":
@@ -1370,7 +1403,7 @@ const conversationBody = (event: ConversationEvent): EventDto => {
   }
 }
 
-const eventBody = (event: Event): EventDto => {
+const eventBody = (event: Event, was: TrakState | undefined): EventDto => {
   if (isSetupEvent(event)) return toSetupDto(event)
   if (isSetting(event)) return toSettingDto(event)
   if (isConversation(event)) return conversationBody(event)
@@ -1390,7 +1423,7 @@ const eventBody = (event: Event): EventDto => {
     case "ServerRequested":
       return toOwnerAskedDto(event)
     case "HumanActed":
-      return toHumanActedDto(event)
+      return toHumanActedDto(event, was)
     case "ChecksPassed":
       return toChecksPassedDto(event)
     case "CheckFailed":
@@ -1813,6 +1846,7 @@ const standingAt = (
     case "Composing":
     case "AwaitingProposal":
     case "AwaitingComposerAnswers":
+    case "AwaitingComposerChat":
       return "composer"
     case "HandingOff":
     case "AgentWorking":
@@ -2370,7 +2404,7 @@ export const toDetailDto = ({
   deployScript: asked.deployScript,
   ...(asked.handOffBase === undefined ? {} : { handOffBase: asked.handOffBase }),
   ...(asked.handOffGoal === undefined ? {} : { handOffGoal: asked.handOffGoal }),
-  log: events.map(toEventDto),
+  log: toLogDto(trak.id, events),
   transcript: transcript.map(owns === true ? toOwnersEntryDto : toTranscriptEntryDto),
   custody: toCustodyDto(holder),
   ...(check === undefined ? {} : { check: toCheckRunDto(check) }),
@@ -2447,7 +2481,7 @@ export const toFrameDto = (frame: Frame, lib: Library, runner?: string): EngineF
       return AppendedFrameDto.make({
         trak: frame.id,
         seq: frame.seq,
-        event: toEventDto(frame.event),
+        event: landedDto(frame.event, frame.was),
         ...toProjectionDto(frame.trak, lib),
       })
     case "Activity":
@@ -2517,6 +2551,7 @@ const retryAt = (position: TrakState): "rerun" | "gate" | "nowhere" => {
     // nothing spent. The trak is parked, not stuck.
     case "AwaitingProposal":
     case "AwaitingComposerAnswers":
+    case "AwaitingComposerChat":
     case "AwaitingHuman":
       return "gate"
 

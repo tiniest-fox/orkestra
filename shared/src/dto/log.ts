@@ -856,6 +856,12 @@ export const HumanActedDto = Schema.TaggedStruct("HumanActed", {
    * is `SpeakersDto`'s, asked of the host on each read rather than kept on the log.
    */
   by: Schema.optional(Schema.String),
+  /**
+   * `true` where the press was made at one of the composer's own gates, and absent
+   * elsewhere. `step` is nominal there, so this — projected from the state the trak stood
+   * in as the press landed — is what says the person was speaking to the composer.
+   */
+  toComposer: Schema.optional(Schema.Literal(true)),
 })
 /**
  * Where a turn, a check or a process ran. `Local` is the engine's own machine, and a
@@ -1338,12 +1344,14 @@ export const ComposerAskedDto = Schema.TaggedStruct("ComposerAsked", {
 /**
  * A conversation turn of the trak's composer ended. `read` names the messages and kept
  * hand-offs it was given; `failed` is why it did not finish, and the trak carried on.
+ * `text` is what it answered, absent where it failed or said nothing, and on older logs.
  */
 export const ComposerConversedDto = Schema.TaggedStruct("ComposerConversed", {
   /** Absent where the turn failed before any session existed. */
   sessionId: Schema.optional(Schema.String),
   read: Schema.Array(Schema.String),
   failed: Schema.optional(Schema.String),
+  text: Schema.optional(Schema.String),
   ...spent,
   ...recorded,
 })

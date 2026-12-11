@@ -46,6 +46,7 @@ A plan you proposed beside `{{waiting}}` is waiting for the person. Proposing ag
 replaces it.
 {{/waiting}}
 
+{{> talked}}
 ## What the person said
 
 {{#messages}}

@@ -66,7 +66,7 @@
  * **A trak resting on an unmet wait draws the same pane with one block under the
  * card.** `waiting` is on the wire at exactly that rest, and `HeldCard` is what it adds:
  * the condition or the clock, its state and when it is next asked or starts, under an
- * ending that is otherwise untouched — same sentence, same card, same doors. What it
+ * ending that is otherwise untouched — same sentence, same card, same box. What it
  * changes about the presses is that Archive goes into the `⋯` and its panel says the held
  * step is dropped, which `endingCell` and `FinishedActs` read off the same fact — and that the block
  * carries one press of its own, the skip that starts the held step with its wait unmet.
@@ -84,7 +84,6 @@ import { useState } from "react"
 import type { Dispatch, SetStateAction } from "react"
 import { TriangleAlert } from "lucide-react"
 import type { AgentDto, TrakDetailDto, WaitingDto } from "../../../api/types"
-import { agentGlyph } from "../../../format/glyph"
 import {
   archiveFailed,
   archiveOffered,
@@ -93,7 +92,6 @@ import {
   finishedPosition,
   mergeOffered,
 } from "../controls"
-import { GENERIC_AGENT } from "../../../format/engineAgent"
 import { deployRan, heldOnDeploy } from "../deploy/deploy"
 import DeployBlock from "../deploy/DeployBlock"
 import { branchMoved, destination, ending, endingCell, endingWords, handedUp } from "./finished"
@@ -237,7 +235,7 @@ const FinishedView = ({
 }: {
   readonly trak: TrakDetailDto
   readonly finishing: Finishing
-  /** The library, for the ask door's mark. Empty while the query is out — `agentGlyph`
+  /** The library, for the held step's mark. Empty while the query is out — `agentGlyph`
    *  says what that draws and why it is the same as three other absences. */
   readonly agents: readonly AgentDto[]
   /** The page reads the seam once and hands it down: the Review row starts folded there. */
@@ -246,7 +244,7 @@ const FinishedView = ({
   readonly onOpenPull: (() => void) | undefined
   /**
    * Whether the viewer may drive the trak — `Viewer.drives`. Without it the pane draws the
-   * ending and none of its presses: merging, closing and both doors are a driver's.
+   * ending and none of its presses: merging, closing and sending it back are a driver's.
    */
   readonly drives: boolean
 }): ReactNode => {
@@ -294,10 +292,10 @@ const FinishedView = ({
   // **One predicate for the ticks and for the box they land in.** Asked once here rather
   // than twice below, because the two answering differently is a checkbox that can be
   // pressed and does nothing — which is what `Merged` drew when it offered nothing and the
-  // pane above it still had ticks on it. It offers both doors now, so the same one answer
+  // pane above it still had ticks on it. It offers the box now, so the same one answer
   // turns the ticks on there as well: a merged trak with a pull request can have a failing
   // check ticked and sent back, which `controls.ts` records as taken knowingly.
-  // Withheld from a viewer who may not drive: both doors start a turn.
+  // Withheld from a viewer who may not drive: sending it back starts a turn.
   const picking = changesOffered(trak.state) && drives
   // A child's message to its parent, drawn only where there is one: a child that ended
   // with nothing to say upward gets the pane every other trak has.
@@ -371,9 +369,6 @@ const FinishedView = ({
           // it is a different comparison from the forge's — which is the one that is true of
           // the pull request.
           conflicts={forge ? undefined : finishing.preview?.conflicts}
-          // Resolved from the wire rather than named here: `format/glyph.ts` carries what a
-          // surface holding its own agent-name-to-mark map cost the last time one did.
-          askGlyph={agentGlyph(agents, GENERIC_AGENT)}
           merge={finishing.merge}
           pull={finishing.pull}
           pullMerging={finishing.pullMerging}

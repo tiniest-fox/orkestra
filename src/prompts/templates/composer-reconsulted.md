@@ -13,4 +13,11 @@ The work has moved on since you last planned it. Read what was filed before you 
 
 {{> intent}}
 {{> handed-up}}
+{{> talked}}
 {{> reconsult}}
+{{! A person's re-entry, which they wait to read — see composer.md's `talks`. }}
+{{#talks}}
+
+Where the person is asking something, answer in prose, reading whatever code the
+answer needs; otherwise plan the work they describe.
+{{/talks}}

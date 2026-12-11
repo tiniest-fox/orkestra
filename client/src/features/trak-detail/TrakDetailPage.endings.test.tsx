@@ -177,9 +177,9 @@ describe("the endings the finished position carries", () => {
 
     const button = await screen.findByRole("button", { name: "Merge into main" })
     expect(button.hasAttribute("disabled")).toBe(true)
-    expect(screen.getByRole("button", { name: "More work on it" }).hasAttribute("disabled")).toBe(
-      true,
-    )
+    expect(
+      screen.getByRole("button", { name: "Send to the Orchestrator" }).hasAttribute("disabled"),
+    ).toBe(true)
   })
 
   /**
@@ -214,7 +214,7 @@ describe("the endings the finished position carries", () => {
    * page, so nothing unmounts one across an ending — and it must not follow the trak.
    * *There is uncommitted work in the tree this would touch* is about a press the closed
    * pane no longer offers, and the closed pane still draws the block because it keeps
-   * More work on it.
+   * the box that sends it back.
    */
   it("drops a merge refusal once the trak was closed instead", async () => {
     let state: TrakDetailDto["state"] = { _tag: "Finished" }
@@ -243,7 +243,7 @@ describe("the endings the finished position carries", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "Archive this trak" }))
     fireEvent.click(screen.getByRole("button", { name: "Archive" }))
 
-    await screen.findByRole("button", { name: "More work on it" })
+    await screen.findByText("nothing was merged")
     expect(screen.queryByRole("alert")).toBeNull()
     expect(screen.queryByText(/uncommitted work in the tree this would touch/)).toBeNull()
   })
@@ -267,7 +267,7 @@ describe("a refusal to merge sent back", () => {
       answers(finished()),
       previews({ into: "main" }),
       pulls(REFUSED),
-      http.post(`*/api/traks/${ID}/reenter`, async ({ request }) => {
+      http.post(`*/api/traks/${ID}/act`, async ({ request }) => {
         sent.push(await request.json())
         return HttpResponse.json({ id: ID }, { status: 202 })
       }),
@@ -275,16 +275,17 @@ describe("a refusal to merge sent back", () => {
     renderDetail()
 
     fireEvent.click(await screen.findByRole("checkbox", { name: "verify — failing" }))
-    fireEvent.click(await screen.findByRole("button", { name: "Send it back" }))
+    fireEvent.click(await screen.findByRole("button", { name: "Send to the Orchestrator" }))
     await waitFor(() => {
       expect(sent).toHaveLength(1)
     })
+    expect(sent[0]).toMatchObject({ action: "compose" })
     expect(sent[0]).not.toHaveProperty("base")
 
     fireEvent.click(
       await screen.findByRole("checkbox", { name: "GitHub will not merge it as it stands" }),
     )
-    fireEvent.click(await screen.findByRole("button", { name: "Send it back" }))
+    fireEvent.click(await screen.findByRole("button", { name: "Send to the Orchestrator" }))
     await waitFor(() => {
       expect(sent).toHaveLength(2)
     })
@@ -331,7 +332,7 @@ describe("a branch that has a pull request", () => {
       // away.
       expect(screen.getByRole("button", { name: "More endings" })).toBeDefined()
       expect(screen.queryByRole("button", { name: "Archive" })).toBeNull()
-      expect(screen.getByRole("button", { name: "More work on it" })).toBeDefined()
+      expect(screen.getByLabelText("What next?")).toBeDefined()
     },
   )
 
@@ -350,7 +351,7 @@ describe("a branch that has a pull request", () => {
    * **One request, not three.** The body is composed on the screen — the sentence first,
    * then a block per ticked thing with its text quoted verbatim — and posted to the route
    * that has always taken one string. `reentryBody.test.ts` owns the format; this owns that
-   * the pane sends it once and that the box opened on a tick rather than on a press.
+   * the pane sends it once, to the Orchestrator, from the box that stands open.
    */
   it("sends everything ticked and the sentence as one re-entry", async () => {
     const sent: string[] = []
@@ -359,20 +360,19 @@ describe("a branch that has a pull request", () => {
       answers(finished()),
       previews({ into: "main" }),
       pulls(OPEN),
-      http.post<never, { what: string }>(`*/api/traks/${ID}/reenter`, async ({ request }) => {
-        sent.push((await request.json()).what)
+      http.post<never, { message: string }>(`*/api/traks/${ID}/act`, async ({ request }) => {
+        sent.push((await request.json()).message)
         return HttpResponse.json({ id: ID }, { status: 202 })
       }),
     )
     renderDetail()
 
-    // Nothing was pressed to open the box — a tick has to land somewhere visible.
     fireEvent.click(await screen.findByRole("checkbox", { name: "verify — failing" }))
     fireEvent.click(screen.getByRole("checkbox", { name: "GitHub will not merge it as it stands" }))
-    fireEvent.change(await screen.findByLabelText("What should change?"), {
+    fireEvent.change(await screen.findByLabelText("What next?"), {
       target: { value: "Fix the check and resolve the conflict." },
     })
-    fireEvent.click(screen.getByRole("button", { name: "Send it back" }))
+    fireEvent.click(screen.getByRole("button", { name: "Send to the Orchestrator" }))
 
     await waitFor(() => {
       expect(sent).toHaveLength(1)
@@ -402,20 +402,20 @@ describe("a branch that has a pull request", () => {
       answers(finished()),
       previews({ into: "main" }),
       pulls(OPEN),
-      http.post<never, { what: string }>(`*/api/traks/${ID}/reenter`, async ({ request }) => {
-        sent.push((await request.json()).what)
+      http.post<never, { message: string }>(`*/api/traks/${ID}/act`, async ({ request }) => {
+        sent.push((await request.json()).message)
         return HttpResponse.json({ id: ID }, { status: 202 })
       }),
     )
     renderDetail()
 
-    // Nothing ticked and nothing typed: the box is not even open, and the press that opens
-    // it is not the press that sends.
+    // Nothing ticked and nothing typed: the send is off.
     const tick = await screen.findByRole("checkbox", { name: "verify — failing" })
-    expect(screen.queryByRole("button", { name: "Send it back" })).toBeNull()
+    const send = screen.getByRole("button", { name: "Send to the Orchestrator" })
+    expect(send.hasAttribute("disabled")).toBe(true)
 
     fireEvent.click(tick)
-    fireEvent.click(await screen.findByRole("button", { name: "Send it back" }))
+    fireEvent.click(send)
 
     await waitFor(() => {
       expect(sent).toEqual([
@@ -431,7 +431,7 @@ describe("a branch that has a pull request", () => {
     renderDetail()
 
     fireEvent.click(await screen.findByRole("checkbox", { name: "verify — failing" }))
-    expect(await screen.findByLabelText("What should change?")).toBeDefined()
+    expect(await screen.findByLabelText("What next?")).toBeDefined()
 
     fireEvent.click(screen.getByRole("button", { name: "Remove verify — failing" }))
 
@@ -441,10 +441,8 @@ describe("a branch that has a pull request", () => {
 })
 
 /**
- * The box at the foot, once the pull-request half above it can put things in it.
- *
- * Its own describe rather than more cases in the one above: what a tick does to the pane is
- * one subject, and how the box opens and shuts is another.
+ * The box at the foot, once the pull-request half above it can put things in it: it stands
+ * open whatever is ticked, and *Clear* is there only while something is.
  */
 describe("the box at the foot of a pull-request pane", () => {
   const OPEN = makePullRequest({
@@ -452,63 +450,21 @@ describe("the box at the foot of a pull-request pane", () => {
     merging: "conflicting",
   })
 
-  /**
-   * **No press on this surface can be pressed and change nothing.** What holds the box open
-   * once something is ticked is the picked list, and `Cancel` clears only the press that
-   * opened it — so with picks it would be dead, and `More work on it` is disabled while the
-   * box is open, leaving the row with no live way out at all.
-   */
-  it("draws no Cancel while anything is ticked, and shuts on the last one leaving", async () => {
-    server.use(emptyList, answers(finished()), previews({ into: "main" }), pulls(OPEN))
-    renderDetail()
-
-    // Opened by the press, with nothing ticked: Cancel is there and it shuts the box.
-    fireEvent.click(await screen.findByRole("button", { name: "More work on it" }))
-    fireEvent.click(await screen.findByRole("button", { name: "Cancel" }))
-    expect(screen.queryByLabelText("What should change?")).toBeNull()
-
-    // Opened by a tick: no Cancel, because there is nothing for it to do.
-    fireEvent.click(screen.getByRole("checkbox", { name: "verify — failing" }))
-    expect(await screen.findByLabelText("What should change?")).toBeDefined()
-    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull()
-
-    // And the last picked thing leaving is what shuts it — here, from the box's own line.
-    fireEvent.click(screen.getByRole("button", { name: "Remove verify — failing" }))
-    expect(screen.queryByLabelText("What should change?")).toBeNull()
-    expect(screen.getByRole("button", { name: "More work on it" }).hasAttribute("disabled")).toBe(
-      false,
-    )
-  })
-
-  /** The other route to removing it, which is the same list and must shut the box the same
-   *  way — the row is where a reader ticked it, and unticking is the obvious undo. */
-  it("shuts the box when the last picked thing is unticked on its own row", async () => {
+  it("stays open as ticks come and go, and offers Clear only while something is ticked", async () => {
     server.use(emptyList, answers(finished()), previews({ into: "main" }), pulls(OPEN))
     renderDetail()
 
     const tick = await screen.findByRole("checkbox", { name: "verify — failing" })
+    expect(screen.getByLabelText("What next?")).toBeDefined()
+    expect(screen.queryByRole("button", { name: "Clear" })).toBeNull()
+
     fireEvent.click(tick)
-    expect(await screen.findByLabelText("What should change?")).toBeDefined()
-
-    fireEvent.click(screen.getByRole("checkbox", { name: "verify — failing" }))
-    expect(screen.queryByLabelText("What should change?")).toBeNull()
-  })
-
-  /** A box the person opened deliberately stays open when their ticks come and go — the
-   *  sentence they were part way through typing is in it, and `Cancel` is back to shut it. */
-  it("keeps a box opened by the press open once its ticks are gone, with Cancel back", async () => {
-    server.use(emptyList, answers(finished()), previews({ into: "main" }), pulls(OPEN))
-    renderDetail()
-
-    const tick = await screen.findByRole("checkbox", { name: "verify — failing" })
-    fireEvent.click(screen.getByRole("button", { name: "More work on it" }))
-    fireEvent.click(tick)
-    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull()
-
-    fireEvent.click(screen.getByRole("checkbox", { name: "verify — failing" }))
-    expect(screen.getByLabelText("What should change?")).toBeDefined()
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
-    expect(screen.queryByLabelText("What should change?")).toBeNull()
+    fireEvent.click(await screen.findByRole("button", { name: "Clear" }))
+    expect(
+      screen.getByRole<HTMLInputElement>("checkbox", { name: "verify — failing" }).checked,
+    ).toBe(false)
+    expect(screen.getByLabelText("What next?")).toBeDefined()
+    expect(screen.queryByRole("button", { name: "Clear" })).toBeNull()
   })
 })
 
@@ -520,27 +476,30 @@ describe("the other two endings", () => {
       emptyList,
       answers(finished()),
       previews({ into: "main" }),
-      http.post(`*/api/traks/${ID}/reenter`, async ({ request }) => {
+      http.post(`*/api/traks/${ID}/act`, async ({ request }) => {
         sent += 1
-        expect(await request.json()).toEqual({ what: "name the step by its instruction" })
+        expect(await request.json()).toEqual({
+          action: "compose",
+          message: "name the step by its instruction",
+        })
         return HttpResponse.json({ id: ID }, { status: 202 })
       }),
     )
     renderDetail()
 
-    fireEvent.click(await screen.findByRole("button", { name: "More work on it" }))
+    await screen.findByLabelText("What next?")
 
     // A blank field is not submittable: the composer spawned to read nothing costs the
     // same as one spawned to read a sentence.
-    const send = screen.getByRole("button", { name: "Send it back" })
+    const send = screen.getByRole("button", { name: "Send to the Orchestrator" })
     expect(send.hasAttribute("disabled")).toBe(true)
     fireEvent.click(send)
     expect(sent).toBe(0)
 
-    fireEvent.change(screen.getByLabelText("What should change?"), {
+    fireEvent.change(screen.getByLabelText("What next?"), {
       target: { value: "name the step by its instruction" },
     })
-    fireEvent.click(screen.getByRole("button", { name: "Send it back" }))
+    fireEvent.click(screen.getByRole("button", { name: "Send to the Orchestrator" }))
     await waitFor(() => {
       expect(sent).toBe(1)
     })
@@ -764,19 +723,18 @@ describe("the lead sentence on a trak with a pull request", () => {
 describe("a trak that has already ended", () => {
   /**
    * **The reversal, at the one place a person meets it.** A merged trak used to offer
-   * nothing and say *more work on this is a new trak*; it now offers the same pair of doors
-   * as every other ending. What it still does not offer is a merge — the work is in — or an
+   * nothing and say *more work on this is a new trak*; it now offers the same box as every
+   * other ending. What it still does not offer is a merge — the work is in — or an
    * ending, so the overflow is not drawn with nothing in it.
    */
-  it("offers both doors after a merge, and no merge or ending beside them", async () => {
+  it("offers the box after a merge, and no merge or ending beside it", async () => {
     server.use(emptyList, answers(finished({ state: { _tag: "Merged", sha: "9f31c07" } })))
     renderDetail()
 
     expect(
       await screen.findByText("The work is in. The checkout has been taken away."),
     ).toBeDefined()
-    expect(screen.getByRole("button", { name: "More work on it" })).toBeDefined()
-    expect(screen.getByRole("button", { name: "Ask about it" })).toBeDefined()
+    expect(screen.getByLabelText("What next?")).toBeDefined()
     expect(screen.queryByText(/a new trak/)).toBeNull()
     // `/^Merge into/`, not `/^Merge/`: the bar's own position button is captioned
     // `Merged` at this state, and it is a button.
@@ -826,12 +784,12 @@ describe("a trak that has already ended", () => {
   })
 
   /** Closing merges nothing, so there is no destination to draw and the card says as much.
-   *  The re-entry press is not what tells it from a merged trak — both offer that now. */
-  it("keeps the re-entry press on a closed trak, and draws no destination", async () => {
+   *  The box is not what tells it from a merged trak — both offer that now. */
+  it("keeps the box on a closed trak, and draws no destination", async () => {
     server.use(emptyList, answers(finished({ state: { _tag: "Closed" } })))
     renderDetail()
 
-    expect(await screen.findByRole("button", { name: "More work on it" })).toBeDefined()
+    expect(await screen.findByLabelText("What next?")).toBeDefined()
     expect(screen.getByText("nothing was merged")).toBeDefined()
     expect(screen.queryByRole("button", { name: /^Merge into/ })).toBeNull()
   })

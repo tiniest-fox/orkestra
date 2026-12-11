@@ -115,12 +115,14 @@ import {
   versioned,
 } from "./domain/event.js"
 import {
+  composerTalks,
   isConversation,
   overridesConversational,
   type Trigger,
   Triggers,
 } from "./domain/trigger.js"
 import { applyEvent, replayHistory } from "./domain/replay.js"
+import { dialogueSince } from "./domain/dialogue.js"
 import {
   buildStepPrompt,
   buildComposerPrompt,
@@ -2340,18 +2342,19 @@ export const Compose = Effect.fn("Compose")(function* (
 })
 
 /**
- * The trak's composer session as its log says now — read under the composer permit, so a
- * conversation turn that ended while this one waited has its session counted. A trak with
- * no log (`pnpm real:compose`) keeps the one it was handed.
+ * The trak's log as it stands now — read under the composer permit, so a conversation turn
+ * that ended while this one waited is on it. Empty for a trak with no log
+ * (`pnpm real:compose`), and where the store cannot be read: the turn then runs on what it
+ * was handed.
  */
-const composerSessionNow = (trak: Trak) =>
-  Effect.map(
-    Effect.flatMap(Store, (store) => store.events(trak.id)).pipe(
-      Effect.orElseSucceed((): readonly Event[] => []),
-    ),
-    (log) =>
-      log.length === 0 ? trak.composerSession : replayHistory(trak.id, log).composerSession,
+const composerLogNow = (trak: Trak) =>
+  Effect.flatMap(Store, (store) => store.events(trak.id)).pipe(
+    Effect.orElseSucceed((): readonly Event[] => []),
   )
+
+/** The trak's composer session as `log` says — the one it was handed where there is none. */
+const composerSessionIn = (trak: Trak, log: readonly Event[]) =>
+  log.length === 0 ? trak.composerSession : replayHistory(trak.id, log).composerSession
 
 const composeTurn = Effect.fn("composeTurn")(function* (
   trak: Trak,
@@ -2368,7 +2371,8 @@ const composeTurn = Effect.fn("composeTurn")(function* (
   // — `composer-reconsulted.md` — which is the half a resumed session would otherwise
   // lack. A recompose of a failed composer turn is the one fresh start: `recomposed` in
   // `replay.ts` drops the session that failed.
-  const existing = yield* composerSessionNow(trak)
+  const log = yield* composerLogNow(trak)
+  const existing = composerSessionIn(trak, log)
   const sessionId = existing ?? (yield* ids.newSessionId)
   // ComposerOutputFor, not ComposerOutput: an agent name that doesn't exist is
   // decoded as a parse failure, so elicit re-prompts with the reason. Left to
@@ -2385,7 +2389,10 @@ const composeTurn = Effect.fn("composeTurn")(function* (
   // The third is the mirror: `handUp` on a `finished` is a message to a parent, and a
   // trak with none is refused it here for the same reason.
   const schema = yield* composerOutputOn(trak)
-  const resumeFrom = cmd.trigger._tag === "Initial" ? undefined : existing
+  // `Initial` resumes too where a session exists: a person who typed at the bar while the
+  // worktree was being made started a conversation turn on it, and this turn continues
+  // that conversation rather than minting a second session under the same id.
+  const resumeFrom = existing
   const trigger = promptTrigger(cmd.trigger, resumeFrom)
   // Before the prompt is built, because the prompt tells the turn to read what this
   // writes — see `readyFor` for why either half failing is a turn that failed.
@@ -2412,10 +2419,14 @@ const composeTurn = Effect.fn("composeTurn")(function* (
       stopped: stoppedOn(trak, resumeFrom),
       ...(yield* speakersField(trak, trigger)),
       resumed: resumeFrom !== undefined,
+      talks: composerTalks(cmd.trigger, trak.reconsult),
+      dialogue: dialogueSince(trak.id, log),
     }),
     ...(yield* turnCwd(
       inProject?.path ?? workdir(trak),
-      turnAttachments(trak, trigger, resumeFrom),
+      // The opening turn carries the request's files even on a resumed session: the
+      // conversation turn that started it was sent the person's messages, not the request.
+      turnAttachments(trak, trigger, trigger._tag === "Initial" ? undefined : resumeFrom),
       inProject,
     )),
     // `default:` in models.yaml: the composer's model, and the one every shipped
@@ -2479,9 +2490,9 @@ const composeTurn = Effect.fn("composeTurn")(function* (
           announced,
           usage,
           rejoin,
-          // A human typed at the plan gate and is waiting to read the answer, so
-          // the composer may just answer. Every other trigger owes us a plan.
-          isConversation(trigger)
+          // A person opened, typed at or re-entered the trak and is waiting to read the
+          // answer, so the composer may just answer. Every other trigger owes a plan.
+          composerTalks(cmd.trigger, trak.reconsult)
             ? converse(schema, MeantAsComposerOutput, message, request)
             : elicit(schema, request),
         ),
@@ -5290,6 +5301,7 @@ export const ConverseComposer = Effect.fn("ConverseComposer")(function* (
       running,
       canHandOff: trak.parent === undefined && trak.goal === undefined,
       ...(speakers === undefined ? {} : { speakers }),
+      dialogue: dialogueSince(trak.id, yield* composerLogNow(trak)),
     }),
     ...(yield* turnCwd(
       inProject?.path ?? workdir(trak),
@@ -5323,7 +5335,7 @@ export const ConverseComposer = Effect.fn("ConverseComposer")(function* (
       return yield* converse(Schema.Never, Schema.Never, (text) => text, request)
     }),
   )
-  const ended = (reason?: string) =>
+  const ended = (reason?: string, text?: string) =>
     Effect.gen(function* () {
       // The session the provider announced. Short of that, a turn that finished ran under
       // the id it was requested under; one that failed before its session started created
@@ -5335,13 +5347,14 @@ export const ConverseComposer = Effect.fn("ConverseComposer")(function* (
         yield* Ref.get(heard),
         (yield* Ref.get(usage)).usage,
         reason,
+        text,
       )
     })
   return yield* run.pipe(
     Effect.provideService(Transcript, { record: recorder.record }),
     withSessionCopies(request, announced, yield* noteOn(trak, "composer")),
     reportRefused(ready.right.credential.given),
-    Effect.flatMap(() => ended()),
+    Effect.flatMap((said) => ended(undefined, said.value)),
     // The trak carries on whatever this turn did: a failed conversation costs the
     // conversation a turn, and the person reads why on the thread.
     Effect.catchTag("ProviderFailed", (e) => ended(e.reason)),

@@ -45,6 +45,7 @@ const clipped = (name: string): string => {
 const parked = (state: TrakStateDto): boolean =>
   state._tag === "AwaitingProposal" ||
   state._tag === "AwaitingComposerAnswers" ||
+  state._tag === "AwaitingComposerChat" ||
   state._tag === "AwaitingHuman"
 
 /**

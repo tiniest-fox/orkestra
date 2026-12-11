@@ -1,7 +1,11 @@
 /**
- * What was said to and by the trak's composer beside its steps, for the Compose thread:
- * a person's words on the Compose bar, the composer's replies, the plans it proposed while
- * a step ran, and the work it proposed for a new trak.
+ * What was said to and by the trak's composer, for the Compose thread: a person's words on
+ * the Compose bar and at the composer's own gates, the composer's replies — a conversation
+ * turn's, and a prose answer on its own drive — the plans it proposed while a step ran, and
+ * the work it proposed for a new trak.
+ *
+ * **A reply's words are the log's** — `text` on the event that ended the turn — so a reload
+ * draws them; the transcript's last words stand in only on a log written before the field.
  *
  * **In log order — a reply above what its turn filed — under the step it was said beside.** A
  * mid-step plan names its step. Everything else is placed by time, under the newest position
@@ -55,6 +59,35 @@ const lastWords = (turn: Turn): string | undefined =>
 
 const firstAt = (turn: Turn): number | undefined => turn.entries.find((e) => e.at !== undefined)?.at
 
+/** What a conversation turn said, off its ending where the log carries it. */
+const replyText = (log: readonly EventDto[], ended: number, turn: Turn): string | undefined => {
+  const e = log[ended]
+  return e?._tag === "ComposerConversed" && e.text !== undefined ? e.text : lastWords(turn)
+}
+
+/** The words a log event says to or from the composer on its own drive, or `undefined`. */
+const driveTalk = (i: number, e: EventDto): Talk | undefined => {
+  if (e._tag === "ComposerReturned" && e.output.type === "message")
+    return {
+      _tag: "Replied",
+      key: `said:${String(i)}`,
+      text: e.output.text,
+      live: false,
+      failed: undefined,
+    }
+  // Who it was said to is the engine's answer — the gate it was pressed at — never what
+  // ended next: a stop or a mid-turn replan puts somebody else's ending there.
+  if (e._tag === "HumanActed" && e.action._tag === "Chat" && e.toComposer === true)
+    return {
+      _tag: "Asked",
+      key: `chat:${String(i)}`,
+      message: e.action.message,
+      by: e.by,
+      waiting: false,
+    }
+  return undefined
+}
+
 /** The conversation turns' replies, keyed by the log index of the ending that closed each. */
 const replies = (
   turns: readonly Turn[],
@@ -64,13 +97,12 @@ const replies = (
   const ended = new Map<number, Talk>()
   const live: Said[] = []
   for (const [turn, how] of conversationTurns(turns, log, composerAtWork(state))) {
-    const text = lastWords(turn)
     if (how.ended === undefined) {
       live.push({
         talk: {
           _tag: "Replied",
           key: `live:${String(turns.indexOf(turn))}`,
-          text,
+          text: lastWords(turn),
           live: true,
           failed: undefined,
         },
@@ -81,7 +113,7 @@ const replies = (
       ended.set(how.ended, {
         _tag: "Replied",
         key: `reply:${String(how.ended)}`,
-        text,
+        text: replyText(log, how.ended, turn),
         live: false,
         failed: how.failed,
       })
@@ -111,6 +143,8 @@ const said = (trak: TrakDetailDto): readonly Said[] => {
         step: undefined,
         at: e.at,
       })
+    const spoken = driveTalk(i, e)
+    if (spoken !== undefined) out.push({ talk: spoken, step: undefined, at: e.at })
     const reply = ended.get(i)
     // Above what the turn filed while it ran — a plan or a hand-off lands before the turn
     // ends, and the reply is what introduces it.

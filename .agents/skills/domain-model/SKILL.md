@@ -550,6 +550,14 @@ approving a plan enters it at its resume point and answering the composer re-run
 display hint. **Nothing routes backward**: a state whose approval routes to an earlier
 position is the signal that it should be its own state.
 
+**`AwaitingComposerChat` is the composer's third gate: it answered in prose.** A turn the
+person started — `Initial`, `Message`, or a re-entry nobody else caused (`composerTalks`)
+— may end in a message rather than a plan; it parks here, taking only `Chat`, which
+re-composes under `Message`. A prose reply at the plan gate stays at the plan gate
+(`lastGate`), which is why `Reentered` clears `lastGate`: a re-entry's reply parks here
+rather than re-opening a gate the trak left. A run mode that approves in advance composes
+again under `Unread` instead of parking.
+
 **An approval at the plan gate may carry the person's edits, and then the plan that runs
 is not the one the composer proposed.** `recordFacts` lays `Approve.edits` over
 `Trak.plan` before `decide` reads the first entry, and the newest `ComposerReturned`

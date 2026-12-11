@@ -12,14 +12,12 @@
  * promotion table and the guard are the two halves the design settled, so both are asserted
  * over the set of panes rather than the cell somebody thought of.
  *
- * **And which door the box is on**, which is the other thing decided here and nowhere else:
- * the two presses are the only place an agent name reaches the request, so what each one
- * sends is asserted rather than inferred from the words it drew.
+ * **And what the box sends**: the body, and the base a picked line names — never an agent,
+ * because the box has one reader, the Orchestrator.
  */
 
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it } from "vitest"
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react"
-import { Bot } from "lucide-react"
 import FinishedActs from "./FinishedActs"
 import type { AutoMergeOffer } from "./FinishedActs"
 import type { EndingCell } from "../finished"
@@ -114,7 +112,7 @@ interface Pane {
 
 /** `doors` defaults to a state that takes more work, `moved` to a branch something was
  *  committed to, and `merged` and `waiting` to neither — the pane every case about the box
- *  and the doors is drawn on. */
+ *  is drawn on. */
 const draw = ({
   cell,
   pull,
@@ -141,7 +139,6 @@ const draw = ({
       instead="Nothing more to decide here."
       destination="main"
       conflicts={false}
-      askGlyph={Bot}
       merge={MERGE}
       pull={pull}
       pullMerging={pullMerging}
@@ -172,135 +169,119 @@ describe("the box that receives a pick", () => {
 
   /**
    * The case the guard exists for: something is on offer, so the row is drawn — and more
-   * work is not, so the box is not, however full the picked list is. `POST /reenter` would
-   * answer `409 NotAtRest`. A refused merge is this pane.
+   * work is not, so the box is not, however full the picked list is. A re-entry would be
+   * refused `409 NotAtRest`. A refused merge is this pane.
    */
   it("draws no box where something is offered but more work is not", () => {
     draw({ cell: "merge", doors: false })
 
     expect(screen.getByRole("button", { name: "Merge into main" })).toBeDefined()
-    expect(screen.queryByRole("button", { name: "More work on it" })).toBeNull()
-    expect(screen.queryByRole("button", { name: "Send it back" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Send to the Orchestrator" })).toBeNull()
     expect(screen.queryByRole("textbox")).toBeNull()
   })
 
-  /** And where it is offered, the pick opens the box on its own — no press needed, because a
-   *  tick several folds above has to land somewhere a person can see it. On the plan door:
-   *  a ticked failing check is something to change. */
-  it("opens the box on a pick where more work is offered", () => {
+  /** Where more work is offered the box stands open with nothing pressed and nothing ticked:
+   *  there is no door, so a person who has something to say types it. */
+  it("stands open where more work is offered, with nothing ticked", () => {
+    draw({ cell: "merge", picked: [] })
+
+    expect(screen.getByRole("textbox", { name: "What next?" })).toBeDefined()
+    expect(screen.queryByRole("button", { name: "More work on it" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Ask about it" })).toBeNull()
+  })
+
+  /** A pick lands in the open box, so a tick several folds above shows where it went. */
+  it("lists a pick in the box", () => {
     draw({ cell: "merge" })
 
-    expect(screen.getByRole("button", { name: "Send it back" })).toBeDefined()
     expect(screen.getByRole("button", { name: "Remove verify — failing" })).toBeDefined()
   })
 
-  /** A tick is made on the card, so the box it opens takes no focus — which on a phone is
-   *  the difference between a keyboard rising over the card and not. */
-  it("takes no focus into a box a tick opened", () => {
+  /** The box is always there, so it takes no focus — which on a phone is the difference
+   *  between a keyboard rising over the card and not. */
+  it("takes no focus", () => {
     draw({ cell: "merge" })
     expect(document.activeElement).not.toBe(screen.getByRole("textbox"))
   })
 
-  it("takes focus into the field a door press opens, and again on the other door", () => {
+  /** Send is at the box's own foot, never inserted into the row. */
+  it("draws the send inside the box and the ending outside it", () => {
     draw({ cell: "merge", picked: [] })
-    fireEvent.click(screen.getByRole("button", { name: "More work on it" }))
-    expect(document.activeElement).toBe(
-      screen.getByRole("textbox", { name: "What should change?" }),
-    )
-
-    fireEvent.click(screen.getByRole("button", { name: "Ask about it" }))
-    expect(document.activeElement).toBe(
-      screen.getByRole("textbox", { name: "What do you want to ask?" }),
-    )
-  })
-
-  /** On a phone the focus raises the keyboard over the band's pinned edge, so the field has
-   *  to be let into view — by `focus()`'s own scroll or an explicit one. A focus taken with
-   *  `preventScroll` and nothing after it leaves the box under the keyboard. */
-  it("lets the field a door press opens on a phone scroll into view", () => {
-    const focused: {
-      readonly node: Element
-      readonly options: FocusOptions | undefined
-    }[] = []
-    const scrolled: Element[] = []
-    const focus = vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(function (
-      this: HTMLElement,
-      options?: FocusOptions,
-    ) {
-      focused.push({ node: this, options })
-    })
-    Element.prototype.scrollIntoView = function (this: Element) {
-      scrolled.push(this)
-    }
-    try {
-      draw({ cell: "merge", picked: [], phone: true })
-      fireEvent.click(screen.getByRole("button", { name: "Ask" }))
-      const field = screen.getByRole("textbox", { name: "What do you want to ask?" })
-
-      const takenWithScroll = focused.some(
-        ({ node, options }) => node === field && options?.preventScroll !== true,
-      )
-      expect(
-        takenWithScroll || scrolled.includes(field),
-        "focused with preventScroll and never scrolled into view",
-      ).toBe(true)
-    } finally {
-      focus.mockRestore()
-      Reflect.deleteProperty(Element.prototype, "scrollIntoView")
-    }
-  })
-
-  /** Send and its way out are at the box's own foot, never inserted into the row — so the
-   *  row reads the same with the box open as shut. */
-  it("draws the send inside the box and leaves the row as it was", () => {
-    draw({ cell: "merge", picked: [] })
-    const before = screen.getAllByRole("button").map((b) => b.textContent)
-    fireEvent.click(screen.getByRole("button", { name: "More work on it" }))
 
     const box = screen.getByRole("textbox").closest(".rounded-surface")
-    expect(box?.contains(screen.getByRole("button", { name: "Send it back" }))).toBe(true)
-    expect(box?.contains(screen.getByRole("button", { name: "Cancel" }))).toBe(true)
-    const row = screen.getAllByRole("button").filter((b) => box?.contains(b) !== true)
-    expect(row.map((b) => b.textContent)).toEqual(before)
+    expect(box?.contains(screen.getByRole("button", { name: "Send to the Orchestrator" }))).toBe(
+      true,
+    )
+    expect(box?.contains(screen.getByRole("button", { name: "Merge into main" }))).toBe(false)
   })
 
-  /** The send's refusal is drawn in the band with the box, and only while the box is. */
-  it("draws the send's refusal while the box is open", () => {
+  /** The send's refusal is drawn in the band with the box, and only where the box is. */
+  it("draws the send's refusal only where the box is", () => {
     draw({ cell: "merge", changes: { ...CHANGES, said: "That trak has already come to rest." } })
     expect(screen.getByRole("alert").textContent).toBe("That trak has already come to rest.")
     cleanup()
 
     draw({
       cell: "merge",
-      picked: [],
+      doors: false,
       changes: { ...CHANGES, said: "That trak has already come to rest." },
     })
     expect(screen.queryByRole("alert")).toBeNull()
   })
 
-  it("shuts a box a press opened on Cancel", () => {
-    draw({ cell: "merge", picked: [] })
-    fireEvent.click(screen.getByRole("button", { name: "More work on it" }))
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
-
-    expect(screen.queryByRole("textbox")).toBeNull()
-  })
-
-  /** With something ticked the way out reads *Clear*, and it empties the picked list — which
-   *  is what holds the box open, so shutting without it would change nothing. */
-  it("clears the ticks where something is ticked", () => {
+  /** With something ticked the box offers *Clear*, which empties the picked list; with
+   *  nothing ticked there is nothing for it to clear, so it is not drawn. */
+  it("offers Clear only where something is ticked", () => {
     const cleared: string[] = []
     draw({ cell: "merge", onClear: () => cleared.push("clear") })
 
     expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Clear" }))
     expect(cleared).toEqual(["clear"])
+    cleanup()
+
+    draw({ cell: "merge", picked: [] })
+    expect(screen.queryByRole("button", { name: "Clear" })).toBeNull()
   })
 })
 
 /**
- * **On a phone the box takes the row's place**, and says what is ticked as a count: the
- * chrome above the pane stays pinned there, so the box has to leave the ticks above it room.
+ * **What the box sends**: the body composed from the ticks and the sentence, and the base a
+ * picked line names. No agent is named — the Orchestrator reads it.
+ */
+describe("what the box sends", () => {
+  const sent: { body: string | undefined; base: string | undefined }[] = []
+  const RECORDING: Changes = {
+    ...CHANGES,
+    what: "why did the review step reject the first attempt?",
+    send: (body, base) => sent.push({ body, base }),
+  }
+
+  afterEach(() => {
+    sent.length = 0
+  })
+
+  it("sends what was typed", () => {
+    draw({ cell: "merge", changes: RECORDING, picked: [] })
+    fireEvent.click(screen.getByRole("button", { name: "Send to the Orchestrator" }))
+
+    expect(sent).toEqual([
+      { body: "why did the review step reject the first attempt?", base: undefined },
+    ])
+  })
+
+  it("sends nothing while the box is blank", () => {
+    draw({ cell: "merge", picked: [] })
+    expect(screen.getByRole("button", { name: "Send to the Orchestrator" })).toHaveProperty(
+      "disabled",
+      true,
+    )
+  })
+})
+
+/**
+ * **On a phone the box says what is ticked as a count**: the chrome above the pane stays
+ * pinned there, so the box has to leave the ticks above it room.
  */
 describe("the box on a phone", () => {
   const TWO: readonly Picked[] = [
@@ -315,19 +296,9 @@ describe("the box on a phone", () => {
     expect(screen.queryByRole("button", { name: /^Remove/ })).toBeNull()
   })
 
-  it("stands in place of the row while it is open", () => {
+  it("keeps the ending under it", () => {
     draw({ cell: "merge", picked: TWO, phone: true })
-    for (const name of ["Merge", "Ask", "More work"])
-      expect(screen.queryByRole("button", { name })).toBeNull()
-  })
-
-  it("brings the row back on Cancel", () => {
-    draw({ cell: "merge", picked: [], phone: true })
-    fireEvent.click(screen.getByRole("button", { name: "More work" }))
-    expect(screen.queryByRole("button", { name: "Merge" })).toBeNull()
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
     expect(screen.getByRole("button", { name: "Merge" })).toBeInTheDocument()
-    expect(screen.queryByRole("textbox")).toBeNull()
   })
 
   it("keeps the named lines and the row at desk", () => {
@@ -339,9 +310,8 @@ describe("the box on a phone", () => {
 })
 
 /**
- * **The row is the doors, then the ending, in every cell.** Asserted over every cell the
- * rule can produce, because the defect this replaced was a press inserted ahead of the
- * doors once the forge answered.
+ * **The row is the ending, and nothing else**, in every cell: the box's Send stands above
+ * it, inside the box.
  */
 describe("the row", () => {
   const CELLS: readonly { readonly cell: EndingCell; readonly last: string | undefined }[] = [
@@ -353,12 +323,12 @@ describe("the row", () => {
   ]
 
   for (const { cell, last } of CELLS)
-    it(`draws the doors first and the ending last at ${cell}`, () => {
+    it(`draws the box's send first and the ending last at ${cell}`, () => {
       draw({ cell, picked: [] })
       const names = screen.getAllByRole("button").map((b) => b.textContent)
-      expect(names.slice(0, 2)).toEqual(["More work on it", "Ask about it"])
-      expect(names[2]).toBe(last)
-      expect(names.length).toBe(last === undefined ? 2 : 3)
+      expect(names[0]).toBe("Send to the Orchestrator")
+      expect(names[1]).toBe(last)
+      expect(names.length).toBe(last === undefined ? 1 : 2)
     })
 
   /** The ghost is a press that is not yet one: in place, and not pressable. */
@@ -373,8 +343,7 @@ describe("the row", () => {
   it("draws the short labels on a phone", () => {
     draw({ cell: "merge", picked: [], phone: true })
     expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual([
-      "More work",
-      "Ask",
+      "Send to the Orchestrator",
       "Merge",
     ])
     cleanup()
@@ -385,16 +354,15 @@ describe("the row", () => {
 })
 
 /**
- * **Only the ending is loud**, over every cell. The doors never are, so a row whose ending
- * is the `⋯`, the ghost or nothing has no loud press at all.
+ * **Only the ending is loud**, over every cell. The box's Send never is, so a pane whose
+ * ending is the `⋯`, the ghost or nothing has no loud press at all.
  */
 describe("which press in the row is the loud one", () => {
   const PRESSES = [
     "Merge into main",
     "Archive",
     "Checking GitHub…",
-    "More work on it",
-    "Ask about it",
+    "Send to the Orchestrator",
     "More endings",
   ] as const
 
@@ -539,73 +507,6 @@ describe("nothing archives without the confirmation", () => {
 })
 
 /**
- * The two doors. Both presses open the same box and the difference is four strings and the
- * name on the request — so the assertions that matter are what is sent, which is the half no
- * amount of looking at the screen would catch.
- */
-describe("the two doors", () => {
-  const sent: { body: string | undefined; agent: string | undefined }[] = []
-  const RECORDING: Changes = {
-    ...CHANGES,
-    what: "why did the review step reject the first attempt?",
-    send: (body, agent) => sent.push({ body, agent }),
-  }
-
-  afterEach(() => {
-    sent.length = 0
-  })
-
-  it("offers both presses wherever it offers either", () => {
-    draw({ cell: "merge", changes: CHANGES, picked: [] })
-
-    expect(screen.getByRole("button", { name: "More work on it" })).toBeDefined()
-    expect(screen.getByRole("button", { name: "Ask about it" })).toBeDefined()
-  })
-
-  /** Today's path, unchanged: no agent named is the composer's door, which is what every
-   *  re-entry did before there was a second one. */
-  it("sends no agent through the plan door", () => {
-    draw({ cell: "merge", changes: RECORDING, picked: [] })
-    fireEvent.click(screen.getByRole("button", { name: "More work on it" }))
-    fireEvent.click(screen.getByRole("button", { name: "Send it back" }))
-
-    expect(sent).toEqual([
-      { body: "why did the review step reject the first attempt?", agent: undefined },
-    ])
-  })
-
-  /** The whole of the new door: the same box, worded for a question, naming the one agent
-   *  `POST /reenter` accepts. */
-  it("names the agent through the ask door, and says so in the box", () => {
-    draw({ cell: "merge", changes: RECORDING, picked: [] })
-    fireEvent.click(screen.getByRole("button", { name: "Ask about it" }))
-
-    expect(screen.getByText("What do you want to ask?")).toBeDefined()
-    expect(screen.queryByText("What should change?")).toBeNull()
-
-    fireEvent.click(screen.getByRole("button", { name: "Ask generic" }))
-    expect(sent).toEqual([
-      { body: "why did the review step reject the first attempt?", agent: "generic" },
-    ])
-  })
-
-  /** The press you took reads as taken; the other stays live, so changing your mind is one
-   *  press rather than a cancel and a re-open — and what has been ticked survives it. */
-  it("disables the door that is open and leaves the other one pressable", () => {
-    draw({ cell: "merge", changes: RECORDING })
-    fireEvent.click(screen.getByRole("button", { name: "Ask about it" }))
-
-    expect(screen.getByRole("button", { name: "Ask about it" })).toHaveProperty("disabled", true)
-    const plan = screen.getByRole("button", { name: "More work on it" })
-    expect(plan).toHaveProperty("disabled", false)
-
-    fireEvent.click(plan)
-    expect(screen.getByText("What should change?")).toBeDefined()
-    expect(screen.getByRole("button", { name: "Remove verify — failing" })).toBeDefined()
-  })
-})
-
-/**
  * **The forge merge**: GitHub's words for the repository's method, the `⋯` beside it, a
  * panel before anything is sent, and GitHub's refusal above the row.
  */
@@ -613,19 +514,24 @@ describe("the pull request's merge", () => {
   it("names the method in GitHub's words, loud, with Archive in the overflow beside it", () => {
     draw({ cell: "mergePull", pull: PULL, picked: [] })
     const names = screen.getAllByRole("button").map((b) => b.textContent)
-    expect(names.slice(2)).toEqual(["Squash and merge", ""])
+    expect(names.slice(1)).toEqual(["Squash and merge", ""])
     expect(screen.getByRole("button", { name: "More endings" })).toBeDefined()
     expect(screen.getByRole("button", { name: "Squash and merge" }).className.split(" ")).toContain(
       "bg-accent",
     )
   })
 
-  it("draws the full press on its own line above the doors on a phone, the ⋯ in the row", () => {
+  it("draws the full press on its own line above the row on a phone, the ⋯ in the row", () => {
     draw({ cell: "mergePull", pull: { ...THREE, method: "rebase" }, picked: [], phone: true })
     const order = [...document.querySelectorAll("button")].map(
       (b) => b.getAttribute("aria-label") ?? b.textContent,
     )
-    expect(order).toEqual(["Rebase and merge", "Merge method", "More work", "Ask", "More endings"])
+    expect(order).toEqual([
+      "Send to the Orchestrator",
+      "Rebase and merge",
+      "Merge method",
+      "More endings",
+    ])
   })
 })
 
@@ -804,9 +710,9 @@ describe("auto-merge beside the pull request's merge", () => {
 
     const toggle = screen.getByRole("switch", { name: "Auto-merge" })
     expect(toggle.getAttribute("aria-checked")).toBe("false")
-    // Every press in document order: the doors, then the switch, then the merge.
+    // Every press in document order: the box's send, then the switch, then the merge.
     const order = [...document.querySelectorAll("button")].map((b) => b.textContent)
-    expect(order.slice(2, 4)).toEqual(["Auto-merge", "Squash and merge"])
+    expect(order.slice(1, 3)).toEqual(["Auto-merge", "Squash and merge"])
     fireEvent.click(toggle)
     expect(asked).toEqual([true])
   })
@@ -839,7 +745,7 @@ describe("auto-merge beside the pull request's merge", () => {
 })
 
 describe("auto-merge on a phone", () => {
-  it("leaves the row for a full-width press above the doors", () => {
+  it("leaves the row for a full-width press above it", () => {
     const autoMerge: AutoMergeOffer = {
       value: { sentBack: 0, limit: 3 },
       setting: { set: () => {}, isPending: false, disabled: false, said: undefined },
@@ -850,7 +756,7 @@ describe("auto-merge on a phone", () => {
     expect(toggle.getAttribute("aria-checked")).toBe("true")
     expect(toggle.className.split(" ")).toContain("w-full")
     const order = [...document.querySelectorAll("button")].map((b) => b.textContent)
-    expect(order[0]).toBe("Auto-merge")
+    expect(order.slice(0, 2)).toEqual(["Send to the Orchestrator", "Auto-merge"])
   })
 })
 

@@ -3,11 +3,11 @@
  * bar's word to the composer, a waiting mid-step plan's Approve, and a hand-off's Open and
  * Keep — all three for the page's own trak, whose composer the tab talks to.
  *
- * **None reads custody.** Each goes beside the drive rather than starting one, so a turn
- * running is exactly when each is pressed: the engine keeps the word for a conversation
- * turn, applies the waiting plan's fate to the running step, and opens or keeps a hand-off
- * on its own. What shuts the bar here is the trak at rest; the viewer's level is the
- * page's to apply, which it does with `composeClosed` and by withholding `acts`.
+ * **None reads custody, and the bar is open in every state.** The engine routes the word by
+ * where the trak stands — a chat at the composer's own gates, a conversation turn beside
+ * anything running, a re-entry at rest — so a turn running is exactly when it is pressed.
+ * What shuts the bar is the viewer's level alone, which the page applies with
+ * `composeClosed` and by withholding `acts`.
  */
 
 import type { TrakStateDto } from "../../../api/types"
@@ -20,20 +20,24 @@ import { useHandOff } from "./useHandOff"
 
 export interface ComposeTalk {
   readonly asking: Asking
-  /** Why the bar is shut for the trak alone — at rest — or `undefined`. */
-  readonly closed: string | undefined
+  /** Whether the trak is at rest, where a word re-enters it and so needs the driver's level. */
+  readonly resting: boolean
   readonly acts: ComposeActs
 }
 
 /** Why the Compose bar is shut for this viewer, in the words it shows, or `undefined`. */
-export const composeClosed = (viewer: Viewer, talk: ComposeTalk): string | undefined =>
-  viewer.chats ? talk.closed : "You can watch this trak, not talk to it"
+export const composeClosed = (
+  viewer: Pick<Viewer, "chats" | "drives">,
+  resting: boolean,
+): string | undefined => {
+  if (!viewer.chats) return "You can watch this trak, not talk to it"
+  return resting && !viewer.drives ? "You can talk to this trak, not send it back" : undefined
+}
 
 export const useComposeTalk = (id: string, state: TrakStateDto | undefined): ComposeTalk => {
-  const closed =
-    state !== undefined && !modeSettable(state) ? "The trak has ended — nothing to ask" : undefined
-  const asking = useAskComposer(id, closed !== undefined)
+  const resting = state !== undefined && !modeSettable(state)
+  const asking = useAskComposer(id)
   const approval = useApproveMidStep(id)
   const deciding = useHandOff(id)
-  return { asking, closed, acts: { approval, deciding } }
+  return { asking, resting, acts: { approval, deciding } }
 }

@@ -19,7 +19,7 @@ import { message } from "../src/workflow/domain/outputs/message.js"
 import { askPlainly, Questions } from "../src/workflow/domain/outputs/questions.js"
 import { Event, Events } from "../src/workflow/domain/event.js"
 import { Actions, type HumanAction } from "../src/workflow/domain/human-action.js"
-import { applyEvent, replayHistory } from "../src/workflow/domain/replay.js"
+import { applyEvent, replayHistory, statesBefore } from "../src/workflow/domain/replay.js"
 import { approvedInAdvance } from "../src/workflow/domain/attention.js"
 import {
   AwaitReason,
@@ -41,6 +41,7 @@ import {
 } from "../src/workflow/domain/outputs/proposal.js"
 import {
   asGate,
+  atComposerGate,
   atRest,
   effectFailedAt,
   emptyTrak,
@@ -215,6 +216,7 @@ const everyState: Record<TrakState["_tag"], TrakState> = {
   ConditionRunning: TrakState.ConditionRunning({ step: 0 }),
   AwaitingHuman: TrakState.AwaitingHuman({ step: 0, kind: "approval" }),
   AwaitingComposerAnswers: TrakState.AwaitingComposerAnswers(),
+  AwaitingComposerChat: TrakState.AwaitingComposerChat(),
   Spawning: TrakState.Spawning({ step: 0 }),
   HandingOff: TrakState.HandingOff({ step: 0 }),
   AwaitingChildren: TrakState.AwaitingChildren({ step: 0 }),
@@ -6454,5 +6456,166 @@ describe("recomposing a failed turn", () => {
       expect(trak.reconsult).toBeUndefined()
       expect(slotAt(trak, 1).failed).toBe(false)
     }
+  })
+})
+
+describe("the composer answering a person in prose", () => {
+  const talk = (text: string): Event => Events.composerReturned(sid, message(text))
+  const opened = [create, ready, talk("it lives in src/parse — want me to change it?")]
+
+  it("parks at its own conversation gate before a plan, offering Chat alone", () => {
+    const r = applyEvent(replayHistory(id, [create, ready]), talk("it lives in src/parse"))
+    expect(r.decision).toEqual(
+      Decision.Await({
+        next: TrakState.AwaitingComposerChat(),
+        awaiting: AwaitReason.Human({ actions: ["Chat"] }),
+      }),
+    )
+  })
+
+  it("re-composes on the person's next words, and parks again on another reply", () => {
+    const trak = replayHistory(id, opened)
+    expect(decide(trak, acted(0, Actions.chat("what does it do?")))).toMatchObject({
+      _tag: "Advance",
+      next: TrakState.Composing(),
+      commands: [{ _tag: "Compose", trigger: Triggers.message("what does it do?") }],
+    })
+    const parked = replayHistory(id, [
+      ...opened,
+      acted(0, Actions.chat("what does it do?")),
+      talk("it reads tokens"),
+    ])
+    expect(parked.state).toEqual(TrakState.AwaitingComposerChat())
+  })
+
+  it("takes a plan from the conversation to the plan gate", () => {
+    const gated = replayHistory(id, [
+      ...opened,
+      acted(0, Actions.chat("yes, change it")),
+      accept(proposal(1)),
+    ])
+    expect(gated.state).toEqual(TrakState.AwaitingProposal())
+  })
+
+  it("ends a trak that only talked when the composer files finished", () => {
+    const ended = replayHistory(id, [
+      ...opened,
+      acted(0, Actions.chat("no, that answers it")),
+      ends("the person's question is answered", sid),
+      committed,
+    ])
+    expect(ended.state).toEqual(TrakState.Finished())
+  })
+
+  it("refuses anything but a chat at its conversation gate", () => {
+    const trak = replayHistory(id, opened)
+    expect(decide(trak, acted(0, Actions.approve())).next._tag).toBe("Failed")
+  })
+
+  it("is told to file on auto rather than parking", () => {
+    const r = applyEvent(
+      replayHistory(id, [Events.trakCreated("d", undefined, "auto"), ready]),
+      talk("a thought"),
+    )
+    expect(r.decision).toEqual(
+      Decision.Advance({
+        next: TrakState.Composing(),
+        commands: [Command.Compose({ description: "d", trigger: Triggers.unread() })],
+      }),
+    )
+  })
+
+  it("still returns to the plan gate when the person chatted there", () => {
+    const trak = replayHistory(id, [
+      create,
+      ready,
+      accept(proposal(1)),
+      acted(0, Actions.chat("why one step?")),
+      talk("because it is small"),
+    ])
+    expect(trak.state).toEqual(TrakState.AwaitingProposal())
+  })
+
+  it("parks at its conversation gate when it answers a re-entry in prose", () => {
+    const ranOut = [
+      create,
+      ready,
+      accept(proposal(1)),
+      acted(1, Actions.approve()),
+      ...filed(1, artifact("v1")),
+      acted(1, Actions.approve()),
+      ...keptStep(1),
+      committed,
+    ]
+    expect(replayHistory(id, ranOut).state).toEqual(TrakState.Finished())
+    const asked = replayHistory(id, [
+      ...ranOut,
+      Events.reentered("does this cover the offline case?"),
+      ready,
+      talk("it does: the cache is read first"),
+    ])
+    expect(asked.state).toEqual(TrakState.AwaitingComposerChat())
+  })
+})
+
+/**
+ * **Who a chat was said to is the state it landed in**, never what ended next. A chat at
+ * the composer's gates records a nominal step, and a stopped turn or a mid-turn replan puts
+ * somebody else's ending after a chat — so both orderings are asserted, each way round.
+ */
+describe("who a person's chat was said to", () => {
+  /** Two steps, the first conversational, so a step can park in prose. */
+  const talking = makeProposal("do the thing", [
+    { agent: "a0", instruction: "talk it through", conversational: true },
+    { agent: "a1", instruction: "do step 1" },
+  ])
+  const saidToComposer = (log: readonly Event[], at: number): boolean => {
+    const was = statesBefore(id, log)[at]
+    return was !== undefined && atComposerGate(was)
+  }
+
+  it("keeps a chat at the plan gate the composer's after its turn is stopped and a step returns", () => {
+    const log = [
+      create,
+      ready,
+      accept(proposal(1)),
+      acted(0, Actions.chat("name the step by its instruction")),
+      Events.stopped(sid, undefined),
+      acted(0, Actions.approve()),
+      mayStart(1),
+      returned(1, artifact("v1")),
+    ]
+    expect(replayHistory(id, log.slice(0, 5)).state).toEqual(TrakState.AwaitingProposal())
+    expect(saidToComposer(log, 3)).toBe(true)
+    expect(log.slice(4).some((e) => e._tag === "ComposerReturned")).toBe(false)
+  })
+
+  it("keeps a chat at a step's gate the step's after a mid-turn replan hands the composer the next ending", () => {
+    const log = [
+      create,
+      ready,
+      accept(talking),
+      acted(0, Actions.approve()),
+      mayStart(1),
+      riffed(),
+      acted(1, Actions.chat("keep it small")),
+      Events.humanActed(1, Actions.replan("rethink the plan"), sid),
+      accept(proposal(2)),
+    ]
+    expect(replayHistory(id, log.slice(0, 6)).state).toEqual(
+      TrakState.AwaitingHuman({ step: 1, kind: "conversation" }),
+    )
+    expect(saidToComposer(log, 6)).toBe(false)
+    expect(log.slice(7).find((e) => e._tag === "AgentReturned")).toBeUndefined()
+  })
+
+  it("reads a chat at the composer's conversation gate as the composer's", () => {
+    const log = [
+      create,
+      ready,
+      Events.composerReturned(sid, message("it lives in src/parse")),
+      acted(0, Actions.chat("then plan a fix")),
+    ]
+    expect(saidToComposer(log, 3)).toBe(true)
   })
 })

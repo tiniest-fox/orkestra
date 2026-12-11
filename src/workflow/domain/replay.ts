@@ -680,8 +680,13 @@ const recordFacts = (t: Trak, e: Exclude<Event, SetupEvent>): Trak => {
     // the unrun tail both doors replace — the composer re-cuts from here, a named
     // agent stands here — so the fact would be left on an index that now names
     // something else. Cleared rather than read around, for `Slot.waiting`'s reason.
+    //
+    // **The last gate goes too.** It belonged to the work that came to rest, and the
+    // composer's prose reply reads an absent one as a conversation the person opened by
+    // re-entering — see `talked` in `decide.ts`. Left, a reply would re-park at a plan
+    // gate whose plan already ran.
     case "Reentered":
-      return reentered(unheld(t), e)
+      return { ...reentered(unheld(t), e), lastGate: undefined }
 
     // The trak stays where it is, and the sweep asks nothing more of the forge about it.
     case "AutoMergeStopped":
@@ -1733,3 +1738,17 @@ const stopHeld = (t: Trak, e: Event): Trak =>
 
 export const replayHistory = (id: TrakId, history: History): Trak =>
   history.reduce((t, e) => applyEvent(t, e).trak, emptyTrak(id))
+
+/**
+ * The state the trak stood in as each event landed, index for index — what a reader needs
+ * where the event itself does not say, such as who a press at a nominal step was made to.
+ */
+export const statesBefore = (id: TrakId, history: History): readonly TrakState[] => {
+  const states: TrakState[] = []
+  let t = emptyTrak(id)
+  for (const e of history) {
+    states.push(t.state)
+    t = applyEvent(t, e).trak
+  }
+  return states
+}

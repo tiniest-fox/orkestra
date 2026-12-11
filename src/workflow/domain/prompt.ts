@@ -43,6 +43,7 @@ import {
 } from "./trak.js"
 import { loginOf, type Speakers, voicesView } from "./voices.js"
 import type { Trigger } from "./trigger.js"
+import type { StepTalk } from "./dialogue.js"
 import { spellLocal } from "./wait-until.js"
 
 /**
@@ -645,6 +646,14 @@ export interface ComposerContext {
    * `composer-reconsulted.md`. Absent is a fresh session.
    */
   readonly resumed?: boolean
+  /**
+   * Whether this turn may answer in prose — `composerTalks`, asked of the trigger the
+   * command carries. The body then says a person may only be asking. Absent is a turn
+   * that owes a filed answer.
+   */
+  readonly talks?: boolean
+  /** What people said to the steps since the composer last answered — `dialogueSince`. */
+  readonly dialogue?: readonly StepTalk[]
 }
 
 /**
@@ -894,6 +903,18 @@ const displacedView = (trak: Trak, displaced: ReconsultWhy | undefined) =>
  * above; the chat body, where the block has to give the person's words back their
  * bareness; or a framed resume, which is neither.
  */
+/**
+ * The `talked` partial's view: each step a person talked with, and what was said, in
+ * order. Every key is `talked`-prefixed or the partial's own, for `whyView`'s reason.
+ */
+const talkedView = (dialogue: readonly StepTalk[] | undefined) => ({
+  hasTalked: dialogue !== undefined && dialogue.length > 0,
+  talked: (dialogue ?? []).map((s) => ({
+    talkedStep: s.name,
+    talkedLines: s.said.map((l) => ({ byPerson: l.by === "person", line: l.text })),
+  })),
+})
+
 const handUpsView = (trak: Trak, body: "full" | "message" | "framed") => ({
   hasHandUps: trak.handUps.length > 0,
   handUps: trak.handUps,
@@ -935,6 +956,8 @@ export const buildComposerPrompt = (templates: Templates, ctx: ComposerContext):
       ...splitView(ctx.trak),
       ...handUpsView(ctx.trak, "full"),
       ...reconsultView(ctx.trak),
+      ...talkedView(ctx.dialogue),
+      talks: ctx.talks === true,
     })
   const framed = handUpsView(ctx.trak, "framed")
   const body = Match.value(ctx.trigger).pipe(
@@ -947,6 +970,8 @@ export const buildComposerPrompt = (templates: Templates, ctx: ComposerContext):
             ...intentView(ctx.trak.decisions),
             ...handUpsView(ctx.trak, "full"),
             ...reconsultView(ctx.trak),
+            ...talkedView(ctx.dialogue),
+            talks: ctx.talks === true,
           })
         : full(),
     ),
@@ -968,13 +993,12 @@ export const buildComposerPrompt = (templates: Templates, ctx: ComposerContext):
     Match.tag("Unanswered", (t) =>
       render(templates, "composer-unanswered", { picks: picked(t.picks), ...framed }),
     ),
-    // This one does not reach the composer either, and for a sharper reason than
-    // `CheckFailure` below: `conversational` is a field on a plan *entry*, so a
-    // composer run is never the thing that ended on a conversational note. It
-    // renders the full prompt on that arm's argument — a body that stands alone is
-    // the only safe answer where the assumption every resume body makes is exactly
-    // what would be wrong.
-    Match.tag("Unread", full),
+    // The composer answered in prose with nobody at the trak — see `talked` in
+    // `decide.ts`. Its session holds the conversation, so this is the deadline alone;
+    // a fresh session has none of it and is sent the request.
+    Match.tag("Unread", () =>
+      ctx.resumed === true ? render(templates, "composer-unread", framed) : full(),
+    ),
     // Nor this one, for the same reason: a person asks a *step* to file, and the
     // route refuses a composer. The full prompt, on `Unread`'s argument.
     Match.tag("Filing", full),
@@ -1015,6 +1039,8 @@ export interface ConverseContext {
   readonly speakers?: Speakers
   /** Whether a plan on this trak may carry a hand-off — never on a child or a goal's trak. */
   readonly canHandOff: boolean
+  /** What people said to the steps since the composer last answered — `dialogueSince`. */
+  readonly dialogue?: readonly StepTalk[]
 }
 
 /**
@@ -1071,5 +1097,6 @@ export const buildConversePrompt = (templates: Templates, ctx: ConverseContext):
       h.outcome._tag === "Kept" && !h.outcome.told ? [{ description: h.description }] : [],
     ),
     canHandOff: ctx.canHandOff,
+    ...talkedView(ctx.dialogue),
   })
 }

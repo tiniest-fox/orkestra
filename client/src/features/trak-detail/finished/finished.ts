@@ -16,7 +16,6 @@
  * for, and the split stays where it is.
  */
 
-import { GENERIC_AGENT } from "../../../format/engineAgent"
 import type { ArchiveFailedDto, EndStateDto } from "../controls"
 import type { MergeMethod, Standing } from "../pull-request/pullRequest"
 import type { EventDto, MergePreviewDto, PlanDto } from "../../../api/types"
@@ -253,7 +252,7 @@ export const ending = (
  * the branch, its recorded base ref and the branch's copy on GitHub along with the
  * checkout, so the line under both endings names that rather than promising a branch that
  * is no longer there — a promise this surface made for as long as closing kept it. Both
- * still offer the doors; what re-entry starts from is fresh.
+ * still offer the box; what re-entry starts from is fresh.
  *
  * **Two of the three sentences move once the branch has a pull request, and neither is a
  * matter of taste.** A trak with one is never offered a local Merge — `FinishedView`
@@ -338,7 +337,7 @@ export const endingWords = (
   // Archiving deleted the branch along with the checkout, so what re-entry makes is a
   // fresh start rather than a checkout of the old work — worth saying, because the
   // sentence it replaced promised the branch was still there.
-  const kept = "Its branch went with it. More work on it starts a fresh checkout."
+  const kept = "Its branch went with it. Sending it back starts a fresh checkout."
   switch (state._tag) {
     case "Failed":
       if (state.kind === "archive") return archiveWords(state.archiving)
@@ -407,52 +406,20 @@ const archiveWords = (archiving: ArchiveFailedDto["archiving"]): ReturnType<type
   }
 }
 
-/** Which press opened the box at the foot, and so where what is in it is going. */
-export type Door = "plan" | "ask"
-
 /**
- * The words a door changes, and the agent it sends.
- *
- * **Everything else about the box is identical and stays identical** — what is ticked, the
- * growing field, `Cancel` drawn only where nothing is ticked, and one request carrying the
- * lot. A tick and a sentence is one re-entry through either door; which door it went
- * through decides who reads it, not what is sent.
+ * The words of the box at the foot, which stays open at rest: what is typed there, with
+ * whatever was ticked, goes to the Orchestrator — the same word the bar on its thread sends.
  *
  * **Four strings: the label, the foot line, the send press and the placeholder.** The
- * placeholder belongs with the other three because it is the same sentence in the same
- * box, and the plan door's — *the commit message should name the step by its instruction*
- * — is an instruction rather than a question. A hint that models the wrong
- * thing is worse than none, and it is the one string on this pane a reader copies the
- * shape of.
- *
- * `foot` is the rest of the line after the agent's name, because the box draws the name
- * itself in mono ahead of it — the plan door names nobody, so there its `foot` is the
- * whole line and `agent` is what tells the two apart, on screen and in the request.
+ * placeholder is an instruction rather than a question because the Orchestrator plans what
+ * it is told to change; a person asking something gets an answer instead.
  */
-export const doorWords = (
-  door: Door,
-): {
-  readonly label: string
-  readonly agent: string | undefined
-  readonly foot: string
-  readonly send: string
-  readonly placeholder: string
-} =>
-  door === "plan"
-    ? {
-        label: "What should change?",
-        agent: undefined,
-        foot: "This goes to the composer, which adds steps to the plan.",
-        send: "Send it back",
-        placeholder: "The commit message should name the step by its instruction, not its index.",
-      }
-    : {
-        label: "What do you want to ask?",
-        agent: GENERIC_AGENT,
-        foot: "answers on the trak and files what it found.",
-        send: `Ask ${GENERIC_AGENT}`,
-        placeholder: "Why did the review step reject the first attempt? I want the reasoning.",
-      }
+export const REENTRY_WORDS = {
+  label: "What next?",
+  foot: "This goes to the Orchestrator, which answers or adds steps to the plan.",
+  send: "Send to the Orchestrator",
+  placeholder: "The commit message should name the step by its instruction, not its index.",
+} as const
 
 /**
  * What a phone's box says about what is ticked, at the right of its label line — a count in
@@ -654,10 +621,7 @@ export const pullMergeWords = (
  * What the band's right-hand cell holds — the one press in the row that ends the trak, and
  * the only part of the row that changes as the forge and the preview answer.
  *
- * **The doors never move, so this is the whole of what can.** The row used to insert Merge
- * or a promoted Archive ahead of the doors once the forge answered, which shifted every
- * press after it and moved the loud one with it. Now the doors hold the left and this cell
- * holds the right edge: it starts as `checking` wherever the forge's answer can decide it,
+ * **This is the whole of what the row holds.** The cell holds the right edge: it starts as `checking` wherever the forge's answer can decide it,
  * and becomes a real press or gives way to the `⋯`.
  *
  * - `archive` — nothing left to decide: the forge says merged, a wait found the branch

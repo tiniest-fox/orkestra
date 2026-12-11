@@ -85,7 +85,7 @@ const RECORD_TIMEOUT_MS = 5000
 
 /**
  * How many children may lose the bind to something that took their port after the probe,
- * each on the next pair, before the boot is called failed. One loss is the ordinary race;
+ * each searching again from the pair it lost, before the boot is called failed. One loss is the ordinary race;
  * several in a row mean something is taking ports as fast as they are probed.
  */
 const BIND_ATTEMPTS = 5

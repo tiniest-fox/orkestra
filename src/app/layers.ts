@@ -95,6 +95,7 @@ import {
   goalToolsServer,
   type Hosting,
   hostedProcessesLayer,
+  unitsLayer,
   reachedTools,
   trakToolsServer,
   type TurnGitHub,
@@ -432,6 +433,12 @@ export const engineLayers = (cwd: string, options: EngineOptions = {}) => {
   )
   const environment = seams.environment.pipe(Layer.provide(Layer.merge(proc, lib)))
   const checks = ShellChecksLayer.pipe(Layer.provide(Layer.mergeAll(proc, environment, sandboxes)))
+  // The daemon's long-running processes. Its scope is this layer set's, which is the
+  // engine's: they outlive every drive, and die with the engine.
+  // A trak's run in its sandbox is reached through a tunnel the sandboxes hold open.
+  const hosted = hostedProcessesLayer(cwd, hosting).pipe(
+    Layer.provide(Layer.mergeAll(proc, environment, lib, sandboxes)),
+  )
 
   const engine = Layer.mergeAll(
     // Read once, at boot: an upgrade takes effect on the next boot. A reload re-reads the
@@ -472,12 +479,10 @@ export const engineLayers = (cwd: string, options: EngineOptions = {}) => {
     Layer.effectDiscard(handedToSandboxes).pipe(
       Layer.provide(Layer.mergeAll(vcs, checks, lib, sandboxes, locks, shared, store, preparation)),
     ),
-    // The daemon's long-running processes. Its scope is this layer set's, which is the
-    // engine's: they outlive every drive, and die with the engine.
-    // A trak's run in its sandbox is reached through a tunnel the sandboxes hold open.
-    hostedProcessesLayer(cwd, hosting).pipe(
-      Layer.provide(Layer.mergeAll(proc, environment, lib, sandboxes)),
-    ),
+    hosted,
+    // Each checkout's jobs, processes and tools, queued and run beside the work, in the
+    // engine's scope as setup's runs are.
+    unitsLayer(hosting).pipe(Layer.provide(Layer.mergeAll(proc, checks, hosted, sandboxes))),
     // The push key and subscription store, on disk beside `daemon.json` so a restart
     // forgets no phone. The sender is not here — `serve-engine.ts` forks it off the `Feed`.
     seams.push(cwd),

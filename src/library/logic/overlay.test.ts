@@ -17,6 +17,7 @@ const tree = (dir: "" | ".local/", over: Partial<TreeSource> = {}): TreeSource =
   checks: new Map([check(dir, "verify")]),
   processes: new Map(),
   tools: new Map(),
+  jobs: new Map(),
   setup: undefined,
   teardown: undefined,
   env: undefined,

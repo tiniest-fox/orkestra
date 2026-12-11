@@ -201,6 +201,9 @@ import {
   WorktreeReadyDto,
   SetupStartedDto,
   SetupPassedDto,
+  UnitFailedDto,
+  UnitPassedDto,
+  UnitStartedDto,
   SetupFailedDto,
   WorktreeRemovedDto,
   UsageDto,
@@ -362,7 +365,9 @@ import {
   Event,
   isConversation,
   isSetupEvent,
+  isUnitEvent,
   type SetupEvent,
+  type UnitEvent,
 } from "../workflow/domain/event.js"
 import {
   type ActionRequest,
@@ -1370,10 +1375,22 @@ const conversationBody = (event: ConversationEvent): EventDto => {
   }
 }
 
+const unitBody = (event: UnitEvent): EventDto => {
+  switch (event._tag) {
+    case "UnitStarted":
+      return UnitStartedDto.make({ unit: event.unit })
+    case "UnitPassed":
+      return UnitPassedDto.make({ unit: event.unit })
+    case "UnitFailed":
+      return UnitFailedDto.make({ unit: event.unit, output: event.output })
+  }
+}
+
 const eventBody = (event: Event): EventDto => {
   if (isSetupEvent(event)) return toSetupDto(event)
   if (isSetting(event)) return toSettingDto(event)
   if (isConversation(event)) return conversationBody(event)
+  if (isUnitEvent(event)) return unitBody(event)
   switch (event._tag) {
     case "TrakCreated":
       return toTrakCreatedDto(event)

@@ -15,10 +15,13 @@ import { LoadFailed } from "../types/errors.js"
 import type { Library, ModelRegistry } from "../types/library.js"
 import type { CheckoutProcesses, HostedProcess, UnreadableProcess } from "../types/process.js"
 import type { SandboxTool } from "../types/tool.js"
+import type { Job } from "../types/job.js"
 import { type AgentLayer, fieldsSet, readLayer, resolveAgent, shippedLayer } from "./agent-file.js"
 import { parseCheck } from "./check-file.js"
 import { parseProcess } from "./process-file.js"
 import { parseTool } from "./tool-file.js"
+import { parseJob } from "./job-file.js"
+import { cycleFrom, unitRules } from "./units.js"
 import { parseYaml } from "./yaml.js"
 
 /**
@@ -51,6 +54,8 @@ export interface TreeSource {
   readonly processes: ReadonlyMap<string, ScriptSource>
   /** Sandbox tool name (the filename, without `.sh`) -> the file. */
   readonly tools: ReadonlyMap<string, ScriptSource>
+  /** Job name (the filename, without `.sh`) -> the file. */
+  readonly jobs: ReadonlyMap<string, ScriptSource>
   /** `worktrees/setup.sh`, run once in each new worktree. */
   readonly setup: ScriptSource | undefined
   /** `worktrees/teardown.sh`, run in each worktree before it is removed. */
@@ -775,6 +780,39 @@ const readTools = (
     (parsed) => new Map(parsed),
   )
 
+/** Every job, process and tool, parsed, and held to the rules across the three kinds. */
+const readUnits = (src: LibrarySource) =>
+  Either.gen(function* () {
+    const processes = yield* readProcesses(src.processes)
+    const tools = yield* readTools(src.tools)
+    const jobs = yield* readJobs(src.jobs)
+    yield* unitRules(
+      { jobs, processes, tools },
+      (kind, name) =>
+        (kind === "job" ? src.jobs : kind === "process" ? src.processes : src.tools).get(name)
+          ?.shown,
+    )
+    return { processes, tools, jobs }
+  })
+
+/** Every job declaration, parsed, in name order. */
+const readJobs = (
+  files: ReadonlyMap<string, ScriptSource>,
+): Either.Either<ReadonlyMap<string, Job>, LoadFailed> =>
+  Either.map(
+    Either.all(
+      [...files]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([name, script]) =>
+          Either.map(parseJob(script.shown, name, script.path, script.text), (j): [string, Job] => [
+            name,
+            j,
+          ]),
+        ),
+    ),
+    (parsed) => new Map(parsed),
+  )
+
 /** Every hosted process declaration, parsed, in name order. */
 const readProcesses = (
   files: ReadonlyMap<string, ScriptSource>,
@@ -794,41 +832,6 @@ const readProcesses = (
   )
 
 /**
- * Every name under a process's `needs:` is declared, and following them never comes
- * back to where it started — a process that needs itself, however far round, could
- * never be spawned, because each start waits for the one before it.
- */
-const processNeeds = (
-  files: ReadonlyMap<string, ScriptSource>,
-  processes: ReadonlyMap<string, HostedProcess>,
-): Either.Either<void, LoadFailed> => {
-  const shownOf = (name: string): string => files.get(name)?.shown ?? `processes/${name}.sh`
-  for (const p of processes.values()) {
-    const missing = p.needs.filter((name) => !processes.has(name))
-    if (missing.length > 0) {
-      return Either.left(
-        new LoadFailed({
-          path: shownOf(p.name),
-          reason: `unknown \`needs:\` entr(ies): ${missing.join(", ")} — a needed process is a script under \`.orkestra/processes/\`. Available: ${[...processes.keys()].join(", ")}.`,
-        }),
-      )
-    }
-  }
-  for (const p of processes.values()) {
-    const cycle = cycleFrom(p.name, [p.name], processes)
-    if (cycle !== undefined) {
-      return Either.left(
-        new LoadFailed({
-          path: shownOf(p.name),
-          reason: `\`needs:\` goes round in a circle: ${cycle.join(" → ")}. Each process waits for the one it needs to be up first, so none of them could ever start.`,
-        }),
-      )
-    }
-  }
-  return Either.void
-}
-
-/**
  * A trak's checkout's declarations over the project's, by name. Unlike `assembleLibrary`,
  * nothing here fails the whole: an agent writes these mid-trak, and one broken file must
  * not hide the processes beside it. A file that does not parse is left out, and so is a
@@ -838,6 +841,7 @@ const processNeeds = (
 export const checkoutProcesses = (
   project: ReadonlyMap<string, HostedProcess>,
   files: ReadonlyMap<string, ScriptSource>,
+  others: ReadonlySet<string>,
 ): CheckoutProcesses => {
   const processes = new Map(project)
   const unreadable: UnreadableProcess[] = []
@@ -854,8 +858,11 @@ export const checkoutProcesses = (
   while (dropped) {
     dropped = false
     for (const p of processes.values()) {
-      const missing = p.needs.filter((name) => !processes.has(name))
-      const cycle = missing.length > 0 ? undefined : cycleFrom(p.name, [p.name], processes)
+      const missing = p.needs.filter((name) => !processes.has(name) && !others.has(name))
+      const cycle =
+        missing.length > 0
+          ? undefined
+          : cycleFrom(p.name, [p.name], (n) => processes.get(n)?.needs ?? [])
       if (missing.length === 0 && cycle === undefined) continue
       processes.delete(p.name)
       dropped = true
@@ -871,22 +878,6 @@ export const checkoutProcesses = (
   }
   const sorted = [...processes].sort(([a], [b]) => a.localeCompare(b))
   return { processes: new Map(sorted), unreadable }
-}
-
-/** The path back to `origin` along `needs:`, ending where it started, or nothing. */
-const cycleFrom = (
-  origin: string,
-  path: readonly string[],
-  processes: ReadonlyMap<string, HostedProcess>,
-): readonly string[] | undefined => {
-  const last = path.at(-1) ?? origin
-  for (const next of processes.get(last)?.needs ?? []) {
-    if (next === origin) return [...path, next]
-    if (path.includes(next)) continue
-    const found = cycleFrom(origin, [...path, next], processes)
-    if (found !== undefined) return found
-  }
-  return undefined
 }
 
 export const assembleLibrary = (src: LibrarySource): Either.Either<Assembled, LoadFailed> =>
@@ -930,8 +921,7 @@ export const assembleLibrary = (src: LibrarySource): Either.Either<Assembled, Lo
     const shippedRoles = [...src.agents].filter(([, f]) => f.shipped !== undefined).map(([n]) => n)
     const refused = yield* readFleet(src.fleet, shippedRoles)
     // Before the agents too, because an agent's `processes:` names them.
-    const processes = yield* readProcesses(src.processes)
-    yield* processNeeds(src.processes, processes)
+    const { processes, tools, jobs } = yield* readUnits(src)
     const context: RoleContext = { src, models, refused, checks: byName, deploy, processes }
 
     // Sorted, not directory order: the index order is what the composer reads,
@@ -989,7 +979,6 @@ export const assembleLibrary = (src: LibrarySource): Either.Either<Assembled, Lo
       src.env === undefined
         ? undefined
         : yield* parseCheck(src.env.shown, "env", src.env.path, src.env.text)
-    const tools = yield* readTools(src.tools)
 
     // After every agent and the worktree scripts, because these refusals need the lists.
     const shownChecks = new Map([...src.checks].map(([name, script]) => [name, script.shown]))
@@ -1018,6 +1007,7 @@ export const assembleLibrary = (src: LibrarySource): Either.Either<Assembled, Lo
       env,
       deploy,
       tools,
+      jobs,
       root: src.root,
       models,
       // Trimmed: a file ends with a newline, and the templates already put a

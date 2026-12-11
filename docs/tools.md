@@ -3,12 +3,11 @@
 **Path:** `.orkestra/tools/<name>.sh`, and `.orkestra/.local/tools/<name>.sh` for one
 person's copy, which replaces the team's script of the same name.
 
-A tool file declares a command a sandbox installs on its first call rather than one its
-image already carries. The script does the download itself: the engine reads only the
-header, and hands the script the directory to install into.
-
-**In this build the engine reads and validates each tool file at load, and nothing yet
-installs one.** A broken header still stops the engine from starting.
+A tool file declares a command the engine installs on its first call rather than one the
+machine or the sandbox image already carries. The script does the download itself: the
+engine reads only the header, and hands the script the directory to install into. A tool
+is a [unit](jobs.md), so its command waits for the install as a job's triggers wait for
+the job.
 
 ## A minimal example
 
@@ -33,6 +32,9 @@ The same comment block a [check](checks.md#the-header) uses: a `# ---` line afte
 |---|---|---|---|
 | `description:` | string | **required** | What the tool is |
 | `version:` | string | **required** | Names the directory the install lands in, so changing it installs again. Letters, digits, `.`, `_`, `+` and `-`. Quote a version YAML would read as a number: `"1.70"`, not `1.70` |
+| `triggers:` | list of command names | the tool's name | The commands that wait for the install. Each must be a file the script installs under that name |
+| `warm:` | boolean | `false` | Whether the install starts as soon as a checkout is made, rather than on the first call |
+| `needs:` | list of unit names | `[]` | [Jobs](jobs.md), processes or tools that must be ready before the install runs. A name no file declares, or a cycle, fails the load |
 
 **An unknown key fails the load.** These fail with a message saying why:
 
@@ -45,8 +47,21 @@ The same comment block a [check](checks.md#the-header) uses: a `# ---` line afte
 ## Names
 
 The filename, without `.sh`, is the command a call names: `rclone.sh` declares `rclone`.
-It may use letters, digits, `.`, `_` and `-`.
+It may use letters, digits, `.`, `_` and `-`. A name is unique across tools, jobs and
+processes.
 
 ## The script
 
-The script installs the tool into the directory it is handed as `$1`.
+The script installs the tool into the directory it is handed as `$1`, and bash runs it.
+
+- **On the engine's machine, a tool installs once per machine** for each name and
+  version, under `tools/<name>/<version>/` in Orkestra's state directory —
+  `~/Library/Application Support/Orkestra/` on macOS, `~/.config/orkestra/` on Linux —
+  and every checkout uses that copy. **In a sandbox** it installs under
+  `$HOME/.orkestra/tools/<name>/<version>/`.
+- **Checkouts that ask at once install once.** The first takes a lock beside the
+  directory; the others wait for it. A lock whose holder died is taken over.
+- **An install counts only once the script exits 0.** A failed install leaves no mark, and
+  the next call installs again into an emptied directory.
+- **The install runs with `ORKESTRA_UNIT` set**, so a command it calls never waits on a
+  unit.

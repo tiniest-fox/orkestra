@@ -60,6 +60,7 @@ const source = (over: Partial<LibrarySource> = {}): LibrarySource => ({
   agents: ONE,
   checks: new Map(),
   processes: new Map(),
+  jobs: new Map(),
   tools: new Map(),
   setup: undefined,
   teardown: undefined,
@@ -1240,7 +1241,7 @@ describe("a process's needs must be declared and must not go round", () => {
     const reason = declaring(needing("web", ""), needing("gallery", "wbe"))
     expect(reason).toContain("processes/gallery.sh:")
     expect(reason).toContain("unknown `needs:` entr(ies): wbe")
-    expect(reason).toContain("Available: gallery, web.")
+    expect(reason).toContain("Declared: gallery, web.")
   })
 
   it("refuses a process that needs itself", () => {
@@ -1255,7 +1256,7 @@ describe("a process's needs must be declared and must not go round", () => {
 })
 
 const project = (...entries: [string, ScriptSource][]) =>
-  checkoutProcesses(new Map(), new Map(entries)).processes
+  checkoutProcesses(new Map(), new Map(entries), new Set()).processes
 const names = (found: ReturnType<typeof checkoutProcesses>) => ({
   processes: [...found.processes.keys()],
   unreadable: found.unreadable.map((u) => `${u.name}: ${u.reason}`),
@@ -1266,6 +1267,7 @@ describe("a trak's checkout declares processes over the project's", () => {
     const found = checkoutProcesses(
       project(needing("web", "")),
       new Map([needing("gallery", "web"), needing("web", "")]),
+      new Set(),
     )
     expect(names(found)).toEqual({ processes: ["gallery", "web"], unreadable: [] })
     expect(found.processes.get("web")?.path).toBe("/tmp/web.sh")
@@ -1276,7 +1278,7 @@ describe("a trak's checkout declares processes over the project's", () => {
       "broken",
       { shown: "processes/broken.sh", path: "/tmp/broken.sh", text: "exec serve\n" },
     ]
-    const found = checkoutProcesses(project(needing("web", "")), new Map([broken]))
+    const found = checkoutProcesses(project(needing("web", "")), new Map([broken]), new Set())
     expect(found.processes.has("web")).toBe(true)
     expect(found.unreadable).toMatchObject([{ name: "broken", shown: "processes/broken.sh" }])
   })
@@ -1285,13 +1287,18 @@ describe("a trak's checkout declares processes over the project's", () => {
     const found = checkoutProcesses(
       new Map(),
       new Map([needing("a", "b"), needing("b", "nowhere"), needing("c", "")]),
+      new Set(),
     )
     expect(names(found).processes).toEqual(["c"])
     expect(found.unreadable.map((u) => u.name).toSorted()).toEqual(["a", "b"])
   })
 
   it("leaves out a cycle", () => {
-    const found = checkoutProcesses(new Map(), new Map([needing("a", "b"), needing("b", "a")]))
+    const found = checkoutProcesses(
+      new Map(),
+      new Map([needing("a", "b"), needing("b", "a")]),
+      new Set(),
+    )
     expect(names(found).processes).toEqual([])
     expect(found.unreadable[0]?.reason).toContain("goes round in a circle")
   })

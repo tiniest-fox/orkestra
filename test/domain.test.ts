@@ -267,6 +267,9 @@ const everyEvent: Record<Event["_tag"], readonly Event[]> = {
   ],
   SetupStarted: [Events.setupStarted()],
   SetupPassed: [Events.setupPassed()],
+  UnitStarted: [Events.unitStarted("db")],
+  UnitPassed: [Events.unitPassed("db")],
+  UnitFailed: [Events.unitFailed("db", "could not connect")],
   // With and without the turn it killed, and with what the outcome carried beside it.
   SetupFailed: [
     Events.setupFailed("setup failed in /w:\nno lockfile", { output: "no lockfile" }),

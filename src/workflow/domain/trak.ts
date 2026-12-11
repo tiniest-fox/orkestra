@@ -1113,6 +1113,12 @@ export interface Trak {
    */
   readonly setup: "running" | "passed" | "failed" | undefined
   /**
+   * Where each of the checkout's jobs and tool installs stands, by unit name, as the log
+   * last said. A unit not in it has not started. Read when work resumes in the checkout,
+   * so a unit that passed is not run again there.
+   */
+  readonly units: ReadonlyMap<string, "running" | "passed" | "failed">
+  /**
    * The branch has gone in, and `sha` is the commit it landed as — folded from a
    * `merged` or `deployed` wait finding it so, from a merge made here while one was
    * pending, or from the `merged` asked once more as a person skips a wait. Derived,
@@ -2053,6 +2059,7 @@ export const emptyTrak = (id: TrakId): Trak => ({
   slots: new Map(),
   worktree: undefined,
   setup: undefined,
+  units: new Map(),
   landed: undefined,
   planAt: undefined,
   base: undefined,

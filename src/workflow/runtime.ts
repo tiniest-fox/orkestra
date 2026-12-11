@@ -167,7 +167,7 @@ import {
   type GoalId,
   type Shares,
   type Trak,
-  type TrakId,
+  TrakId,
   type UserId,
   type TrakState,
   type Voice,
@@ -199,6 +199,8 @@ import { withProjectFiles } from "./ports/project-files.js"
 import { Runs, type RunsShape } from "./ports/runs.js"
 import { Setups } from "./ports/setups.js"
 import { Uploads } from "./ports/uploads.js"
+import { PATH_FILE, SHIMS_DIR, UNIT_VARIABLE, Units } from "./ports/units.js"
+import { unitsOf } from "../library/logic/units.js"
 import { Store, type StoreShape } from "./ports/store.js"
 import { StoredSessions } from "./ports/stored-sessions.js"
 import {
@@ -1533,7 +1535,7 @@ const runSetup = (trakId: string, worktree: Worktree): Effect.Effect<Event, neve
     const outcome = yield* preparing(
       trakId,
       PreparingPhase.SettingUp(),
-      runner.run(lib.setup, worktree.path),
+      runner.run(lib.setup, worktree.path, undefined, [], undefined, SETUP_ENV),
     )
     return outcome.passed
       ? Events.worktreeReady(worktree, place)
@@ -1625,7 +1627,14 @@ const unreportedFailure = (id: TrakId, worktree: Worktree, outcome: CheckOutcome
  */
 const setupRun = (id: TrakId, worktree: Worktree, setup: Check) =>
   Effect.gen(function* () {
-    const outcome = yield* (yield* Checks).run(setup, worktree.path)
+    const outcome = yield* (yield* Checks).run(
+      setup,
+      worktree.path,
+      undefined,
+      [],
+      undefined,
+      SETUP_ENV,
+    )
     const setups = yield* Setups
     if (outcome.passed) {
       yield* statusWritten(worktree, "passed\n")
@@ -1681,6 +1690,101 @@ const alone = <R>(id: TrakId, worktree: Worktree, run: Effect.Effect<void, never
         { until: (ran) => ran === true, schedule: Schedule.spaced(SETUP_HELD_POLL) },
       ),
     ),
+  )
+
+/**
+ * What `setup.sh` runs with: a shim it calls runs the real program at once, since a unit
+ * it would wait for may be waiting for a slot, and setup itself is what a slow unit is
+ * meant to be moved out of.
+ */
+const SETUP_ENV = { [UNIT_VARIABLE]: "setup" }
+
+/**
+ * Whether the library declares a unit that does anything: one with a trigger, or one that
+ * starts warm. A project whose processes only start on a press has none, and nothing about
+ * its checkouts or its spawns changes.
+ */
+const declaresUnits = (lib: Library): boolean =>
+  unitsOf(lib).some((u) => u.warm || u.triggers.length > 0)
+
+/**
+ * What a check or an effect in the checkout runs with where the project declares units:
+ * `BASH_ENV`, which puts the shim directory first however the env script left PATH.
+ */
+const unitEnv = (lib: Library, trak: Trak): Readonly<Record<string, string>> =>
+  trak.worktree === undefined || !declaresUnits(lib)
+    ? {}
+    : { BASH_ENV: `${trak.worktree.path}/${PATH_FILE}` }
+
+/** What a turn in the checkout is handed to find the shims first — see `SessionRequest.shims`. */
+const shimsOf = (lib: Library, trak: Trak) =>
+  trak.worktree === undefined || !declaresUnits(lib)
+    ? {}
+    : {
+        shims: {
+          dir: `${trak.worktree.path}/${SHIMS_DIR}`,
+          pathFile: `${trak.worktree.path}/${PATH_FILE}`,
+        },
+      }
+
+/**
+ * The checkout's units made ready beside the work: its shims written and its warm units
+ * queued, once per checkout this engine holds — see `Units.prepare`. `passed` is what the
+ * log says already passed there, which is not run again. Nothing with no `Units` here, or
+ * where the project declares no unit.
+ */
+const unitsReady = (id: TrakId, worktree: Worktree, passed: ReadonlySet<string>) =>
+  Effect.gen(function* () {
+    const units = Option.getOrUndefined(yield* Effect.serviceOption(Units))
+    const lib = yield* Lib
+    if (units === undefined || !declaresUnits(lib)) return
+    const context = yield* Effect.context<RuntimeDeps>()
+    yield* units.prepare({
+      trak: id,
+      cwd: worktree.path,
+      sources: lib,
+      passed,
+      report: (event) =>
+        record(id, event).pipe(
+          Effect.asVoid,
+          Effect.catchAll((e) =>
+            Effect.logWarning(`${id}: ${event._tag} was not recorded: ${e.message}`),
+          ),
+          Effect.provide(context),
+        ),
+    })
+  })
+
+/**
+ * `work` with the engine's port held open in the trak's sandbox, where the project declares
+ * units: a check's or an effect's command that calls a trigger runs a shim there, and the
+ * shim asks the engine through it. A turn holds the port itself. Where the port does not
+ * come up, the work runs anyway and a shim only waits — said in the engine's log.
+ */
+const engineReached = <A, E, R>(trak: Trak, work: Effect.Effect<A, E, R>) =>
+  Effect.gen(function* () {
+    if (!declaresUnits(yield* Lib)) return yield* work
+    const reached = yield* (yield* TurnTools).reached(trak.id)
+    if (reached === undefined) return yield* work
+    return yield* Effect.scoped(
+      Effect.andThen(
+        reached.reach((text) => Effect.logWarning(`${trak.id}: ${text}`)),
+        work,
+      ),
+    )
+  })
+
+/** What the log says passed in the trak's checkout. */
+const passedUnits = (trak: Trak): ReadonlySet<string> =>
+  new Set([...trak.units].filter(([, at]) => at === "passed").map(([name]) => name))
+
+/**
+ * A checkout made again: what this engine held of the old one is forgotten, and the next
+ * work there makes its units ready afresh — every one, since nothing they made survived.
+ */
+const unitsRemade = (id: string) =>
+  Effect.flatMap(Effect.serviceOption(Units), (units) =>
+    Option.isNone(units) ? Effect.void : units.value.stop(TrakId.make(id), true),
   )
 
 /**
@@ -1865,6 +1969,8 @@ const SetupWorktree = Effect.fn("SetupWorktree")(function* (trak: Trak) {
     if (Option.isSome(uploads)) yield* uploads.value.settle(trak.id, worktree.path)
     const setup = (yield* Lib).setup
     if (!prepared && setup !== undefined) yield* beginSetup(trak.id, worktree, setup, true)
+    // Beside setup, not after it: a warm unit is the slow work setup no longer holds.
+    yield* unitsReady(trak.id, worktree, passedUnits(trak))
     return Events.worktreeReady(worktree, yield* checkoutPlace(trak.id))
   }).pipe(Effect.catchTag("GitFailed", gaveUp))
 })
@@ -1887,6 +1993,7 @@ const SetupWorktree = Effect.fn("SetupWorktree")(function* (trak: Trak) {
 export const remakeSandbox = Effect.fn("remakeSandbox")(function* (trakId: string) {
   const worktree = yield* (yield* Vcs).createWorktree(trakId)
   const lib = yield* Lib
+  yield* unitsRemade(trakId)
   if (lib.setup === undefined) return
   if (lib.setup.reaches === "external") {
     return yield* Effect.logInfo(
@@ -1896,7 +2003,7 @@ export const remakeSandbox = Effect.fn("remakeSandbox")(function* (trakId: strin
   const outcome = yield* preparing(
     trakId,
     PreparingPhase.SettingUp(),
-    (yield* Checks).run(lib.setup, worktree.path),
+    (yield* Checks).run(lib.setup, worktree.path, undefined, [], undefined, SETUP_ENV),
   )
   if (!outcome.passed) {
     return yield* new GitFailed({
@@ -1927,6 +2034,7 @@ const checkoutRemade = Effect.fn("checkoutRemade")(function* (trak: Trak) {
     yield* Effect.logWarning(
       `${trak.id}: the checkout at ${worktree.path} was gone, and is made again from ${worktree.branch}`,
     )
+    yield* unitsRemade(trak.id)
     const setup = yield* runSetup(trak.id, worktree)
     if (setup._tag === "WorktreeReady") return undefined
     // The checkout alone: `removeWorktree` would take an empty branch with it, and the
@@ -1945,7 +2053,14 @@ const inCheckout = <E, R>(
   work: (beside: SetupBeside | undefined) => Effect.Effect<Event, E, R>,
 ) =>
   Effect.flatMap(checkoutRemade(trak), (refused) =>
-    refused === undefined ? Effect.flatMap(setupBeside(trak), work) : Effect.succeed(refused),
+    refused === undefined
+      ? Effect.andThen(
+          trak.worktree === undefined
+            ? Effect.void
+            : unitsReady(trak.id, trak.worktree, passedUnits(trak)),
+          Effect.flatMap(setupBeside(trak), work),
+        )
+      : Effect.succeed(refused),
   )
 
 /**
@@ -2180,6 +2295,8 @@ export const RemoveWorktree = Effect.fn("RemoveWorktree")(function* (trak: Trak)
   // Before anything takes the checkout away: a setup still running in it is ended, and
   // writes nothing after. A close or a merge from `Finished` reaches here with one going.
   yield* (yield* Setups).stop(trak.id)
+  const units = Option.getOrUndefined(yield* Effect.serviceOption(Units))
+  if (units !== undefined) yield* units.stop(trak.id)
   const hosted = yield* HostedProcesses
   const worktree = trak.worktree
   // Same guard as `CommitWork`, and the same caller: nothing to remove is the
@@ -2443,6 +2560,7 @@ const composeTurn = Effect.fn("composeTurn")(function* (
     inherited: false,
     // In the sandbox, under a host's GitHub App, the helper that asks the engine for a token.
     env: { ...ready.right.env, ...reached?.env },
+    ...shimsOf(lib, trak),
     ...servers,
     ...signInOf(ready.right.credential),
     ...(rejoin === undefined ? {} : { reattach: rejoin.execId }),
@@ -2656,12 +2774,14 @@ const runningAgent = (lib: Library, trak: Trak, step: number, declared: Agent) =
 /** The session id the provider announced and the usage it reported, empty at the start of a turn. */
 const freshTurnRefs = Effect.all([Ref.make<SessionId | undefined>(undefined), Ref.make(unmetered)])
 
-/** What a turn carries of a command it rejoins and a setup it waits beside. */
+/** What a turn carries of a command it rejoins, a setup it waits beside, and its shims. */
 const carriedOver = (
   rejoin: Rejoin | undefined,
   setupGate: SetupGate | undefined,
   execId: string | undefined,
+  shims: ReturnType<typeof shimsOf>,
 ) => ({
+  ...shims,
   ...(rejoin === undefined ? {} : { reattach: rejoin.execId }),
   ...(setupGate === undefined ? {} : { setupGate }),
   ...(execId === undefined ? {} : { execId }),
@@ -2774,7 +2894,7 @@ const SpawnStep = Effect.fn("SpawnStep")(function* (
     env: yield* stepEnv(ready.right.env, trak, reached),
     ...listed.field,
     ...signInOf(ready.right.credential),
-    ...carriedOver(rejoin, setupGate, execId),
+    ...carriedOver(rejoin, setupGate, execId, shimsOf(lib, trak)),
   }
   // Same rules as `Compose`: only the provider can say the session is real, and the usage is
   // fresh per turn, whatever the session did before.
@@ -3115,10 +3235,11 @@ const checkEnv = (
   trak: Trak,
   check: Check,
   tree: string | undefined,
-): Effect.Effect<Readonly<Record<string, string>>, never, Passes> =>
+): Effect.Effect<Readonly<Record<string, string>>, never, Passes | Lib> =>
   Effect.gen(function* () {
     const env = {
       ...targetEnv(trak),
+      ...unitEnv(yield* Lib, trak),
       ...(trak.worktree === undefined ? {} : { ORKESTRA_BASE_COMMIT: trak.worktree.base }),
     }
     if (tree === undefined) return env
@@ -3794,14 +3915,10 @@ const RunEffects = Effect.fn("RunEffects")(function* (
   const runner = yield* Checks
   const ran: RanEffect[] = []
   for (const effect of effects) {
-    const outcome = yield* runner.run(
-      effect,
-      workdir(trak),
-      undefined,
-      [],
-      undefined,
-      targetEnv(trak),
-    )
+    const outcome = yield* runner.run(effect, workdir(trak), undefined, [], undefined, {
+      ...targetEnv(trak),
+      ...unitEnv(yield* Lib, trak),
+    })
     if (!outcome.passed) return Events.effectFailed(cmd.step, effect.name, outcome.output, outcome)
     // Kept, where a passing check's output is thrown away: an effect acted outside
     // this checkout, so what it printed is the only record that it did.
@@ -4313,8 +4430,10 @@ const runCommand = (
           besideSetup(trak, beside, stepModel(trak, c.step), (gate) => SpawnStep(trak, c, gate)),
         ),
       ),
-    RunChecks: (c) => inCheckout(trak, (beside) => afterSetup(beside, RunChecks(trak, c))),
-    RunEffects: (c) => inCheckout(trak, (beside) => afterSetup(beside, RunEffects(trak, c))),
+    RunChecks: (c) =>
+      inCheckout(trak, (beside) => afterSetup(beside, engineReached(trak, RunChecks(trak, c)))),
+    RunEffects: (c) =>
+      inCheckout(trak, (beside) => afterSetup(beside, engineReached(trak, RunEffects(trak, c)))),
     AskConditions: (c) => inCheckout(trak, () => AskConditions(trak, c)),
     SpawnChildren: (c) => SpawnChildren(trak, c),
     HandOff: (c) => HandOff(trak, c),
@@ -5300,6 +5419,7 @@ export const ConverseComposer = Effect.fn("ConverseComposer")(function* (
     resumeFrom: trak.composerSession,
     inherited: false,
     env: { ...ready.right.env, ...reached?.env },
+    ...shimsOf(lib, trak),
     ...servers,
     ...signInOf(ready.right.credential),
     ...(inProject === undefined ? {} : { inProject: true as const }),

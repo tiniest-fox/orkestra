@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { capturedEnv, environmentBlock, sandboxEnv, spawnEnv } from "./spawn-env.js"
+import { capturedEnv, environmentBlock, pathFirst, sandboxEnv, spawnEnv } from "./spawn-env.js"
 
 describe("the environment a spawned process is given", () => {
   it("inherits the parent, which is how a check finds the tools a developer would", () => {
@@ -136,5 +136,19 @@ describe("what a sandboxed spawn is handed", () => {
   it("writes NUL-ended records and an empty one, so a value may hold a newline", () => {
     expect(environmentBlock({ A: "1", B: "two\nlines" })).toBe("A=1\0B=two\nlines\0\0")
     expect(environmentBlock({})).toBe("\0")
+  })
+})
+
+describe("a directory put first on a spawn's PATH", () => {
+  it("goes in front, and is taken out of wherever else PATH held it", () => {
+    expect(pathFirst({ PATH: "/usr/bin:/shims:/bin", HOME: "/h" }, "/shims")).toEqual({
+      PATH: "/shims:/usr/bin:/bin",
+      HOME: "/h",
+    })
+  })
+
+  it("is the whole PATH where there was none, and changes nothing where it is absent", () => {
+    expect(pathFirst({}, "/shims")).toEqual({ PATH: "/shims" })
+    expect(pathFirst({ PATH: "/bin" }, undefined)).toEqual({ PATH: "/bin" })
   })
 })

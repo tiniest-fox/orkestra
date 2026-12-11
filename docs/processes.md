@@ -29,7 +29,9 @@ The same comment block a [check](checks.md#the-header) uses: a `# ---` line afte
 | `description:` | string | **required** | What the process is. Every turn it runs beside is told this |
 | `page:` | boolean | `false` | Whether it serves a page a person would look at. The app offers to open one that does. A process without a page is still given a port and still probed on it |
 | `ready_seconds:` | positive number | `30` | How long the engine waits for `$PORT` to answer before it calls the start a failure and kills the process. A process that exits before the port answers has failed, whatever its exit code |
-| `needs:` | list of process names | `[]` | Processes that must be running first. Starting this one starts them; stopping, restarting or an exit of one of them stops this one first. A name no file declares, or a cycle, fails the load |
+| `needs:` | list of unit names | `[]` | Processes, [jobs](jobs.md) or [tools](tools.md) that must be ready first. Starting this one starts the processes it needs; stopping, restarting or an exit of one of them stops this one first. A job or tool it needs is readied when this process starts as a unit, through `warm:` or a trigger. A name no file declares, or a cycle, fails the load |
+| `triggers:` | list of command names | `[]` | Commands that wait for this process to be running, as a [job's triggers](jobs.md#the-header) wait for the job. Two units naming the same trigger fail the load |
+| `warm:` | boolean | `false` | Whether the process starts as soon as the checkout is made, as a warm [unit](jobs.md) |
 
 **An unknown key fails the load.** These fail with a message saying why:
 
@@ -42,7 +44,7 @@ The same comment block a [check](checks.md#the-header) uses: a `# ---` line afte
 ## Names
 
 The filename, without `.sh`, is the process's name, in lowercase kebab case. An agent lists
-it by that name under `processes:`.
+it by that name under `processes:`. A name is unique across processes, jobs and tools.
 
 ## What the engine does with it
 
@@ -50,7 +52,8 @@ it by that name under `processes:`.
   checkouts never compete for one. The script must pass `$PORT` to the server.
 - **It starts a process** when a person presses start on a trak or on the project
   checkout, before a turn of an agent whose `processes:` lists it, when a turn calls the
-  `start_process` tool, or when a process that `needs:` it starts.
+  `start_process` tool, when a process that `needs:` it starts, when the checkout is made
+  under `warm: true`, or when a trigger of it runs.
 - **It tells each turn where a running process is**, in the variable
   `HOSTED_<NAME>_URL`: the process `dev-server` is `HOSTED_DEV_SERVER_URL`.
 - **It never restarts a process on its own.** A process that exits stays down until

@@ -128,6 +128,10 @@ export const IGNORED_PATHS: readonly string[] = [
   // Where the engine says whether a checkout's setup script has finished, for the hook
   // that holds a turn's commands until it has.
   "**/.orkestra/.setup/",
+  // The shims the engine writes for each unit's triggers, and where each unit stands —
+  // what a shim reads while it waits.
+  "**/.orkestra/.shims/",
+  "**/.orkestra/.units/",
   `**/${WORKTREE_BASE}/`,
   // The one entry a person writes rather than the tool: a private mirror of
   // `.orkestra/`, merged over the team's definitions at load. A fresh clone has it

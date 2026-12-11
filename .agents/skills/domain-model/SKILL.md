@@ -427,6 +427,13 @@ preparation runs setup beside anything; a remade sandbox or checkout runs it in 
 foreground, before the work that needed the remake. A log with no `SetupStarted`
 predates this: its `WorktreeReady` already means setup passed. `Setups.stop` ends the
 run, writing nothing, when a press takes the drive over, and in `RemoveWorktree`.
+
+**A unit's run moves nothing either.** `UnitStarted`, `UnitPassed` and `UnitFailed` — a
+job or a tool install, never a process — only set `Trak.units`, which the next
+preparation of the same checkout reads so a unit that passed is not run again. A failed
+unit fails the command that waited for it, not the trak. `Units.prepare` runs after
+setup starts and before every drive in the checkout; `Units.stop` runs in
+`RemoveWorktree`, and with `remade` when a sandbox or checkout is made again.
 Which preparation a trak is in — `PreparingPhase` — is never an event: `Preparation` holds
 it in memory for the length of its work, and the work a restart resumes enters its own
 again.

@@ -40,6 +40,7 @@ const AGENTS = "agents"
 const CHECKS = "checks"
 const PROCESSES = "processes"
 const TOOLS = "tools"
+const JOBS = "jobs"
 /**
  * The directory, not the file: presence is a lookup in `entries`, and the two
  * scripts inside it are entries of the map `readScripts` returns. `.worktrees/`
@@ -170,6 +171,7 @@ const readScripts = Effect.fn("readScripts")(function* (found: Found, sub: strin
 export const readCheckoutProcesses = (
   checkout: string,
   project: ReadonlyMap<string, HostedProcess>,
+  others: ReadonlySet<string>,
 ): Effect.Effect<CheckoutProcesses> =>
   Effect.gen(function* () {
     const root = join(checkout, DIR)
@@ -179,10 +181,10 @@ export const readCheckoutProcesses = (
         () => false,
       ),
     )
-    if (!present) return checkoutProcesses(project, new Map())
+    if (!present) return checkoutProcesses(project, new Map(), others)
     const found: Found = { root, entries: [PROCESSES], shown: "" }
     return yield* readScripts(found, PROCESSES).pipe(
-      Effect.map((files) => checkoutProcesses(project, files)),
+      Effect.map((files) => checkoutProcesses(project, files, others)),
       Effect.catchTag("LoadFailed", (e) =>
         Effect.succeed({
           processes: project,
@@ -205,6 +207,7 @@ export const checkoutProcessesOf = (
   checkout: string,
   project: ReadonlyMap<string, HostedProcess>,
   texts: ReadonlyMap<string, string>,
+  others: ReadonlySet<string>,
 ): CheckoutProcesses =>
   checkoutProcesses(
     project,
@@ -220,6 +223,7 @@ export const checkoutProcessesOf = (
           },
         ]),
     ),
+    others,
   )
 
 /**
@@ -265,6 +269,10 @@ const readTree = Effect.fn("readTree")(function* (found: Found) {
     // Absent is normal: a sandbox's template already carries what most projects call.
     tools: found.entries.includes(TOOLS)
       ? yield* readScripts(found, TOOLS)
+      : new Map<string, ScriptSource>(),
+    // Absent is normal: a project whose setup is quick has nothing to get ready later.
+    jobs: found.entries.includes(JOBS)
+      ? yield* readScripts(found, JOBS)
       : new Map<string, ScriptSource>(),
     setup: worktrees.get("setup"),
     teardown: worktrees.get("teardown"),

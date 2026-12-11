@@ -23,6 +23,8 @@ describe("a hosted process declaration", () => {
       page: false,
       readySeconds: 30,
       needs: [],
+      triggers: [],
+      warm: false,
       path: "/repo/.orkestra/processes/dev.sh",
     })
   })
@@ -41,7 +43,20 @@ describe("a hosted process declaration", () => {
   })
 
   it("refuses `needs:` that is not a list of names", () => {
-    expect(parse(file("description: d\nneeds: web"))).toContain("`needs:` a list of process names")
+    expect(parse(file("description: d\nneeds: web"))).toContain(
+      "`needs:` and `triggers:` lists of names",
+    )
+  })
+
+  it("reads `triggers:` and `warm:`", () => {
+    expect(parse(file("description: d\ntriggers: [psql]\nwarm: true"))).toMatchObject({
+      triggers: ["psql"],
+      warm: true,
+    })
+  })
+
+  it("refuses a trigger that is a path", () => {
+    expect(parse(file("description: d\ntriggers: [bin/psql]"))).toContain("cannot be a command")
   })
 
   it("refuses `port:`, because the engine picks the port", () => {

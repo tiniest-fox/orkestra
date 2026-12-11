@@ -78,6 +78,7 @@ import {
 } from "../../library/types/process.js"
 import type { Lib } from "../../library/ports/library.js"
 import type { Library } from "../../library/types/library.js"
+import { otherUnits } from "../../library/logic/units.js"
 import type { CheckoutPlace } from "../../vcs/index.js"
 import { Sandboxes, type SandboxesShape } from "../../vcs/ports/sandboxes.js"
 import { TrakId } from "../domain/trak.js"
@@ -506,9 +507,10 @@ const sandboxedDeclarations = (
   trak: Home,
   place: InSandbox,
   checkout: string,
-  project: ReadonlyMap<string, HostedProcess>,
+  lib: Library,
   wake: boolean,
 ): Effect.Effect<CheckoutProcesses> => {
+  const project = lib.processes
   const at = { trak: place.at.trak, path: `${place.at.path}/${CHECKOUT_PROCESSES}` }
   return (wake ? place.sandboxes.collect(at, { wake }) : sharedRead(sv, place.sandboxes, at)).pipe(
     Effect.map((files) => {
@@ -522,6 +524,7 @@ const sandboxedDeclarations = (
             checkout,
             project,
             new Map([...files].map(([name, bytes]) => [name, decoder.decode(bytes)])),
+            otherUnits(lib),
           )
     }),
     Effect.catchTag("GitFailed", (e) =>
@@ -566,8 +569,8 @@ const declarationsAt = (
     sv.checkouts.set(homeKey(trak), checkout)
     const place = yield* placeIn(sv, checkout)
     return place === undefined
-      ? yield* readCheckoutProcesses(checkout, lib.processes)
-      : yield* sandboxedDeclarations(sv, trak, place, checkout, lib.processes, wake)
+      ? yield* readCheckoutProcesses(checkout, lib.processes, otherUnits(lib))
+      : yield* sandboxedDeclarations(sv, trak, place, checkout, lib, wake)
   })
 
 /**
@@ -1302,7 +1305,9 @@ const startNeeds = (
   decl: HostedProcess,
 ): Effect.Effect<string | undefined, UnknownProcess> =>
   Effect.map(
-    Effect.forEach(decl.needs, (name) => start(sv)(trak, cwd, name), { concurrency: "unbounded" }),
+    Effect.flatMap(neededProcesses(sv, decl), (names) =>
+      Effect.forEach(names, (name) => start(sv)(trak, cwd, name), { concurrency: "unbounded" }),
+    ),
     (runs) => {
       const down = runs.find((run) => run.state._tag !== "Running")
       return down === undefined ? undefined : notUp(down.name, down.state)
@@ -1314,9 +1319,19 @@ const startNeeds = (
  * stopped between coming up and this, and a dependent spawned after that would be
  * running on nothing.
  */
+/**
+ * The processes among what `decl` needs. A job or a tool it names is the units' to have
+ * ready before this start is asked for, and is no process the supervisor knows.
+ */
+const neededProcesses = (sv: Supervisor, decl: HostedProcess) =>
+  Effect.map(sv.library, (lib) => {
+    const others = otherUnits(lib)
+    return decl.needs.filter((name) => !others.has(name))
+  })
+
 const stillNeeded = (sv: Supervisor, trak: Home, decl: HostedProcess) =>
   Effect.gen(function* () {
-    for (const name of decl.needs) {
+    for (const name of yield* neededProcesses(sv, decl)) {
       const state = (yield* entryOf(sv, trak, name))?.state ?? HostedState.NotStarted()
       if (state._tag !== "Running") return notUp(name, state)
     }

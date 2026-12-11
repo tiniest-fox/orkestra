@@ -47,7 +47,16 @@ const declare = (name: string, body: string, readySeconds = 10): HostedProcess =
   const path = join(SCRIPTS, `${name}.sh`)
   writeFileSync(path, `#!/bin/bash\n${body}\n`)
   chmodSync(path, 0o755)
-  return { name, description: `the ${name} process`, page: true, readySeconds, needs: [], path }
+  return {
+    name,
+    description: `the ${name} process`,
+    page: true,
+    readySeconds,
+    needs: [],
+    triggers: [],
+    warm: false,
+    path,
+  }
 }
 
 const SERVE = `require("http").createServer((q, r) => r.end("hi")).listen(Number(process.env.PORT), "127.0.0.1")`

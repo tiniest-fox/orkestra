@@ -33,6 +33,10 @@ const RAN_IN_CHECKOUT: Readonly<Record<Event["_tag"], boolean>> = {
   // Setup writes what the repository ignores, as it did when it ran before `WorktreeReady`.
   SetupStarted: false,
   SetupPassed: false,
+  // A unit writes what the repository ignores, as setup does.
+  UnitStarted: false,
+  UnitPassed: false,
+  UnitFailed: false,
   // Ends a turn only where it names one — see `ranAfter`.
   SetupFailed: false,
   MergeFailed: false,

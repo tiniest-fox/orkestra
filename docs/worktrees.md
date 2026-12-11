@@ -53,6 +53,30 @@ eval "$(mise env -s bash)"
 It runs before every command and is never cached, because a trak may change a pinned
 version. A failure or a timeout fails the command it ran for, with its stderr.
 
+## Where a script runs: `ORKESTRA_SANDBOX`
+
+The engine sets `ORKESTRA_SANDBOX` for all three scripts, so a script that does different
+work on a developer's machine and in a sandbox can branch on it:
+
+| Value | Where the script runs |
+|---|---|
+| `1` | In the trak's sandbox, under the project's runner — or, for `env.sh`, in the project's own sandbox when the command it serves runs there |
+| `0` | On the engine's machine — with no runner, and for a trak kept on the engine's machine although the project has one |
+
+It is always `0` or `1`. An unset variable means an engine older than this contract.
+`env.sh` is told where the command it serves runs, every time it is sourced.
+
+```bash
+if [ "$ORKESTRA_SANDBOX" = 1 ]; then
+  ./scripts/seed-sandbox.sh
+fi
+```
+
+It reaches only these three scripts. A check, an effect, an agent turn or a process does
+not see it, even when `env.sh` exports it: the engine strips every `ORKESTRA_*` variable
+from what `env.sh` exports. A command that needs the value gets it from a variable of the
+project's own, which `env.sh` sets from `ORKESTRA_SANDBOX`.
+
 ## The header
 
 All three take the header a check takes — see [checks.md](checks.md) for every key. The

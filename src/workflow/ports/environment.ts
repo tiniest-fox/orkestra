@@ -40,6 +40,8 @@ export interface EnvironmentShape {
    * the engine's own variables. Empty, and nothing spawned, for a project without one.
    * `onStage` hears how far the script's spawn has got — see `ProcessSpec.onStage`.
    * `placed` is laid on the script's spawn, so it runs where the spawn it serves will.
+   * The script is handed `sandboxFlag` for where that is, and what it exports of it is
+   * stripped with the rest of the engine's own.
    */
   readonly capture: (
     cwd: string,
@@ -176,6 +178,16 @@ export const declaredServers = (
       backup?.secrets ?? [],
     )
   })
+
+/**
+ * What `setup.sh`, `teardown.sh` and `env.sh` are told of where they run, and nothing else
+ * is: `1` in a sandbox under the project's runner, `0` on the engine's machine — never
+ * unset, so a script can tell an engine older than this apart from one on this machine.
+ * Part of the worktree-script contract `docs/worktrees.md` publishes.
+ */
+export const sandboxFlag = (sandboxed: boolean): Readonly<Record<string, string>> => ({
+  ORKESTRA_SANDBOX: sandboxed ? "1" : "0",
+})
 
 export class Environment extends Context.Tag("workflow/Environment")<
   Environment,

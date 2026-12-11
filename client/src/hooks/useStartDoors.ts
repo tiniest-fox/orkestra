@@ -1,15 +1,14 @@
 /**
- * Which doors to a new trak are open, read from the `useStartBlock` slot: New Trak's and New
- * Chat's, and on each page which choices run on a CLI the host says would not run for this
- * viewer.
+ * Whether the door to a new trak is open, read from the `useStartBlock` slot, and which
+ * choices on its page run on a CLI the host says would not run for this viewer.
  *
- * **In `hooks/` because five screens ask** — the app bar's doors, the list's dock, its empty
- * states and its git bar, and both pages — and they must agree: a door drawn on whose page
+ * **In `hooks/` because five screens ask** — the app bar's door, the list's dock, its empty
+ * states and its git bar, and the page — and they must agree: a door drawn on whose page
  * offers nothing is a press that sends the person straight back.
  *
- * **Public decides which CLI a choice runs on, and the host is told only the CLI.** Compose a
- * plan runs on `models.default`, an agent tile on its file's `model:`, and a chat tile on its
- * model; `cliOf` reads the CLI off the name. The slot is asked once per CLI, whatever the
+ * **Public decides which CLI a choice runs on, and the host is told only the CLI.** A trak
+ * for the orchestrator runs on `models.default`, and one started with `@agent` on that
+ * agent file's `model:`; `cliOf` reads the CLI off the name. The slot is asked once per CLI, whatever the
  * page offers, so the hook calls are the same on every render.
  *
  * **A door is off only once every list its page offers has answered, and every choice on it
@@ -25,7 +24,7 @@ import { type StartBlock, useStartBlock } from "../slots"
 import { useAgents } from "./useAgents"
 import { useModels } from "./useModels"
 
-/** One door — New Trak's or New Chat's. */
+/** The door to a new trak. */
 export interface StartDoor {
   /** Every list the page offers has answered, so `off` is a verdict rather than a wait. */
   readonly known: boolean
@@ -35,16 +34,14 @@ export interface StartDoor {
 
 export interface StartDoors {
   readonly trak: StartDoor
-  readonly chat: StartDoor
   /** The host's answer for the CLI this model runs on — `undefined` where a start may go ahead. */
   readonly blockOf: (model: string) => StartBlock | undefined
-  /** `models.default`, which Compose a plan runs on and New Chat chooses first. */
+  /** `models.default`, which the orchestrator runs on. */
   readonly fallback: string | undefined
 }
 
-/** The host's answer on each door that is off — what the list's doors draw from. */
+/** The host's answer where the door is off — what the list's doors draw from. */
 export interface DoorsOff {
-  readonly chat: StartBlock | undefined
   readonly trak: StartBlock | undefined
 }
 
@@ -79,10 +76,8 @@ export const startDoors = (
     agents === undefined || models === undefined
       ? undefined
       : [models.default, ...agents.filter((a) => a.start).map((a) => a.model)]
-  const chat = models === undefined ? undefined : [models.default, ...models.allowed]
   return {
     trak: doorOver(trak, blockOf),
-    chat: doorOver(chat, blockOf),
     blockOf,
     fallback: models?.default,
   }

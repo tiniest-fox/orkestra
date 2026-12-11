@@ -10,6 +10,9 @@
  * **Talk with the composer sits inside the card it was said beside** — `talk.ts` places
  * it — and the stopped notice, or the engine's block, inside the card the trak stands at.
  *
+ * **A trak started with `@agent` opens with the person's words**, as the first thing on the
+ * thread — `opening.ts` says which traks — so every thread starts with what was typed.
+ *
  * **The standing card's head floats at the top once the card has scrolled away above.**
  * Inside the card it pins by `sticky`, which holds it within the card's box; the copy is
  * what keeps it in view after that. Zero-height, so drawing it moves nothing under it.
@@ -25,6 +28,8 @@ import CardHeader from "./CardHeader"
 import type { ComposeGate } from "./RaisedView"
 import StepCard from "./StepCard"
 import StepLine from "./StepLine"
+import Said from "../turns/output/Said"
+import { openingWords } from "./opening"
 import { talkByItem } from "./talk"
 import type { ComposeActs } from "./TalkView"
 import { composeThread, standingIndex } from "./thread"
@@ -70,7 +75,7 @@ const ComposeTab = ({
       <div className="flex min-w-0 flex-col gap-2 px-4 py-3">
         {notice}
         <p className="text-sm text-fg-subtle">
-          The composer has not planned this trak yet. Its plan and every step it runs will show
+          The orchestrator has not planned this trak yet. Its plan and every step it runs will show
           here.
         </p>
       </div>
@@ -80,6 +85,7 @@ const ComposeTab = ({
   const live = trak.custody.holder !== undefined
   const presses: CardPresses = { gate, acts, agents, handOffBase, onPick }
   const standing = thread[stands]
+  const opened = openingWords(trak.log)
   const floats =
     gone && standing !== undefined && cardShape(standing.spot.row) === "open" ? standing : undefined
   return (
@@ -96,6 +102,11 @@ const ComposeTab = ({
         </div>
       )}
       <ol aria-label="Compose thread" className="flex min-w-0 flex-col gap-1.5">
+        {opened !== undefined && (
+          <li className="mb-1.5 flex min-w-0 justify-end pl-10 max-sm:pl-0">
+            <Said text={opened.text} attachments={opened.attachments} />
+          </li>
+        )}
         {thread.map((item, at) => {
           const shape = cardShape(item.spot.row)
           const said = talk.get(at) ?? NO_TALK

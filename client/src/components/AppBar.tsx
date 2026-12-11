@@ -2,9 +2,9 @@
  * The bar: the mark, the word, and one slot at the right for whatever the app can do
  * from anywhere.
  *
- * **Drawn by the gate, over every route, in two states.** *New Chat* and *New Trak* in
- * the slot once this browser is in; the slot empty while locked and until the gate knows,
- * because what the slot holds is links to routes the guard refuses. The bar is the one
+ * **Drawn by the gate, over every route, in two states.** *New Trak* in the slot once
+ * this browser is in; the slot empty while locked and until the gate knows, because what
+ * the slot holds is a link to a route the guard refuses. The bar is the one
  * thing on screen naming the app at every route, so it is the thing a logged-out screen
  * keeps. It is a primitive
  * rather than the chrome's own markup so that the two states are one bar with a slot and

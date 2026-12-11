@@ -40,8 +40,6 @@ import {
   renderDetail,
   answers,
   loaded,
-  press,
-  map,
   step,
   goTo,
   emptyList,
@@ -61,6 +59,12 @@ const topBand = (): HTMLElement => {
   const band = screen.getByRole("heading", { level: 1 }).closest("header")
   if (band === null) throw new Error("the title is not in a header")
   return band
+}
+
+/** Press a position in the rail without waiting for the move: what follows waits for its own. */
+const pressInRail = async (name: string): Promise<void> => {
+  const rail = within(await screen.findByRole("list", { name: "Positions" }))
+  fireEvent.click(rail.getByRole("button", { name: (label: string) => label.startsWith(name) }))
 }
 
 describe("a trak a goal opened", () => {
@@ -132,7 +136,7 @@ describe("the model readback under the chat box", () => {
     expect(screen.queryByText("persistent")).toBeNull()
 
     // And a position that is no agent's turn names none.
-    await goTo("composer")
+    await goTo("orchestrator")
     expect(screen.queryByLabelText(/^Model /)).toBeNull()
   })
 })
@@ -149,18 +153,19 @@ describe("a spawn's pieces", () => {
     server.use(emptyList, answers(spawner()), ...answersFor(firstPiece, secondPiece))
     renderDetail()
 
-    await press(/Map/)
-
-    // Each piece's own plan, stacked, where the spawn's row used to be — and the row
-    // itself gone, because the columns *are* the position.
-    expect(await screen.findByText("test the band")).toBeDefined()
-    expect(screen.getByText("draw the columns")).toBeDefined()
-    expect(screen.getByText("test the columns")).toBeDefined()
-    expect(screen.queryByText("2 pieces")).toBeNull()
-    // No head over a column and no row for the spawn, so its own instruction has nowhere
-    // to go — the accepted cost of the pieces taking the band. What tells them apart is
-    // the instruction on each of their steps.
-    expect(screen.queryByText("build both halves")).toBeNull()
+    // Each piece's own plan, stacked in the rail, where the spawn's row used to be — and
+    // the row itself gone, because the columns *are* the position.
+    const rail = within(await screen.findByRole("list", { name: "Positions" }))
+    const at = (caption: string) =>
+      rail.queryByRole("button", { name: (label: string) => label.includes(`— ${caption}`) })
+    await waitFor(() => {
+      expect(at("test the band")).not.toBeNull()
+    })
+    expect(at("draw the columns")).not.toBeNull()
+    expect(at("test the columns")).not.toBeNull()
+    expect(
+      rail.queryByRole("button", { name: (label: string) => label.startsWith("2 pieces") }),
+    ).toBeNull()
   })
 
   it("names the piece's own step's model and effort under the box, and neither band does", async () => {
@@ -185,14 +190,11 @@ describe("a spawn's pieces", () => {
     server.use(emptyList, answers(spawner()), ...answersFor(firstPiece, secondPiece))
     renderDetail()
 
-    await press(/Map/)
-    fireEvent.click(map().getByRole("button", { name: /draw the columns/ }))
-    // A press on the map is a navigation, so the pane is still the position being left until
-    // it commits — and every piece's row starts `Read`, so a call opened before then
-    // is the wrong piece's.
-    await waitFor(() => {
-      expect(screen.getByRole("navigation").textContent).toContain("draw the columns")
-    })
+    await loaded()
+    // A press in the rail is a navigation, so the pane is still the position being left
+    // until it commits — and every piece's row starts `Read`, so a call opened before then
+    // is the wrong piece's. `goTo` waits for it.
+    await goTo("builder — draw the columns")
 
     // The second piece's own line. The parent has none of these, and the first piece's
     // is a different file — pooling them is the failure this pins. Both pieces read a
@@ -252,11 +254,12 @@ describe("a spawn's pieces", () => {
     server.use(emptyList, answers(spawner()), neverAnswers(C1), neverAnswers(C2))
     renderDetail()
 
-    await press(/Map/)
-    // Scoped to the map, because the navigator names the position you are standing at and
+    // Scoped to the rail, because the navigator names the position you are standing at and
     // that is this same spawn — so an unscoped query for its name finds the bar as well.
-    await screen.findByRole("list", { name: "Plan" })
-    expect(map().getByText("2 pieces")).toBeDefined()
+    const rail = within(await screen.findByRole("list", { name: "Positions" }))
+    expect(
+      rail.getByRole("button", { name: (label: string) => label.startsWith("2 pieces") }),
+    ).toBeDefined()
   })
 })
 
@@ -300,8 +303,7 @@ describe("a piece's own gate, from the parent's drawer", () => {
     )
     renderDetail()
 
-    await press(/Map/)
-    fireEvent.click(map().getByRole("button", { name: /wire the band/ }))
+    await pressInRail("builder — wire the band")
 
     fireEvent.click(await screen.findByRole("button", { name: "Approve" }))
     await waitFor(() => {
@@ -348,8 +350,7 @@ describe("a piece's own gate, from the parent's drawer", () => {
     expect(await screen.findByRole("button", { name: "Approve" })).toBeDefined()
     expect(screen.getByText("the diff reads well")).toBeDefined()
 
-    await press(/Map/)
-    fireEvent.click(map().getByRole("button", { name: /wire the band/ }))
+    await pressInRail("builder — wire the band")
 
     // One press, on the piece's document — the parent's is a position away and its own
     // press went with it. A second Approve on screen would be two gates being offered at
@@ -542,7 +543,8 @@ const born = (over: Partial<TrakDetailDto> = {}): TrakDetailDto =>
 describe("a link that points at a piece", () => {
   it("takes an old link to a piece's own drawer into its parent, standing at the piece", async () => {
     server.use(emptyList, answers(spawner()), ...answersFor(born(), secondPiece))
-    const router = renderAt(`/traks/${C1}`)
+    // No press into the step: arriving at a piece is arriving at its step.
+    const router = renderAt(`/traks/${C1}`, "thread")
 
     // Replaced rather than pushed: nobody navigated to the child's drawer on purpose.
     await waitFor(() => {
@@ -559,9 +561,32 @@ describe("a link that points at a piece", () => {
     expect(screen.getByText("traks-list/TrakRow.tsx")).toBeDefined()
   })
 
+  /**
+   * What a push notification about a piece links to, `/traks/<piece>`. The thread draws no
+   * piece's steps, so a link that landed there would show nothing of the gate it was about.
+   */
+  it("opens a link to a piece on the step tab rather than the thread", async () => {
+    server.use(emptyList, answers(spawner()), ...answersFor(born(), secondPiece))
+    const router = renderAt(`/traks/${C1}`, "thread")
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe(`/traks/${ID}`)
+    })
+    const thread = await waitFor(() => {
+      const tab = screen.getByRole("button", { name: "Orchestrator" })
+      expect(tab).toBeEnabled()
+      return tab
+    })
+    expect(thread).not.toHaveAttribute("aria-current")
+    expect(screen.queryByRole("list", { name: "Compose thread" })).toBeNull()
+    // The piece's own turn, which only the step tab draws.
+    await openCall(PIECE_READ)
+    expect(screen.getByText("traks-list/TrakRow.tsx")).toBeDefined()
+  })
+
   it("opens the parent at the piece a ?spot= names, and holds it against the poll", async () => {
     server.use(emptyList, answers(spawner()), ...answersFor(firstPiece, secondPiece))
-    renderAt(`/traks/${ID}?spot=${C2}`)
+    renderAt(`/traks/${ID}?spot=${C2}`, "thread")
 
     // The second piece rather than the first, which is where the drawer would have opened
     // on its own — a spawn has no position of its own to stand at.

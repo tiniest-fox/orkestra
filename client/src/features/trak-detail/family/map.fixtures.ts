@@ -2,7 +2,7 @@
  * The family map, as the pane sees it after `family.ts` has read a log.
  *
  * `Band`, `Spot` and `Column` are the client's own view model rather than anything on the
- * wire, so nothing about a props type could invent one — which is what blocks `TrakMap`,
+ * wire, so nothing about a props type could invent one — which is what blocks
  * `TrakRail`, `RailSpawn` and `DrawerPane`.
  *
  * **These are written out rather than derived, and that is a compromise.** `familyBands`

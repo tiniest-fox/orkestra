@@ -1,5 +1,5 @@
 // Tier 2: the doors to a new trak on the list, with a host that blocks claude — the app
-// bar's New Chat and New Trak, the phone dock's two halves, `NothingOpen`'s New Trak, the
+// bar's New Trak, the phone dock's pill, `NothingOpen`'s New Trak, the
 // git bar's Resolve in a Trak, and the empty list. `TraksListPage.test.tsx` holds the same
 // doors under the public default, where they are links.
 
@@ -86,13 +86,11 @@ const renderList = (): void => {
 const offDoor = (name: string): Promise<HTMLElement> =>
   screen.findByRole("button", { name, expanded: false })
 
-describe("the app bar's doors, with claude blocked", () => {
-  it("are muted, and each opens the host's answer on a press and shuts on the next", async () => {
+describe("the app bar's door, with claude blocked", () => {
+  it("is muted, and opens the host's answer on a press and shuts on the next", async () => {
     setStartBlock("claude", CLAUDE_BLOCK)
     renderList()
-    const chat = await offDoor("New Chat")
     const trak = await offDoor("New Trak")
-    expect(chat).toHaveAttribute("aria-disabled", "true")
     expect(trak).toHaveAttribute("aria-disabled", "true")
     expect(screen.queryByRole("link", { name: "New Trak" })).toBeNull()
 
@@ -107,16 +105,16 @@ describe("the app bar's doors, with claude blocked", () => {
     expect(screen.queryByRole("dialog", { name: "Add Claude credential" })).toBeNull()
   })
 
-  it("shut the popover on a press anywhere else", async () => {
+  it("shuts the popover on a press anywhere else", async () => {
     setStartBlock("claude", CLAUDE_BLOCK)
     renderList()
-    fireEvent.click(await offDoor("New Chat"))
+    fireEvent.click(await offDoor("New Trak"))
     expect(screen.getByRole("dialog", { name: "Add Claude credential" })).toBeInTheDocument()
     fireEvent.pointerDown(document.body)
     expect(screen.queryByRole("dialog", { name: "Add Claude credential" })).toBeNull()
   })
 
-  it("turn back into links when the host stops blocking, with no reload", async () => {
+  it("turns back into a link when the host stops blocking, with no reload", async () => {
     setStartBlock("claude", CLAUDE_BLOCK)
     renderList()
     await offDoor("New Trak")
@@ -127,10 +125,9 @@ describe("the app bar's doors, with claude blocked", () => {
       "href",
       "/traks/new",
     )
-    expect(screen.getByRole("link", { name: "New Chat" })).toBeInTheDocument()
   })
 
-  it("leave a door on while its page offers one codex choice", async () => {
+  it("stays on while its page offers one codex choice", async () => {
     server.use(
       ...library(
         [...CLAUDE_AGENTS, makeAgent({ name: "port", model: "codex/gpt-5.6-sol" })],
@@ -140,13 +137,11 @@ describe("the app bar's doors, with claude blocked", () => {
     setStartBlock("claude", CLAUDE_BLOCK)
     renderList()
     expect(await screen.findByRole("link", { name: "New Trak" })).toBeInTheDocument()
-    expect(await offDoor("New Chat")).toBeInTheDocument()
   })
 
-  it("are links under the public default", async () => {
+  it("is a link under the public default", async () => {
     renderList()
     expect(await screen.findByRole("link", { name: "New Trak" })).toBeInTheDocument()
-    expect(screen.getByRole("link", { name: "New Chat" })).toBeInTheDocument()
   })
 })
 
@@ -204,27 +199,25 @@ describe("the list's other doors to New Trak, with claude blocked", () => {
     expect(resolve).toHaveAttribute("aria-disabled", "true")
     fireEvent.click(resolve)
     expect(within(bar).getByText(CLAUDE_BLOCK.sentence)).toBeInTheDocument()
-    expect(screen.queryByLabelText("What do you want done?")).toBeNull()
+    expect(screen.queryByLabelText("What are we working on?")).toBeNull()
   })
 })
 
 describe("the phone dock, with claude blocked", () => {
-  it("mutes both halves of the pill, each opening the host's answer", async () => {
+  it("mutes the pill, which opens the host's answer", async () => {
     atPhone()
     setStartBlock("claude", CLAUDE_BLOCK)
     renderList()
     const dock = await screen.findByRole("navigation", { name: "Start a trak" })
     const trak = await within(dock).findByRole("button", { name: "New Trak" })
-    const chat = within(dock).getByRole("button", { name: "New Chat" })
     expect(trak).toHaveAttribute("aria-disabled", "true")
-    expect(chat).toHaveAttribute("aria-disabled", "true")
-    fireEvent.click(chat)
+    fireEvent.click(trak)
     expect(within(dock).getByText(CLAUDE_BLOCK.sentence)).toBeInTheDocument()
-    fireEvent.click(chat)
+    fireEvent.click(trak)
     expect(within(dock).queryByText(CLAUDE_BLOCK.sentence)).toBeNull()
   })
 
-  it("turns a half back into a link when the block lifts", async () => {
+  it("turns the pill back into a link when the block lifts", async () => {
     atPhone()
     setStartBlock("claude", CLAUDE_BLOCK)
     renderList()
@@ -234,6 +227,5 @@ describe("the phone dock, with claude blocked", () => {
       setStartBlock("claude", undefined)
     })
     expect(await within(dock).findByRole("link", { name: "New Trak" })).toBeInTheDocument()
-    expect(within(dock).getByRole("link", { name: "New Chat" })).toBeInTheDocument()
   })
 })

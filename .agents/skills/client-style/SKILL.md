@@ -9,7 +9,7 @@ description: Where code goes in client/, the transport seam, component and hook 
 inside the gates**. Wiring a package into the gates is `new-module`'s checklist; the part
 specific to here:
 
-**`client/` is linted by a *second* oxlint invocation, not an appended path.** The first
+**`client/` is linted by a _second_ oxlint invocation, not an appended path.** The first
 passes `--tsconfig tsconfig.json`, which overrides tsconfig discovery for every file it
 lints and would hold browser code to the engine's config, with no `DOM`. `fmt:check` does
 append the path; `check`, `test` and `build` come from `client`'s own `verify`, chained
@@ -70,23 +70,23 @@ no prefix and breaks behind one, and no lint or test catches a new one.
 
 ## File kinds — admission table
 
-| Kind | Where | May import | May NOT |
-|---|---|---|---|
-| `page` | `features/*/<Name>Page.tsx` | feature hooks + sibling views | `fetch`, wire protocols, business logic |
-| `presentational` | `features/**/XxxView.tsx`, `components/` | props + pure helpers + **local-state hooks** + a **layout effect on its own node** | **data hooks** (`use*Query`), `api/`, any other effect |
-| `hook` | `features/**/use*.ts`, `hooks/` | `api/` transport files + React + pure helpers | JSX, presentational components |
-| `transport` | `api/http.ts` and one file per wire slice | the wire protocol + `@orkestra/shared` types | anything in `features/`, React, JSX |
-| `contract` | `api/types.ts` | `@orkestra/shared` types (re-export only) | anything else — no logic, no values |
-| `pure` | `*.ts` (not `.tsx`), outside `api/` and not `routes.ts` | `api/types`, sibling pure modules, and a `lucide-react` icon where the prop it feeds takes a component | React hooks or JSX, `fetch`, any side effect |
-| `routing` | `routes.ts` | the router + page components, and the history the router is given (`backStack.ts`, `api/frame`'s `frameShown`) | anything else — no data, no loaders, no JSX of its own |
-| `entry` | `main.tsx`, `launcher.tsx`, `rail.tsx` | the `App` or page it mounts + the providers | anything else — no JSX of its own beyond the provider tree |
-| `mount` | `EngineStream.tsx` | one hook, and nothing else | rendering anything — its body is a hook and its return is `undefined` |
-| `shell` | `App.tsx` | `routes.ts` + `styles.css` | anything else — it is one line, and everything that needs router context is the chrome's |
-| `gate` | `features/login/SessionGate.tsx` | one feature's hooks and views, and `components/AppBar`, around `children` | anything about a trak — it draws the bar and decides what its slot holds and whether the app is drawn under it, not what the app draws |
-| `chrome` | `AppChrome.tsx` | `components/` + `Outlet`, the `gate`, the `mount` and `NewBuildBand`, and in the slot only, `OpenerControl` with the opener hooks, `usePhone`, and the ⌘K door with `hooks/usePalette`; for a phone's bar, `hooks/useHostFrame` and `hooks/useEngineName`; `hooks/useNotificationOpens`, which needs the router on every screen; and in the slot only, `hooks/useStartDoors`, for the New Chat and New Trak doors a host may turn off | any other data hook, `api/`, anything about a trak — it is the root route's component, and the gate and the stream sit in it because the bar holds a `Link` and the stream must not open before the login. The project's openers mount inside `action`, so the listing is not asked for before the login either |
+| Kind             | Where                                                   | May import                                                                                                                                                                                                                                                                                                                                                                                                              | May NOT                                                                                                                                                                                                                                                                                                         |
+| ---------------- | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `page`           | `features/*/<Name>Page.tsx`                             | feature hooks + sibling views                                                                                                                                                                                                                                                                                                                                                                                           | `fetch`, wire protocols, business logic                                                                                                                                                                                                                                                                         |
+| `presentational` | `features/**/XxxView.tsx`, `components/`                | props + pure helpers + **local-state hooks** + a **layout effect on its own node**                                                                                                                                                                                                                                                                                                                                      | **data hooks** (`use*Query`), `api/`, any other effect                                                                                                                                                                                                                                                          |
+| `hook`           | `features/**/use*.ts`, `hooks/`                         | `api/` transport files + React + pure helpers                                                                                                                                                                                                                                                                                                                                                                           | JSX, presentational components                                                                                                                                                                                                                                                                                  |
+| `transport`      | `api/http.ts` and one file per wire slice               | the wire protocol + `@orkestra/shared` types                                                                                                                                                                                                                                                                                                                                                                            | anything in `features/`, React, JSX                                                                                                                                                                                                                                                                             |
+| `contract`       | `api/types.ts`                                          | `@orkestra/shared` types (re-export only)                                                                                                                                                                                                                                                                                                                                                                               | anything else — no logic, no values                                                                                                                                                                                                                                                                             |
+| `pure`           | `*.ts` (not `.tsx`), outside `api/` and not `routes.ts` | `api/types`, sibling pure modules, and a `lucide-react` icon where the prop it feeds takes a component                                                                                                                                                                                                                                                                                                                  | React hooks or JSX, `fetch`, any side effect                                                                                                                                                                                                                                                                    |
+| `routing`        | `routes.ts`                                             | the router + page components, and the history the router is given (`backStack.ts`, `api/frame`'s `frameShown`)                                                                                                                                                                                                                                                                                                          | anything else — no data, no loaders, no JSX of its own                                                                                                                                                                                                                                                          |
+| `entry`          | `main.tsx`, `launcher.tsx`, `rail.tsx`                  | the `App` or page it mounts + the providers                                                                                                                                                                                                                                                                                                                                                                             | anything else — no JSX of its own beyond the provider tree                                                                                                                                                                                                                                                      |
+| `mount`          | `EngineStream.tsx`                                      | one hook, and nothing else                                                                                                                                                                                                                                                                                                                                                                                              | rendering anything — its body is a hook and its return is `undefined`                                                                                                                                                                                                                                           |
+| `shell`          | `App.tsx`                                               | `routes.ts` + `styles.css`                                                                                                                                                                                                                                                                                                                                                                                              | anything else — it is one line, and everything that needs router context is the chrome's                                                                                                                                                                                                                        |
+| `gate`           | `features/login/SessionGate.tsx`                        | one feature's hooks and views, and `components/AppBar`, around `children`                                                                                                                                                                                                                                                                                                                                               | anything about a trak — it draws the bar and decides what its slot holds and whether the app is drawn under it, not what the app draws                                                                                                                                                                          |
+| `chrome`         | `AppChrome.tsx`                                         | `components/` + `Outlet`, the `gate`, the `mount` and `NewBuildBand`, and in the slot only, `OpenerControl` with the opener hooks, `usePhone`, and the ⌘K door with `hooks/usePalette`; for a phone's bar, `hooks/useHostFrame` and `hooks/useEngineName`; `hooks/useNotificationOpens`, which needs the router on every screen; and in the slot only, `hooks/useStartDoors`, for the New Trak door a host may turn off | any other data hook, `api/`, anything about a trak — it is the root route's component, and the gate and the stream sit in it because the bar holds a `Link` and the stream must not open before the login. The project's openers mount inside `action`, so the listing is not asked for before the login either |
 
-`main.tsx` owns *mounting* (`#root`, the `QueryClientProvider`); `App.tsx` owns *what the
-app is* and is one line — `<RouterProvider router={router} />`. Splitting them is what
+`main.tsx` owns _mounting_ (`#root`, the `QueryClientProvider`); `App.tsx` owns _what the
+app is_ and is one line — `<RouterProvider router={router} />`. Splitting them is what
 lets a test render `<App/>` without a real DOM root.
 
 Every file is exactly one kind. **A presentational component with a `fetch` is in the
@@ -94,7 +94,7 @@ wrong kind** — the logic belongs in a hook; the call belongs in `api/`.
 
 **"Presentational" bans data, not state.** `useState`/`useReducer`/`useRef` for something
 local — a disclosure toggle, a controlled textarea, "show raw JSON" — is ordinary React
-and stays in the component. The line is *where the data comes from*: a component that
+and stays in the component. The line is _where the data comes from_: a component that
 fetches, mutates, or reads the query cache is in the wrong kind.
 
 **And it bans effects, except measuring and setting its own node.** `Field` grows a
@@ -132,7 +132,7 @@ subdirectory of its own once it splits the same way (`cards/gate/`, `finished/me
 No rule needs wiring for a new group: the client's bans and test overrides are written
 as `src/**`.
 
-**`components/` and `hooks/` start empty.** A thing moves there only when a *second*
+**`components/` and `hooks/` start empty.** A thing moves there only when a _second_
 feature needs it — premature sharing is how a `utils/` grows.
 
 **Routes are code-based, declared in `client/src/routes.ts`** with TanStack Router's
@@ -153,9 +153,9 @@ among them. A notification click reaches an open page as a message from the work
 (`api/worker.ts`), never `WindowClient.navigate`, which reloads and pushes.
 
 **The one search param is `?spot=` on `/traks/$id`, and what belongs in a URL is the test
-it passed.** A spawn's piece is read and acted on inside its parent's drawer, so *which
-piece* is the difference between two screens that are otherwise the same trak, and a link
-or a reload has to land on the same one. Which *altitude* the drawer is at is not: it is
+it passed.** A spawn's piece is read and acted on inside its parent's drawer, so _which
+piece_ is the difference between two screens that are otherwise the same trak, and a link
+or a reload has to land on the same one. Which _altitude_ the drawer is at is not: it is
 where a reader happens to be looking, and it stays in the page. A second param wants the
 same argument, not a precedent.
 
@@ -166,11 +166,11 @@ same argument, not a precedent.
 composition of those primitives with layout utilities — `flex`, `grid`, `gap`, padding,
 width — around them.
 
-| you need | do |
-|---|---|
-| a control, a pill, a row, a panel | use the primitive |
-| it nearly fits — a size, a spacing, a width | layout utilities and **tokens** around it, at the call site |
-| it does not fit, and what you want *feels like a component* | **stop and ask.** That is a design decision |
+| you need                                                    | do                                                          |
+| ----------------------------------------------------------- | ----------------------------------------------------------- |
+| a control, a pill, a row, a panel                           | use the primitive                                           |
+| it nearly fits — a size, a spacing, a width                 | layout utilities and **tokens** around it, at the call site |
+| it does not fit, and what you want _feels like a component_ | **stop and ask.** That is a design decision                 |
 
 The tell is not "am I writing a lot of classes". It is **am I inventing an appearance**:
 a new fill, a new edge treatment, a new state colour, a new shape. Padding a thing
@@ -198,12 +198,12 @@ and presentational. **If you can lift a block out to a pure function and the com
 still reads clearly, you should have**: the same split as `workflow/domain/` being pure
 and `runtime.ts` wiring it.
 
-| In a component | NOT in a component |
-|---|---|
+| In a component                                     | NOT in a component                                                                         |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------ |
 | prop destructuring, early returns on loading/error | data shaping (`transcript` → turns — the map belongs in the view, the split in `turns.ts`) |
-| composing `<View>`s | business decisions (`if (state._tag === "AwaitingHuman")` → a pure `*View.ts`) |
-| dispatching callback props | calling `fetch` / `api/` directly (always via a hook) |
-| local UI state (`useState` for a toggle) | anything that reads or writes the query cache |
+| composing `<View>`s                                | business decisions (`if (state._tag === "AwaitingHuman")` → a pure `*View.ts`)             |
+| dispatching callback props                         | calling `fetch` / `api/` directly (always via a hook)                                      |
+| local UI state (`useState` for a toggle)           | anything that reads or writes the query cache                                              |
 
 **A fact about one position travels as the row, not as a prop per fact.** `rows.ts`
 computes a `MapRow` per position and `TurnsView` takes it whole, so a fact added there
@@ -222,16 +222,16 @@ passing it. `?` stays right for a prop a caller may genuinely not have.
 two sets of strings is a drift no compiler catches. One union in one pure module
 (`client/src/format/tone.ts`), and **a semantic name, not a colour**:
 
-| `tone` | Means |
-|---|---|
-| `neutral` | it happened, nothing is owed — `TrakCreated`, `WorktreeReady` |
-| `working` | something is in flight right now |
-| `waiting` | a human owes an action — a gate, a finished trak holding a branch there is still a merge to make from |
-| `good` | it went well and nothing is owed — a step or check that passed, work that was kept, a finished trak with nothing to merge |
-| `bad` | a failure: `Failed`, `CheckFailed`, `TurnFailed`, `WorktreeFailed` |
+| `tone`    | Means                                                                                                                     |
+| --------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `neutral` | it happened, nothing is owed — `TrakCreated`, `WorktreeReady`                                                             |
+| `working` | something is in flight right now                                                                                          |
+| `waiting` | a human owes an action — a gate, a finished trak holding a branch there is still a merge to make from                     |
+| `good`    | it went well and nothing is owed — a step or check that passed, work that was kept, a finished trak with nothing to merge |
+| `bad`     | a failure: `Failed`, `CheckFailed`, `TurnFailed`, `WorktreeFailed`                                                        |
 
 Five, deliberately. A sixth means a state was not thought about — add the case to
-`trakLabel`'s switch instead. **A tone is a status**, which is why *who did this* is its
+`trakLabel`'s switch instead. **A tone is a status**, which is why _who did this_ is its
 own family — `--color-source-human` and `--color-source-machine` — rather than a sixth and
 seventh tone; `styles.css` carries that argument, and the rule that keeps the pair apart
 from the tones: **a source colour never goes inside a plate.**
@@ -250,7 +250,7 @@ flicker. Its README says what a caller owes it.
 
 **The third renders the stale data plus an unobtrusive retry affordance**, because with a
 1.5s poll a single dropped request must not blank a working screen — and it is
-deliberately *not* the shell, since nothing may cover rows that are still true. TanStack
+deliberately _not_ the shell, since nothing may cover rows that are still true. TanStack
 Query keeps `data` while `isError` is true on a background refetch, so **branch on `data
 === undefined` first** — branching on `isError` first flickers the page to an error every
 time the laptop sleeps.
@@ -313,7 +313,7 @@ through `seamWords` in `format/seam.ts`, and reads it ahead of `preparing` and
 operation. It draws no sentence of its own for the same wait.
 
 **A frame of its own carries the whole of what it reports.** `Drive` sends the whole
-`custody` rather than *released*, and the check family replaces a run rather than amending
+`custody` rather than _released_, and the check family replaces a run rather than amending
 one, so a watcher assigns what it is given instead of reconciling it with what it holds —
 only `Appended` and `Activity` have a `seq` that makes a delta decidable. Nothing under
 `api/` registers the new tag: the names come off `EngineFrameDto`'s members, and
@@ -345,7 +345,7 @@ engine is up. A new agent file, or a model added to `models.yaml`, appears when 
 restarts, not on a reload. `useRecents` reads the desktop shell's own file, and the bridge
 sends every change to it, so a poll would ask a process on this machine for a fact it has
 already pushed; a host's list stands in for it there, and a host reads that once at boot. `useViews` reads a view an MCP tool's call left, which the engine wrote once when the
-call completed and never changes. Everything else the *engine* owns polls.
+call completed and never changes. Everything else the _engine_ owns polls.
 
 **Poll unconditionally. `refetchInterval` is a number, not a predicate.** A query gated
 on "is anything running" keeps a coarse copy of the engine's state that only the
@@ -379,41 +379,41 @@ stays `AgentWorking` with nobody holding it.
 same data differently break invalidation silently — the mutation succeeds, the list never
 refreshes, and nothing errors.
 
-| Key | Data |
-|---|---|
-| `["traks"]` | the list: a row per **live** trak, and a count of the archived ones. No summary is sent for an archived trak; the ⌘K palette finds one by name on `["archived", q]`, which carries its title and id and nothing else |
-| `["trak", id]` | one trak's detail |
-| `["merge-preview", id]` | where a merge would put it — the host's branch, not the trak's |
-| `["pull-request", id]` | what the forge says about one branch, whole — the finished pane's second half |
-| `["pull-requests", branches]` | what the forge says about **many** branches, coarsely — one answer for the traks list, matched to rows by branch. The sorted branch set is in the key because it is the question |
-| `["agents"]` | every agent the engine holds, `start` among the fields — the library, not a trak |
-| `["models"]` | `models.yaml` as loaded — the models a step may run on, in file order, and the default. The library's other half, on `["agents"]`' terms: read at boot, on a reload pressed in the project menu and, under an external store, whenever `origin`'s default branch moves; never invalidated, never polled — a screen mounting it asks again |
-| `["build"]` | which client build the engine serves now, for the page to compare with its own. Polled every five minutes while visible, asked again on tab return and invalidated by the stream each time it connects. Never asked on a page with no build id of its own — the dev page |
-| `["engine"]` | the project's name, from the checkout `/api/health` reports. Read only by a phone's header on an engine reached with no host; an engine drives one checkout for its life, so never invalidated and never polled |
-| `["session"]` | whether this browser is in. Read by the gate before anything else is drawn; `false` is data rather than an error, so a refusal settles instead of retrying. Polled, because an engine restart forgets every session and nothing else would notice |
-| `["changes", id, at]` | what one slice of a trak's work did to the files. The slice is in the key because a trak holds three at once; `["changes", id]` is the prefix a commit sweeps |
-| `["changes", id, "uncommitted", "stamp", stamp]` | the uncommitted slice as a count reads it — the drawer's Changes tab and the list row's compare mark. Asked once per stamp of what moves when the agent acts, never polled, and its placeholder is the trak's newest held answer; under the slice, so a commit sweeps it too |
-| `["processes", id]` | the hosted processes the project declares, at one trak's checkout — daemon memory, like a check's run. Patched by the `Process` and `ProcessOutput` frames, which re-read nothing else; invalidated by a press on a process and by nothing on the trak, since a process never moves one |
-| `["project-processes"]` | the same on the project checkout, which no trak owns — the git bar's processes cell. Its own root, so a sweep of every trak's `["processes"]` never reaches it; patched by the frames that name no trak, invalidated by a press on the bar |
-| `["view", id, call]` | one view an MCP tool's call left on a trak, whole — its HTML for a frame's `srcdoc`, and the call's arguments and result. Fetched only while its card is open; written once by the engine, so nothing invalidates it and it does not poll |
-| `["git"]` | the project checkout's branch, upstream, counts and last fetch — the git bar's read, and no trak's. Polled, and the poll is what makes the engine fetch every five minutes; a press on the bar answers with the same shape and writes it here rather than invalidating |
-| `["usage"]` | each CLI's plan usage as the engine last read it — daemon memory, which only a running Claude turn refreshes. Polled as a backstop, and patched whole by every `Usage` frame; no press touches it |
-| `["deploy", id]` | what the project's `deploy.sh` says about one trak's merge commit — the finished pane's deploy block. Asked only where the project has the script (`TrakDetailDto.deployScript`) and a wait has landed the branch or the trak ended `Merged`, because every answer but `none` may run it; never persisted, since a deploy's status moves while nobody is looking |
-| `["goals"]` | every goal the project started — the traks list's banners read every one not dismissed, and a trak's header the title of the goal that opened it. Polled, and invalidated by every `Goal` frame |
-| `["files"]` | every file git sees in the project checkout, with its size — the file browser's tree, and what the palette matches paths against. Asked only while the Files panel or the palette is open, and polled then |
-| `["files", "content", path]` | one file as the viewer draws it — its text, or its size where it is binary or over 1 MB. Polled while open; no `keepPreviousData`, since the path is the subject |
-| `["files", "search", q]` | the lines of those files holding `q`. Asked once the typing settles and from two characters, with `keepPreviousData` |
-| `["archived", q]` | the put-away traks whose title or id holds `q`, off the engine's archived set. Its own root, so no acting hook's sweep of `["traks"]` reaches it |
-| `["report", id]` | what a problem report about one trak would carry now — the report pane's preview. Asked only while the pane is open, and polled then; a send rebuilds the report on the engine and answers with its own outcome, so nothing invalidates it |
-| `["goal", id]` | one goal whole: the goal, its log and its composer's transcript. Invalidated by every `Goal` frame rather than patched — the frame names the goal and carries nothing else — and by every press on it |
-| `["access", kind, id]` | what the viewer may do with one trak or goal, who else is in it and, for its owner, who could be let in — `kind` is `trak` or `goal`. Polled, since another person's share moves it; a share sweeps `["access"]` whole, because a root's share changes the answer for everything under it |
+| Key                                              | Data                                                                                                                                                                                                                                                                                                                                                             |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `["traks"]`                                      | the list: a row per **live** trak, and a count of the archived ones. No summary is sent for an archived trak; the ⌘K palette finds one by name on `["archived", q]`, which carries its title and id and nothing else                                                                                                                                             |
+| `["trak", id]`                                   | one trak's detail                                                                                                                                                                                                                                                                                                                                                |
+| `["merge-preview", id]`                          | where a merge would put it — the host's branch, not the trak's                                                                                                                                                                                                                                                                                                   |
+| `["pull-request", id]`                           | what the forge says about one branch, whole — the finished pane's second half                                                                                                                                                                                                                                                                                    |
+| `["pull-requests", branches]`                    | what the forge says about **many** branches, coarsely — one answer for the traks list, matched to rows by branch. The sorted branch set is in the key because it is the question                                                                                                                                                                                 |
+| `["agents"]`                                     | every agent the engine holds, `start` among the fields — the library, not a trak                                                                                                                                                                                                                                                                                 |
+| `["models"]`                                     | `models.yaml` as loaded — the models a step may run on, in file order, and the default. The library's other half, on `["agents"]`' terms: read at boot, on a reload pressed in the project menu and, under an external store, whenever `origin`'s default branch moves; never invalidated, never polled — a screen mounting it asks again                        |
+| `["build"]`                                      | which client build the engine serves now, for the page to compare with its own. Polled every five minutes while visible, asked again on tab return and invalidated by the stream each time it connects. Never asked on a page with no build id of its own — the dev page                                                                                         |
+| `["engine"]`                                     | the project's name, from the checkout `/api/health` reports. Read only by a phone's header on an engine reached with no host; an engine drives one checkout for its life, so never invalidated and never polled                                                                                                                                                  |
+| `["session"]`                                    | whether this browser is in. Read by the gate before anything else is drawn; `false` is data rather than an error, so a refusal settles instead of retrying. Polled, because an engine restart forgets every session and nothing else would notice                                                                                                                |
+| `["changes", id, at]`                            | what one slice of a trak's work did to the files. The slice is in the key because a trak holds three at once; `["changes", id]` is the prefix a commit sweeps                                                                                                                                                                                                    |
+| `["changes", id, "uncommitted", "stamp", stamp]` | the uncommitted slice as a count reads it — the drawer's Changes tab and the list row's compare mark. Asked once per stamp of what moves when the agent acts, never polled, and its placeholder is the trak's newest held answer; under the slice, so a commit sweeps it too                                                                                     |
+| `["processes", id]`                              | the hosted processes the project declares, at one trak's checkout — daemon memory, like a check's run. Patched by the `Process` and `ProcessOutput` frames, which re-read nothing else; invalidated by a press on a process and by nothing on the trak, since a process never moves one                                                                          |
+| `["project-processes"]`                          | the same on the project checkout, which no trak owns — the git bar's processes cell. Its own root, so a sweep of every trak's `["processes"]` never reaches it; patched by the frames that name no trak, invalidated by a press on the bar                                                                                                                       |
+| `["view", id, call]`                             | one view an MCP tool's call left on a trak, whole — its HTML for a frame's `srcdoc`, and the call's arguments and result. Fetched only while its card is open; written once by the engine, so nothing invalidates it and it does not poll                                                                                                                        |
+| `["git"]`                                        | the project checkout's branch, upstream, counts and last fetch — the git bar's read, and no trak's. Polled, and the poll is what makes the engine fetch every five minutes; a press on the bar answers with the same shape and writes it here rather than invalidating                                                                                           |
+| `["usage"]`                                      | each CLI's plan usage as the engine last read it — daemon memory, which only a running Claude turn refreshes. Polled as a backstop, and patched whole by every `Usage` frame; no press touches it                                                                                                                                                                |
+| `["deploy", id]`                                 | what the project's `deploy.sh` says about one trak's merge commit — the finished pane's deploy block. Asked only where the project has the script (`TrakDetailDto.deployScript`) and a wait has landed the branch or the trak ended `Merged`, because every answer but `none` may run it; never persisted, since a deploy's status moves while nobody is looking |
+| `["goals"]`                                      | every goal the project started — the traks list's banners read every one not dismissed, and a trak's header the title of the goal that opened it. Polled, and invalidated by every `Goal` frame                                                                                                                                                                  |
+| `["files"]`                                      | every file git sees in the project checkout, with its size — the file browser's tree, and what the palette matches paths against. Asked only while the Files panel or the palette is open, and polled then                                                                                                                                                       |
+| `["files", "content", path]`                     | one file as the viewer draws it — its text, or its size where it is binary or over 1 MB. Polled while open; no `keepPreviousData`, since the path is the subject                                                                                                                                                                                                 |
+| `["files", "search", q]`                         | the lines of those files holding `q`. Asked once the typing settles and from two characters, with `keepPreviousData`                                                                                                                                                                                                                                             |
+| `["archived", q]`                                | the put-away traks whose title or id holds `q`, off the engine's archived set. Its own root, so no acting hook's sweep of `["traks"]` reaches it                                                                                                                                                                                                                 |
+| `["report", id]`                                 | what a problem report about one trak would carry now — the report pane's preview. Asked only while the pane is open, and polled then; a send rebuilds the report on the engine and answers with its own outcome, so nothing invalidates it                                                                                                                       |
+| `["goal", id]`                                   | one goal whole: the goal, its log and its composer's transcript. Invalidated by every `Goal` frame rather than patched — the frame names the goal and carries nothing else — and by every press on it                                                                                                                                                            |
+| `["access", kind, id]`                           | what the viewer may do with one trak or goal, who else is in it and, for its owner, who could be let in — `kind` is `trak` or `goal`. Polled, since another person's share moves it; a share sweeps `["access"]` whole, because a root's share changes the answer for everything under it                                                                        |
 
 **A key that carries a varying value needs `placeholderData: keepPreviousData`, or the
 value changing is a cache miss.** The branch set changes whenever a trak finishes, and
 `useQuery` on a key nothing has answered yet hands back `undefined` — so a surface that
-draws something for *no answer* draws it every time the value moves, not once per tab.
+draws something for _no answer_ draws it every time the value moves, not once per tab.
 Ask what the empty case renders as before deciding whether that is survivable: on the
-traks list it rendered as *Ready to merge*, which is a verdict.
+traks list it rendered as _Ready to merge_, which is a verdict.
 
 A mutation's `onSuccess` must invalidate the **first two** — an action changes the row in
 the list and the detail behind it. Every acting hook but one does; `useCreateTrak` takes the
@@ -423,7 +423,7 @@ others on purpose: each describes something outside this trak — the daemon's o
 and the forge — so an ending must not sweep either away mid-press, and **one press alone
 invalidates a forge key**: `useMergePullRequest` writes to the forge and takes
 `["pull-request", id]`, because the forge's next answer is the only record of that merge.
-No other press writes there, and the poll is the whole of how they stay *current*. **The two forge keys share no prefix either**, which is the same
+No other press writes there, and the poll is the whole of how they stay _current_. **The two forge keys share no prefix either**, which is the same
 rule one level down: `["pull-requests", branches]` would otherwise be swept by nothing and
 sweep nothing, but `["pull-request"]` as a prefix of it would tie a pane's answer to a
 list's. They are different routes answering different questions — one branch in full
@@ -437,10 +437,10 @@ nothing else: each hook spells its own invalidation, and it sits at the top of `
 because both features key data — a `traks-list/` importing a `trak-detail/` constant would
 be a feature reaching into another for something neither owns.
 
-**The two forge keys are the only *query* data written to `localStorage`, and only for an
+**The two forge keys are the only _query_ data written to `localStorage`, and only for an
 hour.** `main.tsx` mounts `PersistQueryClientProvider` over an allow-list — `forgeMemory`
-holds it, reads the two roots off `queryKeys` so they cannot drift, and drops a *we could
-not ask* answer because an hour later it is evidence of nothing. It is what keeps a
+holds it, reads the two roots off `queryKeys` so they cannot drift, and drops a _we could
+not ask_ answer because an hour later it is evidence of nothing. It is what keeps a
 reloaded page saying what it was saying, since both forge reads cost the engine a `gh`
 process and neither can answer on the frame the page paints. Two rules follow:
 
@@ -448,14 +448,14 @@ process and neither can answer on the frame the page paints. Two rules follow:
   checks `maxAge` once over the whole stored writing rather than per entry, so anything else
   under that roof silently comes under the same hour — and a trak's log there would be a
   browser writing megabytes on every poll. **A key allow-list covers only half of it**: the
-  library's `shouldDehydrateMutation` defaults to persisting any *paused* mutation, a
+  library's `shouldDehydrateMutation` defaults to persisting any _paused_ mutation, a
   mutation has no key for an allow-list to read, and `networkMode: "online"` pauses one
   whenever `navigator.onLine` goes false — which says nothing about an engine on localhost.
   So `shouldDehydrateMutation: () => false`, outright: every press here either spends real
   money or moves a trak, and neither is a thing to replay out of storage.
 - **A restored `["pull-requests", branches]` is not found by its key**, because the branch
   set is the question and the question moves whenever a trak finishes. `useForgeMemory`
-  reads every answer under *both* forge roots by *branch* instead — the listings and each
+  reads every answer under _both_ forge roots by _branch_ instead — the listings and each
   trak's own `["pull-request", id]`, newest winning per branch — and that store is the one
   source `rungsOf` draws rungs from. Anything keyed by a question rather than a subject
   wants the same treatment.
@@ -496,7 +496,7 @@ and `usePickerSettings` is the same shape over `useSetMode`, `useSetHold`,
 
 **`useMerge`, `useCommitAndMerge`, `useArchive`, `useArchiveUnfinished` and `useStop` spend
 nothing and are under the same contract**, which is the thing not to get wrong: the rules
-below are about *a second drive*, not about money. All five routes claim custody exactly as
+below are about _a second drive_, not about money. All five routes claim custody exactly as
 `/act` does, so a double click races a `git merge`. Three rules follow, because the server
 cannot tell a deliberate click from a double one:
 
@@ -518,19 +518,19 @@ changes without the page unmounting — so everything a hook holds has to be sco
 it was earned at, in one of two ways:
 
 - **Mutation state is dropped on a change of id** — `useScopedTo`, called by every acting
-  hook in `trak-detail/` that acts *for a trak*. `useChooseOpener` is the one that does
+  hook in `trak-detail/` that acts _for a trak_. `useChooseOpener` is the one that does
   not, because what it writes is the machine's terminal or editor pick rather than
   anything about a trak, so its pending flag and its refusal stay true wherever the
   drawer moves.
   A pending flag drawn on the next trak's card and a refusal sentence
   read as the engine's answer to a press nobody made are the visible half; the half that
-  spends is that `MutationObserver` re-points a *pending* mutation at the newest options, so
+  spends is that `MutationObserver` re-points a _pending_ mutation at the newest options, so
   an unscoped hook invalidates the trak the reader stepped to.
 - **A typed draft is held per trak id instead of dropped** — `useSendChat` and `useReenter`.
   Nothing on that screen names the addressee, so a field that followed a reader would send
   one piece's words to another; a field that emptied would lose the words of somebody who
   stepped away to check something. Keying by id answers both, and it is also what makes the
-  clear-on-success clear the trak the press was *sent* to.
+  clear-on-success clear the trak the press was _sent_ to.
 
 **Component state under a position needs the same answer, and its answer is a `key`.** React
 keeps state at the same place in the tree, so `DrawerPane` keys the turns to `spot.key` —
@@ -539,7 +539,7 @@ already holding the answers meant for the previous one.
 
 **Four exceptions on that first rule, `useArchiveUnfinished`, `useStop`, `useFile` and
 `useRecompose`: all are live while `running` is true.** The
-first rule exists to stop a *second* drive racing the first; ending a trak, stopping its
+first rule exists to stop a _second_ drive racing the first; ending a trak, stopping its
 turn, asking it to file and recomposing from it are the presses whose point is to override
 the first — each route
 interrupts whatever fiber holds the trak and forks its own event in place, so a control
@@ -548,17 +548,17 @@ greyed out while an agent works would be dead in exactly the case somebody reach
 pending, and a callback that refuses when disabled. All four take **no `running` argument at
 all** rather than one they ignore — a hook accepting the fact and doing nothing with it reads
 as an oversight at every call site. `useFile` and `useRecompose` are also offered at a gate,
-where the route *does* refuse a drive under way: there `fileOffered` and `recomposeOffered`
+where the route _does_ refuse a drive under way: there `fileOffered` and `recomposeOffered`
 read custody the ordinary way
 up and withhold the press, so the hook still has nothing to do with it. **That is the shape a
 press with two routes takes** — custody in the predicate, one way up at each place, and none
 in the hook, because a hook that also guarded on `running` would draw a permanently dead
 send in exactly the mid-turn case the press exists for. One other reason
 carries, and it is `useSetMode` and `useSetHold`
-below: *this press starts no drive at all*. *This press is cheap* is not one of them.
+below: _this press starts no drive at all_. _This press is cheap_ is not one of them.
 
 **`useStopJob` is live while `running` is true for a reason of its own, and it is the
-strong form of `useSetMode`'s**: the route starts no drive *and claims no custody* — one
+strong form of `useSetMode`'s**: the route starts no drive _and claims no custody_ — one
 control line down the turn's open pipe — and the job it stops only exists while something
 is driving, so a press gated on `running` would be dead in every case it is drawn for. It
 takes no `running` argument, and the two pending-guard halves still hold: one mutation
@@ -628,7 +628,7 @@ is not one of the twenty-three and takes no `running`.** It acts on the project 
 which no trak owns, so its routes claim no custody and no drive can refuse them. The two
 pending-guard halves still hold: one mutation for every press, the stash variant of pull
 and reconcile included, and nothing on the bar pressable while any is in flight or the
-engine is fetching. *Resolve in a Trak* is no press at all — it opens the New Trak page
+engine is fetching. _Resolve in a Trak_ is no press at all — it opens the New Trak page
 with the engine's description in router state and starts nothing.
 
 **A goal's seven acting hooks are outside the twenty-three and keep the same contract.**
@@ -647,7 +647,7 @@ nothing, since a goal at rest has no turn to race. Which
 `/act` presses a goal offers is `GoalDto.offers`, the engine's own list, and nothing in the
 client decides it again.
 
-**The Compose tab's three acting hooks, `useAskComposer`, `useHandOff` and
+**The Orchestrator tab's three acting hooks, `useAskComposer`, `useHandOff` and
 `useApproveMidStep`, are outside the twenty-nine and keep the same contract.** All spend, and
 none takes `running`: the `compose`, `open` and `keep` routes and a mid-step Approve go beside
 the drive rather than starting one, and a step running is exactly when each is pressed.
@@ -661,7 +661,7 @@ nobody saw. `useComposeTalk` reads the three from one place, as `useBreakOut` do
 `sessionId`.** Every composer turn on a trak resumes one session, so a session id names the
 composer and not which of its rows; keyed by it, every reconsult and rework is drawn under the
 first compose row. A turn or failure with no return after it belongs to `PlanDto.composing`.
-**What the composer conversation adds is drawn on the Compose tab only** — a waiting mid-step
+**What the composer conversation adds is drawn on the Orchestrator tab only** — a waiting mid-step
 plan, its rework, a hand-off row. The step's own tab stays the step page, and its chat bar
 still sends to the running step.
 
@@ -689,16 +689,13 @@ is set at creation and inherited by everything the trak becomes — changeable a
 from the trak's own screen, but the first gate is decided before anybody has looked — and
 `auto` is the one that must never be picked on somebody's behalf: `approvedInAdvance` in
 `attention.ts` short-circuits every stop, so the trak plans and runs whatever it raised
-with nobody reading any of it. New Chat is the case — no mode strip, so it sends the
-remembered choice with `auto` read as `smart` (`forChat` in `new-trak/runMode.ts`).
-`decider` passes through: it parks every question and conversation, so nothing is
-answered on the person's behalf. A door
-that *does* draw the strip is the person's own answer and needs no such guard.
+with nobody reading any of it. New Trak draws the strip, so what it sends is the person's
+own answer and needs no such guard; a door added without one owes it.
 
 **Which gate a control belongs to is decided in `features/*/controls.ts`, from
 `TrakStateDto` alone.** `decide` settles an action a gate does not accept as
 `Failed{kind:"engine"}`, so a control drawn one state too wide does not get refused: it
-ends the trak. Too wide means *at another gate* — a control drawn where there is no gate
+ends the trak. Too wide means _at another gate_ — a control drawn where there is no gate
 at all is the case `/act` catches first, `409 NotParked` and nothing appended.
 `planAwaitsApproval` is the pattern — one exhaustive switch per control, `true` for the
 states that accept it and an explicit `false` for every other.
@@ -723,14 +720,14 @@ narrow, and the person at a refused merge is left with a card and no way off it;
 the trak is waiting; which row the reader is standing on says whether they are where the
 wait is, and a reader on an earlier run of a re-composed trak is not. The row is not on
 the wire union, so it composes above the switch as custody does. A press whose subject is
-the *running turn* reads no row — no row is a gate while a step runs.
+the _running turn_ reads no row — no row is a gate while a step runs.
 
 **Custody may be an argument to a control, never a case inside its switch.** Most controls
 are a fact about the state alone, and the acting hook guards custody separately — but two
 questions are genuinely about the pair, and putting the pair in one predicate is the only
 honest way to answer them. `chatClosed` says why a bar is shut; `runInterrupted` says the
-trak stopped without saying so, which is *a command was in flight* **and** *nobody is
-carrying it* and is neither of those alone. Keep the switch pure and compose one line
+trak stopped without saying so, which is _a command was in flight_ **and** _nobody is
+carrying it_ and is neither of those alone. Keep the switch pure and compose one line
 above it, so the exhaustive part stays a fact about the wire union.
 
 **Custody is an argument to a drawn count as well as to a control.** A `Background` level
@@ -746,11 +743,11 @@ A **view** is HTML an MCP server wrote, drawn in the transcript. Everything it c
 goes through messages to the page holding it, and `turns/views/viewHost.ts` is the whole
 of what the host answers.
 
-| A view may | A view may not |
-|---|---|
-| call a tool on its own server that the server opens to views — as it loads as well as on a press | call another server's tool, or one the server kept for the model |
-| open an `http:` or `https:` link | send a message to the model, change the model's context, or read another resource |
-| fetch from the hosts its server declared for connecting and for resources | embed a frame, or load any document but the one it was served as |
+| A view may                                                                                       | A view may not                                                                    |
+| ------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------- |
+| call a tool on its own server that the server opens to views — as it loads as well as on a press | call another server's tool, or one the server kept for the model                  |
+| open an `http:` or `https:` link                                                                 | send a message to the model, change the model's context, or read another resource |
+| fetch from the hosts its server declared for connecting and for resources                        | embed a frame, or load any document but the one it was served as                  |
 
 - **A request the host does not offer is refused in the protocol's own words**, never
   dropped: a view that asks finds out rather than waiting. A new method is a decision
@@ -794,7 +791,7 @@ it out.
 ## DTO contract — `@orkestra/shared`
 
 The wire contract is one file per feature under `shared/src/dto/`, each exporting the
-Effect `Schema` *and* the derived type. **There is no barrel**: an importer names the slice,
+Effect `Schema` _and_ the derived type. **There is no barrel**: an importer names the slice,
 `@orkestra/shared/dto/trak`, so an edit to one feature's shapes reruns only the tests that
 reach that slice. The server imports the Schema for `decode`/`encode`; `api/` decodes with
 it too, and a feature does `import type` — erased by esbuild.
@@ -857,8 +854,8 @@ what a step waits on reads both, through `planWaits` and `waitingCount` in
 agent's names only at their first sight.
 
 **A model is one of those, and the wire's grammar is the only thing about it `client/`
-may know.** `AgentStepDto.model` is what the step will actually run on — the pick made on
-New Chat or at the plan gate where there was one, its agent file's `model:` otherwise.
+may know.** `AgentStepDto.model` is what the step will actually run on — the pick made at
+the plan gate where there was one, its agent file's `model:` otherwise.
 A proposal's steps carry none, since a swap at the plan gate changes it: the gate draws
 a step's pick, else `AgentDto.model` for its agent, and a continuing step the model of
 the step it continues. `format/modelName.ts`
@@ -878,7 +875,7 @@ Those are the turn's spend, added over every model call, and a conversation re-r
 each call sums to several windows' worth — a step's spend routinely runs to many times
 its window, so a percentage taken from it draws past the end of the bar and reads as a
 layout fault. `usage.context` is a reading the engine took at the turn's last model call;
-a turn carrying none has an *unmeasured* window, which is not an empty one.
+a turn carrying none has an _unmeasured_ window, which is not an empty one.
 
 **Fold spend on `"usage" in e`, never on a list of tags.** Every ending but `Restarted`
 carries it — the three a turn writes for itself and the four a person's press writes by
@@ -936,7 +933,7 @@ state, retries, dedupe, caching and polling, so an `Effect.runPromise` inside a 
 is Effect reduced to a promise-builder.
 
 **The exception is decoding in `api/`.** Type-only imports make DTO drift a
-*compile-time* guard, which is worth nothing at runtime: `res.json()` trusts the server
+_compile-time_ guard, which is worth nothing at runtime: `res.json()` trusts the server
 completely, and the two shipping modes this is aimed at — a Tauri app with a stale
 background `serve`, a hosted deploy one version behind — are exactly where that trust
 breaks, surfacing as undefined-field access in a component instead of one error at the
@@ -944,7 +941,7 @@ boundary. `Schema.decodeUnknownSync(TrakDetailDto)` costs bundle size and buys a
 failure, and it throws, which is precisely how a `queryFn` reports a bad response.
 Redefining the shapes in zod/valibot reintroduces the drift `shared/` exists to kill.
 
-**Enforced, not remembered**: `no-restricted-imports` permits *value* imports of `effect`
+**Enforced, not remembered**: `no-restricted-imports` permits _value_ imports of `effect`
 under `client/src/api/**` only, the same shape as the `fetch` ban. Otherwise it erodes the
 first time a component wants `Option`.
 
@@ -957,13 +954,13 @@ field causes.
 
 Five, and the list is closed — a sixth needs a reason in the config, not a quiet edit:
 
-| Rule | Why relaxed in `client/` |
-|---|---|
-| `unicorn/no-null` | React refs are `useRef<T>(null)`; `createRef` returns `null` |
-| `exactOptionalPropertyTypes` (tsconfig) | passing `undefined` to optional props is idiomatic React |
-| `import/no-default-export` (`.tsx` only) | components default-export; `.ts` files keep named exports |
-| `react/react-in-jsx-scope` | enabling the `react` plugin switches this on, and it encodes the *classic* JSX runtime. `tsconfig.json` sets `jsx: "react-jsx"`, where the compiler injects the factory and an explicit `import React` is dead weight. Matching the rule to the transform, not loosening a boundary |
-| `import/no-unassigned-import` (`**/*.css` only) | `import "./styles.css"` has no binding to assign — that *is* how Vite pulls a stylesheet into the graph. Scoped to CSS, so an unassigned import of a module is still an error |
+| Rule                                            | Why relaxed in `client/`                                                                                                                                                                                                                                                            |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `unicorn/no-null`                               | React refs are `useRef<T>(null)`; `createRef` returns `null`                                                                                                                                                                                                                        |
+| `exactOptionalPropertyTypes` (tsconfig)         | passing `undefined` to optional props is idiomatic React                                                                                                                                                                                                                            |
+| `import/no-default-export` (`.tsx` only)        | components default-export; `.ts` files keep named exports                                                                                                                                                                                                                           |
+| `react/react-in-jsx-scope`                      | enabling the `react` plugin switches this on, and it encodes the _classic_ JSX runtime. `tsconfig.json` sets `jsx: "react-jsx"`, where the compiler injects the factory and an explicit `import React` is dead weight. Matching the rule to the transform, not loosening a boundary |
+| `import/no-unassigned-import` (`**/*.css` only) | `import "./styles.css"` has no binding to assign — that _is_ how Vite pulls a stylesheet into the graph. Scoped to CSS, so an unassigned import of a module is still an error                                                                                                       |
 
 **Kept unchanged: `max-lines-per-function: 100`.** It is the forcing function to split a
 component — a 100-line `.tsx` of mostly JSX is the signal to extract a `<View>`.
@@ -972,7 +969,7 @@ component — a 100-line `.tsx` of mostly JSX is the signal to extract a `<View>
 transcript, an answer list and the rows of a fenced block are append-only and positional,
 with no id on the wire — the one shape React's own guidance allows an index key for, and
 the alternative is fabricating an id at the boundary. So `// oxlint-disable-next-line` per site, never the rule off: a
-list that *can* reorder must still fail.
+list that _can_ reorder must still fail.
 
 Added: the `react` plugin's rules (`rules-of-hooks`, `exhaustive-deps`, `jsx-key`). There
 is no separate react-hooks plugin in oxlint — the hooks rules carry the `react/` prefix.
@@ -1003,12 +1000,12 @@ the Rust Orkestra's Forge.
 
 Each of these has a silent failure behind it:
 
-| Rule | What goes wrong otherwise |
-|---|---|
-| **`@theme`, never `@theme inline`** | plain `@theme` compiles `bg-canvas` to `var(--color-canvas)`, so the `prefers-color-scheme` block flips it. `inline` bakes the literal value in and dark mode silently does nothing |
-| **Whole literal class names** | Tailwind finds classes by scanning source text. `` `text-tone-${tone}` `` emits no CSS at all — the element renders uncoloured. This is why `toneClass` is a lookup table |
-| **No RGB-channel convention** | Forge stores opacity-capable colours as bare channels because v3 needed `rgb(var(--x) / <alpha-value>)`. v4 uses `color-mix()`, so plain hex works with `bg-accent/40`. Do not reintroduce channels; the "hex breaks opacity" hazard does not exist here |
-| **Text tokens are `fg`** | Forge nests them under `text`, so the utility doubles the word and the natural-looking `text-primary` silently renders browser defaults. `text-fg-muted` cannot fail that way |
+| Rule                                | What goes wrong otherwise                                                                                                                                                                                                                                |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **`@theme`, never `@theme inline`** | plain `@theme` compiles `bg-canvas` to `var(--color-canvas)`, so the `prefers-color-scheme` block flips it. `inline` bakes the literal value in and dark mode silently does nothing                                                                      |
+| **Whole literal class names**       | Tailwind finds classes by scanning source text. `` `text-tone-${tone}` `` emits no CSS at all — the element renders uncoloured. This is why `toneClass` is a lookup table                                                                                |
+| **No RGB-channel convention**       | Forge stores opacity-capable colours as bare channels because v3 needed `rgb(var(--x) / <alpha-value>)`. v4 uses `color-mix()`, so plain hex works with `bg-accent/40`. Do not reintroduce channels; the "hex breaks opacity" hazard does not exist here |
+| **Text tokens are `fg`**            | Forge nests them under `text`, so the utility doubles the word and the natural-looking `text-primary` silently renders browser defaults. `text-fg-muted` cannot fail that way                                                                            |
 
 Colour lives in the token file and in `format/tone.ts`'s `Record<Tone, string>`, never in
 components. **SVG takes a paint, not a class, and the answer is still the token**:
@@ -1059,11 +1056,11 @@ is withheld on the map, which already draws every position at full size. Collaps
 than unmounting is what the person asked for — it leaves rather than vanishes — and it owes
 three things:
 
-| owes | because |
-| --- | --- |
-| `aria-hidden` and `inert` by hand, and kept on | a collapsed thing is still in the focus order, still in the accessibility tree and still hit-testable |
-| a render test that asks whether it is _collapsed_, never whether it is _there_ — a role query is that test, because happy-dom honours the `inert` above | happy-dom loads no stylesheet, so it is present to every tier-2 query on every surface |
-| a width per surface on the content beside it, not one width for both | one width leaves the strip's 48px dead behind it, and a control at that edge — a send, an Approve, a scrollbar — is unreachable |
+| owes                                                                                                                                                    | because                                                                                                                         |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `aria-hidden` and `inert` by hand, and kept on                                                                                                          | a collapsed thing is still in the focus order, still in the accessibility tree and still hit-testable                           |
+| a render test that asks whether it is _collapsed_, never whether it is _there_ — a role query is that test, because happy-dom honours the `inert` above | happy-dom loads no stylesheet, so it is present to every tier-2 query on every surface                                          |
+| a width per surface on the content beside it, not one width for both                                                                                    | one width leaves the strip's 48px dead behind it, and a control at that edge — a send, an Approve, a scrollbar — is unreachable |
 
 **Two things that travel together share one duration and transition different properties.**
 `Rail` exports `SLIDE` so the strip and the pane cannot move at different speeds. The strip
@@ -1103,13 +1100,13 @@ the imports across features in `client/`, each because a copy would be a second 
 
 Everything different about it, and each line is load-bearing:
 
-| | |
-|---|---|
-| Electron loads it off disk | `vite.config.ts`'s `base: "./"` writes every page's asset URLs relative, because under `file://` an absolute `/assets/…` names the filesystem root. `index.html` alone carries a `<base href="/">`, which this page must not: on disk it would name the filesystem root again |
-| its transport is a preload bridge | `api/launcher.ts`, and `window.orkestra` is undefined anywhere else. The shape it carries is `shared/src/launcher.ts`, because `client/` and `desktop/` may not import each other |
-| the engine serves it regardless | it is a file in `client/dist`, so `/launcher.html` answers over the network with no bridge on it. The seam reports that absence as a query error — a page that drew an empty list instead would read as *you have no projects* |
-| no router, no stream, no persistence | one screen, and no engine is running while it draws. It mounts its own `QueryClient` |
-| a host may serve it as well | so it has a phone layout, and only there — below |
+|                                      |                                                                                                                                                                                                                                                                               |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Electron loads it off disk           | `vite.config.ts`'s `base: "./"` writes every page's asset URLs relative, because under `file://` an absolute `/assets/…` names the filesystem root. `index.html` alone carries a `<base href="/">`, which this page must not: on disk it would name the filesystem root again |
+| its transport is a preload bridge    | `api/launcher.ts`, and `window.orkestra` is undefined anywhere else. The shape it carries is `shared/src/launcher.ts`, because `client/` and `desktop/` may not import each other                                                                                             |
+| the engine serves it regardless      | it is a file in `client/dist`, so `/launcher.html` answers over the network with no bridge on it. The seam reports that absence as a query error — a page that drew an empty list instead would read as _you have no projects_                                                |
+| no router, no stream, no persistence | one screen, and no engine is running while it draws. It mounts its own `QueryClient`                                                                                                                                                                                          |
+| a host may serve it as well          | so it has a phone layout, and only there — below                                                                                                                                                                                                                              |
 
 ## Slots — where a host draws into a public screen
 
@@ -1128,8 +1125,8 @@ with the same props. No registry and no lookup at runtime.
   `"codex"` and answers `undefined`, meaning a start may go ahead, or a `StartBlock`: the
   host's sentence and one action, a label and an `href`. Public draws the sentence as text
   and the action as a button opening `href` in a new tab, and adds no words about why. It
-  turns off every choice on a blocked CLI, and a New Trak or New Chat door only when every
-  choice its page offers is blocked.
+  turns off every choice on a blocked CLI, and the New Trak door only when every choice its
+  page offers is blocked.
 - **`undefined` from `useStartBlock` is a verdict, never "still asking".** A host has to
   answer before the page's agents and models do; a later answer leaves a fully blocked page
   reached by its URL open, with the message in the field's place, instead of turning back.
@@ -1164,13 +1161,13 @@ view over the pane and a sheet the page drew would open underneath it.
 the raw media query at the foot of `styles.css`. A component the hook removes while a
 `max-sm:` rule still styles it is a layout half-switched, and every test passes.
 
-| The difference is | Say it with |
-|---|---|
-| structural — a component in the tree or not | `usePhone`, passed down as a prop |
-| cosmetic — a size, a spacing, a hidden label | a `max-sm:` variant |
+| The difference is                            | Say it with                       |
+| -------------------------------------------- | --------------------------------- |
+| structural — a component in the tree or not  | `usePhone`, passed down as a prop |
+| cosmetic — a size, a spacing, a hidden label | a `max-sm:` variant               |
 
 **Structural swaps go through the hook so only one layout is in the tree.** happy-dom loads no
-stylesheet, so a phone layout merely hidden by CSS is *visible* to every tier-2 query, and
+stylesheet, so a phone layout merely hidden by CSS is _visible_ to every tier-2 query, and
 the page's controls are found twice.
 
 **A figure keys on its own width instead**, and figures and `ScreenHeader` are the only
@@ -1237,7 +1234,7 @@ neighbour needs `relative z-10`. A hit test is the only thing that sees the over
 is why `phone.spec.ts` taps each of the directive's arrows low.
 
 **On a phone a trak's position rail is a strip with a directive block under it, on the
-Agent tab only.** The directive's ‹ and › are the way to move; every mark and tile also
+Step tab only.** The directive's ‹ and › are the way to move; every mark and tile also
 moves, but is too small to aim at. The directive is one 44px row — ‹, the mark, the
 instruction, › — and names only the position on screen, with no state in words: the mark's
 tone carries it, another piece running is the strip's tiles to show, and a count of
@@ -1289,7 +1286,7 @@ desk-width picture of a screen that also has a phone composition is evidence abo
 the change, and the phone half is the one nothing below the browser tier can see.
 
 `.agents/skills/atelier-proof/SKILL.md` has the workflow and the ways a proof lies —
-chiefly that a component's layout usually lives in its *parent's* selectors, so one
+chiefly that a component's layout usually lives in its _parent's_ selectors, so one
 imported on its own renders cleanly as something that is not in the app.
 
 **A proof cannot see a fault that an ancestor causes**, because it has no ancestor chain
@@ -1325,14 +1322,14 @@ git-ignored, so it never reaches the diff and it dies with the checkout.
 
 Tier definitions live in `testing-tiers`; this section says where client tests go.
 
-| Tier | File | What it touches |
-|---|---|---|
-| 1 — pure | `*.test.ts` beside the pure file | one function, no React, no `fetch` |
-| 2 — transport | `client/src/api/transport.test.ts` | MSW, no DOM; handlers import `@orkestra/shared` types |
-| 2 — render/hook | `*.test.tsx` beside the component or hook | RTL + MSW; handlers import `@orkestra/shared` types |
-| 2 — composition | `client/src/App.test.tsx` | the real `<App/>` — the provider tree and the root route together |
-| 2 — phone layout | `*.phone.test.tsx` beside the page | RTL with `matchMedia` stubbed — which branch drew, never a measurement |
-| 3 — E2E | `client/e2e/*.spec.ts` | `pnpm ui:both` and a real browser, at two viewports — on GitHub, not in `verify` |
+| Tier             | File                                      | What it touches                                                                  |
+| ---------------- | ----------------------------------------- | -------------------------------------------------------------------------------- |
+| 1 — pure         | `*.test.ts` beside the pure file          | one function, no React, no `fetch`                                               |
+| 2 — transport    | `client/src/api/transport.test.ts`        | MSW, no DOM; handlers import `@orkestra/shared` types                            |
+| 2 — render/hook  | `*.test.tsx` beside the component or hook | RTL + MSW; handlers import `@orkestra/shared` types                              |
+| 2 — composition  | `client/src/App.test.tsx`                 | the real `<App/>` — the provider tree and the root route together                |
+| 2 — phone layout | `*.phone.test.tsx` beside the page        | RTL with `matchMedia` stubbed — which branch drew, never a measurement           |
+| 3 — E2E          | `client/e2e/*.spec.ts`                    | `pnpm ui:both` and a real browser, at two viewports — on GitHub, not in `verify` |
 
 **Build a DTO with `client/src/fixtures.ts`, not by hand.** One `make*` per wire shape,
 each taking a `Partial` of everything but the discriminant, so a test writes the fields the
@@ -1342,18 +1339,18 @@ a DTO is a plain object with no Schema to decode.
 - **Never assert on a value it generated.** `id` and `sessionId` come from a counter, so a
   test that cares about one passes it in.
 - **Two places hand-write literals on purpose.** `api/transport.test.ts` is one — the wire
-  shape *is* what that tier tests, and a builder would be testing the builder. An expected
+  shape _is_ what that tier tests, and a builder would be testing the builder. An expected
   value in a `toEqual` is the other: a builder's defaults would silently widen what is
   being asserted.
 
 **A `*.fixtures.ts` file is the atelier's, and is found rather than imported.** Each export
-is a knob option matched to a prop by assignability, so those files export *values* and the
+is a knob option matched to a prop by assignability, so those files export _values_ and the
 factory they call exports functions — see `.agents/skills/atelier/references/catalogue.md`.
 Nothing imports them, which is why they and `atelier.wrapper.tsx` are in `knip.json`'s
 `ignore`: their consumer is a discovery walk outside the graph knip is given.
 
 **A page test cannot see the app.** It builds its own `createRouter` around `routeTree`,
-which is right — a page *is* a route component — and it means nothing below tier 3 ever
+which is right — a page _is_ a route component — and it means nothing below tier 3 ever
 renders `App`. That gap shipped a blank page once. `App.test.tsx` is the cheap half of
 the fix: it mounts the composition and asserts something drew.
 
@@ -1372,7 +1369,7 @@ other page test is written against. Match on `(max-width` rather than returning
 Enter-to-send in a test that is about the layout.
 
 **The environment is `happy-dom`, and one file opts out.** `api/transport.test.ts` carries
-a `// @vitest-environment node` docblock, because that tier is *defined* by touching no DOM.
+a `// @vitest-environment node` docblock, because that tier is _defined_ by touching no DOM.
 That is the only exemption; a new one needs the same kind of reason. happy-dom rather than
 jsdom for cost — `client/vitest.config.ts` says why.
 
@@ -1413,7 +1410,7 @@ These are the guards that pay for the whole spec:
    fails the DTO is a `tsc` failure — mocks cannot silently drift from the contract.
 3. **`useTraks` asserts polling stops when the last subscriber leaves**, and
    `useEngineStream` asserts the same of the stream. A poll that outlives its watcher is
-   a request loop nobody reads; a *stream* that does is worse — a live socket writing
+   a request loop nobody reads; a _stream_ that does is worse — a live socket writing
    into a cache the app has stopped rendering, and unlike a poll it never stops on its
    own. The hook takes an injectable `subscribe`, because an `EventSource` is invisible
    to MSW and a test that mocked one would be testing the mock. **What that leaves
@@ -1426,10 +1423,10 @@ These are the guards that pay for the whole spec:
    the slow leak where someone calls `fetch` inline.
 5. **Which controls to show is a pure function of `TrakStateDto`** — an exhaustive switch
    over every state, not over a gate, asserted directly and never inferred from a rendered
-   snapshot. `controls.ts` is where they live, and its test asserts the *negative* over
+   snapshot. `controls.ts` is where they live, and its test asserts the _negative_ over
    every state rather than over a sample.
 6. **Nothing derives "can I act?" from anything but `state`.** There is no `gate` on the
    wire and there must not be one: the engine's `Trak.lastGate` is its memory of the last
    gate and outlives it deliberately, so a guard reading it fails a healthy trak. **"May I
-   act *now*" is the separate question**, it is `custody.holder`, and neither may stand in
+   act _now_" is the separate question**, it is `custody.holder`, and neither may stand in
    for the other — a crashed run stays `AgentWorking` with nobody holding it.

@@ -1,19 +1,16 @@
 /**
- * The band at the foot of the phone's list: a pill holding the two doors, New Chat and New
- * Trak, under the thumb, with the project checkout's four tabs either side of it.
+ * The band at the foot of the phone's list: a pill holding the door to a new trak, under the
+ * thumb, with the project checkout's four tabs either side of it.
  *
  * On a phone the list's chrome moves to the foot — the top bar keeps the mark and the
- * word, and the action lives where a thumb already is. The shape is a 56px
- * band, and one pill 102×56, centred and raised 16px above it, in a 110px slot. Each half
- * of the band takes what is left; `TraksListPage` renders this only below the breakpoint
- * and owes the scroller the band and the overhang back, or the last row sits under them.
+ * word, and the action lives where a thumb already is. The shape is a 56px band, and one
+ * pill 102×56, centred and raised 16px above it, in a 110px slot. Each half of the band
+ * takes what is left; `TraksListPage` renders this only below the breakpoint and owes the
+ * scroller the band and the overhang back, or the last row sits under them.
  *
- * **Split down the middle, and the seam is on the centre line.** `phone-new-chat/v1`
- * chose the pill over a second raised button, a chooser, a chat field in the band and a
- * glyph in the top bar: both doors are one object, so the accent stays single. Each door
- * is about 50×56, clear of the 44px floor on both axes; the seam is decoration and takes no
- * target. The pill was 145px until the band had to hold four tabs, and narrowing it was
- * chosen over folding the two doors into one.
+ * **One door.** A new trak opens on the empty trak, where whatever is typed goes to the
+ * orchestrator and `@agent` starts a step instead, so a question and a piece of work start
+ * from the same press.
  *
  * **The pill is the accent's one appearance on the list.** A row's right-hand side is
  * a chevron, never a button, precisely so that this stays the only filled thing on
@@ -31,41 +28,29 @@
 
 import type { ReactNode } from "react"
 import { Link } from "@tanstack/react-router"
-import { MessageSquare, Plus } from "lucide-react"
+import { Plus } from "lucide-react"
 import type { StartBlock } from "../../slots"
 import type { DoorsOff } from "../../hooks/useStartDoors"
 import BlockedDoor, { MUTED } from "../../components/BlockedDoor"
 
-const HALF =
-  "inline-flex flex-1 items-center justify-center bg-accent text-accent-ink transition-colors"
+const PILL =
+  "inline-flex flex-1 items-center justify-center rounded-pill bg-accent text-accent-ink transition-colors"
 
 /**
- * One half of the pill: a link, or — where a host has turned the door off — the same half
- * muted, whose press opens the host's answer over the pill. Each half rounds its own outer
- * end, because the popover must not be clipped by an `overflow-hidden` on the pill.
+ * The door: a link, or — where a host has turned the door off — the same pill muted, whose
+ * press opens the host's answer over it. The pill rounds its own ends, because the popover
+ * must not be clipped by an `overflow-hidden` on a wrapper.
  */
-const Half = ({
-  to,
-  label,
-  off,
-  end,
-  children,
-}: {
-  readonly to: "/traks/chat" | "/traks/new"
-  readonly label: string
-  readonly off: StartBlock | undefined
-  readonly end: string
-  readonly children: ReactNode
-}): ReactNode =>
+const Door = ({ off }: { readonly off: StartBlock | undefined }): ReactNode =>
   off === undefined ? (
-    <Link to={to} aria-label={label} className={`${HALF} ${end} hover:bg-accent-hover`}>
-      {children}
+    <Link to="/traks/new" aria-label="New Trak" className={`${PILL} hover:bg-accent-hover`}>
+      <Plus size={20} aria-hidden />
     </Link>
   ) : (
     <BlockedDoor block={off} at="above-center" grow>
       {(press) => (
-        <button type="button" aria-label={label} {...press} className={`${HALF} ${end} ${MUTED}`}>
-          {children}
+        <button type="button" aria-label="New Trak" {...press} className={`${PILL} ${MUTED}`}>
+          <Plus size={20} aria-hidden />
         </button>
       )}
     </BlockedDoor>
@@ -83,7 +68,7 @@ const Dock = ({
   readonly left?: ReactNode
   readonly right?: ReactNode
   readonly above?: ReactNode
-  /** The host's answer on each half whose page offers only blocked choices — that half is off. */
+  /** The host's answer where every choice the page offers is blocked — the door is off. */
   readonly off: DoorsOff
 }): ReactNode => (
   <nav
@@ -96,15 +81,7 @@ const Dock = ({
       <span aria-hidden className="w-27.5 shrink-0" />
       <span className="flex min-w-0 flex-1">{right}</span>
       <span className="absolute -top-4 left-1/2 inline-flex h-14 w-25.5 -translate-x-1/2 rounded-pill shadow-menu">
-        <Half to="/traks/chat" label="New Chat" off={off.chat} end="rounded-l-pill">
-          <MessageSquare size={20} aria-hidden />
-        </Half>
-        {/* Inset top and bottom rather than full height, so it reads as a seam in one
-            object and not as the edge between two. */}
-        <span aria-hidden className="my-3 w-px shrink-0 bg-accent-ink/45" />
-        <Half to="/traks/new" label="New Trak" off={off.trak} end="rounded-r-pill">
-          <Plus size={20} aria-hidden />
-        </Half>
+        <Door off={off.trak} />
       </span>
     </div>
   </nav>

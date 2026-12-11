@@ -28,7 +28,6 @@ import { frameShown } from "./api/frame"
 import { withBackStack } from "./backStack"
 import AppChrome from "./AppChrome"
 import TraksListPage from "./features/traks-list/TraksListPage"
-import NewChatPage from "./features/new-trak/NewChatPage"
 import NewTrakPage from "./features/new-trak/NewTrakPage"
 import TrakDetailPage from "./features/trak-detail/TrakDetailPage"
 import GoalPage from "./features/goal/GoalPage"
@@ -98,13 +97,6 @@ const newTrakRoute = createRoute({
   component: NewTrakPage,
 })
 
-/** The other door to a trak that does not exist yet — static, for the reason above. */
-const newChatRoute = createRoute({
-  getParentRoute: () => shellRoute,
-  path: "/traks/chat",
-  component: NewChatPage,
-})
-
 /** A goal that does not exist yet — static, so it is never read as a goal named `new`. */
 const newGoalRoute = createRoute({
   getParentRoute: () => shellRoute,
@@ -128,14 +120,7 @@ const goalRoute = createRoute({
  * rendering one outside the tree it belongs to would be testing something else.
  */
 export const routeTree = rootRoute.addChildren([
-  shellRoute.addChildren([
-    indexRoute,
-    newTrakRoute,
-    newChatRoute,
-    trakRoute,
-    newGoalRoute,
-    goalRoute,
-  ]),
+  shellRoute.addChildren([indexRoute, newTrakRoute, trakRoute, newGoalRoute, goalRoute]),
 ])
 
 /**

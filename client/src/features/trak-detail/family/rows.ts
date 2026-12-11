@@ -329,12 +329,6 @@ const whyText = (why: ReconsultWhyDto): string => {
   }
 }
 
-/**
- * What a plan entry is called in one word: the agent, `5 pieces` for a spawn that names
- * several, and `re-compose` for the composer asked again. Exported for the deploy block,
- * which draws the entries a deploy holds in the proposal card's own tiles — so the two
- * cannot name a spawn differently.
- */
 /** The label of the plan a composer run proposed, where its newest output is one. */
 const proposedLabel = (log: readonly EventDto[], ends: readonly number[]): string | undefined => {
   const output = composerFiledIn(log, ends)
@@ -348,6 +342,12 @@ const NO_MODEL: Pick<MapRow, "model" | "window" | "effort"> = {
   effort: undefined,
 }
 
+/**
+ * What a plan entry is called in one word: the agent, `5 pieces` for a spawn that names
+ * several, and `re-compose` for the composer asked again. Exported for the deploy block,
+ * which draws the entries a deploy holds in the proposal card's own tiles — so the two
+ * cannot name a spawn differently.
+ */
 export const entryName = (entry: PlanDto["steps"][number]): string => {
   switch (entry.type) {
     case "agent":

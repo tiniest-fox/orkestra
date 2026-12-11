@@ -14,9 +14,9 @@
  * is which.
  *
  * **The guide stops at a spawn and picks up after it**, which is the whole of what says
- * *these ran at once*: a continuous line through a parallel block would draw the opposite,
- * Drawn per slot rather than once
- * down the rail — a single absolute line cannot know that anything branches.
+ * *these ran at once*: a continuous line through a parallel block would draw the opposite.
+ * Drawn per slot rather than once down the rail, because a single absolute line cannot know
+ * that anything branches.
  */
 
 import type { ReactNode } from "react"
@@ -62,7 +62,7 @@ const TrakRail = ({
       {bands.map((band, i) =>
         band.columns.length === 0 ? (
           <li key={band.spot.key} className="relative flex items-center justify-center py-1">
-            {/* Behind the plate, so the mark paints over it — the
+            {/* Behind the plate, so the mark paints over it, which is the
               reason nothing here is measured against a row's height. Trimmed at the ends
               of a run: a slot next to a spawn is an end of the line even mid-plan. */}
             <span

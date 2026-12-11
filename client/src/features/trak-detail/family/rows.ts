@@ -78,7 +78,7 @@ export interface Continues {
 /**
  * A fact at the plate's corner that is neither *who ran this* nor *how it went*, with the
  * words for a reader who cannot see it — the family the unread bolt and the hand-up
- * arrow belong to, at the same disc and the same corner. A tone rather than a fixed colour,
+ * arrow belong to on the rail, at the same disc and the same corner. A tone rather than a fixed colour,
  * because a wait has a tone of its own and an ask borrows the hand-up's.
  */
 export interface Badge {

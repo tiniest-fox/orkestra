@@ -336,13 +336,13 @@ of options read as a paragraph of pipes.
   and a footer in the same type. Markdown spaces its blocks 12px apart and a figure takes
   6px more each side. It is drawn wherever markdown is — a message as much as a filed document.
 - **A ``diff fence draws as the Changes tab draws a change** — `DiffBlock`: the ground
-carries it, an added row washed green and a removed one red, the sign in a sticky column
-of its own. No line numbers, because nothing knows them; lines scroll rather than wrap; a
-`@@` row is a band with rules. Not shiki's `diff` grammar, whose added-line green fails
-4.5:1. The sign is real text: neither
-`aria-hidden` nor `select-none`, unlike `ChangeHunk`'s gutter, because here it is the only
-thing besides colour that says added or removed. **The text is coloured where the fence
-names its language after the word** — ``diff ts — and left in the ink it stands in where
+  carries it, an added row washed green and a removed one red, the sign in a sticky column
+  of its own. No line numbers, because nothing knows them; lines scroll rather than wrap; a
+  `@@` row is a band with rules. Not shiki's `diff` grammar, whose added-line green fails
+  4.5:1. The sign is real text: neither
+  `aria-hidden` nor `select-none`, unlike `ChangeHunk`'s gutter, because here it is the only
+  thing besides colour that says added or removed. **The text is coloured where the fence
+  names its language after the word** — ``diff ts — and left in the ink it stands in where
   it does not, since a diff names no file.
 - **A fence labelled with a language `format/grammar` names draws coloured** —
   `CodeBlock`, in a figure named for the language, through the highlighter the Changes tab

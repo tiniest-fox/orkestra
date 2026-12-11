@@ -34,6 +34,7 @@ const UsageList = ({
     <div className="flex flex-col gap-3">
       <div className={`flex items-center justify-between gap-2 ${text}`}>
         <span className="flex items-center gap-1.5 font-semibold text-fg">
+          {/* oxlint-disable-next-line react/static-components -- a module-level icon picked by a pure function; nothing is created here */}
           <Mark size={tap ? 16 : 14} aria-hidden className="shrink-0 text-fg-muted" />
           {cliName(usage.cli)} usage
         </span>

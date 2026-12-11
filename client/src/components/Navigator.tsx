@@ -96,6 +96,7 @@ const Navigator = ({
     return () => {
       watch.disconnect()
     }
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- each dependency is a trigger: it changes the DOM this effect measures or scrolls
   }, [open, narrow, picked, items.length])
 
   const height = Math.min(CAP_PX, held.px === 0 ? CAP_PX : held.px)

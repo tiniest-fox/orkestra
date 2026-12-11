@@ -706,6 +706,17 @@ const watching = makeGoal({
   startedAt: 1,
 })
 
+const dismissing = (): { readonly dismissed: () => boolean } => {
+  let dismissed = false
+  server.use(
+    http.post("*/api/goals/g6/dismiss", () => {
+      dismissed = true
+      return new HttpResponse(null, { status: 204 })
+    }),
+  )
+  return { dismissed: () => dismissed }
+}
+
 describe("the goal banner", () => {
   it("shows the goal still going, as landed of planned, and opens it", async () => {
     serving(makeGoalDetail({ goal: makeGoal({ id: "g5", landed: 2, planned: 6 }) }))
@@ -724,16 +735,6 @@ describe("the goal banner", () => {
     landed: 4,
     planned: 4,
   })
-  const dismissing = (): { readonly dismissed: () => boolean } => {
-    let dismissed = false
-    server.use(
-      http.post("*/api/goals/g6/dismiss", () => {
-        dismissed = true
-        return new HttpResponse(null, { status: 204 })
-      }),
-    )
-    return { dismissed: () => dismissed }
-  }
 
   it("folds a goal at rest to one row offering Dismiss alone, and closes the stack on New goal", async () => {
     serving(makeGoalDetail({ goal: ended }))
@@ -1125,18 +1126,18 @@ describe("where Drop is offered", () => {
   })
 })
 
-describe("the drop's confirmation", () => {
-  const sending = (id: string): unknown[] => {
-    const sent: unknown[] = []
-    server.use(
-      http.post(`*/api/goals/${id}/drop`, async ({ request }) => {
-        sent.push(await request.json())
-        return HttpResponse.json({ id }, { status: 202 })
-      }),
-    )
-    return sent
-  }
+const sending = (id: string): unknown[] => {
+  const sent: unknown[] = []
+  server.use(
+    http.post(`*/api/goals/${id}/drop`, async ({ request }) => {
+      sent.push(await request.json())
+      return HttpResponse.json({ id }, { status: 202 })
+    }),
+  )
+  return sent
+}
 
+describe("the drop's confirmation", () => {
   it("asks first: Cancel sends nothing, and Drop sends the drop", async () => {
     serving(makeGoalDetail({ goal: makeGoal({ id: "g32", state: { _tag: "Watching" } }) }))
     const sent = sending("g32")

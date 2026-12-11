@@ -147,7 +147,9 @@ function respond(
     res.writeHead(401).end()
     return
   }
-  const route = extra[path]
+  // Own keys only: `extra` is a plain object, and a key the caller never passed must not
+  // reach a member of `Object.prototype`.
+  const route = Object.hasOwn(extra, path) ? extra[path] : undefined
   if (route !== undefined) {
     route(req, res)
     return

@@ -517,9 +517,10 @@ const list = async (): Promise<OpenersListing> => {
   // Icons once per bundle, not per kind: an app claiming both is one `sips`.
   const icons = new Map(
     await Promise.all(
-      m.apps.map(
-        async (app): Promise<[string, string | undefined]> => [app.id, await iconDataUrl(app)],
-      ),
+      m.apps.map(async (app): Promise<[string, string | undefined]> => [
+        app.id,
+        await iconDataUrl(app),
+      ]),
     ),
   )
   const listingOf = (kind: OpenerKind): OpenerListing => ({

@@ -81,11 +81,7 @@ const noteView = (note: string | undefined) => ({ hasNote: note !== undefined, n
  *
  * With nothing stopped the body is returned as it came, byte for byte.
  */
-const withStopped = (
-  templates: Templates,
-  body: string,
-  stopped: readonly StoppedTask[],
-): string =>
+const withStopped = (templates: Templates, body: string, stopped: readonly StoppedTask[]): string =>
   stopped.length === 0
     ? body
     : `${body.trimEnd()}\n\n${render(templates, "stopped-tasks", {

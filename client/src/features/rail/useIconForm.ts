@@ -69,18 +69,22 @@ export const useIconForm = (
   icon: string | undefined,
   read: (src: string) => Promise<IconForm | undefined> = readIconForm,
 ): IconForm | undefined => {
-  const [form, setForm] = useState(() => (icon === undefined ? undefined : known.get(icon)))
+  // A read kept beside the icon it was for, so a new icon falls back to the cache, or to
+  // nothing while it is read, without the effect having to clear it first.
+  const [reading, setReading] = useState<{
+    readonly icon: string | undefined
+    readonly form: IconForm | undefined
+  }>({ icon: undefined, form: undefined })
+  const cached = icon === undefined ? undefined : known.get(icon)
 
   useEffect(() => {
     // Guards the state write: a tile that unmounted mid-read must not be set.
     let live = true
-    const cached = icon === undefined ? undefined : known.get(icon)
-    setForm(cached)
-    if (icon === undefined || cached !== undefined) return undefined
+    if (icon === undefined || known.has(icon)) return undefined
     const settle = async (): Promise<void> => {
       const found = await read(icon)
       if (found !== undefined) known.set(icon, found)
-      if (live) setForm(found)
+      if (live) setReading({ icon, form: found })
     }
     void settle()
     return () => {
@@ -88,5 +92,5 @@ export const useIconForm = (
     }
   }, [icon, read])
 
-  return form
+  return cached ?? (reading.icon === icon ? reading.form : undefined)
 }

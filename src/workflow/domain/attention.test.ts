@@ -106,33 +106,33 @@ describe("the modes, which this module answers for all four", () => {
   })
 })
 
-describe("a child's ending, which is a press and not a gate", () => {
-  const piece = (mode: RunMode): Trak => ({
-    ...uneventful(mode),
-    parent: { id: TrakId.make("parent"), step: 1, child: 0, depth: 1 },
-  })
+const childTrak = (mode: RunMode): Trak => ({
+  ...uneventful(mode),
+  parent: { id: TrakId.make("parent"), step: 1, child: 0, depth: 1 },
+})
 
+describe("a child's ending, which is a press and not a gate", () => {
   it("is taken on auto whatever the branch holds", () => {
-    expect(endsUnattended(piece("auto"), true)).toBe(true)
-    expect(endsUnattended(piece("auto"), false)).toBe(true)
+    expect(endsUnattended(childTrak("auto"), true)).toBe(true)
+    expect(endsUnattended(childTrak("auto"), false)).toBe(true)
   })
 
   it("is taken on smart only where nothing was committed", () => {
-    expect(endsUnattended(piece("smart"), false)).toBe(true)
-    expect(endsUnattended(piece("smart"), true)).toBe(false)
+    expect(endsUnattended(childTrak("smart"), false)).toBe(true)
+    expect(endsUnattended(childTrak("smart"), true)).toBe(false)
   })
 
   it("is never taken on manual, nor for a trak at the top on any mode", () => {
     // The top's destination is the checkout a person is standing in.
-    expect(endsUnattended(piece("manual"), false)).toBe(false)
+    expect(endsUnattended(childTrak("manual"), false)).toBe(false)
     expect(endsUnattended(uneventful("auto"), false)).toBe(false)
     expect(endsUnattended(uneventful("smart"), false)).toBe(false)
   })
 })
 
-describe("a goal's trak's ending", () => {
-  const goals = (mode: RunMode): Trak => ({ ...uneventful(mode), goal: GoalId.make("g") })
+const goals = (mode: RunMode): Trak => ({ ...uneventful(mode), goal: GoalId.make("g") })
 
+describe("a goal's trak's ending", () => {
   it("is taken on every mode where nothing was committed", () => {
     expect(endsUnattended(goals("manual"), false)).toBe(true)
     expect(endsUnattended(goals("smart"), false)).toBe(true)
@@ -149,9 +149,9 @@ describe("a goal's trak's ending", () => {
   })
 })
 
-describe("a conflict the engine sent the trak back for", () => {
-  const resolving = (mode: RunMode): Trak => ({ ...uneventful(mode), resolving: true })
+const resolving = (mode: RunMode): Trak => ({ ...uneventful(mode), resolving: true })
 
+describe("a conflict the engine sent the trak back for", () => {
   it("takes every gate on every mode, and says why", () => {
     for (const mode of ["manual", "smart", "auto", "decider"] as const) {
       expect(approvedInAdvance(resolving(mode))).toBe(true)
@@ -164,12 +164,12 @@ describe("a conflict the engine sent the trak back for", () => {
   })
 })
 
-describe("how often the engine sends an auto-merging trak back", () => {
-  const merging = (sentBack: number): Trak => ({
-    ...uneventful("manual"),
-    autoMerge: { sentBack, stopped: undefined },
-  })
+const merging = (sentBack: number): Trak => ({
+  ...uneventful("manual"),
+  autoMerge: { sentBack, stopped: undefined },
+})
 
+describe("how often the engine sends an auto-merging trak back", () => {
   it("spends its sends at the limit, and stops merging once it has stopped", () => {
     expect(sendsSpent(merging(AUTO_MERGE_SENDS - 1))).toBe(false)
     expect(sendsSpent(merging(AUTO_MERGE_SENDS))).toBe(true)
@@ -183,13 +183,13 @@ describe("how often the engine sends an auto-merging trak back", () => {
   })
 })
 
-describe("an entry planned as a conversation, which a person asked for", () => {
-  const conversation = (mode: RunMode): Trak =>
-    trak(mode, plan(compose(), step("generic", { conversational: true })), {
-      0: spent({}),
-      1: spent({}),
-    })
+const conversation = (mode: RunMode): Trak =>
+  trak(mode, plan(compose(), step("generic", { conversational: true })), {
+    0: spent({}),
+    1: spent({}),
+  })
 
+describe("an entry planned as a conversation, which a person asked for", () => {
   it("stops at the artifact it files on every mode", () => {
     for (const mode of ["manual", "smart", "auto", "decider"] as const) {
       expect(warrantFor(conversation(mode), 1)).toBeUndefined()
@@ -202,32 +202,32 @@ describe("an entry planned as a conversation, which a person asked for", () => {
   })
 })
 
-describe("a hold, which holds the current step at every gate whatever the mode says", () => {
-  const held = (mode: RunMode): Trak => ({ ...uneventful(mode), holding: true })
+const holdingIn = (mode: RunMode): Trak => ({ ...uneventful(mode), holding: true })
 
+describe("a hold, which holds the current step at every gate whatever the mode says", () => {
   it("stops an auto trak at a gate it would have taken", () => {
-    expect(runsUnattended(held("auto"), 1)).toBe(false)
-    expect(planWarrant(held("auto"))).toBeUndefined()
+    expect(runsUnattended(holdingIn("auto"), 1)).toBe(false)
+    expect(planWarrant(holdingIn("auto"))).toBeUndefined()
   })
 
   it("stops a smart trak at an uneventful gate", () => {
-    expect(runsUnattended(held("smart"), 1)).toBe(false)
+    expect(runsUnattended(holdingIn("smart"), 1)).toBe(false)
   })
 
   it("answers no to every question auto answers yes to, not only the artifact's", () => {
     // A hold that let the questions be answered unattended and stood only at the
     // artifact would be a hold on one kind of gate.
-    expect(approvedInAdvance(held("auto"))).toBe(false)
-    expect(unanswered(held("auto"), 1)).toBe(false)
+    expect(approvedInAdvance(holdingIn("auto"))).toBe(false)
+    expect(unanswered(holdingIn("auto"), 1)).toBe(false)
     const piece: Trak = {
-      ...held("auto"),
+      ...holdingIn("auto"),
       parent: { id: TrakId.make("parent"), step: 1, child: 0, depth: 1 },
     }
     expect(endsUnattended(piece, false)).toBe(false)
   })
 
   it("gives no warrant, because nothing went past", () => {
-    expect(warrantFor(held("auto"), 1)).toBeUndefined()
+    expect(warrantFor(holdingIn("auto"), 1)).toBeUndefined()
   })
 })
 
@@ -367,26 +367,24 @@ describe("what still stops a smart trak", () => {
 /** The fix a round planned — the last entry of the plan `after` builds. */
 const lastFix = (t: Trak): number => (t.plan?.steps.length ?? 1) - 1
 
-describe("the round of fixing a trak may spend unread", () => {
-  /**
-   * `rounds` complaint-and-fix rounds, each about something the last one did not say —
-   * so nothing here is the repeat rule firing, which is the other bound.
-   */
-  const after = (rounds: number): Trak => {
-    const steps: Step[] = [compose(), step("build")]
-    const slots: Record<number, Slot> = { 0: spent({}), 1: spent({}) }
-    for (let k = 0; k < rounds; k += 1) {
-      slots[steps.length] = spent({})
-      steps.push(
-        compose(raised(steps.length - 1, `${steps.length - 1}-build`, `round ${String(k)}`)),
-      )
-      slots[steps.length] = spent({})
-      steps.push(step("build"))
-    }
-    const [first, ...rest] = steps
-    return trak("smart", { title: "the work", steps: [first ?? step("build"), ...rest] }, slots)
+/**
+ * `rounds` complaint-and-fix rounds, each about something the last one did not say —
+ * so nothing here is the repeat rule firing, which is the other bound.
+ */
+const after = (rounds: number): Trak => {
+  const steps: Step[] = [compose(), step("build")]
+  const slots: Record<number, Slot> = { 0: spent({}), 1: spent({}) }
+  for (let k = 0; k < rounds; k += 1) {
+    slots[steps.length] = spent({})
+    steps.push(compose(raised(steps.length - 1, `${steps.length - 1}-build`, `round ${String(k)}`)))
+    slots[steps.length] = spent({})
+    steps.push(step("build"))
   }
+  const [first, ...rest] = steps
+  return trak("smart", { title: "the work", steps: [first ?? step("build"), ...rest] }, slots)
+}
 
+describe("the round of fixing a trak may spend unread", () => {
   it("keeps going while every round finds something the last one did not", () => {
     // The rule that decides is the repeat, and a loop getting somewhere never trips it.
     const four = after(4)
@@ -440,6 +438,9 @@ describe("the plan gate, which is the compose entry's own", () => {
   })
 })
 
+const rung = (a: Ambiguity): unknown =>
+  warrantFor(trak("smart", ORDINARY, { 0: spent({}), 1: spent({ ambiguity: a }) }), 1)
+
 describe("what the engine has to say for a gate it took", () => {
   it("names the rung the turn reported, which is the one clause anybody wrote", () => {
     expect(warrantFor(uneventful(), 1)).toEqual({ _tag: "Uneventful", ambiguity: "none" })
@@ -449,8 +450,6 @@ describe("what the engine has to say for a gate it took", () => {
     // `none` is a claim rather than a silence, and the band draws it as one: a position
     // that reported nothing and one that reported the lowest rung read alike here only
     // because absent *is* the lowest rung. See `ambiguityOf`.
-    const rung = (a: Ambiguity): unknown =>
-      warrantFor(trak("smart", ORDINARY, { 0: spent({}), 1: spent({ ambiguity: a }) }), 1)
     expect(rung("none")).toEqual({ _tag: "Uneventful", ambiguity: "none" })
     expect(rung("some")).toBeUndefined()
   })

@@ -83,25 +83,26 @@ describe("reading GitHub's cookies out of a Chromium store", () => {
   })
 })
 
-describe("asking macOS for a browser's key", () => {
-  /** A home directory holding one signed-in profile of `dir`, under Application Support. */
-  const homeWith = (dir: string): string => {
-    const home = mkdtempSync(join(tmpdir(), "home-test-"))
-    const profile = join(home, "Library", "Application Support", dir, "Default")
-    mkdirSync(profile, { recursive: true })
-    store(24, profile)
-    return home
-  }
-  /** A keychain that counts its prompts and answers each from `answers` in turn. */
-  const prompts = (...answers: (string | undefined)[]) => {
-    const asked = { count: 0 }
-    const ask: Keychain = () => {
-      asked.count += 1
-      return Promise.resolve(asked.count <= answers.length ? answers[asked.count - 1] : PASSWORD)
-    }
-    return { asked, ask }
-  }
+/** A home directory holding one signed-in profile of `dir`, under Application Support. */
+const homeWith = (dir: string): string => {
+  const home = mkdtempSync(join(tmpdir(), "home-test-"))
+  const profile = join(home, "Library", "Application Support", dir, "Default")
+  mkdirSync(profile, { recursive: true })
+  store(24, profile)
+  return home
+}
 
+/** A keychain that counts its prompts and answers each from `answers` in turn. */
+const prompts = (...answers: (string | undefined)[]) => {
+  const asked = { count: 0 }
+  const ask: Keychain = () => {
+    asked.count += 1
+    return Promise.resolve(asked.count <= answers.length ? answers[asked.count - 1] : PASSWORD)
+  }
+  return { asked, ask }
+}
+
+describe("asking macOS for a browser's key", () => {
   it("prompts once, and every later copy reuses the key", async () => {
     const home = homeWith("Dia/User Data")
     const { asked, ask } = prompts(PASSWORD)

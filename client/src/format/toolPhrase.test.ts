@@ -236,6 +236,9 @@ const RUNS: readonly (readonly [row: string, calls: readonly ToolEntryDto[]])[] 
   ],
 ]
 
+const reads = (...names: readonly string[]): readonly ToolEntryDto[] =>
+  names.map((name) => tool("Read", `/repo/${name}`))
+
 describe("phraseForRun, with the kind of thing the calls acted on", () => {
   it.each(RUNS)("reads %j", (row, calls) => {
     expect(phraseForRun(calls)).toBe(row)
@@ -278,8 +281,6 @@ describe("phraseForRun, with the kind of thing the calls acted on", () => {
   })
 
   it("says the plural kind for several files of it, and two kinds at most", () => {
-    const reads = (...names: readonly string[]): readonly ToolEntryDto[] =>
-      names.map((name) => tool("Read", `/repo/${name}`))
     expect(phraseForRun(reads("a.tsx", "b.tsx"))).toBe("Read components")
     expect(phraseForRun(reads("a.ts", "a.test.ts", "b.test.ts"))).toBe("Read code and tests")
     expect(phraseForRun(reads("a.ts", "a.test.ts", "README.md"))).toBe("Read")

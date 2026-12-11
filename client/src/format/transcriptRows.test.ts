@@ -566,6 +566,12 @@ describe("groupEntries — a delegation's outcome", () => {
   })
 })
 
+const launchOpener = (call: string): TranscriptEntryDto => ({
+  ...tool("Agent", "Task", "general-purpose"),
+  call,
+  backgrounded: true,
+})
+
 /**
  * The `tool_result` a backgrounded launch gets straight back — the `Agent` call being
  * acknowledged rather than anything said about the delegation.
@@ -575,17 +581,11 @@ describe("groupEntries — a delegation's outcome", () => {
  * an answer, which is the inline ordering, and a background launch is the other one.
  */
 describe("groupEntries — a launch acknowledgement", () => {
-  const opener = (call: string): TranscriptEntryDto => ({
-    ...tool("Agent", "Task", "general-purpose"),
-    call,
-    backgrounded: true,
-  })
-
   it("drops the outcome that lands on the head, which is what a background launch gets", () => {
     // `task_started`, then *async agent launched successfully*, then the parent goes back
     // to work — and the answer arrives much later with no outcome behind it at all.
     const entries = [
-      opener("toolu_1"),
+      launchOpener("toolu_1"),
       head("toolu_1"),
       okFor("toolu_1"),
       tool("Read", "Read", "a.ts"),
@@ -604,7 +604,7 @@ describe("groupEntries — a launch acknowledgement", () => {
     // ordering is the provider's to change, and nothing about where a note landed may
     // decide whose outcome the next one is.
     const changed: NoteEntryDto = uncatalogued("system/some_new_kind")
-    const entries = [opener("toolu_1"), head("toolu_1"), changed, okFor("toolu_1")]
+    const entries = [launchOpener("toolu_1"), head("toolu_1"), changed, okFor("toolu_1")]
 
     expect(groupEntries(entries)).toHaveLength(2)
     expect(groupEntries(entries)[1]).toEqual([changed])
@@ -614,8 +614,8 @@ describe("groupEntries — a launch acknowledgement", () => {
     // Two `Agent` calls in one message: both heads, then both acknowledgements, and the
     // second launched is acknowledged first. Neither is a row.
     const entries = [
-      opener("toolu_a"),
-      opener("toolu_b"),
+      launchOpener("toolu_a"),
+      launchOpener("toolu_b"),
       head("toolu_a", "read the log"),
       head("toolu_b", "run the tests"),
       okFor("toolu_b"),
@@ -628,7 +628,7 @@ describe("groupEntries — a launch acknowledgement", () => {
   it("fails a delegation whose launch came back an error, rather than a row beside it", () => {
     // The only thing that observed it: there is no answer coming, so a card left open with
     // an error row beside it would say less than the card saying `failed`.
-    const entries = [opener("toolu_1"), head("toolu_1"), failedFor("toolu_1")]
+    const entries = [launchOpener("toolu_1"), head("toolu_1"), failedFor("toolu_1")]
 
     expect(groupEntries(entries)).toHaveLength(1)
     expect(only(entries).map((d) => d.ok)).toEqual([false])
@@ -644,7 +644,7 @@ describe("groupEntries — a launch acknowledgement", () => {
    */
   it("does not let an answer claim the acknowledgement its launch already spent", () => {
     const entries = [
-      opener("toolu_1"),
+      launchOpener("toolu_1"),
       head("toolu_1"),
       okFor("toolu_1"),
       tool("Bash", "Bash", "pnpm verify"),
@@ -659,7 +659,7 @@ describe("groupEntries — a launch acknowledgement", () => {
 
   it("leaves a command's failure on the command, not on the delegation beside it", () => {
     const entries = [
-      opener("toolu_1"),
+      launchOpener("toolu_1"),
       head("toolu_1"),
       okFor("toolu_1"),
       tool("Bash", "Bash", "pnpm verify"),
@@ -673,8 +673,8 @@ describe("groupEntries — a launch acknowledgement", () => {
 
   it("keeps two answering background delegations off the parent's open calls", () => {
     const entries = [
-      opener("toolu_a"),
-      opener("toolu_b"),
+      launchOpener("toolu_a"),
+      launchOpener("toolu_b"),
       head("toolu_a", "read the log"),
       head("toolu_b", "run the tests"),
       okFor("toolu_a"),
@@ -694,7 +694,7 @@ describe("groupEntries — a launch acknowledgement", () => {
     // The next failing command in the turn keeps its failure: the acknowledgement was the
     // delegation's because it named it, not because it came first.
     const entries = [
-      opener("toolu_1"),
+      launchOpener("toolu_1"),
       head("toolu_1"),
       okFor("toolu_1"),
       tool("Bash", "Bash", "pnpm verify"),
@@ -810,36 +810,43 @@ describe("groupEntries — a delegation opened beside another call", () => {
   })
 })
 
+const delegationOpener = (call: string, backgrounded?: boolean): TranscriptEntryDto => ({
+  ...tool("Agent", "Task", "general-purpose"),
+  call,
+  ...(backgrounded === undefined ? {} : { backgrounded }),
+})
+
 /** How a delegation was started, which only the call that opened it says. */
 describe("groupEntries — a detached delegation", () => {
-  const opener = (call: string, backgrounded?: boolean): TranscriptEntryDto => ({
-    ...tool("Agent", "Task", "general-purpose"),
-    call,
-    ...(backgrounded === undefined ? {} : { backgrounded }),
-  })
-
   it("reads detachment off the call that opened it, not off the head", () => {
     // `run_in_background` is on the `Tool` entry because a shell command takes the same
     // key. `nest` drops that entry, so this is the one chance anything has to keep it.
-    expect(only([opener("toolu_1", true), head("toolu_1")]).map((d) => d.backgrounded)).toEqual([
-      true,
-    ])
+    expect(
+      only([delegationOpener("toolu_1", true), head("toolu_1")]).map((d) => d.backgrounded),
+    ).toEqual([true])
   })
 
   it("keeps it across the work that separates the two halves", () => {
     // Which is the shape a background delegation has by definition: the parent went on
     // working between framing the call and the task registering.
-    const entries = [opener("toolu_1", true), tool("Read", "Read", "a.ts"), ok, head("toolu_1")]
+    const entries = [
+      delegationOpener("toolu_1", true),
+      tool("Read", "Read", "a.ts"),
+      ok,
+      head("toolu_1"),
+    ]
     expect(only(entries).map((d) => d.backgrounded)).toEqual([true])
   })
 
   it("reads a delegation as inline unless something says otherwise", () => {
     // Three ways the field can be missing, and none of them is evidence of detachment:
-    // an opener that said nothing, an old transcript, and a head with no opener at all.
-    expect(only([opener("toolu_1"), head("toolu_1")]).map((d) => d.backgrounded)).toEqual([false])
-    expect(only([opener("toolu_1", false), head("toolu_1")]).map((d) => d.backgrounded)).toEqual([
-      false,
-    ])
+    // an delegationOpener that said nothing, an old transcript, and a head with no delegationOpener at all.
+    expect(only([delegationOpener("toolu_1"), head("toolu_1")]).map((d) => d.backgrounded)).toEqual(
+      [false],
+    )
+    expect(
+      only([delegationOpener("toolu_1", false), head("toolu_1")]).map((d) => d.backgrounded),
+    ).toEqual([false])
     expect(only([head("toolu_1")]).map((d) => d.backgrounded)).toEqual([false])
   })
 })
@@ -1008,21 +1015,22 @@ describe("groupEntries — background jobs", () => {
   })
 })
 
-describe("jobOutcome — the word a job's card ends on", () => {
-  const bare = (over: Partial<Job>): Job => ({
-    head: detachedTool("toolu_bg", "pnpm verify"),
-    report: undefined,
-    ok: undefined,
-    description: undefined,
-    taskId: undefined,
-    ...over,
-  })
-  const withReport = (outcome: "completed" | "failed" | "stopped"): Job =>
-    bare({
-      report: reported("toolu_bg", "t1", outcome),
-      ok: outcome !== "failed",
-    })
+const bare = (over: Partial<Job>): Job => ({
+  head: detachedTool("toolu_bg", "pnpm verify"),
+  report: undefined,
+  ok: undefined,
+  description: undefined,
+  taskId: undefined,
+  ...over,
+})
 
+const withReport = (outcome: "completed" | "failed" | "stopped"): Job =>
+  bare({
+    report: reported("toolu_bg", "t1", outcome),
+    ok: outcome !== "failed",
+  })
+
+describe("jobOutcome — the word a job's card ends on", () => {
   it.each([
     ["completed", "completed"],
     ["failed", "failed"],
@@ -1161,13 +1169,13 @@ describe("withoutEndedPauses", () => {
   })
 })
 
+const at = (stamp: number, path: string): TranscriptEntryDto => ({
+  ...tool("Read", "Read", path),
+  at: stamp,
+})
+
 /** Which call a run is waiting on, and whether it is waiting on one at all. */
 describe("runningSince", () => {
-  const at = (stamp: number, path: string): TranscriptEntryDto => ({
-    ...tool("Read", "Read", path),
-    at: stamp,
-  })
-
   it("reports the call whose outcome has not arrived", () => {
     expect(runningSince([at(10, "a.ts"), ok, at(20, "b.ts")])).toBe(20)
   })

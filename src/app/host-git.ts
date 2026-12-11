@@ -260,7 +260,12 @@ const beginFetch = (
     )
     if (started) {
       yield* fetchOnce.pipe(
-        Effect.ensuring(Ref.update(held, ({ running: _, ...rest }) => rest)),
+        Effect.ensuring(
+          Ref.update(held, (memory) => {
+            const { running: _, ...rest } = memory
+            return rest
+          }),
+        ),
         Effect.flatMap((outcome) => Deferred.succeed(deferred, outcome)),
         Effect.forkIn(scope),
       )

@@ -566,6 +566,27 @@ describe("a sandboxed trak on a phone", () => {
   })
 })
 
+const asked = (): TrakDetailDto =>
+  detail({
+    state: { _tag: "AwaitingComposerAnswers" },
+    log: [
+      makeTrakCreated({ description: "add a client" }),
+      makeComposerReturned({
+        sessionId: "s-plan",
+        output: {
+          type: "questions",
+          questions: [
+            {
+              question: "Which subcommands should take the flag?",
+              options: [{ label: "list only" }, { label: "all commands" }],
+            },
+          ],
+        },
+      }),
+    ],
+    transcript: [makeSpawned({ pid: 100 }), makeSession({ id: "s-plan" })],
+  })
+
 /**
  * The questions card's Send, pressed while an answer field still has the keyboard — the
  * ordinary way to reach it on a phone, since the last thing a person does is type.
@@ -578,27 +599,6 @@ describe("a sandboxed trak on a phone", () => {
  * while the press that took focus is still down.
  */
 describe("pressing Send answers on a phone with an answer field focused", () => {
-  const asked = (): TrakDetailDto =>
-    detail({
-      state: { _tag: "AwaitingComposerAnswers" },
-      log: [
-        makeTrakCreated({ description: "add a client" }),
-        makeComposerReturned({
-          sessionId: "s-plan",
-          output: {
-            type: "questions",
-            questions: [
-              {
-                question: "Which subcommands should take the flag?",
-                options: [{ label: "list only" }, { label: "all commands" }],
-              },
-            ],
-          },
-        }),
-      ],
-      transcript: [makeSpawned({ pid: 100 }), makeSession({ id: "s-plan" })],
-    })
-
   it("keeps the chrome hidden while the press on Send is still down", async () => {
     server.use(
       answers(asked()),

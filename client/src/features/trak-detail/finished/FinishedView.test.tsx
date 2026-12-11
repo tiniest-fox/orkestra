@@ -336,40 +336,40 @@ describe("a step held behind a condition", () => {
   })
 })
 
+const drawClock = (until: number): void => {
+  render(
+    <FinishedView
+      drives
+      phone={false}
+      onOpenPull={undefined}
+      trak={makeDetail({
+        state: { _tag: "Finished" },
+        worktree: makeWorktree(),
+        plan: makePlan({
+          steps: [
+            makeComposeEntry(),
+            makeAgentStep({ agent: "builder", instruction: "build the drawer" }),
+            makeAgentStep({ agent: "verify-nightly", instruction: "check last night's run" }),
+          ],
+        }),
+        log: [makeWorkCommitted({ step: 1, sha: "abc1234" })],
+        waiting: { step: 2, name: "wait_until", stopped: false, until },
+        nextAsk: until,
+      })}
+      finishing={finishing(
+        cold({ row: { pull: makePullRequestSummary({ state: "merged" }), at: 1 } }),
+      )}
+      agents={[]}
+    />,
+  )
+}
+
 /**
  * A trak resting on a clock: the block keeps its shape and changes its words — the instant
  * where the script name goes, a phrase about when the step runs, a corner labelled for a
  * start — and an instant behind us drops the corner and says so in the head line.
  */
 describe("a step held on a clock", () => {
-  const drawClock = (until: number): void => {
-    render(
-      <FinishedView
-        drives
-        phone={false}
-        onOpenPull={undefined}
-        trak={makeDetail({
-          state: { _tag: "Finished" },
-          worktree: makeWorktree(),
-          plan: makePlan({
-            steps: [
-              makeComposeEntry(),
-              makeAgentStep({ agent: "builder", instruction: "build the drawer" }),
-              makeAgentStep({ agent: "verify-nightly", instruction: "check last night's run" }),
-            ],
-          }),
-          log: [makeWorkCommitted({ step: 1, sha: "abc1234" })],
-          waiting: { step: 2, name: "wait_until", stopped: false, until },
-          nextAsk: until,
-        })}
-        finishing={finishing(
-          cold({ row: { pull: makePullRequestSummary({ state: "merged" }), at: 1 } }),
-        )}
-        agents={[]}
-      />,
-    )
-  }
-
   it("draws the instant, when the step runs, and a countdown to the start", () => {
     drawClock(Date.now() + 2 * 3600_000 + 221_000)
 
@@ -598,31 +598,31 @@ describe("the deploy, the held card and the press", () => {
   })
 })
 
+const drawEnded = (handUp: string | undefined): void => {
+  render(
+    <FinishedView
+      drives
+      phone={false}
+      onOpenPull={undefined}
+      trak={makeDetail({
+        state: { _tag: "Merged", sha: "9f31c07" },
+        worktree: makeWorktree(),
+        log: [
+          makeWorkCommitted({ step: 1, sha: "abc1234" }),
+          makeComposerReturned({ output: { type: "finished", reason: "done", handUp } }),
+        ],
+      })}
+      finishing={finishing(cold({}))}
+      agents={[]}
+    />,
+  )
+}
+
 /**
  * A child's message to its parent, printed whole at the foot — and absent, not empty, on
  * every trak whose composer handed nothing up.
  */
 describe("what the composer handed up", () => {
-  const drawEnded = (handUp: string | undefined): void => {
-    render(
-      <FinishedView
-        drives
-        phone={false}
-        onOpenPull={undefined}
-        trak={makeDetail({
-          state: { _tag: "Merged", sha: "9f31c07" },
-          worktree: makeWorktree(),
-          log: [
-            makeWorkCommitted({ step: 1, sha: "abc1234" }),
-            makeComposerReturned({ output: { type: "finished", reason: "done", handUp } }),
-          ],
-        })}
-        finishing={finishing(cold({}))}
-        agents={[]}
-      />,
-    )
-  }
-
   it("prints the hand-up whole, under its own heading", () => {
     drawEnded("The icons need building before the header can be laid out.")
     const block = screen.getByRole("region", { name: "Work for the parent" })

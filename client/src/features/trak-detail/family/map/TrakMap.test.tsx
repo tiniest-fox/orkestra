@@ -52,6 +52,32 @@ const bands = (handUp: string | undefined): readonly Band[] => [
   },
 ]
 
+const plain = (row: MapRow): Band => ({
+  spot: { key: row.key, row, trak: parent },
+  columns: [],
+})
+
+// The one class that is the rule: *the plan stops here* is false of a row with plan
+// entries under it, so the row itself is what the assertion has to read.
+const rule = (row: MapRow): boolean => {
+  cleanup()
+  render(
+    <TrakMap
+      bands={[stepRow, row].map((r) => ({
+        spot: { key: r.key, row: r, trak: parent },
+        columns: [],
+      }))}
+      onPick={() => {}}
+    />,
+  )
+  return (
+    screen
+      .getByRole("button", { name: /Held/ })
+      .closest("li")
+      ?.className.includes("border-dashed") ?? false
+  )
+}
+
 describe("TrakMap", () => {
   it("marks the ending row of a piece that handed work up, in words a reader can hear", () => {
     render(<TrakMap bands={bands("the icons need building first")} onPick={() => {}} />)
@@ -83,10 +109,6 @@ describe("TrakMap", () => {
       caption: "held on deployed",
       waiting: makeWaiting({ step: 5, name: "deployed" }),
     }
-    const plain = (row: MapRow): Band => ({
-      spot: { key: row.key, row, trak: parent },
-      columns: [],
-    })
     render(<TrakMap bands={[stepRow, moved, held, asked].map(plain)} onPick={() => {}} />)
     expect(screen.getByText("held — deployed is not met yet")).not.toBeNull()
     expect(screen.getByText("something asked for this")).not.toBeNull()
@@ -111,26 +133,6 @@ describe("TrakMap", () => {
   })
 
   it("draws the rule over an ending at the foot, and not over one a wait has moved", () => {
-    // The one class that is the rule: *the plan stops here* is false of a row with plan
-    // entries under it, so the row itself is what the assertion has to read.
-    const rule = (row: MapRow): boolean => {
-      cleanup()
-      render(
-        <TrakMap
-          bands={[stepRow, row].map((r) => ({
-            spot: { key: r.key, row: r, trak: parent },
-            columns: [],
-          }))}
-          onPick={() => {}}
-        />,
-      )
-      return (
-        screen
-          .getByRole("button", { name: /Held/ })
-          .closest("li")
-          ?.className.includes("border-dashed") ?? false
-      )
-    }
     expect(rule({ ...endRow, title: "Held" })).toBe(true)
     expect(rule({ ...endRow, title: "Held", waiting: makeWaiting({ step: 1 }) })).toBe(false)
   })

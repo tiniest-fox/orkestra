@@ -23,6 +23,7 @@ const UsageTabSingle = ({
   return cell._tag === "Meter" ? (
     <>
       <span className="flex h-4 items-center gap-1">
+        {/* oxlint-disable-next-line react/static-components -- a module-level icon picked by a pure function; nothing is created here */}
         <Mark size={14} aria-hidden className="shrink-0 text-fg-muted" />
         <UsageMeter window={cell.window} width={32} height="cell" />
         {cell.polling && <UsagePollDot />}
@@ -34,6 +35,7 @@ const UsageTabSingle = ({
     </>
   ) : (
     <>
+      {/* oxlint-disable-next-line react/static-components -- a module-level icon picked by a pure function; nothing is created here */}
       <Mark size={16} aria-hidden className="shrink-0 text-fg-subtle" />
       <span className="text-xs text-fg-subtle">
         {cell._tag === "Unavailable" ? "Unavailable" : "Not read"}

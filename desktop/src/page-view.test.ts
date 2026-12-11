@@ -180,17 +180,18 @@ describe("when the native page view loads", () => {
   })
 })
 
+const viewLoading = (url: string): Made | undefined => views.find((v) => v.loads.includes(url))
+
 describe("when the page asks for a pull request", () => {
   const PULL = "https://github.com/tiniest-fox/orkestra-ts/pull/121"
   const DEV = JSON.stringify(["t", "dev", 9])
   const PR = JSON.stringify(["t", "pull-request", PULL])
-  const viewOf = (url: string): Made | undefined => views.find((v) => v.loads.includes(url))
 
   it("draws it in a second view, in GitHub's own persisted session", async () => {
     show(PR, PULL)
-    await vi.waitFor(() => expect(viewOf(PULL)).toBeDefined())
-    expect(viewOf(PULL)?.partition).toBe("persist:github")
-    expect(viewOf(ADDRESS)?.partition).toBeUndefined()
+    await vi.waitFor(() => expect(viewLoading(PULL)).toBeDefined())
+    expect(viewLoading(PULL)?.partition).toBe("persist:github")
+    expect(viewLoading(ADDRESS)?.partition).toBeUndefined()
   })
 
   it("reloads neither page when the pane switches between them, and shows one at a time", () => {
@@ -200,16 +201,16 @@ describe("when the page asks for a pull request", () => {
     show(DEV, ADDRESS)
     show(PR, PULL)
     expect(loads).toHaveLength(before)
-    expect([viewOf(ADDRESS)?.visible, viewOf(PULL)?.visible]).toStrictEqual([false, true])
+    expect([viewLoading(ADDRESS)?.visible, viewLoading(PULL)?.visible]).toStrictEqual([false, true])
   })
 
   it("reloads only the view that is showing, and hides both", () => {
     show(PR, PULL)
-    const pull = viewOf(PULL)
+    const pull = viewLoading(PULL)
     const before = pull?.reloads ?? 0
     handlers.get("page:reload")?.({ sender: SENDER })
     expect(pull?.reloads).toBe(before + 1)
-    expect(viewOf(ADDRESS)?.reloads).toBe(0)
+    expect(viewLoading(ADDRESS)?.reloads).toBe(0)
     handlers.get("page:hide")?.({ sender: SENDER })
     expect(views.every((v) => !v.visible)).toBe(true)
   })
@@ -487,38 +488,37 @@ describe("when the pane switches to another trak's pull request", () => {
   })
 })
 
-describe("when several projects share a window", () => {
-  /** A project of its own, so nothing another test showed is in its views. */
-  const project = () => {
-    const sender = {}
-    const window = windowOf()
-    windows.set(sender, window)
-    return { sender, window }
-  }
-  const made = (url: string): Made | undefined => views.find((v) => v.loads.includes(url))
+/** A project of its own, so nothing another test showed is in its views. */
+const project = () => {
+  const sender = {}
+  const window = windowOf()
+  windows.set(sender, window)
+  return { sender, window }
+}
 
+describe("when several projects share a window", () => {
   it("places a pane from the project's own corner, which is right of the rail", () => {
     const { sender, window } = project()
     window.at.origin = { x: 48, y: 0 }
     const url = "http://127.0.0.1:47301/"
     handlers.get("page:show")?.({ sender }, "run", url, BOX)
-    expect(made(url)?.bounds).toStrictEqual({ ...BOX, x: BOX.x + 48 })
+    expect(viewLoading(url)?.bounds).toStrictEqual({ ...BOX, x: BOX.x + 48 })
   })
 
   it("takes a project's page off screen when another tile is selected, and puts it back", async () => {
     const { sender, window } = project()
     const url = "http://127.0.0.1:47302/"
     handlers.get("page:show")?.({ sender }, "run", url, BOX)
-    await vi.waitFor(() => expect(made(url)?.visible).toBe(true))
+    await vi.waitFor(() => expect(viewLoading(url)?.visible).toBe(true))
 
     window.at.hidden = true
     suspendPages(window)
-    expect(made(url)?.visible).toBe(false)
+    expect(viewLoading(url)?.visible).toBe(false)
 
     window.at.hidden = false
     resumePages(window)
-    expect(made(url)?.visible).toBe(true)
-    expect(made(url)?.loads).toStrictEqual([url])
+    expect(viewLoading(url)?.visible).toBe(true)
+    expect(viewLoading(url)?.loads).toStrictEqual([url])
   })
 
   it("holds a page asked for while the project is off screen until it is selected", async () => {
@@ -526,11 +526,11 @@ describe("when several projects share a window", () => {
     window.at.hidden = true
     const url = "http://127.0.0.1:47303/"
     handlers.get("page:show")?.({ sender }, "run", url, BOX)
-    expect(made(url)?.visible).toBe(false)
+    expect(viewLoading(url)?.visible).toBe(false)
 
     window.at.hidden = false
     resumePages(window)
-    await vi.waitFor(() => expect(made(url)?.visible).toBe(true))
+    await vi.waitFor(() => expect(viewLoading(url)?.visible).toBe(true))
   })
 
   it("leaves a page its own project hid off screen when the project comes back", () => {
@@ -540,6 +540,6 @@ describe("when several projects share a window", () => {
     handlers.get("page:hide")?.({ sender })
     suspendPages(window)
     resumePages(window)
-    expect(made(url)?.visible).toBe(false)
+    expect(viewLoading(url)?.visible).toBe(false)
   })
 })

@@ -184,18 +184,18 @@ describe("TrakChatBar — the step's usage", () => {
   })
 })
 
+const withModel = (log: readonly EventDto[]) => (
+  <TrakChatBar
+    chat={chat}
+    usage={stepUsage(row(3), log, undefined)}
+    model="codex/gpt-5.6-sol"
+    effort="high"
+    phone={false}
+  />
+)
+
 /** The model and effort token, which leads the row under the box rather than the header. */
 describe("TrakChatBar — the step's model", () => {
-  const withModel = (log: readonly EventDto[]) => (
-    <TrakChatBar
-      chat={chat}
-      usage={stepUsage(row(3), log, undefined)}
-      model="codex/gpt-5.6-sol"
-      effort="high"
-      phone={false}
-    />
-  )
-
   it("leads the spend row, before the figure", () => {
     render(withModel([ended(3, 1_000_000)]))
     const token = screen.getByLabelText("Model gpt-5.6-sol, effort high")

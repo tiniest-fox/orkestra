@@ -285,29 +285,29 @@ const twoDecisions: TrakDetailDto = {
   custody: {},
 }
 
-describe("DrawerPane, on whose decisions a card carries", () => {
-  const decidedPaneAt = (key: string): void => {
-    const bands = familyBands(twoDecisions, noChildren, [], NOW)
-    const spot = walk(bands).find((s) => s.key === key)
-    render(
-      <DrawerPane
-        viewer={viewerOf(undefined, undefined)}
-        gateLine={undefined}
-        composeActs={undefined}
-        agents={[]}
-        changes={undefined}
-        usage={NO_USAGE}
-        level="step"
-        cancelling={undefined}
-        planning={undefined}
-        trak={twoDecisions}
-        bands={bands}
-        spot={spot}
-        onPick={() => undefined}
-      />,
-    )
-  }
+const decidedPaneAt = (key: string): void => {
+  const bands = familyBands(twoDecisions, noChildren, [], NOW)
+  const spot = walk(bands).find((s) => s.key === key)
+  render(
+    <DrawerPane
+      viewer={viewerOf(undefined, undefined)}
+      gateLine={undefined}
+      composeActs={undefined}
+      agents={[]}
+      changes={undefined}
+      usage={NO_USAGE}
+      level="step"
+      cancelling={undefined}
+      planning={undefined}
+      trak={twoDecisions}
+      bands={bands}
+      spot={spot}
+      onPick={() => undefined}
+    />,
+  )
+}
 
+describe("DrawerPane, on whose decisions a card carries", () => {
   it("shows a step the decision it filed", () => {
     decidedPaneAt("step:2")
 
@@ -665,6 +665,28 @@ describe("DrawerPane, on the gates the engine took", () => {
 const waitingDrawn = (): readonly (string | null)[] =>
   screen.queryAllByRole("list", { name: "Waiting messages" }).map((list) => list.textContent)
 
+const waitingPane = (of: TrakDetailDto, key?: string): void => {
+  const bands = familyBands(of, noChildren, [], NOW)
+  const spots = walk(bands)
+  render(
+    <DrawerPane
+      viewer={viewerOf(undefined, undefined)}
+      gateLine={undefined}
+      composeActs={undefined}
+      agents={[]}
+      changes={undefined}
+      usage={NO_USAGE}
+      level="step"
+      cancelling={undefined}
+      planning={undefined}
+      trak={of}
+      bands={bands}
+      spot={key === undefined ? spots[0] : spots.find((s) => s.key === key)}
+      onPick={() => undefined}
+    />,
+  )
+}
+
 /**
  * A message sent while the trak is driven, before anything has read it. The field is open
  * at positions with no turn yet, so every branch of the pane has to draw it — and exactly
@@ -683,27 +705,6 @@ describe("DrawerPane, on a message nobody has read", () => {
   ]
   const head = [makeTrakCreated({ description: TITLE }), proposal("s-plan", "build")]
 
-  const waitingPane = (of: TrakDetailDto, key?: string): void => {
-    const bands = familyBands(of, noChildren, [], NOW)
-    const spots = walk(bands)
-    render(
-      <DrawerPane
-        viewer={viewerOf(undefined, undefined)}
-        gateLine={undefined}
-        composeActs={undefined}
-        agents={[]}
-        changes={undefined}
-        usage={NO_USAGE}
-        level="step"
-        cancelling={undefined}
-        planning={undefined}
-        trak={of}
-        bands={bands}
-        spot={key === undefined ? spots[0] : spots.find((s) => s.key === key)}
-        onPick={() => undefined}
-      />,
-    )
-  }
   it("draws it at a step whose process has not written a line", () => {
     const unstarted = makeDetail({
       ...held,

@@ -3573,14 +3573,11 @@ const notMergedYet = (output: string): Asked => ({ name: "merged", answer: "unme
  * would have written it.
  */
 const timeAnswer = (until: number): Effect.Effect<Asked> =>
-  Effect.map(
-    Clock.currentTimeMillis,
-    (now): Asked => ({
-      name: WAIT_UNTIL,
-      answer: now >= until ? "met" : "unmet",
-      output: `until ${spellLocal(until)}`,
-    }),
-  )
+  Effect.map(Clock.currentTimeMillis, (now): Asked => ({
+    name: WAIT_UNTIL,
+    answer: now >= until ? "met" : "unmet",
+    output: `until ${spellLocal(until)}`,
+  }))
 
 const mergedAnswer = Effect.fn("mergedAnswer")(function* (trak: Trak) {
   const landed = trak.landed?.sha
@@ -3707,14 +3704,11 @@ export const askConditions = Effect.fn("askConditions")(function* (trak: Trak, s
           ? yield* mergedAnswer(trak)
           : condition._tag === "Deployed"
             ? yield* deployedAnswer(trak, condition.script, lib.root)
-            : yield* Effect.map(
-                runner.run(condition.check, workdir(trak)),
-                (outcome): Asked => ({
-                  name: condition.check.name,
-                  answer: conditionAnswer(outcome.exitCode),
-                  output: outcome.output,
-                }),
-              )
+            : yield* Effect.map(runner.run(condition.check, workdir(trak)), (outcome): Asked => ({
+                name: condition.check.name,
+                answer: conditionAnswer(outcome.exitCode),
+                output: outcome.output,
+              }))
     merged = asked.merged ?? merged
     if (asked.answer !== "met") {
       return Events.conditionsUnmet(

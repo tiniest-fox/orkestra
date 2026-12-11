@@ -297,41 +297,41 @@ describe("exclusive checks", () => {
   })
 })
 
+const handedUnits = async (
+  check: Check,
+  proven: readonly string[],
+  interruptAfter?: number,
+): Promise<{ outcome: CheckOutcome | undefined; units: readonly string[] | undefined }> => {
+  let units: readonly string[] | undefined
+  const finished = (u: readonly string[]) => Effect.sync(() => void (units = u))
+  const outcome = await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const checks = yield* Checks
+        const fiber = yield* Effect.fork(
+          checks.run(check, scratch, undefined, [], { proven, finished }),
+        )
+        if (interruptAfter === undefined) return yield* Fiber.join(fiber)
+        yield* Effect.sleep(`${interruptAfter} millis`)
+        yield* Fiber.interrupt(fiber)
+        return undefined
+      }).pipe(Effect.timeout("15 seconds"), Effect.provide(withEnv(undefined))),
+    ),
+  )
+  return { outcome, units }
+}
+
 /**
  * The two files a check with `units:` is handed, and what comes back however the run ends.
  * The adapter's own, because the variables are how a script reaches them.
  */
 describe("a check handed units", () => {
-  const handed = async (
-    check: Check,
-    proven: readonly string[],
-    interruptAfter?: number,
-  ): Promise<{ outcome: CheckOutcome | undefined; units: readonly string[] | undefined }> => {
-    let units: readonly string[] | undefined
-    const finished = (u: readonly string[]) => Effect.sync(() => void (units = u))
-    const outcome = await Effect.runPromise(
-      Effect.scoped(
-        Effect.gen(function* () {
-          const checks = yield* Checks
-          const fiber = yield* Effect.fork(
-            checks.run(check, scratch, undefined, [], { proven, finished }),
-          )
-          if (interruptAfter === undefined) return yield* Fiber.join(fiber)
-          yield* Effect.sleep(`${interruptAfter} millis`)
-          yield* Fiber.interrupt(fiber)
-          return undefined
-        }).pipe(Effect.timeout("15 seconds"), Effect.provide(withEnv(undefined))),
-      ),
-    )
-    return { outcome, units }
-  }
-
   it("reads what is proven and appends what it proves; an unhanded check sees neither file", async () => {
     const reads = script(
       "reads-units",
       'cat "$ORKESTRA_UNITS_PROVEN"; printf "c.test.ts\\n" >> "$ORKESTRA_UNITS_OUT"',
     )
-    const { outcome, units } = await handed(reads, ["a.test.ts", "b.test.ts"])
+    const { outcome, units } = await handedUnits(reads, ["a.test.ts", "b.test.ts"])
     expect(outcome?.output).toBe("a.test.ts\nb.test.ts")
     expect(units).toEqual(["c.test.ts"])
     const unhanded = script(
@@ -346,7 +346,7 @@ describe("a check handed units", () => {
       "fails-midway",
       'printf "a.test.ts\\nb.te" >> "$ORKESTRA_UNITS_OUT"; exit 1',
     )
-    const { outcome, units } = await handed(fails, [])
+    const { outcome, units } = await handedUnits(fails, [])
     expect(outcome?.passed).toBe(false)
     expect(units).toEqual(["a.test.ts"])
   })
@@ -356,17 +356,34 @@ describe("a check handed units", () => {
       ...script("times-out", 'printf "a.test.ts\\n" >> "$ORKESTRA_UNITS_OUT"; sleep 30'),
       timeoutSeconds: 0.3,
     }
-    const { outcome, units } = await handed(slow, [])
+    const { outcome, units } = await handedUnits(slow, [])
     expect(outcome?.output).toContain("timed out")
     expect(units).toEqual(["a.test.ts"])
   })
 
   it("hands back what a run finished before it was interrupted", async () => {
     const ended = script("interrupted", 'printf "a.test.ts\\n" >> "$ORKESTRA_UNITS_OUT"; sleep 30')
-    const { units } = await handed(ended, [], 300)
+    const { units } = await handedUnits(ended, [], 300)
     expect(units).toEqual(["a.test.ts"])
   })
 })
+
+const handedBy = async (part: string, shard = "", durations = ""): Promise<string[]> => {
+  const dir = join(scratch, "verify-full")
+  mkdirSync(join(dir, "node_modules", ".bin"), { recursive: true })
+  copyFileSync(join(process.cwd(), ".orkestra", "checks", "verify.sh"), join(dir, "verify.sh"))
+  const skore = join(dir, "node_modules", ".bin", "skore")
+  writeFileSync(skore, `#!/bin/bash\nprintf '%s\\n' "$@"\n`)
+  chmodSync(skore, 0o755)
+  const env = `VERIFY_PART=${part} VERIFY_SHARD=${shard} TEST_DURATIONS_OUT=${durations}`
+  const check = script(
+    `verify-${part}-${shard.replace("/", "-")}`,
+    `cd ${JSON.stringify(dir)} && ${env} bash verify.sh`,
+  )
+  const outcome = await run(undefined, check)
+  expect(outcome.passed).toBe(true)
+  return outcome.output.trim().split("\n")
+}
 
 /**
  * The project's own `verify.sh`'s full tier, over a `skore` that prints the arguments it was
@@ -374,23 +391,6 @@ describe("a check handed units", () => {
  * is skore's.
  */
 describe("verify.sh's full tier", () => {
-  const handedBy = async (part: string, shard = "", durations = ""): Promise<string[]> => {
-    const dir = join(scratch, "verify-full")
-    mkdirSync(join(dir, "node_modules", ".bin"), { recursive: true })
-    copyFileSync(join(process.cwd(), ".orkestra", "checks", "verify.sh"), join(dir, "verify.sh"))
-    const skore = join(dir, "node_modules", ".bin", "skore")
-    writeFileSync(skore, `#!/bin/bash\nprintf '%s\\n' "$@"\n`)
-    chmodSync(skore, 0o755)
-    const env = `VERIFY_PART=${part} VERIFY_SHARD=${shard} TEST_DURATIONS_OUT=${durations}`
-    const check = script(
-      `verify-${part}-${shard.replace("/", "-")}`,
-      `cd ${JSON.stringify(dir)} && ${env} bash verify.sh`,
-    )
-    const outcome = await run(undefined, check)
-    expect(outcome.passed).toBe(true)
-    return outcome.output.trim().split("\n")
-  }
-
   /** What every call passes ahead of its commands, as `verify-light.sh`'s header declares. */
   const flags = [
     "--label",

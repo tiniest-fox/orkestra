@@ -138,10 +138,11 @@ const run = (n: number): ChangeHunkDto => ({
   newStart: 1,
   newCount: n,
   heading: "",
-  lines: Array.from(
-    { length: n },
-    (_, i): ChangeLineDto => ({ kind: "add", text: String(i), newLine: i + 1 }),
-  ),
+  lines: Array.from({ length: n }, (_, i): ChangeLineDto => ({
+    kind: "add",
+    text: String(i),
+    newLine: i + 1,
+  })),
 })
 
 describe("capHunks", () => {

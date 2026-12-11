@@ -577,6 +577,33 @@ describe("decide is total", () => {
  */
 const replanOffGate = (action: HumanAction): boolean => action._tag === "Replan"
 
+const decidedFrom = (state: TrakState, action: HumanAction): Decision => {
+  const trak: Trak = {
+    ...emptyTrak(id),
+    state,
+    plan: proposal(2),
+    // Set on every case: if the assertions below could be satisfied by reading
+    // this field, the test would not be checking anything.
+    lastGate: TrakState.AwaitingProposal(),
+  }
+  return decide(trak, acted(0, action))
+}
+
+const refuses = (state: TrakState, action: HumanAction): boolean => {
+  const r = decidedFrom(state, action)
+  return (
+    r._tag === "Settle" &&
+    r.next._tag === "Failed" &&
+    r.next.error.startsWith("unexpected event HumanActed")
+  )
+}
+
+/** Already taken: the trak stays exactly where it is, rather than moving or failing. */
+const absorbs = (state: TrakState): boolean => {
+  const r = decidedFrom(state, Actions.approve())
+  return r._tag === "Settle" && Equal.equals(r.next, state)
+}
+
 describe("what may be acted on is `state`, never the gate a trak remembers", () => {
   // `Trak.lastGate` is the last gate parked at, and it outlives that gate on purpose
   // so a conversational reply lands where the conversation started. That makes it
@@ -585,32 +612,6 @@ describe("what may be acted on is `state`, never the gate a trak remembers", () 
   // read the remembered one and accepted an approval for a trak that had already
   // moved on — one request, no agent involved, and the press went nowhere it was
   // aimed.
-  const from = (state: TrakState, action: HumanAction): Decision => {
-    const trak: Trak = {
-      ...emptyTrak(id),
-      state,
-      plan: proposal(2),
-      // Set on every case: if the assertions below could be satisfied by reading
-      // this field, the test would not be checking anything.
-      lastGate: TrakState.AwaitingProposal(),
-    }
-    return decide(trak, acted(0, action))
-  }
-
-  const refuses = (state: TrakState, action: HumanAction): boolean => {
-    const r = from(state, action)
-    return (
-      r._tag === "Settle" &&
-      r.next._tag === "Failed" &&
-      r.next.error.startsWith("unexpected event HumanActed")
-    )
-  }
-
-  /** Already taken: the trak stays exactly where it is, rather than moving or failing. */
-  const absorbs = (state: TrakState): boolean => {
-    const r = from(state, Actions.approve())
-    return r._tag === "Settle" && Equal.equals(r.next, state)
-  }
 
   /** Everything an unattended gate does not say on a person's behalf. */
   const saysSomething: readonly HumanAction[] = [
@@ -778,16 +779,16 @@ describe("a Restarted turn at a gate is the dead end it must not fall into", () 
   })
 })
 
-describe("a Stopped turn parks where the person who stopped it can say what they want", () => {
-  const working = (mode: RunMode = "manual"): Trak => ({
-    ...emptyTrak(id),
-    mode,
-    plan: proposal(2),
-    state: TrakState.AgentWorking({ step: 1 }),
-  })
+const workingInMode = (mode: RunMode = "manual"): Trak => ({
+  ...emptyTrak(id),
+  mode,
+  plan: proposal(2),
+  state: TrakState.AgentWorking({ step: 1 }),
+})
 
+describe("a Stopped turn parks where the person who stopped it can say what they want", () => {
   it("sends a step to its own conversation gate, offering what that gate offers", () => {
-    const r = decide(working(), Events.stopped(sid, 1))
+    const r = decide(workingInMode(), Events.stopped(sid, 1))
     expect(r).toStrictEqual(
       Decision.Await({
         next: TrakState.AwaitingHuman({ step: 1, kind: "conversation" }),
@@ -802,7 +803,7 @@ describe("a Stopped turn parks where the person who stopped it can say what they
     // opened by interrupting the turn. Nothing in `onStopped` reads `Trak.mode`, and
     // this is what says so — `auto` takes every other gate this trak has.
     for (const mode of ["smart", "auto", "decider"] as const) {
-      expect(decide(working(mode), Events.stopped(sid, 1)).next).toStrictEqual(
+      expect(decide(workingInMode(mode), Events.stopped(sid, 1)).next).toStrictEqual(
         TrakState.AwaitingHuman({ step: 1, kind: "conversation" }),
       )
     }
@@ -857,20 +858,14 @@ describe("a Stopped turn parks where the person who stopped it can say what they
   })
 })
 
-describe("a stop writes the person's intent before anything is killed", () => {
-  const working = (mode: RunMode = "manual"): Trak => ({
-    ...emptyTrak(id),
-    mode,
-    plan: proposal(2),
-    state: TrakState.AgentWorking({ step: 1 }),
-  })
-  const stopping = (mode: RunMode, step: number | undefined): Trak => ({
-    ...working(mode),
-    state: TrakState.Stopping({ step }),
-  })
+const stoppingInMode = (mode: RunMode, step: number | undefined): Trak => ({
+  ...workingInMode(mode),
+  state: TrakState.Stopping({ step }),
+})
 
+describe("a stop writes the person's intent before anything is killed", () => {
   it("moves a step's turn to Stopping and issues the kill", () => {
-    expect(decide(working(), Events.stopRequested(sid, 1))).toStrictEqual(
+    expect(decide(workingInMode(), Events.stopRequested(sid, 1))).toStrictEqual(
       Decision.Advance({
         next: TrakState.Stopping({ step: 1 }),
         commands: [Command.StopTurn({ step: 1 })],
@@ -899,7 +894,7 @@ describe("a stop writes the person's intent before anything is killed", () => {
 
   it("opens the step's conversation gate once the kill ends, on every mode", () => {
     for (const mode of ["manual", "smart", "auto", "decider"] as const) {
-      expect(decide(stopping(mode, 1), Events.stopped(undefined, undefined))).toStrictEqual(
+      expect(decide(stoppingInMode(mode, 1), Events.stopped(undefined, undefined))).toStrictEqual(
         Decision.Await({
           next: TrakState.AwaitingHuman({ step: 1, kind: "conversation" }),
           awaiting: AwaitReason.Human({ actions: ["Chat", "Skip", "Replan"] }),
@@ -910,7 +905,7 @@ describe("a stop writes the person's intent before anything is killed", () => {
 
   it("opens the plan gate for a stopped composer", () => {
     expect(
-      decide(stopping("manual", undefined), Events.stopped(undefined, undefined)),
+      decide(stoppingInMode("manual", undefined), Events.stopped(undefined, undefined)),
     ).toStrictEqual(
       Decision.Await({
         next: TrakState.AwaitingProposal(),
@@ -920,7 +915,7 @@ describe("a stop writes the person's intent before anything is killed", () => {
   })
 
   it("finishes the kill on a restart, never rejoining the turn", () => {
-    expect(decide(stopping("manual", 1), Events.restarted(sid, 1))).toStrictEqual(
+    expect(decide(stoppingInMode("manual", 1), Events.restarted(sid, 1))).toStrictEqual(
       Decision.Advance({
         next: TrakState.Stopping({ step: 1 }),
         commands: [Command.StopTurn({ step: 1 })],
@@ -929,13 +924,13 @@ describe("a stop writes the person's intent before anything is killed", () => {
   })
 })
 
-describe("a stop's own failures and races", () => {
-  const stopping = (step: number): Trak => ({
-    ...emptyTrak(id),
-    plan: proposal(2),
-    state: TrakState.Stopping({ step }),
-  })
+const stoppingAt = (step: number): Trak => ({
+  ...emptyTrak(id),
+  plan: proposal(2),
+  state: TrakState.Stopping({ step }),
+})
 
+describe("a stop's own failures and races", () => {
   it("parks a spent kill window at Failed, and a retry from there kills again", () => {
     const events = [
       create,
@@ -987,7 +982,7 @@ describe("a stop's own failures and races", () => {
 
   it("opens the server gate when the turn's request raced the kill, rather than failing", () => {
     const asked = Events.serverRequested(1, sid2, { server: "slack", reason: "post" })
-    expect(decide(stopping(1), asked).next).toStrictEqual(
+    expect(decide(stoppingAt(1), asked).next).toStrictEqual(
       TrakState.AwaitingHuman({ step: 1, kind: "server" }),
     )
     const trak = replayHistory(id, [
@@ -1005,7 +1000,7 @@ describe("a stop's own failures and races", () => {
   })
 
   it("stands still when a refused step raced the press, leaving the kill to open the gate", () => {
-    expect(decide(stopping(0), Events.stepRefused(0, "merged")).next).toStrictEqual(
+    expect(decide(stoppingAt(0), Events.stepRefused(0, "merged")).next).toStrictEqual(
       TrakState.Stopping({ step: 0 }),
     )
   })
@@ -1130,12 +1125,6 @@ describe("a step gate offers the same actions however it was reached", () => {
 })
 
 describe("a person asking the step to file what it has", () => {
-  const working = (mode: RunMode = "manual"): Trak => ({
-    ...emptyTrak(id),
-    mode,
-    plan: proposal(2),
-    state: TrakState.AgentWorking({ step: 1 }),
-  })
   const filing = Decision.Advance({
     next: TrakState.AgentWorking({ step: 1 }),
     commands: [Command.SpawnStep({ step: 1, trigger: Triggers.filing() })],
@@ -1145,7 +1134,7 @@ describe("a person asking the step to file what it has", () => {
     // The route has killed the turn by the time this is decided; what is left is to
     // run the step again on the session the event carries, and `Filing` is what
     // says the conversation is over.
-    expect(decide(working(), Events.filingAsked(sid, 1))).toStrictEqual(filing)
+    expect(decide(workingInMode(), Events.filingAsked(sid, 1))).toStrictEqual(filing)
   })
 
   it("re-enters a step parked at any gate with nothing filed, with nothing killed", () => {
@@ -1155,7 +1144,7 @@ describe("a person asking the step to file what it has", () => {
     // to settle whatever is open and file it.
     for (const kind of ["conversation", "answers", "stuck"] as const) {
       const parked: Trak = {
-        ...working(),
+        ...workingInMode(),
         state: TrakState.AwaitingHuman({ step: 1, kind }),
       }
       expect(decide(parked, Events.filingAsked(undefined, 1))).toStrictEqual(filing)
@@ -1164,7 +1153,7 @@ describe("a person asking the step to file what it has", () => {
 
   it("reads no run mode, because the person pressed it", () => {
     for (const mode of ["smart", "auto", "decider"] as const) {
-      expect(decide(working(mode), Events.filingAsked(sid, 1))).toStrictEqual(filing)
+      expect(decide(workingInMode(mode), Events.filingAsked(sid, 1))).toStrictEqual(filing)
     }
   })
 
@@ -1195,7 +1184,7 @@ describe("a person asking the step to file what it has", () => {
     // Nothing for *file what you have* to ask at a gate where the work is already
     // filed — the same two gates `Skip` is refused at.
     for (const kind of ["approval", "checks"] as const) {
-      const at: Trak = { ...working(), state: TrakState.AwaitingHuman({ step: 1, kind }) }
+      const at: Trak = { ...workingInMode(), state: TrakState.AwaitingHuman({ step: 1, kind }) }
       expect(decide(at, Events.filingAsked(undefined, 1)).next).toStrictEqual(at.state)
     }
   })
@@ -1612,17 +1601,18 @@ describe("Finished is index N", () => {
   })
 })
 
+const runOut = (mode: RunMode, parent = true): Trak => ({
+  ...emptyTrak(id),
+  mode,
+  plan: proposal(2),
+  state: TrakState.Integrating(),
+  ...(parent ? { parent: { id: TrakId.make("parent"), step: 1, child: 0, depth: 1 } } : {}),
+})
+
 describe("a child whose plan runs out", () => {
   // The catch-all commit's `sha` is whether anything was ever kept on the branch,
   // and it is the one fact the ending turns on.
   const kept = Events.workCommitted(CommitSha.make("kid0000"))
-  const runOut = (mode: RunMode, parent = true): Trak => ({
-    ...emptyTrak(id),
-    mode,
-    plan: proposal(2),
-    state: TrakState.Integrating(),
-    ...(parent ? { parent: { id: TrakId.make("parent"), step: 1, child: 0, depth: 1 } } : {}),
-  })
 
   it("merges itself on auto where something was committed, and archives itself where not", () => {
     // The press a person would make, made in advance by the mode — and nothing
@@ -2282,18 +2272,18 @@ describe("a merge git refused", () => {
   })
 })
 
-describe("a human talking to an agent", () => {
-  const atGate = (step: number): Trak => ({
-    ...emptyTrak(id),
-    plan: proposal(2),
-    state: TrakState.AwaitingHuman({ step, kind: "approval" }),
-  })
+const atApprovalGate = (step: number): Trak => ({
+  ...emptyTrak(id),
+  plan: proposal(2),
+  state: TrakState.AwaitingHuman({ step, kind: "approval" }),
+})
 
+describe("a human talking to an agent", () => {
   it("talking at a review's gate resumes the REVIEWER, which is what just spoke", () => {
     // Not the reviewed step. The reviewer answers, and the escalation it returns
     // next is what reaches the composer — the engine does not interpret the
     // disagreement.
-    const r = decide(atGate(1), acted(1, Actions.chat("I want tests")))
+    const r = decide(atApprovalGate(1), acted(1, Actions.chat("I want tests")))
     expect(r).toMatchObject({
       _tag: "Advance",
       next: TrakState.AgentWorking({ step: 1 }),
@@ -2302,7 +2292,7 @@ describe("a human talking to an agent", () => {
   })
 
   it("approving a review's artifact advances like any other approval", () => {
-    const r = decide(atGate(0), acted(0, Actions.approve()))
+    const r = decide(atApprovalGate(0), acted(0, Actions.approve()))
     expect(r).toMatchObject({ _tag: "Advance", next: TrakState.Committing({ step: 0 }) })
   })
 
@@ -2512,15 +2502,15 @@ describe("a step asking to run a command the CLI refused", () => {
   })
 })
 
-describe("a person asking for a different rest of the plan", () => {
-  const atGate = (step: number, kind: HumanGate): Trak => ({
-    ...working(step),
-    state: TrakState.AwaitingHuman({ step, kind }),
-  })
+const atGateOf = (step: number, kind: HumanGate): Trak => ({
+  ...working(step),
+  state: TrakState.AwaitingHuman({ step, kind }),
+})
 
+describe("a person asking for a different rest of the plan", () => {
   it("is offered at every step gate, because wanting the plan changed is not one gate's", () => {
     for (const kind of ["approval", "checks", "stuck", "conversation", "answers"] as const) {
-      const r = decide(atGate(1, kind), Events.restarted(sid))
+      const r = decide(atGateOf(1, kind), Events.restarted(sid))
       expect(r._tag).toBe("Await")
       if (r._tag !== "Await") continue
       expect(party(r.awaiting)).toContain("Replan")
@@ -2539,11 +2529,6 @@ describe("a person asking for a different rest of the plan", () => {
 })
 
 describe("what a replan keeps", () => {
-  const atGate = (step: number, kind: HumanGate): Trak => ({
-    ...working(step),
-    state: TrakState.AwaitingHuman({ step, kind }),
-  })
-
   it("keeps the work first where the step has filed, and the composer runs after it", () => {
     // A forward move from a document keeps the document, as `Approve` and `Skip`
     // do: the commit is what an approval takes, and the boundary after it is where
@@ -2582,14 +2567,14 @@ describe("what a replan keeps", () => {
     // replan that skipped the commit handed a spawn's children a branch without
     // those edits — every merge back then collided with the parent's own copy.
     for (const kind of ["conversation", "answers", "stuck"] as const) {
-      const r = decide(atGate(1, kind), acted(1, Actions.replan("split this in two")))
+      const r = decide(atGateOf(1, kind), acted(1, Actions.replan("split this in two")))
       expect(r).toStrictEqual(
         Decision.Advance({
           next: TrakState.Committing({ step: 1 }),
           commands: [Command.CommitWork({ step: 1 })],
         }),
       )
-      expect(r).toStrictEqual(decide(atGate(1, kind), acted(1, Actions.skip("not this"))))
+      expect(r).toStrictEqual(decide(atGateOf(1, kind), acted(1, Actions.skip("not this"))))
     }
   })
 })
@@ -3287,6 +3272,26 @@ describe("a re-entry that names an agent, on a trak still owing the composer a t
   })
 })
 
+/** Both steps filed and approved, up to but not including the last commit. */
+const upToTheEnd = (p: Proposal): readonly Event[] => [
+  create,
+  ready,
+  accept(p),
+  acted(1, Actions.approve()),
+  ...filed(1, artifact("v1")),
+  acted(1, Actions.approve()),
+  ...keptStep(1),
+  ...filed(2, artifact("v2")),
+  acted(2, Actions.approve()),
+]
+
+/** The commit at the end lands, and this is where its effects leave the trak. */
+const atTheEnd = (p: Proposal) =>
+  applyEvent(
+    replayHistory(id, [...upToTheEnd(p), Events.workCommitted(undefined, 2)]),
+    effectsRan(2),
+  )
+
 describe("a plan that said where it ends", () => {
   const question = "column or schema — nothing past the breakdown can be planned until that lands"
   /** Two steps, then the composer's own re-cut — the entry that says *ask me again*. */
@@ -3295,24 +3300,6 @@ describe("a plan that said where it ends", () => {
     { agent: "a1", instruction: "do step 1" },
     { type: "compose", instruction: question },
   ])
-  /** Both steps filed and approved, up to but not including the last commit. */
-  const upToTheEnd = (p: Proposal): readonly Event[] => [
-    create,
-    ready,
-    accept(p),
-    acted(1, Actions.approve()),
-    ...filed(1, artifact("v1")),
-    acted(1, Actions.approve()),
-    ...keptStep(1),
-    ...filed(2, artifact("v2")),
-    acted(2, Actions.approve()),
-  ]
-  /** The commit at the end lands, and this is where its effects leave the trak. */
-  const atTheEnd = (p: Proposal) =>
-    applyEvent(
-      replayHistory(id, [...upToTheEnd(p), Events.workCommitted(undefined, 2)]),
-      effectsRan(2),
-    )
 
   it("asks the composer instead of coming to rest", () => {
     expect(atTheEnd(stopsShort).decision).toMatchObject({
@@ -3521,14 +3508,14 @@ describe("a plan the composer revised", () => {
   })
 })
 
-describe("an agent answering rather than working", () => {
-  /**
-   * Built by replay, never by hand: `gate` is derived, and a test that set it
-   * directly would prove `decide` reads a field rather than proving the field is
-   * there to read when it matters.
-   */
-  const afterChatting = (history: readonly Event[]): Trak => replayHistory(id, history)
+/**
+ * Built by replay, never by hand: `gate` is derived, and a test that set it
+ * directly would prove `decide` reads a field rather than proving the field is
+ * there to read when it matters.
+ */
+const afterChatting = (history: readonly Event[]): Trak => replayHistory(id, history)
 
+describe("an agent answering rather than working", () => {
   const untilArtifact = [create, ready, accept(proposal(2)), acted(1, Actions.approve())]
 
   it("returns to the artifact gate it was called away from", () => {
@@ -3635,13 +3622,14 @@ describe("an agent answering rather than working", () => {
   })
 })
 
+/** A trak whose step-0 effect `open-pr` failed, through the domain's own fold. */
+const failedAtEffect = (): Trak =>
+  applyEvent(
+    { ...emptyTrak(id), plan: proposal(2), state: TrakState.Effecting({ step: 0 }) },
+    Events.effectFailed(0, "open-pr", "gh: not authenticated"),
+  ).trak
+
 describe("skipping a failed effect", () => {
-  /** A trak whose step-0 effect `open-pr` failed, through the domain's own fold. */
-  const failedAtEffect = (): Trak =>
-    applyEvent(
-      { ...emptyTrak(id), plan: proposal(2), state: TrakState.Effecting({ step: 0 }) },
-      Events.effectFailed(0, "open-pr", "gh: not authenticated"),
-    ).trak
   const skip = Events.effectsRan(0, [], ["open-pr", "notify"])
 
   it("enters the next step exactly as effects that ran would have", () => {
@@ -3845,9 +3833,10 @@ describe("a step whose artifact is not owed on the first turn", () => {
   })
 })
 
+const titleOf = (log: readonly Event[]) => replayHistory(id, log).plan?.title
+
 describe("replayHistory — a retitle", () => {
   const opened = [create, ready, accept(proposal(2))]
-  const titleOf = (log: readonly Event[]) => replayHistory(id, log).plan?.title
 
   it("keeps the plan's own title where no agent named the chat", () => {
     expect(titleOf(opened)).toBe("do the thing")
@@ -4159,20 +4148,20 @@ describe("an artifact is verified before it reaches a human", () => {
   })
 })
 
-describe("a step that stops fixing anything hands over to a human", () => {
-  /** Fail the check `times` over, with `output` each time. Ends on a failure. */
-  const failing = (times: number, output: (n: number) => string): readonly Event[] => [
-    ...upToArtifact(checked()),
-    ...Array.from({ length: times }, (_, n) => [
-      ...(n === 0 ? [] : [returned(1, artifact(`v${n + 1}`))]),
-      failedCheck(1, "verify", output(n)),
-    ]).flat(),
-  ]
+/** Fail the check `times` over, with `output` each time. Ends on a failure. */
+const failingCheck = (times: number, output: (n: number) => string): readonly Event[] => [
+  ...upToArtifact(checked()),
+  ...Array.from({ length: times }, (_, n) => [
+    ...(n === 0 ? [] : [returned(1, artifact(`v${n + 1}`))]),
+    failedCheck(1, "verify", output(n)),
+  ]).flat(),
+]
 
+describe("a step that stops fixing anything hands over to a human", () => {
   it("keeps retrying while the failure keeps changing", () => {
     const trak = replayHistory(
       id,
-      failing(2, (n) => `${3 - n} problems`),
+      failingCheck(2, (n) => `${3 - n} problems`),
     )
     expect(trak.state).toEqual(TrakState.AgentWorking({ step: 1 }))
     expect(slotAt(trak, 1).checkFailures?.repeated).toBe(false)
@@ -4203,7 +4192,7 @@ describe("a step that stops fixing anything hands over to a human", () => {
     // run makes "the failure changed" true forever.
     const trak = replayHistory(
       id,
-      failing(4, (n) => `error at line ${n}`),
+      failingCheck(4, (n) => `error at line ${n}`),
     )
     expect(trak.state).toEqual(TrakState.AwaitingHuman({ step: 1, kind: "checks" }))
   })
@@ -4642,13 +4631,18 @@ describe("a landed child that refiles", () => {
 // The run mode — how much of a trak its person stands at
 // ============================================================================
 
-describe("how much of a trak its person stands at", () => {
-  /** A trak in one mode, past its worktree, plus whatever the case is about. */
-  const running = (mode: RunMode, ...rest: readonly Event[]): Trak =>
-    replayHistory(id, [Events.trakCreated("d", undefined, mode), ready, ...rest])
+/** A trak in one mode, past its worktree, plus whatever the case is about. */
+const runningIn = (mode: RunMode, ...rest: readonly Event[]): Trak =>
+  replayHistory(id, [Events.trakCreated("d", undefined, mode), ready, ...rest])
 
+describe("how much of a trak its person stands at", () => {
   it("is what the trak was created with, and no later event moves it", () => {
-    const along = running("auto", accept(proposal(2)), ...filed(1, artifact("v1")), ...keptStep(1))
+    const along = runningIn(
+      "auto",
+      accept(proposal(2)),
+      ...filed(1, artifact("v1")),
+      ...keptStep(1),
+    )
     expect(along.mode).toBe("auto")
   })
 
@@ -4661,16 +4655,16 @@ describe("how much of a trak its person stands at", () => {
   })
 
   it("stops at the plan unless the person said in advance they would not read it", () => {
-    expect(running("manual", accept(proposal(2))).state).toEqual(TrakState.AwaitingProposal())
+    expect(runningIn("manual", accept(proposal(2))).state).toEqual(TrakState.AwaitingProposal())
     // The same press, taken for them: the plan is entered where approving it would
     // have entered it, and no `HumanActed` is invented to say a person did it.
-    expect(running("auto", accept(proposal(2))).state).toEqual(
+    expect(runningIn("auto", accept(proposal(2))).state).toEqual(
       TrakState.ConditionRunning({ step: 1 }),
     )
   })
 
   it("stops at a filed artifact unless they said the same about that", () => {
-    const manual = running(
+    const manual = runningIn(
       "manual",
       accept(proposal(2)),
       acted(0, Actions.approve()),
@@ -4678,7 +4672,7 @@ describe("how much of a trak its person stands at", () => {
     )
     expect(manual.state).toEqual(TrakState.AwaitingHuman({ step: 1, kind: "approval" }))
     // Straight to keeping the work, which is where approving it goes.
-    expect(running("auto", accept(proposal(2)), ...filed(1, artifact("v1"))).state).toEqual(
+    expect(runningIn("auto", accept(proposal(2)), ...filed(1, artifact("v1"))).state).toEqual(
       TrakState.Committing({ step: 1 }),
     )
   })
@@ -4695,25 +4689,28 @@ describe("how much of a trak its person stands at", () => {
   })
 })
 
+const askingAtStep = (rounds: number): Trak =>
+  runningIn(
+    "auto",
+    accept(proposal(2)),
+    ...Array.from({ length: rounds }, () => returned(1, askPlainly("which one?"))),
+  )
+
 // A theme of its own, because the answer is a turn rather than a press: nothing is
 // taken on anybody's behalf here — the agent is told there is nobody to take it.
 describe("questions on a trak nobody is standing at", () => {
-  /** The same trak, so the two themes cannot disagree about what one is. */
-  const running = (mode: RunMode, ...rest: readonly Event[]): Trak =>
-    replayHistory(id, [Events.trakCreated("d", undefined, mode), ready, ...rest])
-
   it("answers a step's questions by saying nobody is coming, and runs it again", () => {
-    const asked = running("auto", accept(proposal(2)), returned(1, askPlainly("which one?")))
+    const asked = runningIn("auto", accept(proposal(2)), returned(1, askPlainly("which one?")))
     expect(asked.state).toEqual(TrakState.AgentWorking({ step: 1 }))
     // The step's own session, resumed, with the one thing that is new — which is
     // that the answer is its own to make. `manual` still parks at the same output.
     expect(
-      decide(running("auto", accept(proposal(2))), returned(1, askPlainly("q"))),
+      decide(runningIn("auto", accept(proposal(2))), returned(1, askPlainly("q"))),
     ).toMatchObject({
       commands: [{ _tag: "SpawnStep", step: 1, trigger: Triggers.unanswered([{}]) }],
     })
     expect(
-      running(
+      runningIn(
         "manual",
         accept(proposal(2)),
         acted(0, Actions.approve()),
@@ -4732,7 +4729,7 @@ describe("questions on a trak nobody is standing at", () => {
         { question: "what name?", options: [{ label: "--json" }] },
       ],
     })
-    expect(decide(running("auto", accept(proposal(2))), returned(1, asked))).toMatchObject({
+    expect(decide(runningIn("auto", accept(proposal(2))), returned(1, asked))).toMatchObject({
       commands: [
         {
           _tag: "SpawnStep",
@@ -4747,19 +4744,13 @@ describe("questions on a trak nobody is standing at", () => {
     // Told twice that nobody is coming and asking a third time, the step has not
     // been helped by being told — so the round nobody would have bought is the one
     // that parks instead. See `UNANSWERED_LIMIT`.
-    const asking = (rounds: number): Trak =>
-      running(
-        "auto",
-        accept(proposal(2)),
-        ...Array.from({ length: rounds }, () => returned(1, askPlainly("which one?"))),
-      )
-    expect(asking(2).state).toEqual(TrakState.AgentWorking({ step: 1 }))
-    expect(asking(3).state).toEqual(TrakState.AwaitingHuman({ step: 1, kind: "answers" }))
+    expect(askingAtStep(2).state).toEqual(TrakState.AgentWorking({ step: 1 }))
+    expect(askingAtStep(3).state).toEqual(TrakState.AwaitingHuman({ step: 1, kind: "answers" }))
   })
 
   it("answers the composer's questions too, and stops once it keeps asking", () => {
     const asking = (rounds: number): Trak =>
-      running(
+      runningIn(
         "auto",
         ...Array.from({ length: rounds }, () =>
           Events.composerReturned(sid, askPlainly("own PR or not?")),
@@ -4769,7 +4760,7 @@ describe("questions on a trak nobody is standing at", () => {
     // is the one shape the mode cannot leave standing.
     expect(asking(1).state).toEqual(TrakState.Composing())
     expect(
-      decide(running("auto"), Events.composerReturned(sid, askPlainly("own PR or not?"))),
+      decide(runningIn("auto"), Events.composerReturned(sid, askPlainly("own PR or not?"))),
     ).toMatchObject({
       commands: [{ _tag: "Compose", trigger: Triggers.unanswered([{}]) }],
     })
@@ -4781,14 +4772,10 @@ describe("questions on a trak nobody is standing at", () => {
 })
 
 describe("what a trak nobody is standing at still stops for", () => {
-  /** The same trak, so the three themes cannot disagree about what one is. */
-  const running = (mode: RunMode, ...rest: readonly Event[]): Trak =>
-    replayHistory(id, [Events.trakCreated("d", undefined, mode), ready, ...rest])
-
   it("stops at a check that keeps failing, whatever the person said", () => {
     // The one gate the mode does not reach: taking work a script already knows is
     // wrong is a different decision from taking work nobody has read.
-    const stuckOnChecks = running(
+    const stuckOnChecks = runningIn(
       "auto",
       accept(checked()),
       returned(1, artifact("v1")),
@@ -4808,19 +4795,19 @@ describe("what a trak nobody is standing at still stops for", () => {
   it("nothing — a step ending on a conversational note is told to carry on", () => {
     // The one output that is neither work nor a question, and the conversation has
     // no other side. `manual` parks in it, as it always has.
-    const manual = running("manual", accept(talking), acted(0, Actions.approve()), riffed())
+    const manual = runningIn("manual", accept(talking), acted(0, Actions.approve()), riffed())
     expect(manual.state).toEqual(TrakState.AwaitingHuman({ step: 1, kind: "conversation" }))
-    const auto = running("auto", accept(talking), riffed())
+    const auto = runningIn("auto", accept(talking), riffed())
     expect(auto.state).toEqual(TrakState.AgentWorking({ step: 1 }))
     // And `runCommand` puts an `Unread` turn through `elicit`, whose union has no
     // prose in it — which is what makes one of these per conversation and no counter.
-    expect(decide(running("auto", accept(talking)), riffed())).toMatchObject({
+    expect(decide(runningIn("auto", accept(talking)), riffed())).toMatchObject({
       commands: [{ _tag: "SpawnStep", step: 1, trigger: Triggers.unread() }],
     })
   })
 
   it("a step that could not do the work — there is nothing to say on its behalf", () => {
-    expect(running("auto", accept(proposal(2)), returned(1, stuck("the lock"))).state).toEqual(
+    expect(runningIn("auto", accept(proposal(2)), returned(1, stuck("the lock"))).state).toEqual(
       TrakState.AwaitingHuman({ step: 1, kind: "stuck" }),
     )
   })
@@ -4829,7 +4816,7 @@ describe("what a trak nobody is standing at still stops for", () => {
     // The mode reads what the record holds, so a step that asked a question and one
     // planned as a conversation both stop after all — the person is already in them.
     // What goes past is below; the rule itself is `attention.test.ts`.
-    const asked = running(
+    const asked = runningIn(
       "smart",
       accept(proposal(2)),
       returned(1, askPlainly("q")),
@@ -4838,10 +4825,10 @@ describe("what a trak nobody is standing at still stops for", () => {
     )
     expect(asked.state).toEqual(TrakState.AwaitingHuman({ step: 1, kind: "approval" }))
     // A conversational entry that files on its very first turn, having said nothing.
-    const talked = running("smart", accept(talking), ...filed(1, artifact("v1")))
+    const talked = runningIn("smart", accept(talking), ...filed(1, artifact("v1")))
     expect(talked.state).toEqual(TrakState.AwaitingHuman({ step: 1, kind: "approval" }))
     // And the one gate no mode reaches: a script already knows the work is wrong.
-    const failing = running(
+    const failing = runningIn(
       "smart",
       accept(proposal(2)),
       returned(1, artifact("v1")),
@@ -5209,6 +5196,15 @@ describe("what the engine has to say for the gates it took", () => {
   })
 })
 
+const heldBeforeApproval = (p: Proposal): Trak =>
+  replayHistory(id, [
+    Events.trakCreated("d", undefined, "auto"),
+    ready,
+    Events.holdChanged(true),
+    accept(p),
+    acted(0, Actions.approve()),
+  ])
+
 // The other outcome, stamped the same way: the entry a hold was spent standing at. A
 // commit on the way to the next turn and a stop look alike from the log, which is why
 // the engine records it rather than leaving a surface to re-derive it.
@@ -5283,15 +5279,7 @@ describe("what the engine has to say for the steps a hold held", () => {
     // `enterStep` has three doors and the spend reads the approval, not the door: a
     // spawn and a compose entry the composer scheduled for itself accept the plan as
     // an ordinary step does.
-    const held = (p: Proposal): Trak =>
-      replayHistory(id, [
-        Events.trakCreated("d", undefined, "auto"),
-        ready,
-        Events.holdChanged(true),
-        accept(p),
-        acted(0, Actions.approve()),
-      ])
-    const spawned = held(
+    const spawned = heldBeforeApproval(
       makeProposal("do the thing", [
         {
           type: "spawn",
@@ -5305,7 +5293,7 @@ describe("what the engine has to say for the steps a hold held", () => {
       false,
       [0],
     ])
-    const rescheduled = held(
+    const rescheduled = heldBeforeApproval(
       makeProposal("do the thing", [{ type: "compose", instruction: "ask me once it lands" }]),
     )
     expect([rescheduled.state, rescheduled.holding, heldAt(rescheduled)]).toEqual([
@@ -5520,58 +5508,62 @@ describe("what a hold does at a spawn", () => {
   })
 })
 
+const bornAsChild = (mode: RunMode): Event =>
+  Events.trakCreated(
+    "d",
+    {
+      parent: { id: TrakId.make("parent"), step: 1, child: 0, depth: 1 },
+      plan: proposal(1),
+      base: undefined,
+      decisions: [],
+      artifacts: [],
+      split: { instruction: "one piece", pieces: [{ name: "1.0-build", instruction: "one" }] },
+    },
+    mode,
+  )
+
+const childRanOut = (mode: RunMode, hold: boolean, ending: Event): Trak =>
+  replayHistory(id, [
+    bornAsChild(mode),
+    ready,
+    // A first-turn artifact reporting nothing goes past on `auto` and `smart` alike.
+    ...filed(1, artifact("v1")),
+    Events.workCommitted(undefined, 1),
+    ...(hold ? [Events.holdChanged(true)] : []),
+    effectsRan(1),
+    ending,
+  ])
+
 describe("what a hold does at a child's ending", () => {
   // The plan running out is followed by `endsUnattended`, which reads the hold: a child
   // that would merge or archive itself holds at `Finished` for a person instead. Spent
   // there, since `Finished` is at rest.
-  const born = (mode: RunMode): Event =>
-    Events.trakCreated(
-      "d",
-      {
-        parent: { id: TrakId.make("parent"), step: 1, child: 0, depth: 1 },
-        plan: proposal(1),
-        base: undefined,
-        decisions: [],
-        artifacts: [],
-        split: { instruction: "one piece", pieces: [{ name: "1.0-build", instruction: "one" }] },
-      },
-      mode,
-    )
-  const ranOut = (mode: RunMode, hold: boolean, ending: Event): Trak =>
-    replayHistory(id, [
-      born(mode),
-      ready,
-      // A first-turn artifact reporting nothing goes past on `auto` and `smart` alike.
-      ...filed(1, artifact("v1")),
-      Events.workCommitted(undefined, 1),
-      ...(hold ? [Events.holdChanged(true)] : []),
-      effectsRan(1),
-      ending,
-    ])
   const kept = Events.workCommitted(CommitSha.make("kid0000"))
   const parked = [TrakState.Finished(), false]
 
   it("holds an auto child at Finished where it would have merged itself", () => {
-    expect(ranOut("auto", false, kept).state).toEqual(TrakState.Merging())
-    const held = ranOut("auto", true, kept)
+    expect(childRanOut("auto", false, kept).state).toEqual(TrakState.Merging())
+    const held = childRanOut("auto", true, kept)
     expect([held.state, held.holding]).toEqual(parked)
   })
 
   it("holds an auto child at Finished where it would have archived itself", () => {
-    expect(ranOut("auto", false, committed).state).toEqual(TrakState.Closing({ merged: undefined }))
-    const held = ranOut("auto", true, committed)
+    expect(childRanOut("auto", false, committed).state).toEqual(
+      TrakState.Closing({ merged: undefined }),
+    )
+    const held = childRanOut("auto", true, committed)
     expect([held.state, held.holding]).toEqual(parked)
   })
 
   it("holds a smart child with nothing on its branch, where it would have archived itself", () => {
     // The arm that never read the hold: `smart` ends a child that only wrote documents.
-    expect(ranOut("smart", false, committed).state).toEqual(
+    expect(childRanOut("smart", false, committed).state).toEqual(
       TrakState.Closing({ merged: undefined }),
     )
-    const held = ranOut("smart", true, committed)
+    const held = childRanOut("smart", true, committed)
     expect([held.state, held.holding]).toEqual(parked)
     // With code on the branch `smart` holds anyway, and a hold changes nothing.
-    expect(ranOut("smart", true, kept).state).toEqual(TrakState.Finished())
+    expect(childRanOut("smart", true, kept).state).toEqual(TrakState.Finished())
   })
 })
 
@@ -6036,35 +6028,36 @@ describe("a person turning auto-merge on or off", () => {
   })
 })
 
+const bornIn = (mode: "manual" | "smart" | "auto"): readonly Event[] => [
+  Events.trakCreated("d", undefined, mode),
+  ready,
+]
+
 describe("a composer that hands work off to a new trak", () => {
   const off = ["Fix the deploy hook once this is live"] as const
-  const born = (mode: "manual" | "smart" | "auto"): readonly Event[] => [
-    Events.trakCreated("d", undefined, mode),
-    ready,
-  ]
 
   it("stops a finish at the plan gate on manual, where a plain finish stops nowhere", () => {
     expect(
-      replayHistory(id, [...born("manual"), endsHandingOff("branch is in", off)]).state,
+      replayHistory(id, [...bornIn("manual"), endsHandingOff("branch is in", off)]).state,
     ).toEqual(TrakState.AwaitingProposal())
-    expect(replayHistory(id, [...born("manual"), ends("branch is in", sid)]).state).toEqual(
+    expect(replayHistory(id, [...bornIn("manual"), ends("branch is in", sid)]).state).toEqual(
       TrakState.Integrating(),
     )
   })
 
   it("stops on smart for the hand-off alone — the same finish without one goes past", () => {
     expect(
-      replayHistory(id, [...born("smart"), endsHandingOff("branch is in", off)]).state,
+      replayHistory(id, [...bornIn("smart"), endsHandingOff("branch is in", off)]).state,
     ).toEqual(TrakState.AwaitingProposal())
-    expect(replayHistory(id, [...born("smart"), ends("branch is in", sid)]).state).toEqual(
+    expect(replayHistory(id, [...bornIn("smart"), ends("branch is in", sid)]).state).toEqual(
       TrakState.Integrating(),
     )
     // And a plan carrying one stops where the same plan without it would run unread.
     const plan = { ...proposal(1), handOff: off }
-    expect(replayHistory(id, [...born("smart"), accept(plan)]).state).toEqual(
+    expect(replayHistory(id, [...bornIn("smart"), accept(plan)]).state).toEqual(
       TrakState.AwaitingProposal(),
     )
-    expect(replayHistory(id, [...born("smart"), accept(proposal(1))]).state).toEqual(
+    expect(replayHistory(id, [...bornIn("smart"), accept(proposal(1))]).state).toEqual(
       TrakState.ConditionRunning({ step: 1 }),
     )
   })
@@ -6072,15 +6065,11 @@ describe("a composer that hands work off to a new trak", () => {
 
 describe("the traks a hand-off names", () => {
   const off = ["Fix the deploy hook once this is live"] as const
-  const born = (mode: "manual" | "smart" | "auto"): readonly Event[] => [
-    Events.trakCreated("d", undefined, mode),
-    ready,
-  ]
   const handedOff = Events.handedOff(0, BranchName.make("main"), [kid])
 
   it("are named first on auto, and then the plan is entered as it would have been", () => {
     const taken = applyEvent(
-      replayHistory(id, born("auto")),
+      replayHistory(id, bornIn("auto")),
       endsHandingOff("branch is in", off),
     ).decision
     expect(taken).toEqual(
@@ -6091,7 +6080,7 @@ describe("the traks a hand-off names", () => {
     )
     // The gate went past on the mode's account, and the mark says so.
     const named = replayHistory(id, [
-      ...born("auto"),
+      ...bornIn("auto"),
       endsHandingOff("branch is in", off),
       handedOff,
     ])
@@ -6104,7 +6093,7 @@ describe("the traks a hand-off names", () => {
   it("names them on approval too, and a plan enters its first step once they are named", () => {
     const plan = { ...proposal(1), handOff: off }
     const approved = applyEvent(
-      replayHistory(id, [...born("manual"), accept(plan)]),
+      replayHistory(id, [...bornIn("manual"), accept(plan)]),
       acted(0, Actions.approve()),
     ).decision
     expect(approved).toEqual(
@@ -6114,7 +6103,7 @@ describe("the traks a hand-off names", () => {
       }),
     )
     const entered = replayHistory(id, [
-      ...born("manual"),
+      ...bornIn("manual"),
       accept(plan),
       acted(0, Actions.approve()),
       handedOff,
@@ -6124,7 +6113,7 @@ describe("the traks a hand-off names", () => {
 
   it("opens no second set on a restart part-way, because the ids are on the log", () => {
     const named = replayHistory(id, [
-      ...born("auto"),
+      ...bornIn("auto"),
       endsHandingOff("branch is in", off),
       handedOff,
     ])
@@ -6137,7 +6126,7 @@ describe("the traks a hand-off names", () => {
       }),
     )
     // And restarted from inside the naming, the command is re-issued to find them.
-    const naming = replayHistory(id, [...born("auto"), endsHandingOff("branch is in", off)])
+    const naming = replayHistory(id, [...bornIn("auto"), endsHandingOff("branch is in", off)])
     expect(decide(naming, Events.restarted(undefined))).toEqual(
       Decision.Advance({
         next: TrakState.HandingOff({ step: 0 }),
@@ -6147,7 +6136,7 @@ describe("the traks a hand-off names", () => {
   })
 
   it("fails as worktree, retryable, when git cannot name a default branch", () => {
-    const naming = replayHistory(id, [...born("auto"), endsHandingOff("branch is in", off)])
+    const naming = replayHistory(id, [...bornIn("auto"), endsHandingOff("branch is in", off)])
     const r = decide(naming, Events.worktreeFailed("read default branch: no default branch"))
     expect(r).toEqual(
       Decision.Settle({
@@ -6164,7 +6153,7 @@ describe("the traks a hand-off names", () => {
     // Refusing a hand-off is saying so: the composer answers again on its own session
     // and the run that lands is the answer. A plain finish after that stops nowhere.
     const withdrawn = replayHistory(id, [
-      ...born("manual"),
+      ...bornIn("manual"),
       endsHandingOff("branch is in", off),
       acted(0, Actions.chat("no, leave the hook alone")),
       ends("branch is in, nothing else", sid),

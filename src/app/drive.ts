@@ -1497,10 +1497,8 @@ export const openHandOff = (from: Trak, hand: HandOffProposal, by?: UserId) =>
  * that lost to an Open is refused rather than told it landed.
  */
 export const keepHandOff = (from: TrakId, hand: string, by?: UserId) =>
-  Effect.map(
-    record(from, Events.handOffKept(hand, by)),
-    (after): HandOffAnswer =>
-      handOffNow(after, hand)?._tag === "Kept" ? { _tag: "Kept" } : { _tag: "Decided" },
+  Effect.map(record(from, Events.handOffKept(hand, by)), (after): HandOffAnswer =>
+    handOffNow(after, hand)?._tag === "Kept" ? { _tag: "Kept" } : { _tag: "Decided" },
   )
 
 /**

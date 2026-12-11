@@ -68,13 +68,12 @@ const collect = <A>(
 /** The append the seeding case makes once the decorator is wrapped around a live log. */
 const restart = Effect.flatMap(Store, (store) => seedLog(store, ID, [Events.restarted(undefined)]))
 
-describe("publishing store", () => {
-  const framesOf = <A>(
-    body: Effect.Effect<A, unknown, Store>,
-    count: number,
-  ): Promise<readonly Frame[]> =>
-    Effect.runPromise(collect(watched, body, count).pipe(Effect.orDie))
+const framesOf = <A>(
+  body: Effect.Effect<A, unknown, Store>,
+  count: number,
+): Promise<readonly Frame[]> => Effect.runPromise(collect(watched, body, count).pipe(Effect.orDie))
 
+describe("publishing store", () => {
   it("numbers a log frame by its line, and says what the trak became", async () => {
     const frames = await framesOf(
       Effect.flatMap(Store, (store) =>

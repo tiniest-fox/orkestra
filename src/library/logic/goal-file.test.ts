@@ -12,6 +12,11 @@ const parse = (text: string, name = "ship-goals"): unknown =>
     onRight: (g) => g,
   })
 
+const read = (key: string) => {
+  const goal = parse(file(`title: t\nline: l${key}`))
+  return typeof goal === "object" && goal !== null && "limits" in goal ? goal.limits : goal
+}
+
 describe("a goal file", () => {
   it("reads the title, the line, the body as the finished state, and no limits", () => {
     expect(parse(file("title: Ship goals\nline: The engine side"))).toEqual({
@@ -33,10 +38,6 @@ describe("a goal file", () => {
   })
 
   it("reads auto_merge in three states, the older true and false among them", () => {
-    const read = (key: string) => {
-      const goal = parse(file(`title: t\nline: l${key}`))
-      return typeof goal === "object" && goal !== null && "limits" in goal ? goal.limits : goal
-    }
     expect(read("\nauto_merge: never")).toEqual({ autoMerge: "never" })
     expect(read("\nauto_merge: always")).toEqual({ autoMerge: "always" })
     expect(read("\nauto_merge: false")).toEqual({ autoMerge: "never" })

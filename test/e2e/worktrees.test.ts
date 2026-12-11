@@ -125,10 +125,10 @@ describe("a trak works in its own worktree", () => {
 
 const trakDir = (worktree: Worktree): string => path.join(worktree.path, ".orkestra", ".trak")
 
-describe("the artifacts, projected into the worktree", () => {
-  const projected = (worktree: Worktree): readonly string[] =>
-    fs.existsSync(trakDir(worktree)) ? fs.readdirSync(trakDir(worktree)).sort() : []
+const projected = (worktree: Worktree): readonly string[] =>
+  fs.existsSync(trakDir(worktree)) ? fs.readdirSync(trakDir(worktree)).sort() : []
 
+describe("the artifacts, projected into the worktree", () => {
   it("writes trak.md before the first turn, and one file per step that finishes", async () => {
     await runFlow(
       [

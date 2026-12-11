@@ -76,6 +76,10 @@ const log: readonly EventDto[] = [
   makeHumanActed({ step: 2, at: 1_000_000 + 26 * MINUTE }),
 ]
 
+const over = (ms: number): string | undefined =>
+  ending([makeTrakCreated({ description: "x", at: 0 }), makeWorkCommitted({ at: ms })], plan, "b")
+    .elapsed
+
 describe("ending", () => {
   it("counts the steps, the stops and the commits off the plan and the log", () => {
     const e = ending(log, plan, "trak/auto-commit")
@@ -121,13 +125,6 @@ describe("ending", () => {
   })
 
   it("says under a minute rather than 0m, and spells hours out", () => {
-    const over = (ms: number): string | undefined =>
-      ending(
-        [makeTrakCreated({ description: "x", at: 0 }), makeWorkCommitted({ at: ms })],
-        plan,
-        "b",
-      ).elapsed
-
     expect(over(40_000)).toBe("under a minute")
     expect(over(26 * MINUTE)).toBe("26m")
     expect(over(108 * MINUTE)).toBe("1h48m")

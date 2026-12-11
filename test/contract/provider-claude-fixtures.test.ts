@@ -94,40 +94,40 @@ providerContract({
   },
 })
 
+const run = <A, E>(effect: Effect.Effect<A, E, Provider>): Promise<A> =>
+  Effect.runPromise(
+    Effect.provide(effect, cliProviderLayer(claudeSpec).pipe(Layer.provide(FixtureProcess))),
+  )
+
+const outcome = (): Promise<
+  readonly Either.Either<ProviderEvent, ProviderFailed | ElicitFailed>[]
+> =>
+  run(
+    Effect.gen(function* () {
+      const provider = yield* Provider
+      return [
+        ...(yield* Stream.runCollect(
+          Stream.either(
+            provider.run({
+              prompt: DROPPED_PROMPT,
+              cwd: process.cwd(),
+              model: "haiku",
+              sessionId: SessionId.make("33333333-3333-4333-8333-333333333333"),
+              toolAccess: "read-only",
+              permission: "read",
+              resumeFrom: undefined,
+              inherited: false,
+              effort: undefined,
+              brief: undefined,
+              env: {},
+            }),
+          ),
+        )),
+      ]
+    }),
+  )
+
 describe("a connection that drops mid-reply", () => {
-  const run = <A, E>(effect: Effect.Effect<A, E, Provider>): Promise<A> =>
-    Effect.runPromise(
-      Effect.provide(effect, cliProviderLayer(claudeSpec).pipe(Layer.provide(FixtureProcess))),
-    )
-
-  const outcome = (): Promise<
-    readonly Either.Either<ProviderEvent, ProviderFailed | ElicitFailed>[]
-  > =>
-    run(
-      Effect.gen(function* () {
-        const provider = yield* Provider
-        return [
-          ...(yield* Stream.runCollect(
-            Stream.either(
-              provider.run({
-                prompt: DROPPED_PROMPT,
-                cwd: process.cwd(),
-                model: "haiku",
-                sessionId: SessionId.make("33333333-3333-4333-8333-333333333333"),
-                toolAccess: "read-only",
-                permission: "read",
-                resumeFrom: undefined,
-                inherited: false,
-                effort: undefined,
-                brief: undefined,
-                env: {},
-              }),
-            ),
-          )),
-        ]
-      }),
-    )
-
   it("names it interrupted rather than leaving it unclassified", async () => {
     // The failure this whole surface exists for. It carries no status code — there was
     // no HTTP response to carry one — so `statusKind` cannot see it and the pattern
@@ -200,6 +200,12 @@ const failuresOn = (layer: Layer.Layer<Provider>): Promise<readonly ProviderFail
     }).pipe(Effect.provide(layer)),
   )
 
+/** Claude's in-band error: a `result` line saying `is_error`, and a clean exit. */
+const inBand = (result: string) =>
+  cliProviderLayer(claudeSpec).pipe(
+    Layer.provide(exitingWith(0, "", [JSON.stringify({ type: "result", is_error: true, result })])),
+  )
+
 describe("a CLI that cannot run", () => {
   it("is missing where its binary is not installed on this machine", async () => {
     const spec = { ...claudeSpec, command: "orkestra-no-such-cli" }
@@ -215,14 +221,6 @@ describe("a CLI that cannot run", () => {
     expect(failures).toEqual([expect.objectContaining({ cannotRun: "missing" })])
     expect(failures[0]?.reason).toContain("claude: not found")
   })
-
-  /** Claude's in-band error: a `result` line saying `is_error`, and a clean exit. */
-  const inBand = (result: string) =>
-    cliProviderLayer(claudeSpec).pipe(
-      Layer.provide(
-        exitingWith(0, "", [JSON.stringify({ type: "result", is_error: true, result })]),
-      ),
-    )
 
   it("is signed out where the API answers 401, which stays `auth` for the host", async () => {
     const failures = await failuresOn(inBand("API Error: 401 Invalid bearer token"))
@@ -302,6 +300,27 @@ const exitsWith = (
     killExec: () => Effect.void,
   } satisfies ProcessShape)
 
+const exitedOutcome = (
+  code: number,
+  replay: readonly string[],
+  placed: Pick<Spawned, "place" | "execId"> = {},
+): Promise<readonly Either.Either<ProviderEvent, ProviderFailed | ElicitFailed>[]> =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const provider = yield* Provider
+      return [...(yield* Stream.runCollect(Stream.either(provider.run(req("exit codes")))))]
+    }).pipe(
+      Effect.provide(
+        cliProviderLayer(claudeSpec).pipe(Layer.provide(exitsWith(code, replay, placed))),
+      ),
+    ),
+  )
+
+const spawnedOf = async (placed: Pick<Spawned, "place" | "execId">) =>
+  (await exitedOutcome(0, [OUR_RESULT], placed)).flatMap((e) =>
+    e._tag === "Right" && e.right._tag === "Spawned" ? [e.right] : [],
+  )
+
 describe("a session whose stdin is held open", () => {
   it("keeps the pipe open past our result while work is outstanding, closes it when the level empties, and carries a per-task stop meanwhile", async () => {
     await Effect.runPromise(
@@ -363,27 +382,6 @@ describe("a session whose stdin is held open", () => {
     )
   }, 15_000)
 
-  const outcome = (
-    code: number,
-    replay: readonly string[],
-    placed: Pick<Spawned, "place" | "execId"> = {},
-  ): Promise<readonly Either.Either<ProviderEvent, ProviderFailed | ElicitFailed>[]> =>
-    Effect.runPromise(
-      Effect.gen(function* () {
-        const provider = yield* Provider
-        return [...(yield* Stream.runCollect(Stream.either(provider.run(req("exit codes")))))]
-      }).pipe(
-        Effect.provide(
-          cliProviderLayer(claudeSpec).pipe(Layer.provide(exitsWith(code, replay, placed))),
-        ),
-      ),
-    )
-
-  const spawnedOf = async (placed: Pick<Spawned, "place" | "execId">) =>
-    (await outcome(0, [OUR_RESULT], placed)).flatMap((e) =>
-      e._tag === "Right" && e.right._tag === "Spawned" ? [e.right] : [],
-    )
-
   it("says the turn ran on this machine where the spawn names no place", async () => {
     expect(await spawnedOf({})).toEqual([
       ProviderEvent.Spawned({ pid: 4242, place: Places.local() }),
@@ -400,12 +398,14 @@ describe("a session whose stdin is held open", () => {
   it("does not fail a turn whose own result frame arrived, whatever the exit code says", async () => {
     // The exit code reports the session's last turn — a self-given turn draining
     // background work can fail after our answer is in hand.
-    const collected = await outcome(1, [OUR_RESULT])
+    const collected = await exitedOutcome(1, [OUR_RESULT])
     expect(collected.filter((e) => e._tag === "Left")).toEqual([])
   })
 
   it("still fails a turn the process ended without answering", async () => {
-    const failures = (await outcome(1, [])).flatMap((e) => (e._tag === "Left" ? [e.left] : []))
+    const failures = (await exitedOutcome(1, [])).flatMap((e) =>
+      e._tag === "Left" ? [e.left] : [],
+    )
     expect(failures.map((e) => e._tag)).toEqual(["ProviderFailed"])
   })
 })
@@ -556,46 +556,46 @@ describe("the environment a turn is given", () => {
   })
 })
 
-describe("a message steered into a running turn", () => {
-  /**
-   * A captured turn replayed through a held pipe: `steer` is written before any line
-   * arrives, as a person's message is written while the model works, and the fixture's
-   * own echo of it is what reports it heard.
-   */
-  const steered = (fixtureName: string, text: string) =>
-    Effect.gen(function* () {
-      const lines = yield* Queue.unbounded<string>()
-      const sent = yield* Ref.make<readonly string[]>([])
-      const proc: ProcessShape = {
-        spawn: () =>
-          Effect.succeed({
-            pid: 4242,
-            lines: Stream.fromQueue(lines).pipe(Stream.takeWhile((l) => l !== CLOSE)),
-            exited: Effect.succeed({ code: 0, signal: undefined, stderr: "" }),
-            send: (line: string) => Ref.update(sent, (s) => [...s, line]),
-            endInput: Effect.void,
-          }),
-        isAlive: () => Effect.succeed(false),
-        kill: () => Effect.void,
-        startTime: () => Effect.succeed(undefined),
-        killExec: () => Effect.void,
-      }
-      const provider = yield* makeCliProvider(claudeSpec).pipe(
-        Effect.provide(Layer.succeed(Process, proc)),
-      )
-      const request = req("steer it")
-      const turn = yield* Effect.fork(Stream.runCollect(provider.run(request)))
-      // Polled, because the pipe registers on the forked fiber's own schedule.
-      yield* until(provider.steer(request.sessionId, { key: "m1", text }))
-      // The press and the turn's own start both hand over a waiting message; the
-      // second is told it went and writes nothing.
-      const again = yield* provider.steer(request.sessionId, { key: "m1", text })
-      yield* Queue.offerAll(lines, [...fixture(fixtureName), CLOSE])
-      const events = [...(yield* Fiber.join(turn))]
-      const after = yield* provider.steer(request.sessionId, { key: "m2", text })
-      return { events, again, after, sent: yield* Ref.get(sent) }
-    })
+/**
+ * A captured turn replayed through a held pipe: `steer` is written before any line
+ * arrives, as a person's message is written while the model works, and the fixture's
+ * own echo of it is what reports it heard.
+ */
+const steered = (fixtureName: string, text: string) =>
+  Effect.gen(function* () {
+    const lines = yield* Queue.unbounded<string>()
+    const sent = yield* Ref.make<readonly string[]>([])
+    const proc: ProcessShape = {
+      spawn: () =>
+        Effect.succeed({
+          pid: 4242,
+          lines: Stream.fromQueue(lines).pipe(Stream.takeWhile((l) => l !== CLOSE)),
+          exited: Effect.succeed({ code: 0, signal: undefined, stderr: "" }),
+          send: (line: string) => Ref.update(sent, (s) => [...s, line]),
+          endInput: Effect.void,
+        }),
+      isAlive: () => Effect.succeed(false),
+      kill: () => Effect.void,
+      startTime: () => Effect.succeed(undefined),
+      killExec: () => Effect.void,
+    }
+    const provider = yield* makeCliProvider(claudeSpec).pipe(
+      Effect.provide(Layer.succeed(Process, proc)),
+    )
+    const request = req("steer it")
+    const turn = yield* Effect.fork(Stream.runCollect(provider.run(request)))
+    // Polled, because the pipe registers on the forked fiber's own schedule.
+    yield* until(provider.steer(request.sessionId, { key: "m1", text }))
+    // The press and the turn's own start both hand over a waiting message; the
+    // second is told it went and writes nothing.
+    const again = yield* provider.steer(request.sessionId, { key: "m1", text })
+    yield* Queue.offerAll(lines, [...fixture(fixtureName), CLOSE])
+    const events = [...(yield* Fiber.join(turn))]
+    const after = yield* provider.steer(request.sessionId, { key: "m2", text })
+    return { events, again, after, sent: yield* Ref.get(sent) }
+  })
 
+describe("a message steered into a running turn", () => {
   it("writes it once as a user line, and reports the delivery the stream echoes under its key", async () => {
     const text = "End your final answer with the word TANGERINE."
     const ran = await Effect.runPromise(steered("steered.captured.jsonl", text))

@@ -33,6 +33,7 @@ const ShelfLine = ({
   readonly rail: boolean
 }): ReactNode => {
   const [open, setOpen] = useState(false)
+  // oxlint-disable-next-line react/purity -- read once per render on purpose: the poll redraws it, and no compiler memoizes this render
   const age = pileAge(rows, Date.now())
   return (
     <li>

@@ -345,12 +345,12 @@ const planned = (steps: Proposal["steps"]): Trak => ({
   plan: planOf(proposal("t", steps)),
 })
 
+const modelsOf = (trak: Trak) =>
+  detailOf(trak).plan?.steps.map((s) => (s.type === "agent" ? s.model : undefined))
+
 describe("toDetailDto — the model a plan entry runs on", () => {
   // The rule this copies is the spawn site's, `modelOf(step) ?? agent.model`, and the
   // point of carrying the answer is that no screen has to hold a second copy of it.
-  const modelsOf = (trak: Trak) =>
-    detailOf(trak).plan?.steps.map((s) => (s.type === "agent" ? s.model : undefined))
-
   it("carries the agent file's own model where the entry picked none", () => {
     expect(modelsOf(planned([{ agent: "work", instruction: "do it" }]))).toEqual(["opus"])
   })
@@ -1129,6 +1129,9 @@ describe("toEventDto — the time and the spend, carried but unrendered", () => 
   })
 })
 
+const touchedAfter = (e: Event): number | undefined =>
+  summaryOf([stamped(Events.trakCreated("d"), 1000), stamped(e, 9000)]).touched
+
 describe("toSummaryDto — when a person last touched the trak", () => {
   // Hand-stamped rather than appended through a store: the subject is which
   // events count and which `at` wins, and a real clock would make both
@@ -1158,12 +1161,10 @@ describe("toSummaryDto — when a person last touched the trak", () => {
     // Each is a person acting on a trak from outside a gate, so each moves the
     // row — a just-merged trak that sorted to the bottom of `Merged` would be
     // the one thing you came back to look at, at the far end of its section.
-    const after = (e: Event): number | undefined =>
-      summaryOf([stamped(Events.trakCreated("d"), 1000), stamped(e, 9000)]).touched
-    expect(after(Events.closed())).toBe(9000)
-    expect(after(Events.merged())).toBe(9000)
-    expect(after(Events.abandoned("did it by hand"))).toBe(9000)
-    expect(after(Events.reentered("CI went red"))).toBe(9000)
+    expect(touchedAfter(Events.closed())).toBe(9000)
+    expect(touchedAfter(Events.merged())).toBe(9000)
+    expect(touchedAfter(Events.abandoned("did it by hand"))).toBe(9000)
+    expect(touchedAfter(Events.reentered("CI went red"))).toBe(9000)
   })
 
   it("ignores everything an agent or the engine wrote, however recent", () => {
@@ -1366,10 +1367,10 @@ const inFlightAt = (
   estimate: noEstimate,
 })
 
-describe("toSummaryDto — how full the window is where the trak stands", () => {
-  const contextOf = (trak: Trak, history: readonly Event[], inFlight?: InFlightTurn) =>
-    toSummaryDto({ trak, history, running: inFlight !== undefined, inFlight, lib: LIB }).context
+const contextOf = (trak: Trak, history: readonly Event[], inFlight?: InFlightTurn) =>
+  toSummaryDto({ trak, history, running: inFlight !== undefined, inFlight, lib: LIB }).context
 
+describe("toSummaryDto — how full the window is where the trak stands", () => {
   const readAtZero = [
     Events.trakCreated("d"),
     Events.agentReturned(0, sid, artifact({ S: "v1" }), read(90_000)),
@@ -1836,10 +1837,10 @@ describe("toGoalDto — progress never counts more landed than planned", () => {
   })
 })
 
-describe("toSummaryDto — which agent is taking a turn", () => {
-  const agentOf = (state: TrakState, running: boolean) =>
-    toSummaryDto({ trak: twoWork(state), history: [], running }).agent
+const agentOf = (state: TrakState, running: boolean) =>
+  toSummaryDto({ trak: twoWork(state), history: [], running }).agent
 
+describe("toSummaryDto — which agent is taking a turn", () => {
   it("names the agent while something carries its turn", () => {
     expect(agentOf(TrakState.AgentWorking({ step: 1 }), true)).toBe("work")
   })

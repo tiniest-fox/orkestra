@@ -32,6 +32,19 @@ const draw = (state: TrakStateDto, agent?: string): HTMLElement => {
   return container
 }
 
+const held = (pull: PullRequestSummaryDto) =>
+  render(
+    <TrakMark
+      trak={makeTrak({
+        state: { _tag: "Finished" },
+        waiting: makeWaiting({ name: "deployed" }),
+      })}
+      tone="working"
+      rung={pullRung(pull)}
+      agents={AGENTS}
+    />,
+  ).container
+
 describe("TrakMark", () => {
   it("draws the agent's own glyph while that agent is taking a turn", () => {
     const box = draw({ _tag: "AgentWorking", step: 1 }, "build")
@@ -100,18 +113,6 @@ describe("TrakMark", () => {
     // A wait on the deploy cannot pass until the pull request merges, so a forge saying
     // *Conflicts* takes the mark; once it says merged, the wait has the row — and the ring
     // — back. `waitingRow` orders the two; this is the mark reading that order.
-    const held = (pull: PullRequestSummaryDto) =>
-      render(
-        <TrakMark
-          trak={makeTrak({
-            state: { _tag: "Finished" },
-            waiting: makeWaiting({ name: "deployed" }),
-          })}
-          tone="working"
-          rung={pullRung(pull)}
-          agents={AGENTS}
-        />,
-      ).container
     expect(
       held(makePullRequestSummary({ merging: "conflicting" })).querySelector(".lucide-unlink"),
     ).not.toBeNull()

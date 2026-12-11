@@ -184,14 +184,15 @@ describe("Passes: file", () => {
   })
 })
 
+const unitKey = (dir: string, machine: Machine, cacheAcross: "os" | "platform") =>
+  run(
+    FilePassesLayer(dir, machine),
+    Effect.flatMap(Passes, (p) =>
+      p.unitKeyOf({ ...script(dir, "x\n"), units: "vitest", cacheAcross }, "tree-a"),
+    ),
+  )
+
 describe("Passes: file, across machines", () => {
-  const unitKey = (dir: string, machine: Machine, cacheAcross: "os" | "platform") =>
-    run(
-      FilePassesLayer(dir, machine),
-      Effect.flatMap(Passes, (p) =>
-        p.unitKeyOf({ ...script(dir, "x\n"), units: "vitest", cacheAcross }, "tree-a"),
-      ),
-    )
   const arm = { platform: "linux", arch: "arm64" }
   const x64 = { platform: "linux", arch: "x64" }
   const mac = { platform: "darwin", arch: "arm64" }

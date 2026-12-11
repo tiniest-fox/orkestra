@@ -71,7 +71,8 @@ export const gitPressMutationOptions = (
 ) => ({
   mutationFn,
   // `stashed` is the press's own and stays off the polled read's entry.
-  onSuccess: ({ stashed: _, ...status }: GitPressedDto) => {
+  onSuccess: (pressed: GitPressedDto) => {
+    const { stashed: _, ...status } = pressed
     cache.setQueryData(queryKeys.git, status)
   },
 })

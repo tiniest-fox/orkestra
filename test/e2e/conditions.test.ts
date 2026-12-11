@@ -481,50 +481,50 @@ describe("a person runs the held step now", () => {
   })
 })
 
+/**
+ * A waiting trak with its condition script running and held open, so a press lands
+ * while the ask is in flight. The script answers *met* once released — the answer
+ * that would enter the step, and the one a press has to beat.
+ */
+const pressWhileAsking = (
+  press: (id: TrakId) => Effect.Effect<void, RuntimeError, FlowDeps>,
+  turns: readonly Turn[] = [],
+) => {
+  const release = Effect.runSync(Deferred.make<void>())
+  return runFlowWithAgentLog(
+    [...planned, ...turns],
+    (id, _agent, checks) =>
+      Effect.gen(function* () {
+        yield* untilWaiting(id)
+        const clock = settableClock(Date.now())
+        clock.advance(ASKED_EVERY * 1000)
+        yield* sweepAt(clock)
+        yield* askedTimes(checks, 2)
+
+        // The ask holds neither the drive key nor custody, so a route that refuses
+        // a driven trak with 409 accepts the press, and a pane reading custody draws
+        // nothing disabled.
+        expect(yield* Effect.flatMap(Drives, (d) => d.driving(id))).toBe(false)
+        expect(yield* Effect.flatMap(Runs, (r) => r.holder(id))).toBeUndefined()
+        yield* press(id)
+        const before = yield* logTags(id)
+
+        // Released, the script says met — and the answer finds a trak that has moved
+        // on, and lands nothing: the press won, and the log is exactly as the press
+        // left it. The answer's drive is forked once the script returns, so a moment
+        // is given for it to begin before the wait for it to end.
+        yield* Deferred.succeed(release, undefined)
+        yield* Effect.sleep("50 millis")
+        yield* idle(id)
+        expect(yield* logTags(id)).toEqual(before)
+        expect(countOf(before, "ConditionsMet")).toBe(1)
+      }),
+    waitingOn("pr-merged"),
+    { "pr-merged": [notYet, heldBack(Deferred.await(release), pass)] },
+  )
+}
+
 describe("a person's press wins over an ask in flight", () => {
-  /**
-   * A waiting trak with its condition script running and held open, so a press lands
-   * while the ask is in flight. The script answers *met* once released — the answer
-   * that would enter the step, and the one a press has to beat.
-   */
-  const pressWhileAsking = (
-    press: (id: TrakId) => Effect.Effect<void, RuntimeError, FlowDeps>,
-    turns: readonly Turn[] = [],
-  ) => {
-    const release = Effect.runSync(Deferred.make<void>())
-    return runFlowWithAgentLog(
-      [...planned, ...turns],
-      (id, _agent, checks) =>
-        Effect.gen(function* () {
-          yield* untilWaiting(id)
-          const clock = settableClock(Date.now())
-          clock.advance(ASKED_EVERY * 1000)
-          yield* sweepAt(clock)
-          yield* askedTimes(checks, 2)
-
-          // The ask holds neither the drive key nor custody, so a route that refuses
-          // a driven trak with 409 accepts the press, and a pane reading custody draws
-          // nothing disabled.
-          expect(yield* Effect.flatMap(Drives, (d) => d.driving(id))).toBe(false)
-          expect(yield* Effect.flatMap(Runs, (r) => r.holder(id))).toBeUndefined()
-          yield* press(id)
-          const before = yield* logTags(id)
-
-          // Released, the script says met — and the answer finds a trak that has moved
-          // on, and lands nothing: the press won, and the log is exactly as the press
-          // left it. The answer's drive is forked once the script returns, so a moment
-          // is given for it to begin before the wait for it to end.
-          yield* Deferred.succeed(release, undefined)
-          yield* Effect.sleep("50 millis")
-          yield* idle(id)
-          expect(yield* logTags(id)).toEqual(before)
-          expect(countOf(before, "ConditionsMet")).toBe(1)
-        }),
-      waitingOn("pr-merged"),
-      { "pr-merged": [notYet, heldBack(Deferred.await(release), pass)] },
-    )
-  }
-
   it("archive: the route accepts, the checkout goes, and the late answer lands nothing", () =>
     pressWhileAsking((id) =>
       Effect.gen(function* () {

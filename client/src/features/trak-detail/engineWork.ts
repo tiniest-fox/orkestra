@@ -164,7 +164,7 @@ export const engineWork = (
     case "HandingOff":
       return {
         icon: GitBranchPlus,
-        doing: "Naming the traks the composer handed off",
+        doing: "Naming the traks the orchestrator handed off",
         sentence:
           "Each one is opened on the default branch and runs on its own from there; nothing here waits on it.",
         stopped: "Stopped while naming the new traks",

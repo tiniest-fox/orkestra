@@ -53,7 +53,7 @@ const CardContent = ({
         </ul>
       )}
       {talk.length > 0 && (
-        <ul aria-label="Talk with the composer" className="flex min-w-0 flex-col gap-2">
+        <ul aria-label="Talk with the orchestrator" className="flex min-w-0 flex-col gap-2">
           {talk.map((said) => (
             <TalkView
               key={said.key}

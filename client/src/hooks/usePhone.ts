@@ -6,7 +6,7 @@
  * removed by this hook while a `max-sm:` rule still styles it is a layout half-switched.
  *
  * What reads it: the pages, which pass the answer down as a prop. Structural swaps — the
- * rail dropped for the strip across the Agent tab, the surface bar in the step bar's
+ * rail dropped for the strip across the Step tab, the surface bar in the step bar's
  * place, the dock under the list — go through this hook so that only one of the two layouts is in the tree; purely cosmetic
  * differences stay in `max-sm:` variants. That split is also what keeps the tier-2 tests
  * honest: no test loads Tailwind's utilities, so a CSS-hidden phone layout would be *visible* to

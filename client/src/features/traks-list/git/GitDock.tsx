@@ -98,7 +98,7 @@ const GitDock = ({
   readonly usage: readonly CliUsageDto[] | undefined
   /** Open the project's file tree. */
   readonly onFiles: () => void
-  /** The pill's halves a host turned off; New Trak's turns off Resolve in a Trak too. */
+  /** Whether a host turned the pill's door off, which turns off Resolve in a Trak too. */
   readonly off: DoorsOff
 }): ReactNode => {
   const [sheet, setSheet] = useState<Open | undefined>(undefined)

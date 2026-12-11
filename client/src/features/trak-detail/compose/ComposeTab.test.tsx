@@ -15,6 +15,7 @@ import {
   makeMidStepPlan,
   makeMidStepProposed,
   makePlan,
+  makeProposal,
   makeSession,
   makeSpawned,
   makeTool,
@@ -119,7 +120,7 @@ describe("ComposeTab", () => {
   it("draws a finished position as one line and a planned one as a line with its title alone", () => {
     drawn({ _tag: "AgentWorking", step: 1 })
     expect(screen.queryByRole("article", { name: "review" })).toBeNull()
-    expect(screen.getByRole("button", { name: /^2-review/ }).textContent).toBe("2-reviewcheck it")
+    expect(screen.getByText("check it").parentElement?.textContent).toBe("2-reviewcheck it")
     cleanup()
     const onPick = drawn({ _tag: "AgentWorking", step: 2 })
     expect(screen.queryByRole("article", { name: "build" })).toBeNull()
@@ -236,7 +237,7 @@ describe("ComposeTab card contents", () => {
     )
     const card = screen.getByRole("article", { name: "review" })
     const talk = within(card).getByRole("list", {
-      name: "Talk with the composer",
+      name: "Talk with the orchestrator",
     })
     expect(within(talk).getByText("what about the offline case?")).toBeTruthy()
   })
@@ -287,9 +288,32 @@ describe("ComposeTab card contents", () => {
         ],
       },
     )
-    expect(screen.getByRole("button", { name: /^composer/ }).textContent).toContain(
+    expect(screen.getByRole("button", { name: /^orchestrator/ }).textContent).toContain(
       "Plan the export",
     )
+  })
+
+  it("draws a position nothing has reached as a line that cannot be pressed", () => {
+    const onPick = drawn({ _tag: "AgentWorking", step: 1 })
+    // A step is a subagent a person opens once it has run: before that it is drawn, and
+    // there is nothing to press.
+    expect(screen.queryByRole("button", { name: /^2-review/ })).toBeNull()
+    fireEvent.click(screen.getByText("check it"))
+    expect(onPick).not.toHaveBeenCalled()
+  })
+
+  it("opens with the person's words on a trak started with an agent, and not otherwise", () => {
+    drawn(
+      { _tag: "AgentWorking", step: 1 },
+      {
+        detail: { log: [makeTrakCreated({ description: "Draw the door", plan: makeProposal() })] },
+      },
+    )
+    const thread = screen.getByRole("list", { name: "Compose thread" })
+    expect(within(thread).getAllByRole("listitem")[0]?.textContent).toContain("Draw the door")
+    cleanup()
+    drawn({ _tag: "AgentWorking", step: 1 })
+    expect(screen.queryByText("export a transcript")).toBeNull()
   })
 
   it("opens a position on its own tab when its row is pressed", () => {
@@ -349,7 +373,7 @@ describe("ComposeTab talk with the composer", () => {
     )
     expect(
       screen.getByRole("button", {
-        name: "Plan waiting on build · back to the composer with its document when you approve",
+        name: "Plan waiting on build · back to the orchestrator with its document when you approve",
       }),
     ).toBeTruthy()
     // The one Approve is the step's own gate, the document's.

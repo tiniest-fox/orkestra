@@ -6,7 +6,7 @@ import Button from "./Button"
 /**
  * Why a start would not run, in the host's words: a lock on the waiting tone, the host's
  * sentence, and its action as a quiet button. What a turned-off door's popover holds, and
- * what New Trak and New Chat draw in place of their field when the chosen choice is blocked.
+ * what New Trak draws in place of its field when the chosen choice is blocked.
  *
  * **Every word is the host's.** Public draws the sentence and the label as given and adds
  * nothing about why — it cannot know, and a sentence of its own would be a claim.

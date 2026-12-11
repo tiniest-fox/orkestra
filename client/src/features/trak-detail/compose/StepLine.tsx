@@ -4,7 +4,9 @@
  *
  * **The line's key and label are the press into the position's own tab**; what the position raised folds
  * under it and opens in place, beside the talk said there. A planned step shows its label
- * and nothing else: it has spent nothing and raised nothing.
+ * and nothing else: it has spent nothing and raised nothing, and **it is not a press** — a
+ * step is a subagent a person opens once it has run, and before that its tab has nothing
+ * to show.
  */
 
 import type { ReactNode } from "react"
@@ -39,6 +41,22 @@ const StepLine = ({
         <CardContent item={item} talk={talk} notice={notice} presses={presses} />
       </div>
     ) : undefined
+  const line = (
+    <>
+      <StepMark row={row} />
+      <span className="shrink-0 font-mono text-sm text-fg-subtle">{cardKey(row)}</span>
+      <span
+        className={`min-w-0 flex-1 truncate text-sm ${ghost ? "text-fg-subtle" : "font-medium text-fg"}`}
+      >
+        {cardTitle(row)}
+      </span>
+      {time !== undefined && (
+        <span className="shrink-0 font-mono text-2xs tabular-nums text-fg-subtle max-sm:hidden">
+          {time}
+        </span>
+      )}
+    </>
+  )
   return (
     <div
       className={`flex min-w-0 flex-col rounded-surface border ${
@@ -47,26 +65,19 @@ const StepLine = ({
     >
       <div className="flex min-w-0 items-center gap-2 px-2.5 py-1.5">
         {/* The press stops short of the meter: its context line is a press of its own. */}
-        <button
-          type="button"
-          onClick={() => {
-            presses.onPick(row.key)
-          }}
-          className="flex min-w-0 flex-1 items-center gap-2 rounded-control text-left hover:bg-hover-row max-sm:min-h-11"
-        >
-          <StepMark row={row} />
-          <span className="shrink-0 font-mono text-sm text-fg-subtle">{cardKey(row)}</span>
-          <span
-            className={`min-w-0 flex-1 truncate text-sm ${ghost ? "text-fg-subtle" : "font-medium text-fg"}`}
+        {ghost ? (
+          <span className="flex min-w-0 flex-1 items-center gap-2 max-sm:min-h-11">{line}</span>
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              presses.onPick(row.key)
+            }}
+            className="flex min-w-0 flex-1 items-center gap-2 rounded-control text-left hover:bg-hover-row max-sm:min-h-11"
           >
-            {cardTitle(row)}
-          </span>
-          {time !== undefined && (
-            <span className="shrink-0 font-mono text-2xs tabular-nums text-fg-subtle max-sm:hidden">
-              {time}
-            </span>
-          )}
-        </button>
+            {line}
+          </button>
+        )}
         {!ghost && <CardMeter spot={item.spot} thin />}
       </div>
       {content}

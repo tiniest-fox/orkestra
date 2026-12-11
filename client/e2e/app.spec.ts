@@ -285,6 +285,17 @@ const longPullRequest = {
 }
 
 /**
+ * Press into the step surface. A trak opens on the orchestrator's thread, and the cases here
+ * that open one were written against the step's. The desk's position segment is the
+ * navigator's fourth press — after the Orchestrator tab and the two arrows.
+ */
+const openStep = async (page: Page): Promise<void> => {
+  const nav = page.getByRole("navigation", { name: "Trak navigator" })
+  await expect(nav.getByRole("button", { name: "Orchestrator" })).toBeEnabled()
+  await nav.getByRole("button").nth(3).click()
+}
+
+/**
  * One handler over every `/api/traks…` path, branching on the URL rather than three
  * registrations: Playwright runs the *last* matching route first, so overlapping globs
  * make the order the thing under test.
@@ -323,6 +334,7 @@ test("keeps the ending's confirmation open across both presses, and shows the re
 }) => {
   const abandon = await stubbed(page)
   await page.goto(`/traks/${ID}`)
+  await openStep(page)
 
   const drawer = page.getByRole("complementary", { name: "Trak" })
   await expect(drawer.getByRole("heading", { name: "Check the two-press ending" })).toBeVisible()
@@ -403,6 +415,7 @@ test("shuts the promoted Archive confirmation on Escape, from the press it focus
 }) => {
   await stubbed(page)
   await page.goto(`/traks/${FINISHED_ID}`)
+  await openStep(page)
 
   const drawer = page.getByRole("complementary", { name: "Trak" })
   await expect(drawer.getByRole("heading", { name: "Check the promoted ending" })).toBeVisible()
@@ -429,6 +442,7 @@ test("keeps the finished pane's presses on screen under a long pull-request card
 }) => {
   await stubbed(page)
   await page.goto(`/traks/${ENDED_ID}`)
+  await openStep(page)
 
   const archive = page.getByRole("button", { name: "Archive", exact: true })
   await expect(archive).toBeVisible()
@@ -463,6 +477,7 @@ test("keeps the finished pane's presses on screen under a long pull-request card
 test("keeps the card readable with several comments ticked and the box open", async ({ page }) => {
   await stubbed(page)
   await page.goto(`/traks/${ENDED_ID}`)
+  await openStep(page)
 
   const viewport = page.viewportSize()
   expect(viewport).not.toBeNull()
@@ -521,6 +536,7 @@ test("keeps the card readable with several comments ticked and the box open", as
 test("brings the field a door opens on screen, focused and under nothing", async ({ page }) => {
   await stubbed(page)
   await page.goto(`/traks/${ENDED_ID}`)
+  await openStep(page)
   // Not before the review has drawn: the door press exists from the first paint, and the
   // case is about the box opening on a pane that runs past the screen.
   await expect(page.getByText(LAST_WORDS)).toBeAttached()
@@ -601,6 +617,7 @@ test("draws the Run Mode and More options panels over a card's pinned header", a
     return route.continue()
   })
   await page.goto(`/traks/${OVERLAP_ID}`)
+  await openStep(page)
 
   const drawer = page.getByRole("complementary", { name: "Trak" })
   // The pinned row, located through the fold press inside it: same vertical band.
@@ -656,6 +673,7 @@ for (const [width, folded] of [
       return route.continue()
     })
     await page.goto(`/traks/${OVERLAP_ID}`)
+    await openStep(page)
 
     const drawer = page.getByRole("complementary", { name: "Trak" })
     const heading = drawer.getByRole("heading", { level: 1 })
@@ -743,6 +761,7 @@ test("keeps Escape working on the open picture after a press on the picture", as
     return route.continue()
   })
   await page.goto(`/traks/${SHOT_ID}`)
+  await openStep(page)
 
   // Named by the alt text the agent wrote, through the button's contents.
   const press = page.getByRole("button", { name: "a shot" })
@@ -788,6 +807,7 @@ test("draws the open picture over the whole window rather than inside the pane",
     return route.continue()
   })
   await page.goto(`/traks/${SHOT_ID}`)
+  await openStep(page)
   await page.getByRole("button", { name: "a shot" }).click()
 
   const view = page.getByRole("dialog", { name: "a shot" })
@@ -919,6 +939,7 @@ test("hands a wheel over an answer field to the drawer's pane, and not to the li
 }) => {
   await listed(page)
   await page.goto(`/traks/${ASKED_ID}`)
+  await openStep(page)
 
   const field = page.getByRole("textbox", { name: QUESTIONS[0]?.question ?? "" })
   await expect(field).toBeVisible()
@@ -969,13 +990,14 @@ test("hands a wheel over an answer field to the drawer's pane, and not to the li
  */
 for (const { where, at, name } of [
   { where: "a loaded trak", at: `/traks/${ASKED_ID}`, name: "Say something to the agent" },
-  { where: "New Trak", at: "/traks/new", name: "What do you want done?" },
+  { where: "New Trak", at: "/traks/new", name: "What are we working on?" },
 ])
   test(`keeps a wheel over ${where}'s chat bar off the list behind the drawer`, async ({
     page,
   }) => {
     await listed(page)
     await page.goto(at)
+    if (at !== "/traks/new") await openStep(page)
 
     const field = page.getByRole("textbox", { name })
     await expect(field).toBeVisible()
@@ -1141,6 +1163,7 @@ for (const { which, name } of [
     await page.setViewportSize(WIDE)
     await listed(page)
     await page.goto(`/traks/${ASKED_ID}`)
+    await openStep(page)
 
     const field = page.getByRole("textbox", { name })
     await expect(field).toBeVisible()
@@ -1187,6 +1210,7 @@ for (const { band, window, width } of [
     await page.setViewportSize({ width: window, height: 720 })
     await listed(page)
     await page.goto(`/traks/${ASKED_ID}`)
+    await openStep(page)
 
     const drawer = page.getByRole("complementary", { name: "Trak" })
     await expect(drawer.getByRole("textbox", { name: "Say something to the agent" })).toBeVisible()
@@ -1315,6 +1339,7 @@ test("keeps a wheel past the end of anything in the drawer off the list behind",
     return route.continue()
   })
   await page.goto(`/traks/${DEEP_ID}`)
+  await openStep(page)
   await expect(page.getByRole("complementary", { name: "Trak" })).toBeVisible()
   // Polled for the same reason as the answer field's case: the drawer can open before the list.
   await expect.poll(() => behindCanMove(page)).toBe(true)
@@ -1417,6 +1442,7 @@ test("keeps the Approve press inside the viewport when a tall document opens at 
     return route.continue()
   })
   await page.goto(`/traks/${APPROVAL_ID}`)
+  await openStep(page)
 
   const approve = page.getByRole("button", { name: "Approve", exact: true })
   await expect(approve).toBeVisible()
@@ -1480,6 +1506,7 @@ for (const card of ["short", "long"] as const)
       return route.fallback()
     })
     await page.goto(`/traks/${MENU_ID}`)
+    await openStep(page)
 
     const viewport = page.viewportSize()
     expect(viewport).not.toBeNull()

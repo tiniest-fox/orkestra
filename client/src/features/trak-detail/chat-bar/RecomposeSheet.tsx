@@ -63,8 +63,8 @@ const RecomposeSheet = ({
       <span className="text-base font-medium text-fg">{HEADING}</span>
       <p className="text-sm text-fg-muted">
         {filed
-          ? "This step’s work is committed first, then the composer replans everything after it with what you say."
-          : "Nothing has been filed here, but the files this step edited are committed first all the same. The composer replans from this step with what you say."}
+          ? "This step’s work is committed first, then the orchestrator replans everything after it with what you say."
+          : "Nothing has been filed here, but the files this step edited are committed first all the same. The orchestrator replans from this step with what you say."}
       </p>
       <Field
         id="recompose-reason"

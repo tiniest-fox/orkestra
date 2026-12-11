@@ -1,9 +1,9 @@
 /**
  * What the drawer is showing at whichever altitude it is at.
  *
- * Five surfaces and nothing else: the agent's turns at this position, the thread of every
- * position and what each raised, the map of the plan, the trak, and what the work did to
- * the files. Split out of `TrakDetailPage`
+ * Four surfaces and nothing else: the orchestrator's thread of every position and what
+ * each raised, the agent's turns at this position, the trak, and what the work did to the
+ * files. Split out of `TrakDetailPage`
  * because the page was over the hundred-line limit, which is the rule doing its job — a
  * page composes, and a switch over what fills a pane is a view.
  *
@@ -43,7 +43,6 @@ import type { Level } from "../../components/StepBar"
 import { atBottom } from "../../format/scroll"
 import StepPane from "./StepPane"
 import TrakDetailsView from "./TrakDetailsView"
-import TrakMap from "./family/map/TrakMap"
 import ComposeTab from "./compose/ComposeTab"
 import type { ComposeGate } from "./compose/RaisedView"
 import type { ComposeActs } from "./compose/TalkView"
@@ -54,7 +53,6 @@ import type { Viewer } from "./viewer"
 const INSET: Readonly<Record<Level, string>> = {
   step: "",
   compose: "",
-  map: " pb-safe-b",
   trak: " pb-safe-b",
   changes: "",
 }
@@ -325,7 +323,7 @@ const DrawerPane = ({
       showing.current = at
       following.current = true
     }
-    // Only the transcript and the Compose thread grow under a reader. The map and the trak change when the
+    // Only the transcript and the Compose thread grow under a reader. The trak's details change when the
     // trak does, and yanking either to the bottom would be the poll moving the page.
     if (FOLLOWS.has(level) && following.current) node.scrollTop = node.scrollHeight
     // `log` as well as `transcript`: what a turn filed is a card at the end of the pane
@@ -354,7 +352,7 @@ const DrawerPane = ({
       // `TrakChatBar`), or the band drawn in its place for a viewer who may not chat there
       // (`pb-foot`, `ChatWithheld`); at `changes` the surface's own chrome does (`ChangeStack`'s
       // reservation and `ChangeSheet`), which is why paying here too would push its pill
-      // 34px high. At `map` and `trak` nothing is drawn below the pane, so the pane pays
+      // 34px high. At `trak` nothing is drawn below the pane, so the pane pays
       // (`pb-safe-b`). A surface added to this switch has to name its payer.
       //
       // **No `overscroll-behavior`, and do not add one back.** This carried
@@ -389,14 +387,6 @@ const DrawerPane = ({
           { trak, here, bands, agents, notice: engine ?? failure, acts: composeActs, onPick },
           { actions, answering, planning, cancelling },
         )}
-
-      {/* No empty state: the composer is a row at every age of a trak, so there is
-          always something to draw here. */}
-      {level === "map" && (
-        <div className="px-2 py-3">
-          <TrakMap bands={bands} onPick={onPick} />
-        </div>
-      )}
 
       {level === "trak" && <TrakDetailsView trak={trak} plan={trak.plan} usage={usage} />}
 

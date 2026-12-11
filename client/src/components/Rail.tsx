@@ -2,11 +2,9 @@
  * The strip down the left of the drawer's pane: a fixed width, an edge, and whatever the
  * caller draws in it.
  *
- * **Here rather than in `trak-detail/` because three drawers have to agree about it**, and
- * only one of them knows what a trak is. `TrakDetailPage` fills it; `LoadingDrawer` and
- * `NewTrakPage` draw it empty, for exactly the reason they already draw `StepBar`
- * `disabled` — so nothing moves between the frame before a trak exists and the frame
- * after. A second copy of this width would be a second answer about where the pane starts,
+ * **Two drawers have to agree about it**, and only one of them knows what a trak is. `TrakDetailPage` fills it; `LoadingDrawer` draws
+ * it empty, for exactly the reason it already draws `StepBar` `disabled` — so nothing
+ * moves between the frame before a trak exists and the frame after. A second copy of this width would be a second answer about where the pane starts,
  * and the jump would appear at the one moment a person is watching.
  *
  * What goes in it is the caller's: `TrakRail` reads a `Band[]`, a type this cannot see from
@@ -32,18 +30,18 @@
  * `w-12` is 48px by measurement rather than taste: a 24px plate, a 3px position marker and
  * a gutter stop fitting together below about 40, and the spawn cell measures 36 wide.
  *
- * **Handed `open`, it is out of flow and slides.** The detail page withholds it on the map,
- * where every position is already drawn at full size, and a person watching the surface
+ * **Handed `open`, it is out of flow and slides.** The detail page withholds it on the
+ * orchestrator's thread, where every position is already drawn as a card, and a person watching the surface
  * change asked for it to leave rather than vanish. So the strip is `absolute` and moves
  * `-48px` off the left edge over `SLIDE`, and the pane beside it travels with it — the
- * map's pane at the drawer's full width, every other surface's at the width beside this
+ * thread's pane at the drawer's full width, every other surface's at the width beside this
  * strip, and neither changing width while it moves, which is `TrakDetailPage`'s half. Two
  * costs, both deliberate: a slid-out strip is still in the tree,
  * so `aria-hidden` and `inert` take it out of the accessibility tree and the focus order by
  * hand and have to be kept on; and happy-dom loads no stylesheet, so a render test that asks
  * whether the rail is there is answered *yes* on every surface — it has to ask whether the
- * rail is collapsed. Without `open` it is the strip in flow the cold-open and New Trak
- * frames draw empty, which is the same 48px in the same place.
+ * rail is collapsed. Without `open` it is the strip in flow the cold-open frame draws
+ * empty, which is the same 48px in the same place.
  */
 
 import type { ReactNode } from "react"

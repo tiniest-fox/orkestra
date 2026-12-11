@@ -17,16 +17,13 @@ import { http, HttpResponse } from "msw"
 import type { TrakDetailDto } from "@orkestra/shared/dto/trak"
 import {
   makeAgentReturned,
-  makeAgentStep,
   makeCheckFailed,
   makeFileChange,
   makeChanges,
-  makeComposeEntry,
   makeComposerReturned,
   makeHumanActed,
   makeModels,
   makeOwnerAsked,
-  makePlan,
   makeProposal,
   makeSession,
   makeSpawned,
@@ -43,10 +40,10 @@ import {
   BUILT,
   openCall,
   renderDetail,
+  renderAt,
   answers,
   loaded,
   press,
-  map,
   goTo,
   acts,
   emptyList,
@@ -58,6 +55,7 @@ import {
   previews,
   accessIs,
   sharedAt,
+  stepped,
 } from "./TrakDetailPage.support"
 
 /**
@@ -126,18 +124,6 @@ describe("TrakDetailPage", () => {
 
     expect(await screen.findByText(PLANNED)).toBeDefined()
     expect(screen.queryByText(BUILT)).toBeNull()
-  })
-
-  it("drops back onto the pane from the map, rather than moving in the abstract", async () => {
-    server.use(answers(detail()))
-    renderDetail()
-
-    await press(/Map/)
-    fireEvent.click(await screen.findByRole("button", { name: /sketch the routes/ }))
-
-    // Not still on the map with something changed somewhere invisible: the map carries no
-    // *you are here* mark, so a press that left you there would look inert.
-    expect(await screen.findByText(PLANNED)).toBeDefined()
   })
 
   it("says so plainly at a position the agent has not reached", async () => {
@@ -248,8 +234,28 @@ const railStanding = (): { readonly inert: boolean; readonly transform: string }
 const OUT = { inert: true, transform: "translateX(-48px)" }
 const IN = { inert: false, transform: "" }
 
-describe("the map, and the rail beside it", () => {
-  it("slides the rail out on the map and back in on every other surface", async () => {
+describe("the Orchestrator tab, and the rail beside it", () => {
+  it("opens on the Orchestrator tab, ahead of the step, Trak and Changes, with no Map", async () => {
+    server.use(answers(detail()))
+    renderAt(`/traks/${ID}`, "thread")
+
+    expect(await screen.findByRole("list", { name: "Compose thread" })).toBeDefined()
+    const nav = screen.getByRole("navigation", { name: "Trak navigator" })
+    const thread = within(nav).getByRole("button", { name: "Orchestrator" })
+    expect(thread).toHaveAttribute("aria-current", "true")
+    // Leftmost, and the position's segment after it; Trak and Changes close the bar.
+    const words = within(nav)
+      .getAllByRole("button")
+      .filter((b) => b.getAttribute("aria-label") === null)
+      .map((b) => b.textContent)
+    expect(words[0]).toBe("Orchestrator")
+    expect(words.slice(-2).map((w) => w.replace(/\d+$/, ""))).toEqual(["Trak", "Changes"])
+    expect(within(nav).queryByRole("button", { name: /^Map/ })).toBeNull()
+    // The thread draws every position, so the rail is slid out beside it.
+    expect(railStanding()).toEqual(OUT)
+  })
+
+  it("slides the rail in on every other surface and out again on the thread", async () => {
     server.use(answers(detail()))
     renderDetail()
     await loaded()
@@ -257,47 +263,18 @@ describe("the map, and the rail beside it", () => {
     expect(screen.getByRole("list", { name: "Positions" })).toBeDefined()
     expect(railStanding()).toEqual(IN)
 
-    fireEvent.click(screen.getByRole("button", { name: /Map/ }))
-    await screen.findByRole("list", { name: "Plan" })
-    expect(screen.queryByRole("list", { name: "Positions" })).toBeNull()
-    expect(railStanding()).toEqual(OUT)
-
-    // A surface change is a `setState`, not a navigation, so the rail is back on the
-    // same tick the tab is pressed.
-    for (const level of [/Trak/, /Changes/]) {
+    // A surface change is a `setState`, not a navigation, so the rail moves on the same
+    // tick the tab is pressed.
+    for (const level of [/^Trak/, /^Changes/]) {
       fireEvent.click(screen.getByRole("button", { name: level }))
       expect(screen.getByRole("list", { name: "Positions" })).toBeDefined()
       expect(railStanding()).toEqual(IN)
     }
-  })
 
-  it("shows the whole of a step's instruction on the map", async () => {
-    // A paragraph, because one line is what the map used to cut it to — and the length a
-    // composer actually writes is what proves the row is not truncating at some other one.
-    const paragraph =
-      "Read the neighbouring file before adding one, because placement is not a judgment " +
-      "call: every file has a kind, and the kind is determined by what it exports. Mirror " +
-      "the analogous feature end to end before you write anything, and say in Summary when " +
-      "the job turned out bigger than the instruction made it sound."
-    server.use(
-      answers(
-        detail({
-          plan: makePlan({
-            title: TITLE,
-            steps: [
-              makeComposeEntry(),
-              makeAgentStep({ agent: "planner", instruction: paragraph }),
-              makeAgentStep({ agent: "builder", instruction: "build the drawer" }),
-            ],
-          }),
-        }),
-      ),
-    )
-    renderDetail()
-
-    await press(/Map/)
-    await screen.findByRole("list", { name: "Plan" })
-    expect(map().getByText(paragraph)).toBeDefined()
+    fireEvent.click(screen.getByRole("button", { name: "Orchestrator" }))
+    await screen.findByRole("list", { name: "Compose thread" })
+    expect(screen.queryByRole("list", { name: "Positions" })).toBeNull()
+    expect(railStanding()).toEqual(OUT)
   })
 })
 
@@ -436,6 +413,7 @@ describe("the plan gate", () => {
       }),
     )
     renderDetail()
+    await stepped()
 
     const button = await screen.findByRole("button", { name: "Approve" })
     fireEvent.click(button)
@@ -479,6 +457,7 @@ describe("the plan gate", () => {
       ),
     )
     renderDetail()
+    await stepped()
 
     fireEvent.click(await screen.findByRole("button", { name: "Approve" }))
 
@@ -584,6 +563,7 @@ describe("the composer's question gate", () => {
       }),
     )
     renderDetail()
+    await stepped()
 
     // Picking fills the field rather than settling the answer — the engine takes prose.
     fireEvent.click(await screen.findByRole("button", { name: /list only/ }))
@@ -679,6 +659,7 @@ describe("the step gate", () => {
       }),
     )
     renderDetail()
+    await stepped()
 
     fireEvent.click(await screen.findByRole("button", { name: "Approve" }))
 
@@ -814,14 +795,14 @@ describe("a trak nothing is driving", () => {
     renderDetail()
 
     await loaded()
+    await stepped()
     expect(screen.getByRole("button", { name: "Resume" })).toBeDefined()
 
-    // The band is on screen at all three, so its absence here is the press being on the
-    // pane and nowhere else.
-    for (const level of [/Map/, /Trak/]) {
-      fireEvent.click(screen.getByRole("button", { name: level }))
-      expect(screen.queryByRole("button", { name: "Resume" })).toBeNull()
-    }
+    // The band is on screen on Trak too, so its absence there is the press being on the
+    // pane and nowhere else. The thread is not asked: it draws the pane's notice, Resume
+    // and all, in the card the trak stopped at.
+    fireEvent.click(screen.getByRole("button", { name: /^Trak/ }))
+    expect(screen.queryByRole("button", { name: "Resume" })).toBeNull()
   })
 
   it("sends one Resume, and refuses the second click while the first is in flight", async () => {
@@ -837,6 +818,7 @@ describe("a trak nothing is driving", () => {
       }),
     )
     renderDetail()
+    await stepped()
 
     const button = await screen.findByRole("button", { name: "Resume" })
     fireEvent.click(button)
@@ -883,6 +865,7 @@ describe("a trak nothing is driving", () => {
       resumes(() => HttpResponse.json({ _tag: "Driving" }, { status: 409, statusText: "Driving" })),
     )
     renderDetail()
+    await stepped()
 
     fireEvent.click(await screen.findByRole("button", { name: "Resume" }))
 
@@ -1038,7 +1021,7 @@ describe("what the header's ending offers", () => {
     renderDetail()
 
     await loaded()
-    for (const level of [/Map/, /Trak/]) {
+    for (const level of [/^Orchestrator/, /^Trak/]) {
       fireEvent.click(screen.getByRole("button", { name: level }))
       expect(screen.getByRole("button", { name: "More options" })).toBeDefined()
     }
@@ -1168,43 +1151,22 @@ const recomposed = (): TrakDetailDto =>
     ],
   })
 
-describe("the map", () => {
-  it("draws the composer above the plan it wrote, and drops into its turns", async () => {
+describe("the orchestrator's rows", () => {
+  it("drop into the orchestrator's turns from the rail", async () => {
     server.use(answers(detail()))
     renderDetail()
+    await loaded()
 
-    await press(/Map/)
-
-    // The plan's own title is the composer row's caption — its answer to what it
-    // decided to do. Scoped to the row, because the header band is named by the same
-    // string and a bare query would be satisfied by either.
-    const composer = await map().findByRole("button", { name: /composer/ })
-    expect(within(composer).getByText("Add a read-only client")).toBeDefined()
-    // A row per entry below it. Step 0's instruction, because step 1's is also the
-    // bar's caption and would be found whether the map drew it or not.
-    expect(screen.getByText("sketch the routes")).toBeDefined()
-
-    fireEvent.click(composer)
+    await goTo("orchestrator")
     expect(await screen.findByText(COMPOSED)).toBeDefined()
   })
 
-  it("draws a re-compose after the step it followed, holding only its own turns", async () => {
+  it("give a re-compose only its own turns", async () => {
     server.use(answers(recomposed()))
     renderDetail()
+    await loaded()
 
-    await press(/Map/)
-
-    // Captioned with why it was asked, which is the fact that makes it worth a row.
-    const again = await map().findByRole("button", { name: /re-compose/ })
-    expect(screen.getByText("keep it smaller")).toBeDefined()
-
-    // Below the entry that preceded it, so the map reads as the chronology.
-    const order = screen.getAllByRole("listitem").map((li) => li.textContent)
-    expect(order.findIndex((t) => t.includes("re-compose"))).toBeGreaterThan(
-      order.findIndex((t) => t.includes("sketch the routes")),
-    )
-
-    fireEvent.click(again)
+    await goTo("re-compose")
     // A `WebFetch`, where the first run's was a `Glob` — so the folded rows say which run's
     // work this is without either of them being opened.
     expect(await screen.findByText("Fetched pages")).toBeDefined()
@@ -1212,12 +1174,12 @@ describe("the map", () => {
     expect(screen.queryByText(COMPOSED)).toBeNull()
   })
 
-  it("gives a step its turns even when nothing wrote a Spawned for them", async () => {
+  it("leave a step its turns even when nothing wrote a Spawned for them", async () => {
     server.use(answers(recomposed()))
     renderDetail()
+    await loaded()
 
-    await press(/Map/)
-    fireEvent.click(map().getByRole("button", { name: /sketch the routes/ }))
+    await goTo(/ — sketch the routes/)
 
     // These lines used to be filed under the composer turn ahead of them, leaving the
     // step reading *Nothing has run here yet*. Opened, because the path is what says the
@@ -1231,11 +1193,10 @@ describe("the map", () => {
     server.use(answers(detail({ state: { _tag: "Composing" }, plan: undefined, transcript: [] })))
     renderDetail()
 
-    await press(/Map/)
-    // The row, and the stand-in caption it carries until there is a plan to name. Twice
-    // on screen: the bar is standing at the composer too, and says the same thing.
-    expect(await map().findByRole("button", { name: /composer/ })).toBeDefined()
-    expect(screen.getAllByText("Working out what to do")).toHaveLength(2)
+    const rail = within(await screen.findByRole("list", { name: "Positions" }))
+    expect(
+      rail.getByRole("button", { name: (label: string) => label.startsWith("orchestrator") }),
+    ).toBeDefined()
   })
 })
 
@@ -1269,7 +1230,7 @@ describe("the Changes tab, reopened", () => {
 
     // The branch moves under the tab, and nothing on the stream says so.
     tip = "second.ts"
-    fireEvent.click(screen.getByRole("button", { name: "Map" }))
+    fireEvent.click(screen.getByRole("button", { name: "Trak" }))
     fireEvent.click(screen.getByRole("button", { name: "Changes" }))
 
     expect((await screen.findAllByText(/second\.ts/)).length).toBeGreaterThan(0)

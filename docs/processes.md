@@ -32,6 +32,7 @@ The same comment block a [check](checks.md#the-header) uses: a `# ---` line afte
 | `needs:` | list of unit names | `[]` | Processes, [jobs](jobs.md) or [tools](tools.md) that must be ready first. Starting this one starts the processes it needs; stopping, restarting or an exit of one of them stops this one first. A job or tool it needs is readied when this process starts as a unit, through `warm:` or a trigger. A name no file declares, or a cycle, fails the load |
 | `triggers:` | list of command names | `[]` | Commands that wait for this process to be running, as a [job's triggers](jobs.md#the-header) wait for the job. Two units naming the same trigger fail the load |
 | `warm:` | boolean | `false` | Whether the process starts as soon as the checkout is made, as a warm [unit](jobs.md) |
+| `fixed_port:` | integer, 1–65535 | none | A port the repository's own config expects, such as Postgres on `5432`. The engine passes it as `$PORT` instead of picking one, and the process runs only under a runner — see [A fixed port](#a-fixed-port). Beside `page: true` it fails the load |
 
 **An unknown key fails the load.** These fail with a message saying why:
 
@@ -39,7 +40,7 @@ The same comment block a [check](checks.md#the-header) uses: a `# ---` line afte
 |---|---|
 | `timeout_seconds:` | a process is meant to keep running; use `ready_seconds:` for how long it may take to start |
 | `asked_every_seconds:` | that is a condition's interval; a process starts once |
-| `port:` | the engine picks the port and passes it as `$PORT` |
+| `port:` | the engine picks the port and passes it as `$PORT`; declare a port the repository's config expects as `fixed_port:` |
 
 ## Names
 
@@ -49,7 +50,8 @@ it by that name under `processes:`. A name is unique across processes, jobs and 
 ## What the engine does with it
 
 - **It assigns a port** and runs the script in the checkout with `PORT` set, so two
-  checkouts never compete for one. The script must pass `$PORT` to the server.
+  checkouts never compete for one. The script must pass `$PORT` to the server. A process
+  that declares `fixed_port:` gets that port instead.
 - **It starts a process** when a person presses start on a trak or on the project
   checkout, before a turn of an agent whose `processes:` lists it, when a turn calls the
   `start_process` tool, when a process that `needs:` it starts, when the checkout is made
@@ -62,3 +64,29 @@ it by that name under `processes:`. A name is unique across processes, jobs and 
 - **A trak's checkout may declare its own** under its own `.orkestra/processes/`. Those are
   read on every start and replace the project's process of the same name for that trak
   alone, so a step can add a server and start it in the same trak.
+
+## A fixed port
+
+`fixed_port:` is for a server whose port the repository's own config names, so the
+config does not change to run it under Orkestra:
+
+```bash
+#!/bin/bash
+# ---
+# description: The app's Postgres, on the port its database config expects.
+# fixed_port: 5432
+# ---
+exec postgres -D .pgdata -p "$PORT"
+```
+
+- **Under a runner**, the engine starts the script in the trak's sandbox with `PORT` set
+  to the declared port, and waits for that port to answer inside the sandbox. The trak has
+  the sandbox to itself, so nothing else holds the port.
+- **On the engine's own machine**, the engine refuses to start the process: the start
+  fails, nothing is spawned, and the reason names the port and says the process runs only
+  under a runner. Every trak there would compete for the one port. This holds for a trak
+  whose agent keeps it on the engine's machine under a runner too.
+- **The port is not reachable from the engine's machine.** Other processes are brought out
+  through a tunnel; a fixed port is not, because a second trak, or a server already
+  running on the engine's machine, would hold the same number there. Turns in the trak's
+  sandbox reach it through `HOSTED_<NAME>_URL` as usual.

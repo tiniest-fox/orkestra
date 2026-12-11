@@ -953,7 +953,7 @@ describe("the project's teardown script", () => {
           expectState(yield* close(id), "Closed")
           expect(seen).toEqual([true])
           expect((yield* checksLog).calls).toEqual([
-            { name: "teardown", cwd: worktree.path, args: [] },
+            { name: "teardown", cwd: worktree.path, args: [], env: { ORKESTRA_SANDBOX: "0" } },
           ])
           expect(fs.existsSync(worktree.path)).toBe(false)
         }),

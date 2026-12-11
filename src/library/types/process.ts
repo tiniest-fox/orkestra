@@ -35,6 +35,13 @@ export interface HostedProcess {
   readonly triggers: readonly string[]
   /** Started as soon as the checkout is made. Off by default: a process starts when asked. */
   readonly warm: boolean
+  /**
+   * The port the script is handed as `$PORT` and probed on, where the repository's own
+   * config expects one — Postgres on 5432 — instead of one the engine picks. Absent, the
+   * engine picks. Every trak on one machine would compete for it, so the process runs only
+   * under a runner, where the trak has the sandbox to itself, and is never tunneled out.
+   */
+  readonly fixedPort?: number
   /** Absolute, because the supervisor spawns it. Supplied by the adapter. */
   readonly path: string
 }

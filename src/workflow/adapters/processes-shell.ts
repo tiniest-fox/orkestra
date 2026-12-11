@@ -40,6 +40,10 @@
 // **Under an external store the project's processes run in sandbox `project`**, where
 // `Sandboxes.project` names it: each spawn names the project as its place, and the port is
 // exposed from there as a trak's is. Their declarations are still the engine's library.
+//
+// **A `fixed_port:` process runs only in a sandbox**, on its own port and never tunneled
+// out: on this machine every trak would compete for the one port, and so would a tunnel.
+// Anywhere else its start is refused before anything is spawned.
 
 import { createHash } from "node:crypto"
 import { writeFileSync, readFileSync, renameSync, mkdirSync, existsSync } from "node:fs"
@@ -170,14 +174,14 @@ const RUN_SCRIPT = 'exec bash "$0" 2>&1'
 
 /**
  * Asked inside a sandbox, once for the whole wait: whether something answers on port
- * `$0` of `127.0.0.1` or `::1`, every quarter second for `$1` seconds. From this machine
- * the tunnel's own listener answers the moment it is up, whether or not the process
- * behind it does, so only a dial in the sandbox says the process came up. Both
- * addresses, because a server told `localhost` binds either, and a runner's `expose`
- * carries both.
+ * `$0` of `127.0.0.1` or `::1`, every quarter second for `$1` seconds, printing the
+ * address that answered. From this machine the tunnel's own listener answers the moment
+ * it is up, whether or not the process behind it does, so only a dial in the sandbox says
+ * the process came up. Both addresses, because a server told `localhost` binds either,
+ * and a runner's `expose` carries both.
  */
 const SANDBOX_PROBE =
-  'end=$((SECONDS + $1)); until (exec 3<>"/dev/tcp/127.0.0.1/$0") 2>/dev/null || (exec 3<>"/dev/tcp/::1/$0") 2>/dev/null; do [ "$SECONDS" -ge "$end" ] && exit 1; sleep 0.25; done'
+  'end=$((SECONDS + $1)); until h=127.0.0.1; (exec 3<>"/dev/tcp/$h/$0") 2>/dev/null || { h=::1; (exec 3<>"/dev/tcp/$h/$0") 2>/dev/null; }; do [ "$SECONDS" -ge "$end" ] && exit 1; sleep 0.25; done; echo "$h"'
 
 const tail = (text: string): string =>
   text.length <= LOG_LIMIT ? text : text.slice(text.length - LOG_LIMIT)
@@ -762,14 +766,16 @@ const probe = (port: number, readySeconds: number): Effect.Effect<string | undef
 
 /**
  * `probe` for a run in a sandbox: the process answering there, then the tunnel answering
- * here — the address everything on this machine dials. A probe that cannot be spawned is
- * nothing answering.
+ * here — the address everything on this machine dials. A run with no tunnel is decided by
+ * the dial in the sandbox alone, and is reached at the address that answered there. A
+ * probe that cannot be spawned is nothing answering.
  */
 const probeSandboxed = (
   sv: Supervisor,
   sandboxed: Sandboxed,
   port: number,
   readySeconds: number,
+  tunneled: boolean,
 ): Effect.Effect<string | undefined> =>
   Effect.gen(function* () {
     const spawned = yield* sv.proc.spawn({
@@ -783,9 +789,13 @@ const probeSandboxed = (
       // checkout first, under the server that is running from it.
       ...(sandboxed.inProject ? { inProject: true as const, ifRunning: true } : {}),
     })
-    yield* Stream.runDrain(spawned.lines)
+    const printed = yield* Stream.runCollect(spawned.lines)
     const exited = yield* spawned.exited
-    return exited.code === 0 ? yield* probe(port, readySeconds) : undefined
+    if (exited.code !== 0) return undefined
+    if (tunneled) return yield* probe(port, readySeconds)
+    const answered = [...printed].map((line) => line.trim()).findLast((line) => line !== "")
+    const loopback = LOOPBACKS.find((l) => l.host === answered) ?? LOOPBACKS[0]
+    return loopback.url(port)
   }).pipe(
     Effect.scoped,
     Effect.orElseSucceed(() => undefined),
@@ -876,7 +886,7 @@ const lifecycle = (sv: Supervisor, launched: Launched): Effect.Effect<void> =>
     const asked =
       sandboxed === undefined
         ? probe(port, decl.readySeconds)
-        : probeSandboxed(sv, sandboxed, port, decl.readySeconds)
+        : probeSandboxed(sv, sandboxed, port, decl.readySeconds, decl.fixedPort === undefined)
     const first = yield* Effect.raceFirst(
       Effect.map(Deferred.await(launched.exit), (exit) => ({ _tag: "Exited" as const, exit })),
       Effect.map(asked, (url) => ({ _tag: "Probed" as const, url })),
@@ -965,7 +975,8 @@ const sandboxedAt = (
 /**
  * Spawn the script in the run's scope, with the project's environment and the port. In a
  * sandbox the port is also brought to this machine's loopback, by a tunnel held in the
- * same scope, so it ends when the run does and the same number answers on both sides.
+ * same scope, so it ends when the run does and the same number answers on both sides —
+ * except a fixed port, which a second trak or a local server may hold here already.
  * The caller closes the scope where this fails.
  */
 const spawnIn = (
@@ -1000,7 +1011,7 @@ const spawnIn = (
       )
     const sandboxes = Option.getOrUndefined(sv.sandboxes)
     const tunnel =
-      sandboxed === undefined || sandboxes === undefined
+      sandboxed === undefined || sandboxes === undefined || decl.fixedPort !== undefined
         ? undefined
         : yield* sandboxes.expose(sandboxed.id, port).pipe(
             Scope.extend(scope),
@@ -1231,17 +1242,30 @@ const recordRun = (
 
 /**
  * Put the run in place as `Preparing` and start its preparation, answering the deferred
- * the caller waits on — or nothing, where there is no port to start it on.
+ * the caller waits on — or nothing, where there is no port to start it on. A fixed port
+ * is taken as declared, not picked, and only in a sandbox: this run's, not whether the
+ * project uses sandboxes at all, since a trak placed on this machine has none.
  */
 const launch = (sv: Supervisor, trak: Home, cwd: string, decl: HostedProcess) =>
   Effect.gen(function* () {
     const at: At = { trak, decl, run: yield* Ref.updateAndGet(sv.counter, (n) => n + 1) }
-    const port = yield* sv.portPermit.withPermits(1)(pickPort(sv, trak, decl.name))
+    const sandboxed = yield* sandboxedAt(sv, trak, cwd)
+    if (decl.fixedPort !== undefined && sandboxed === undefined) {
+      const fixed = String(decl.fixedPort)
+      yield* failedToSpawn(
+        sv,
+        at,
+        decl.fixedPort,
+        `It declares \`fixed_port: ${fixed}\`, so it runs only under a runner, where its trak has the sandbox to itself; this checkout is on the engine's machine, where every trak would compete for port ${fixed}.`,
+      )
+      return undefined
+    }
+    const port =
+      decl.fixedPort ?? (yield* sv.portPermit.withPermits(1)(pickPort(sv, trak, decl.name)))
     if (port === undefined) {
       yield* failedToSpawn(sv, at, 0, "No free port was found to start it on.")
       return undefined
     }
-    const sandboxed = yield* sandboxedAt(sv, trak, cwd)
     yield* Effect.logInfo(
       `${whose(trak)}: process ${decl.name} is starting on port ${String(port)}${sandboxed === undefined ? "" : " in the sandbox"}`,
     )

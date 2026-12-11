@@ -431,7 +431,7 @@ export const engineLayers = (cwd: string, options: EngineOptions = {}) => {
   const vcs = refreshingVcs(GitCliLayer(cwd, checkouts)).pipe(
     Layer.provide(Layer.mergeAll(proc, sandboxes, preparation, lib)),
   )
-  const environment = seams.environment.pipe(Layer.provide(Layer.merge(proc, lib)))
+  const environment = seams.environment.pipe(Layer.provide(Layer.mergeAll(proc, lib, sandboxes)))
   const checks = ShellChecksLayer.pipe(Layer.provide(Layer.mergeAll(proc, environment, sandboxes)))
   // The daemon's long-running processes. Its scope is this layer set's, which is the
   // engine's: they outlive every drive, and die with the engine.

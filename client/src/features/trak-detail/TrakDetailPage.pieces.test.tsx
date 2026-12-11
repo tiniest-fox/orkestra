@@ -37,7 +37,6 @@ import {
   BUILT,
   openCall,
   renderAt,
-  intoStep,
   renderDetail,
   answers,
   loaded,
@@ -544,7 +543,7 @@ const born = (over: Partial<TrakDetailDto> = {}): TrakDetailDto =>
 describe("a link that points at a piece", () => {
   it("takes an old link to a piece's own drawer into its parent, standing at the piece", async () => {
     server.use(emptyList, answers(spawner()), ...answersFor(born(), secondPiece))
-    // Into the step once the parent has taken over, not on the child's own drawer.
+    // No press into the step: arriving at a piece is arriving at its step.
     const router = renderAt(`/traks/${C1}`, "thread")
 
     // Replaced rather than pushed: nobody navigated to the child's drawer on purpose.
@@ -558,14 +557,36 @@ describe("a link that points at a piece", () => {
         "?spot=c1111111-2222-4333-8444-555555555555%3Astep%3A0",
       )
     })
-    await intoStep()
+    await openCall(PIECE_READ)
+    expect(screen.getByText("traks-list/TrakRow.tsx")).toBeDefined()
+  })
+
+  /**
+   * What a push notification about a piece links to, `/traks/<piece>`. The thread draws no
+   * piece's steps, so a link that landed there would show nothing of the gate it was about.
+   */
+  it("opens a link to a piece on the step tab rather than the thread", async () => {
+    server.use(emptyList, answers(spawner()), ...answersFor(born(), secondPiece))
+    const router = renderAt(`/traks/${C1}`, "thread")
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe(`/traks/${ID}`)
+    })
+    const thread = await waitFor(() => {
+      const tab = screen.getByRole("button", { name: "Orchestrator" })
+      expect(tab).toBeEnabled()
+      return tab
+    })
+    expect(thread).not.toHaveAttribute("aria-current")
+    expect(screen.queryByRole("list", { name: "Compose thread" })).toBeNull()
+    // The piece's own turn, which only the step tab draws.
     await openCall(PIECE_READ)
     expect(screen.getByText("traks-list/TrakRow.tsx")).toBeDefined()
   })
 
   it("opens the parent at the piece a ?spot= names, and holds it against the poll", async () => {
     server.use(emptyList, answers(spawner()), ...answersFor(firstPiece, secondPiece))
-    renderAt(`/traks/${ID}?spot=${C2}`)
+    renderAt(`/traks/${ID}?spot=${C2}`, "thread")
 
     // The second piece rather than the first, which is where the drawer would have opened
     // on its own — a spawn has no position of its own to stand at.

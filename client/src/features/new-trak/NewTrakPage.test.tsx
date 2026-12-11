@@ -358,6 +358,34 @@ describe("choosing what a trak starts as", () => {
   })
 })
 
+describe("the send while the @ picker is open", () => {
+  it("starts nothing on Enter while the picker is still asking which agent", async () => {
+    let posted = 0
+    server.use(
+      emptyList,
+      library(),
+      http.post("*/api/traks", () => {
+        posted += 1
+        return HttpResponse.json({ id: "trak-7" }, { status: 202 })
+      }),
+    )
+    const { router } = renderNew()
+
+    // A partial name, and a bare `@` as the starter leaves it: neither is a request yet, and
+    // sending either would spend an orchestrator turn on the text `@inv`.
+    await typeInto("@re")
+    expect(await offer("research")).toBeDefined()
+    expect(startButton()).toBeDisabled()
+    await userEvent.keyboard("{Enter}")
+    await userEvent.clear(await field())
+    await typeInto("@")
+    await userEvent.keyboard("{Enter}")
+
+    expect(posted).toBe(0)
+    expect(router.state.location.pathname).toBe("/traks/new")
+  })
+})
+
 describe("auto-merge", () => {
   it("sends auto-merge only when it was switched on, beside the mode", async () => {
     const sent: { body?: unknown } = {}

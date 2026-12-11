@@ -87,9 +87,11 @@ const NewTrakPage = (): ReactNode => {
 
   // Blank is refused here rather than by the engine: there is nothing to answer, and a
   // round trip to be told so spends nothing and says nothing. An `@agent` with no request
-  // after it is blank too — a turn with nothing in it.
-  const ready =
-    block === undefined && !started.disabled && description !== "" && !attached.uploading
+  // after it is blank too — a turn with nothing in it. So is a name still being typed: while
+  // the picker is open the text is a question about which agent, and Enter on `@inv` would
+  // otherwise start a paid orchestrator turn on those four characters.
+  const idle = !(started.disabled || attached.uploading)
+  const ready = block === undefined && offers === undefined && description !== "" && idle
   const send = (): void => {
     if (ready)
       started.start({

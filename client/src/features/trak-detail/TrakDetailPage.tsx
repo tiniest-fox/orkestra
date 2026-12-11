@@ -87,7 +87,7 @@
  * branches in the render and the rules of hooks are not.
  */
 
-import type { ReactNode } from "react"
+import type { Dispatch, ReactNode, SetStateAction } from "react"
 import { useState } from "react"
 import { Navigate, getRouteApi } from "@tanstack/react-router"
 import { Unplug } from "lucide-react"
@@ -1464,6 +1464,28 @@ const Unreadable = ({ said }: { readonly said: string }): ReactNode => (
   </Drawer>
 )
 
+/**
+ * The surface a trak opens on. The orchestrator's thread, where a step is opened from its
+ * card — unless the URL arrives naming a position: a piece's own id redirected here, which
+ * is what a notification links to, a copied link or a reload. That opens the position's
+ * step, because a piece's steps are read on the step tab and nowhere on the thread.
+ *
+ * Decided once per trak rather than on every change of `spot`, which a press in the rail
+ * also writes. Per trak rather than per mount: the redirect from a piece keeps this page
+ * mounted and changes only the id.
+ */
+const useOpeningLevel = (id: string): readonly [Level, Dispatch<SetStateAction<Level>>] => {
+  const { spot: arrived } = route.useSearch()
+  const opensOn: Level = arrived === undefined ? "compose" : "step"
+  const [level, setLevel] = useState<Level>(opensOn)
+  const [openedFor, setOpenedFor] = useState(id)
+  if (openedFor !== id) {
+    setOpenedFor(id)
+    setLevel(opensOn)
+  }
+  return [level, setLevel]
+}
+
 const TrakDetailPage = (): ReactNode => {
   const { id } = route.useParams()
   const { data, isError, error } = useTrakDetail(id)
@@ -1481,8 +1503,7 @@ const TrakDetailPage = (): ReactNode => {
   // viewed inside its parent, so this drawer redirects into it below rather than drawing.
   const parent = useParent(data?.log)
 
-  // The orchestrator's thread is where a trak opens: a step is opened from its card.
-  const [level, setLevel] = useState<Level>("compose")
+  const [level, setLevel] = useOpeningLevel(id)
   // The library, for the mark each position's agent wears and the models the plan gate's
   // swap offers. Unconditional and cheap, and a position whose mark cannot be resolved draws
   // the fallback rather than nothing.

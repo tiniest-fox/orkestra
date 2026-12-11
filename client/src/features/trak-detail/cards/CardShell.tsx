@@ -119,13 +119,16 @@ const CardShell = ({
           the viewport — 61px at a desk, 520px on a phone. Sticky keeps one press in one
           place while the document scrolls under it, and it is pinned inside the card's
           own box, so the header of a finished card leaves with the card. `bg-surface`
-          and the rounded top are what stop the body showing through as it passes. */}
+          and the rounded top are what stop the body showing through as it passes.
+          **It pins at `--pin-top`, 0 unless a box around it says otherwise**: a Compose
+          step card pins its own head in the same scroll box and sets the variable to that
+          head's height, so this row pins under the head rather than over it. */}
       {/* **A header that folds is a press, and below the breakpoint it is 44px tall** — the
           floor for anything that acts. The press takes the row's height rather than the row
           padding around it, so a folding header is 44px on a phone, not 44 plus the 16px of
           padding a header with nothing to press keeps. */}
       <div
-        className={`sticky top-0 z-10 flex items-center justify-between gap-3 rounded-t-surface border-b border-border bg-surface px-3 py-2 ${
+        className={`sticky top-[var(--pin-top,0px)] z-10 flex items-center justify-between gap-3 rounded-t-surface border-b border-border bg-surface px-3 py-2 ${
           onToggle === undefined ? "" : "max-sm:py-0"
         }`}
       >

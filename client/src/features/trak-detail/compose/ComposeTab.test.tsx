@@ -141,6 +141,12 @@ describe("ComposeTab", () => {
     const card = screen.getByRole("article", { name: "build" })
     expect(within(card).getByText("the export works")).toBeTruthy()
     expect(within(card).getByRole("button", { name: "Approve" })).toBeTruthy()
+    // The document's toolbar pins under the card's own head, never over it: the card hands
+    // its head's height down to the box the document sits in.
+    const toolbar = within(card).getByRole("button", { name: "Approve" }).closest("section")
+    expect(toolbar?.closest<HTMLElement>("[style]")?.style.getPropertyValue("--pin-top")).toMatch(
+      /^\d+px$/,
+    )
   })
 
   it("draws a failed check's gate face on the document it judged", () => {

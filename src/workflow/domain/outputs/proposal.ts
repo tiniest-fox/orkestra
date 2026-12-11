@@ -31,6 +31,18 @@ import type { ReentryCause } from "../trak.js"
 /** The engine conditions a plan entry may wait on itself — `AgentStep.wait_for`. */
 const WaitFor = Schema.Literal("merged", "deployed")
 
+/**
+ * A few words naming what one entry is for, for a card that has one line to say it in —
+ * the Compose tab's step cards. The `instruction` beside it is what the agent is told;
+ * this is what a person scanning the thread reads.
+ *
+ * **Optional, and asked for on every entry.** A log written before it replays unchanged,
+ * and a card with none draws the instruction's first line. No length is enforced: a cap
+ * would send the composer back to redo a whole plan over one long label, and the card
+ * truncates.
+ */
+const Label = Schema.optional(Schema.String)
+
 const AgentStep = Schema.Struct({
   /**
    * Which of the two kinds of entry this is — a turn, or a spawn.
@@ -57,6 +69,8 @@ const AgentStep = Schema.Struct({
    * One name is the whole of what it chooses now.
    */
   agent: Schema.String,
+  /** See `Label`. */
+  label: Label,
   /**
    * Required, not optional. This is the composer's own contribution: the
    * lightweight intent for this step ("come up with a high-level plan",
@@ -194,6 +208,7 @@ export type AgentStep = Schema.Schema.Type<typeof AgentStep>
  */
 const ChildStep = Schema.Struct({
   agent: Schema.String,
+  label: Label,
   instruction: Schema.String,
   model: Schema.optional(Schema.String),
   wait_for: Schema.optional(WaitFor),
@@ -259,6 +274,7 @@ const lastStep = (c: Child): ChildStep => {
  */
 const Spawn = Schema.Struct({
   type: Schema.Literal("spawn"),
+  label: Label,
   instruction: Schema.String,
   children: Schema.NonEmptyArray(Child),
 })
@@ -285,6 +301,7 @@ export type Spawn = Schema.Schema.Type<typeof Spawn>
  */
 const ProposedCompose = Schema.Struct({
   type: Schema.Literal("compose"),
+  label: Label,
   instruction: Schema.String,
 })
 
@@ -322,6 +339,8 @@ export interface Compose {
   readonly type: "compose"
   readonly why?: ReconsultWhy
   readonly instruction?: string
+  /** See `Label`. Only on a compose the composer proposed, beside its `instruction`. */
+  readonly label?: string | undefined
 }
 
 /**
@@ -585,6 +604,12 @@ export const Proposal = Schema.Struct({
    * true is read as fact, where one that changed is read as news.
    */
   title: Schema.String,
+  /**
+   * What this run of the composer did, in a few words — the line its own card on the
+   * Compose tab leads with. Unlike `title`, which names the whole work and repeats on
+   * every re-cut, this says what changed this time. See `Label`.
+   */
+  label: Label,
   /**
    * One or two sentences on **what the composer found that shaped this sequence**,
    * and absent whenever there was nothing to say — which is most of the time.

@@ -40,6 +40,7 @@ import { trakLabel } from "../../../format/trakLabel"
 import { sentBackText } from "../autoMerge"
 import { finishedPosition } from "../controls"
 import { branchMoved, endingTitle, handedUp } from "../finished/finished"
+import { composerFiledIn } from "../filed"
 import {
   composerCaption,
   composerStatus,
@@ -157,6 +158,14 @@ export interface MapRow {
   readonly mark: LucideIcon
   readonly title: string
   readonly caption: string
+  /**
+   * The composer's few words naming what this row is for — the entry's own `label`, and on
+   * a composer's row the label of the plan its run proposed, which says what that run did.
+   * `undefined` on the ending and wherever the composer wrote none, which is every trak
+   * logged before it was asked to; a surface leading with it draws the caption's first
+   * line there. Only the Compose tab's cards read it.
+   */
+  readonly label: string | undefined
   /**
    * How many pieces ran at this position — `undefined` on every row that is not a spawn,
    * which makes this **the fact that says a position is a spawn at all**.
@@ -320,12 +329,12 @@ const whyText = (why: ReconsultWhyDto): string => {
   }
 }
 
-/**
- * What a plan entry is called in one word: the agent, `5 pieces` for a spawn that names
- * several, and `re-compose` for the composer asked again. Exported for the deploy block,
- * which draws the entries a deploy holds in the proposal card's own tiles — so the two
- * cannot name a spawn differently.
- */
+/** The label of the plan a composer run proposed, where its newest output is one. */
+const proposedLabel = (log: readonly EventDto[], ends: readonly number[]): string | undefined => {
+  const output = composerFiledIn(log, ends)
+  return output?.type === "proposal" ? output.label : undefined
+}
+
 /** A row with no entry to read a model off: the ending, the empty plan's composer. */
 const NO_MODEL: Pick<MapRow, "model" | "window" | "effort"> = {
   model: undefined,
@@ -333,6 +342,12 @@ const NO_MODEL: Pick<MapRow, "model" | "window" | "effort"> = {
   effort: undefined,
 }
 
+/**
+ * What a plan entry is called in one word: the agent, `5 pieces` for a spawn that names
+ * several, and `re-compose` for the composer asked again. Exported for the deploy block,
+ * which draws the entries a deploy holds in the proposal card's own tiles — so the two
+ * cannot name a spawn differently.
+ */
 export const entryName = (entry: PlanDto["steps"][number]): string => {
   switch (entry.type) {
     case "agent":
@@ -598,6 +613,7 @@ const endRow = (
     // The clause is the phone's whole channel: the directive block draws the caption and
     // the strip draws no hand-up, so a piece that asked for work has to say so in the words.
     caption: handUp === undefined ? said.label : `${said.label} · handed work up`,
+    label: undefined,
     pieces: undefined,
     // The merge commit on the host branch, in the slot a step's own commit takes — the
     // row's right-hand side answers *what did this leave behind* everywhere on the map,
@@ -674,6 +690,7 @@ const composerOnly = (
       mark: ListTree,
       title: "composer",
       caption: composerCaption(plan),
+      label: undefined,
       pieces: undefined,
       sha: undefined,
       // **Every composer turn there is, and not none.** A trak with no plan entries
@@ -775,6 +792,7 @@ export const mapRows = (
           mark: entryMark(entry, agents),
           title: entryName(entry),
           caption: entry.instruction,
+          label: entry.label,
           pieces: piecesOf(entry),
           sha: keptAt(log, i),
           turns: own,
@@ -816,6 +834,8 @@ export const mapRows = (
         caption:
           entry.instruction ??
           (entry.why === undefined ? composerCaption(plan) : whyText(entry.why)),
+        // What the run proposed says what it did; before it lands, what it was planned for.
+        label: proposedLabel(log, run?.ends ?? []) ?? entry.label,
         pieces: undefined,
         sha: undefined,
         turns: run?.turns ?? [],

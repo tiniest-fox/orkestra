@@ -7,6 +7,7 @@ import {
   makeAgentStep,
   makeCheckFailed,
   makeComposeEntry,
+  makeComposerAsked,
   makeComposerReturned,
   makeDetail,
   makeHandOffProposal,
@@ -106,14 +107,24 @@ const drawn = (
 }
 
 describe("ComposeTab", () => {
-  it("draws every position as a row on one thread, the running one marked current", () => {
-    drawn({ _tag: "AgentWorking", step: 2 })
-    const thread = screen.getByRole("list", { name: "Compose thread" })
-    const current = within(thread)
-      .getAllByRole("listitem")
-      .filter((li) => li.getAttribute("aria-current") === "step")
-    expect(current).toHaveLength(1)
-    expect(within(current[0] ?? thread).getByLabelText("Newest activity").textContent).toBe("Read")
+  it("draws the running position as an open card with its newest activity, marked current", () => {
+    drawn({ _tag: "AgentWorking", step: 2 }, { detail: { custody: { holder: { since: 1 } } } })
+    const card = screen.getByRole("article", { name: "review" })
+    expect(card.getAttribute("aria-current")).toBe("step")
+    expect(within(card).getByRole("list", { name: "Newest activity" }).textContent).toContain(
+      "Read",
+    )
+  })
+
+  it("draws a finished position as one line and a planned one as a line with its title alone", () => {
+    drawn({ _tag: "AgentWorking", step: 1 })
+    expect(screen.queryByRole("article", { name: "review" })).toBeNull()
+    expect(screen.getByRole("button", { name: /^2-review/ }).textContent).toBe("2-reviewcheck it")
+    cleanup()
+    const onPick = drawn({ _tag: "AgentWorking", step: 2 })
+    expect(screen.queryByRole("article", { name: "build" })).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: /^1-build/ }))
+    expect(onPick.mock.calls).toEqual([["step:1"]])
   })
 
   it("folds what a position filed once it is settled, and opens it on a press", () => {
@@ -127,8 +138,15 @@ describe("ComposeTab", () => {
 
   it("leaves the document open with the gate's presses while its position is at the gate", () => {
     drawn({ _tag: "AwaitingHuman", step: 1, kind: "approval" })
-    expect(screen.getByText("the export works")).toBeTruthy()
-    expect(screen.getByRole("button", { name: "Approve" })).toBeTruthy()
+    const card = screen.getByRole("article", { name: "build" })
+    expect(within(card).getByText("the export works")).toBeTruthy()
+    expect(within(card).getByRole("button", { name: "Approve" })).toBeTruthy()
+    // The document's toolbar pins under the card's own head, never over it: the card hands
+    // its head's height down to the box the document sits in.
+    const toolbar = within(card).getByRole("button", { name: "Approve" }).closest("section")
+    expect(toolbar?.closest<HTMLElement>("[style]")?.style.getPropertyValue("--pin-top")).toMatch(
+      /^\d+px$/,
+    )
   })
 
   it("draws a failed check's gate face on the document it judged", () => {
@@ -140,8 +158,10 @@ describe("ComposeTab", () => {
     expect(screen.getByText(/expected 3 rows, got 2/)).toBeTruthy()
     expect(screen.getByRole("button", { name: "Approve" })).toBeTruthy()
   })
+})
 
-  it("closes the row the trak stopped at with the stopped notice, ahead of the rows after it", () => {
+describe("ComposeTab cards at a stop or a start", () => {
+  it("puts the stopped notice inside the card of the position the trak stopped at", () => {
     drawn(
       { _tag: "Failed", error: "claude exited 1", kind: "agent" },
       {
@@ -149,13 +169,127 @@ describe("ComposeTab", () => {
         failure: <p>The agent gave up</p>,
       },
     )
-    const items = within(screen.getByRole("list", { name: "Compose thread" })).getAllByRole(
-      "listitem",
+    const card = screen.getByRole("article", { name: "build" })
+    expect(within(card).getByText("The agent gave up")).toBeTruthy()
+    expect(screen.getAllByText("The agent gave up")).toHaveLength(1)
+  })
+
+  it("draws a stopped turn as a still card holding the stopped notice", () => {
+    drawn({ _tag: "AgentWorking", step: 2 }, { failure: <p>Nothing is carrying this trak</p> })
+    const card = screen.getByRole("article", { name: "review" })
+    expect(within(card).getByText("Nothing is carrying this trak")).toBeTruthy()
+    // No clock counting up on a turn nothing is driving.
+    expect(within(card).queryByText("Starting the turn…")).toBeNull()
+  })
+
+  it("shows the step tab's setting-up line in a running card whose turn has not written", () => {
+    drawn(
+      { _tag: "AgentWorking", step: 2 },
+      {
+        detail: {
+          custody: { holder: { since: 1 } },
+          transcript: transcript.filter((e) => e._tag !== "Tool"),
+          preparing: { _tag: "Checkout" },
+        },
+      },
     )
-    const at = (text: RegExp): number => items.findIndex((li) => text.test(li.textContent))
-    const notice = at(/^The agent gave up$/)
-    expect(notice).toBeGreaterThan(at(/^build/))
-    expect(notice).toBeLessThan(at(/^review/))
+    const card = screen.getByRole("article", { name: "review" })
+    expect(within(card).getByRole("status").textContent).toContain("Making a local worktree")
+  })
+
+  it("puts the engine's block inside the card of a position it is working at", () => {
+    drawn(
+      { _tag: "AgentWorking", step: 2 },
+      {
+        detail: { custody: { holder: { since: 1 } }, transcript: [] },
+        failure: <p>Copying the files the turn reads</p>,
+      },
+    )
+    const card = screen.getByRole("article", { name: "review" })
+    expect(within(card).getByText("Copying the files the turn reads")).toBeTruthy()
+    // The block says what is happening, so the card adds no line of its own.
+    expect(within(card).queryByText("Starting the turn…")).toBeNull()
+  })
+
+  it("says a live turn with nothing written yet is starting, never an empty card", () => {
+    drawn(
+      { _tag: "AgentWorking", step: 2 },
+      { detail: { custody: { holder: { since: 1 } }, transcript: [] } },
+    )
+    const card = screen.getByRole("article", { name: "review" })
+    expect(within(card).getByText("Starting the turn…")).toBeTruthy()
+  })
+})
+
+describe("ComposeTab card contents", () => {
+  it("holds the talk said beside the running position as bubbles inside its card", () => {
+    drawn(
+      { _tag: "AgentWorking", step: 2 },
+      {
+        more: [
+          makeComposerAsked({
+            id: "m-1",
+            message: "what about the offline case?",
+          }),
+        ],
+      },
+    )
+    const card = screen.getByRole("article", { name: "review" })
+    const talk = within(card).getByRole("list", {
+      name: "Talk with the composer",
+    })
+    expect(within(talk).getByText("what about the offline case?")).toBeTruthy()
+  })
+
+  it("leads each card with the composer's label, and the instruction's first line without one", () => {
+    drawn(
+      { _tag: "AgentWorking", step: 2 },
+      {
+        detail: {
+          plan: makePlan({
+            title: "Export a transcript",
+            steps: [
+              makeComposeEntry(),
+              makeAgentStep({
+                agent: "build",
+                label: "Build the export",
+                instruction: "do it",
+              }),
+              makeAgentStep({
+                agent: "review",
+                instruction: "check it\nand then some",
+              }),
+            ],
+          }),
+        },
+      },
+    )
+    expect(screen.getByRole("button", { name: /^1-build/ }).textContent).toContain(
+      "Build the export",
+    )
+    expect(screen.getByRole("button", { name: /^2-review/ }).textContent).toBe("2-reviewcheck it")
+  })
+
+  it("leads a composer's card with the label of the plan its run proposed", () => {
+    drawn(
+      { _tag: "AgentWorking", step: 2 },
+      {
+        more: [
+          makeComposerReturned({
+            sessionId: "s-plan",
+            output: {
+              type: "proposal",
+              title: "Export a transcript",
+              label: "Plan the export",
+              steps: [makeAgentStep({ agent: "build", instruction: "do the thing" })],
+            },
+          }),
+        ],
+      },
+    )
+    expect(screen.getByRole("button", { name: /^composer/ }).textContent).toContain(
+      "Plan the export",
+    )
   })
 
   it("opens a position on its own tab when its row is pressed", () => {

@@ -38,6 +38,7 @@ const row = (
   mark: CircleDashed,
   title,
   caption,
+  label: undefined,
   // No spawn among these: a piece count is what says a row is one, and every fixture here
   // is a compose, one agent's turn or the ending.
   pieces: undefined,

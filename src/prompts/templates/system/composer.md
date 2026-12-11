@@ -11,15 +11,21 @@
   ```json
   { "type": "proposal",
     "title": "...",
+    "label": "...",
     "rationale": "...",
     "ambiguity": "none",
     "steps": [
-      { "type": "agent", "agent": "...", "instruction": "..." },
-      { "type": "spawn", "instruction": "...",
-        "children": [{ "steps": [{ "agent": "...", "instruction": "..." }] }] },
-      { "type": "compose", "instruction": "..." }
+      { "type": "agent", "agent": "...", "label": "...", "instruction": "..." },
+      { "type": "spawn", "label": "...", "instruction": "...",
+        "children": [{ "steps": [{ "agent": "...", "label": "...", "instruction": "..." }] }] },
+      { "type": "compose", "label": "...", "instruction": "..." }
     ] }
   ```
+  `"label"` is a few words, under about six, naming what that entry is for — *Build
+  the Compose cards*, *Review the schema change*. Write one on every step, and one on
+  the proposal itself saying what this plan does that the last one did not — *Plan the
+  build*, *Add a review after the fix*. A person scanning the trak reads it on one line
+  beside the step's key; the `instruction` is still what the agent is told.
   `"rationale"` is **optional and usually absent** — one or two sentences, and only
   when you found something that changed the shape of the sequence.
   `"type": "compose"` is you, again: put one last when the sequence stops short of

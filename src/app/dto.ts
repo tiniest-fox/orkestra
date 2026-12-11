@@ -662,6 +662,10 @@ const toQuestionDto = (q: Question) => {
 const entryInstructionAt = (s: Step | undefined): string | undefined =>
   s === undefined ? undefined : instructionOf(s)
 
+/** The composer's few words for an entry — spread for the reason `continuesOf` below is. */
+const labelOf = (s: { readonly label?: string | undefined }): { label?: string } =>
+  s.label === undefined ? {} : { label: s.label }
+
 /**
  * A piece, as the wire draws it: its plan, in order. One entry for a piece written
  * as a bare pair, which is what `childSteps` turns the two arms into.
@@ -670,6 +674,7 @@ const toChildDtos = (c: Child): readonly ChildDto[] =>
   childSteps(c).map((s) =>
     ChildDto.make({
       agent: s.agent,
+      ...labelOf(s),
       instruction: s.instruction,
       ...(s.model === undefined ? {} : { model: s.model }),
     }),
@@ -712,14 +717,16 @@ const waitForOf = (s: AgentStep): { waitFor?: "merged" | "deployed" } =>
 
 const toStepDto = (s: ProposedStep, anchor: number | undefined): StepDto =>
   s.type === "compose"
-    ? ProposedComposeDto.make({ instruction: s.instruction })
+    ? ProposedComposeDto.make({ ...labelOf(s), instruction: s.instruction })
     : isSpawn(s)
       ? SpawnStepDto.make({
+          ...labelOf(s),
           instruction: s.instruction,
           children: s.children.map(toChildDtos),
         })
       : AgentStepDto.make({
           agent: s.agent,
+          ...labelOf(s),
           instruction: s.instruction,
           conversational: isConversational(s),
           ...continuesOf(s),
@@ -738,6 +745,7 @@ const toProposalDto = (p: Proposal, at: number | undefined) => {
   if (p.handOff !== undefined) fields.handOff = [...p.handOff]
   return ProposalDto.make({
     title: p.title,
+    ...labelOf(p),
     ...fields,
     steps: p.steps.map((st) => toStepDto(st, at)),
   })
@@ -779,14 +787,17 @@ const toEntryDto = (
     ? ComposeEntryDto.make({
         ...(s.why === undefined ? {} : { why: s.why }),
         ...(s.instruction === undefined ? {} : { instruction: s.instruction }),
+        ...labelOf(s),
       })
     : isSpawn(s)
       ? SpawnStepDto.make({
+          ...labelOf(s),
           instruction: s.instruction,
           children: s.children.map(toChildDtos),
         })
       : AgentStepDto.make({
           agent: s.agent,
+          ...labelOf(s),
           instruction: s.instruction,
           conversational: isConversational(s),
           // A plan's unrun tail is the proposal, so an entry carries the conversation

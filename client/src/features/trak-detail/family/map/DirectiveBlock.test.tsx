@@ -20,6 +20,7 @@ const spot = (over: Partial<MapRow> = {}): Spot => ({
     mark: Hammer,
     title: "builder",
     caption: "Replace the deck with the strip",
+    label: undefined,
     pieces: undefined,
     sha: undefined,
     turns: [],

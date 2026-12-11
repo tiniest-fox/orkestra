@@ -1,6 +1,6 @@
 /**
  * The Compose tab as one thread: the trak's positions in plan order, each with what it
- * raised under it, and the one the trak is working at marked to pin.
+ * raised under it.
  *
  * **Built from what the detail already carries.** A position is a map row (`Band.spot`),
  * and what it raised is the same pairing the step's own pane draws — `filedByTurn` for a
@@ -49,8 +49,6 @@ export type Raised =
 export interface ComposeItem {
   readonly spot: Spot
   readonly raised: readonly Raised[]
-  /** The position the trak is working at now — at most one item carries it. */
-  readonly pinned: boolean
 }
 
 /**
@@ -101,7 +99,7 @@ const raisedAt = (spot: Spot): readonly Raised[] => {
       ]
 }
 
-/** The thread, in plan order, with the running position marked to pin. */
+/** The thread, in plan order. */
 export const composeThread = (bands: readonly Band[]): readonly ComposeItem[] =>
   bands
     .map((band) => band.spot)
@@ -109,7 +107,6 @@ export const composeThread = (bands: readonly Band[]): readonly ComposeItem[] =>
     .map((spot) => ({
       spot,
       raised: raisedAt(spot),
-      pinned: spot.row.status === "running",
     }))
 
 /** The item the trak stands at — running, at its gate, or stopped there — or `-1`. */

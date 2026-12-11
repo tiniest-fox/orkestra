@@ -63,11 +63,6 @@ describe("composeThread", () => {
     expect(thread.map((item) => item.spot.row.kind)).toEqual(["compose", "step", "step"])
   })
 
-  it("pins the position at work, and only that one", () => {
-    const thread = threadIn({ _tag: "AgentWorking", step: 2 })
-    expect(thread.map((item) => item.pinned)).toEqual([false, false, true])
-  })
-
   it("hangs what each position filed under it, settled once the trak moved on", () => {
     const [compose, build, review] = threadIn({ _tag: "AgentWorking", step: 2 })
     expect(compose?.raised.map((r) => [r._tag, r.owed])).toEqual([["Composer", false]])

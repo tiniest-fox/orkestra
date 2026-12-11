@@ -55,6 +55,7 @@ const spot = (key: string, title: string, over: Partial<MapRow> = {}): Spot => {
     mark: Hammer,
     title,
     caption: `${title} ran`,
+    label: undefined,
     pieces: undefined,
     sha: undefined,
     turns: [],

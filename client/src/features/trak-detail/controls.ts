@@ -138,7 +138,6 @@ export const messageKept = (state: TrakStateDto): boolean => {
       return true
 
     case "AwaitingProposal":
-
     case "AwaitingComposerChat":
     case "AwaitingComposerAnswers":
     case "AwaitingHuman":

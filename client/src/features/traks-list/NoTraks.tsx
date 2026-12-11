@@ -7,9 +7,8 @@ import type { StartBlock } from "../../slots"
 /**
  * The list with nothing live and nothing put away.
  *
- * **Where a host has turned a door off, it is the host's way to turn it back on**: the
- * ordinary sentence sends the person to New Trak, which would not open. Either door counts —
- * public cannot say which is off, since only the host's words may — and the title is the one
+ * **Where a host has turned the door off, it is the host's way to turn it back on**: the
+ * ordinary sentence sends the person to New Trak, which would not open. The title is the one
  * thing here in public's words, and says nothing about why.
  */
 const NoTraks = ({ off }: { readonly off: StartBlock | undefined }): ReactNode =>

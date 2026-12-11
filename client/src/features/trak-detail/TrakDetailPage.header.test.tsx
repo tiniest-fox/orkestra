@@ -138,7 +138,7 @@ describe("the run mode in the header", () => {
     renderDetail()
 
     await loaded()
-    for (const level of [/Map/, /Trak/]) {
+    for (const level of [/^Orchestrator/, /^Trak/]) {
       fireEvent.click(screen.getByRole("button", { name: level }))
       expect(screen.getByRole("button", { name: "Run mode: Auto" })).toBeDefined()
     }

@@ -285,7 +285,7 @@ second one: the trak's stop while a turn runs, because the stop _is_ the send tr
   bottom padding, on the home indicator's inset rather than under it. `trak-detail`'s spend
   row and context line fill them.
 - **`attach` is `useAttachments`' answer, and its absence draws no paperclip.** The trak
-  and goal bars and the New Trak and New Goal pages pass one; New Chat does not. The send
+  and goal bars and the New Trak and New Goal pages pass one. The send
   stays shut, Enter included, while any file is still uploading.
 - **`beside` is a slot and its presses collapse rather than unmount.** `trak-detail`'s
   `Reveal` animates a grid column `1fr → 0fr` with `min-w-0 overflow-hidden` inside —
@@ -622,18 +622,18 @@ of them.
 ```tsx
 <TabBar label="Trak navigator">
   <div className="flex-1">…</div>
-  <Tab label="Map" icon={GitBranch} current={level === "map"} onClick={go} />
+  <Tab label="Trak" icon={FileText} current={level === "trak"} onClick={go} />
 </TabBar>
 
 <StepBar level={level} mark={<StepMark … />} name={name} caption={caption} onLevel={setLevel} />
-<StepBar level="step" caption="Waiting for a description" disabled />
+<StepBar level="step" caption="Loading…" disabled />
 ```
 
 A band of flush segments with a rule above and below, exactly one of them lit. `StepBar` is
-the navigator the app has at desk width: a `TabBar` whose wide first segment is the
-position and whose tabs are the trak's surfaces. Below the phone breakpoint the trak page
+the navigator the app has at desk width: a `TabBar` holding the Orchestrator tab, then a
+wide segment for the position, then the trak's other surfaces. Below the phone breakpoint the trak page
 draws `trak-detail/SurfaceBar` instead — the same `TabBar` holding four equal tabs, each
-`grow`, with the strip and the directive block under its Agent tab doing the wide
+`grow`, with the strip and the directive block under its Step tab doing the wide
 segment's job.
 
 - **The band owns the hairline between segments**, through `[&>*+*]` — whether a segment is
@@ -650,8 +650,7 @@ segment's job.
 - **Lit is ink plus the `Marker`, never a plate.** The dividers already say the bar is in
   parts, which is a cheaper claim than plating one of them.
 - **`disabled` means the bar has nothing behind it**, not that a tab is unavailable — the
-  New Trak drawer and the cold-open frame draw the shape so that nothing moves when the map
-  arrives. It replaced `InertStepBar`, which was this geometry copied by hand and free to
+  cold-open frame draws the shape so that nothing moves when the trak arrives. It replaced `InertStepBar`, which was this geometry copied by hand and free to
   drift from it.
 - **Disabled is `Button`'s `opacity-45`, and the contrast bar does not apply to it.** These
   labels were `text-fg-subtle` while they were `<span>`s, because an opacity put them at
@@ -670,7 +669,7 @@ segment's job.
 ## Rail
 
 ```tsx
-<Rail open={level !== "map"}>
+<Rail open={level !== "compose"}>
   {bands.length > 0 && <TrakRail bands={bands} at={spot?.key} onPick={go} />}
 </Rail>
 <Rail />
@@ -682,21 +681,20 @@ cannot see — the same slot split as `StepBar`'s `mark`, and for the same reaso
 
 - **48 is measured, not chosen.** Below about 40 a 24px plate, the position marker and a
   gutter stop fitting together.
-- **Three drawers have to agree about it** — the detail page fills it, the cold-open frame
-  and the New Trak drawer draw it empty — which is why it is here and not in `trak-detail`.
-  Same argument as `StepBar`'s `disabled`: the pane must not jump sideways when a plan
+- **Two drawers have to agree about it** — the detail page fills it, the cold-open frame
+  draws it empty. Same argument as `StepBar`'s `disabled`: the pane must not jump sideways when a plan
   arrives.
 - **Handed `open`, it is out of flow and slides** — `-48px` off the left edge over `SLIDE`,
   which the pane beside it shares so the two travel together. The strip moves by
   `transform`; the pane moves by `margin-left` and never by `transform`, because
   `Lightbox` and `ChangeSheet` are `fixed` inside it and a transformed ancestor would
   contain them. The detail page withholds it
-  on the map, where every position is already drawn at full size, and the map's pane takes
-  the 48px back: it is the drawer's full width, where Agent, Trak and Changes are the width
-  beside the strip. Neither pane changes width while the two move. It stays mounted, so
+  on the orchestrator's thread, where every position is already drawn as a card, and the
+  thread's pane takes the 48px back: it is the drawer's full width, where Step, Trak and
+  Changes are the width beside the strip. Neither pane changes width while the two move. It stays mounted, so
   `aria-hidden` and `inert` go on by hand while it is out; and happy-dom loads no stylesheet, so
   a render test asks whether the rail is _collapsed_, never whether it is there. Without
-  `open` it is the strip in flow the two empty frames draw.
+  `open` it is the strip in flow the cold-open frame draws.
 - **It fades at the foot rather than clipping.** A re-composed plan is longer than the rail
   is tall, and the mark that falls off the bottom is the _ending_ — the one a reader most
   wants. The fade is a `mask-image` on the container, because a gradient inside a scroll box
@@ -752,7 +750,7 @@ rest is not written; each reads tokens that now exist, so they can be taken in a
 | ✅ `Skeleton`                                                     | the shape of missing content — three shapes, for `EmptyState` and the trak tab                                                             |
 | ✅ `EmptyState`                                                   | the loading, empty and unreachable branches of both pages                                                                                  |
 | ✅ `EmptySection`                                                 | an empty section among full ones — the decisions on the trak tab                                                                           |
-| ✅ `Field`                                                        | the one control you type into — the New Trak drawer and the chat bar                                                                       |
+| ✅ `Field`                                                        | the one control you type into — the empty trak and the chat bar                                                                            |
 | ✅ `Drawer`                                                       | the region over the list, lifted out of `TrakDetailPage` when a second opened                                                              |
 | ✅ `ChatBar`                                                      | the composer band, one copy for `new-trak` and `trak-detail` alike                                                                         |
 | ✅ `ChatBox` · `AttachTile`                                       | the chat bar's box, and a file attached in it — the paperclip, the tiles, the drop edge                                                    |
@@ -781,7 +779,7 @@ rest is not written; each reads tokens that now exist, so they can be taken in a
 | ✅ `PlacePill` · `PlaceDetail`                                    | where remote work ran — step, turn, check band, process row; local work draws nothing                                                      |
 | ✅ `CloudDisc`                                                    | the 16px sandbox disc — a traks-list square's top-right, and a phone's step head                                                           |
 | ✅ `BlockedDoor`                                                  | a door to a new trak a host turned off — muted, its press opening the host's answer                                                        |
-| ✅ `StartBlockNote`                                               | the host's answer — in that popover, and in New Trak's and New Chat's foot                                                                 |
+| ✅ `StartBlockNote`                                               | the host's answer — in that popover, and over New Trak's field                                                                             |
 | ✅ `Avatar` · `FaceStack`                                         | a person as a monogram, and the people in an item as overlapping faces then `+n`                                                           |
 | ✅ `ShareControl` · `SharePanel` · `ShareSheet` · `LevelSegments` | who is in a trak or goal — faces and Share in a header, the list as a desk popover or a phone sheet, Watch · Ask · Drive picked by outline |
 | `Region` · `Recess` · `Raised`                                    | the panels in `trak-detail`                                                                                                                |

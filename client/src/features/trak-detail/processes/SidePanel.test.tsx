@@ -7,7 +7,7 @@
  */
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { RouterProvider, createMemoryHistory, createRouter } from "@tanstack/react-router"
 import { setupServer } from "msw/node"
@@ -108,17 +108,46 @@ const serving = (processes: readonly HostedProcessDto[]) => [
   http.get(`*/api/traks/${ID}/processes`, () => HttpResponse.json({ processes })),
 ]
 
-const renderDetail = (): void => {
+/**
+ * Press into the step surface once the drawer has loaded: the desk's position segment, or the
+ * phone's Step tab. Scoped to the case's own render, so a press still waiting when its case
+ * ends gives up rather than landing in the next one.
+ */
+const intoStep = async (root: HTMLElement): Promise<void> => {
+  const segment = await waitFor(
+    () => {
+      if (!root.isConnected) throw new Error("the case that rendered this has ended")
+      const thread = within(root).getByRole("button", { name: "Orchestrator" })
+      expect(thread).toBeEnabled()
+      const found = within(thread.closest("nav") ?? root)
+        .getAllByRole("button")
+        .find(
+          (b) =>
+            b.textContent === "Step" ||
+            (b.getAttribute("aria-label") === null &&
+              !/^(Orchestrator|Trak|Changes)/.test(b.textContent)),
+        )
+      if (found === undefined) throw new Error("no step segment yet")
+      return found
+    },
+    { timeout: 4000 },
+  )
+  fireEvent.click(segment)
+}
+
+/** A trak opens on the orchestrator's thread; these cases are about the step surface. */
+const renderDetail = (): Promise<void> => {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const router = createRouter({
     routeTree,
     history: createMemoryHistory({ initialEntries: [`/traks/${ID}`] }),
   })
-  render(
+  const { container } = render(
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />
     </QueryClientProvider>,
   )
+  return intoStep(container)
 }
 
 const opened = async (): Promise<HTMLElement> => {
@@ -137,7 +166,7 @@ const trakHeader = async (): Promise<HTMLElement> => {
 describe("the side panel", () => {
   it("is not offered to a project that declares no process", async () => {
     server.use(...serving([]))
-    renderDetail()
+    await renderDetail()
     await screen.findByRole("textbox", { name: "Say something to the agent" })
 
     expect(screen.queryByRole("button", { name: "Side panel" })).toBeNull()
@@ -145,7 +174,7 @@ describe("the side panel", () => {
 
   it("opens on the first process, with a tab for each and the running one's page in a frame", async () => {
     server.use(...serving([RUNNING, API]))
-    renderDetail()
+    await renderDetail()
     const panel = await opened()
 
     expect(
@@ -170,7 +199,7 @@ describe("the side panel", () => {
 
   it("shows the log in place of the page, and a pageless process has only its log", async () => {
     server.use(...serving([RUNNING, API]))
-    renderDetail()
+    await renderDetail()
     const panel = await opened()
 
     fireEvent.click(within(panel).getByRole("button", { name: "Log" }))
@@ -190,7 +219,7 @@ describe("the side panel", () => {
         return HttpResponse.json(API)
       }),
     )
-    renderDetail()
+    await renderDetail()
     const panel = await opened()
 
     fireEvent.click(within(panel).getByRole("button", { name: "Start" }))
@@ -200,7 +229,7 @@ describe("the side panel", () => {
   it("is drawn by the shell's native view inside Orkestra.app, and never by a frame", async () => {
     const bridge = inTheApp()
     server.use(...serving([RUNNING]))
-    renderDetail()
+    await renderDetail()
     const panel = await opened()
 
     expect(within(panel).queryByTitle("dev's page")).toBeNull()
@@ -261,7 +290,7 @@ describe("the pull request in the side panel", () => {
   it("is a tab of its own in the app, for a project with no process, drawn by the native view", async () => {
     const bridge = inTheApp()
     server.use(...servingFinished([]))
-    renderDetail()
+    await renderDetail()
     const panel = await opened()
 
     expect(within(panel).getByRole("tab", { name: "Pull request #41" })).toHaveAttribute(
@@ -284,7 +313,7 @@ describe("the pull request in the side panel", () => {
   it("sits last, after the process tabs, and the opener still counts only the processes", async () => {
     inTheApp()
     server.use(...servingFinished([RUNNING]))
-    renderDetail()
+    await renderDetail()
     const panel = await opened()
 
     expect(
@@ -298,7 +327,7 @@ describe("the pull request in the side panel", () => {
   it("is opened at its tab by the card's link", async () => {
     inTheApp()
     server.use(...servingFinished([RUNNING]))
-    renderDetail()
+    await renderDetail()
 
     fireEvent.click(
       await screen.findByRole("link", { name: "Open pull request #41 in the side panel" }),
@@ -312,7 +341,7 @@ describe("the pull request in the side panel", () => {
 
   it("is not offered in a browser, where the card's link leaves for GitHub", async () => {
     server.use(...servingFinished([]))
-    renderDetail()
+    await renderDetail()
 
     const link = await screen.findByRole("link", { name: "Open pull request #41 on GitHub" })
     expect(link).toHaveAttribute("target", "_blank")
@@ -321,7 +350,7 @@ describe("the pull request in the side panel", () => {
 
   it("adds no tab beside a process in a browser", async () => {
     server.use(...servingFinished([RUNNING]))
-    renderDetail()
+    await renderDetail()
     const panel = await opened()
 
     expect(within(panel).queryByRole("tablist")).toBeNull()
@@ -341,7 +370,7 @@ describe("the pull request panel's login line", () => {
   it("says under the bar why the login did not come across, with the one action each failure has", async () => {
     const bridge = inTheApp()
     server.use(...servingFinished([]))
-    renderDetail()
+    await renderDetail()
     const panel = await opened()
     await vi.waitFor(() => expect(bridge.onLogin).toHaveBeenCalled())
     const tell = bridge.onLogin.mock.calls[0]?.[0]
@@ -365,7 +394,7 @@ describe("the pull request panel's login line", () => {
   it("keeps a closed not-Chromium note closed for the rest of the window", async () => {
     const bridge = inTheApp()
     server.use(...servingFinished([]))
-    renderDetail()
+    await renderDetail()
     const panel = await opened()
     await vi.waitFor(() => expect(bridge.onLogin).toHaveBeenCalled())
 
@@ -383,7 +412,7 @@ describe("the pull request panel's login line", () => {
 describe("the split layout", () => {
   it("keeps the header's cells beside the panel, Close apart from the actions", async () => {
     server.use(...serving([RUNNING]))
-    renderDetail()
+    await renderDetail()
     // Shut: the title, the actions holding the side panel's opener, and the title row's
     // presses — three cells of one grid, whichever row the width puts the actions on.
     const cells = async (): Promise<readonly Element[]> => [
@@ -404,7 +433,7 @@ describe("the split layout", () => {
 
   it("hides the trak in full view, and Collapse brings it back", async () => {
     server.use(...serving([RUNNING]))
-    renderDetail()
+    await renderDetail()
     const panel = await opened()
 
     fireEvent.click(within(panel).getByRole("button", { name: "Expand" }))
@@ -424,7 +453,7 @@ describe("the split layout", () => {
         }),
       ),
     )
-    renderDetail()
+    await renderDetail()
     const header = await screen.findByRole("button", { name: /In progress/ })
     expect(header).not.toHaveAttribute("title")
 
@@ -472,7 +501,7 @@ describe("a link in the trak's markdown", () => {
 
   it("opens the process's tab on Page, at the link's path on the process's own host", async () => {
     server.use(...talking(`Look at [the drawer](${DEEP}).`))
-    renderDetail()
+    await renderDetail()
     await screen.findByRole("link", { name: "the drawer" })
 
     expect(press("the drawer")).toBe(false)
@@ -490,7 +519,7 @@ describe("a link in the trak's markdown", () => {
         `[the drawer](${DEEP}), [elsewhere](http://localhost:4000/) and [remote](http://example.com:47213/)`,
       ),
     )
-    renderDetail()
+    await renderDetail()
     await screen.findByRole("link", { name: "the drawer" })
 
     expect(press("the drawer", { metaKey: true })).toBe(true)
@@ -502,7 +531,7 @@ describe("a link in the trak's markdown", () => {
 
   it("does the same in a filed document as in a chat message", async () => {
     server.use(...talking("Nothing to link.", `See [the page](${DEEP}).`))
-    renderDetail()
+    await renderDetail()
     await screen.findByRole("link", { name: "the page" })
 
     expect(press("the page")).toBe(false)
@@ -512,7 +541,7 @@ describe("a link in the trak's markdown", () => {
   it("sends a second link into the same running page to the shell as a load of its own", async () => {
     const bridge = inTheApp()
     server.use(...talking(`[one](${DEEP}) and [two](http://127.0.0.1:47213/b)`))
-    renderDetail()
+    await renderDetail()
     await screen.findByRole("link", { name: "one" })
 
     press("one")
@@ -552,7 +581,7 @@ describe("a link in the trak's markdown on a phone", () => {
 
   it("leaves for the browser as it always has", async () => {
     server.use(...talking("Look at [the drawer](http://localhost:47213/)."))
-    renderDetail()
+    await renderDetail()
 
     expect(fireEvent.click(await screen.findByRole("link", { name: "the drawer" }))).toBe(true)
     expect(screen.queryByRole("region", { name: "Side panel" })).toBeNull()
@@ -598,7 +627,7 @@ describe("the side panel behind a page domain", () => {
 
   it("frames the process at its hostname, keeping that origin", async () => {
     server.use(...serving([RUNNING]))
-    renderDetail()
+    await renderDetail()
     const frame = within(await opened()).getByTitle("dev's page")
 
     expect(frame).toHaveAttribute("src", `${PAGE}/`)
@@ -607,7 +636,7 @@ describe("the side panel behind a page domain", () => {
 
   it("follows a link at the hostname, and one at the loopback, to the hostname", async () => {
     server.use(...talking(`[by name](${PAGE}/a?b#c) and [by port](http://localhost:47213/d)`))
-    renderDetail()
+    await renderDetail()
     await screen.findByRole("link", { name: "by name" })
 
     expect(fireEvent.click(screen.getByRole("link", { name: "by name" }))).toBe(false)

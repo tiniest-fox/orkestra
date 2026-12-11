@@ -1,5 +1,5 @@
 /**
- * Who runs one row of the map, as a tone-marked plate.
+ * Who runs one position of the plan, as a tone-marked plate.
  *
  * Literally the list row's leading square — both are `components/Plate` — because a plan
  * entry and a trak are the same kind of thing at two scales, and a reader who has learned
@@ -16,7 +16,7 @@
  *
  * **Nothing on this square is a status glyph any more, and nothing may put one back.**
  * What that costs is the reader who cannot see colour, and `statusText` on the row's press
- * is where that fact went — see `TrakMap` and `TrakRail`, which draw the words. The 14px
+ * is where that fact went — see `TrakRail`, which draws the words. The 14px
  * tile inside a spawn (`RailSpawn`) draws the same `mark` on the same plate, so the rule
  * holds at both sizes and no second table decides what a small square wears.
  *
@@ -33,7 +33,7 @@ import type { MapRow } from "../rows"
 const StepMark = ({
   row,
 }: {
-  /** `undefined` before the map has anything in it — the bar draws the mark for an entry
+  /** `undefined` before the plan has anything in it — the bar draws the mark for an entry
    *  that has not run, so nothing moves when the plan arrives. */
   readonly row: Pick<MapRow, "mark" | "status" | "tone"> | undefined
 }): ReactNode => {

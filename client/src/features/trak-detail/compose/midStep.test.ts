@@ -8,14 +8,14 @@ describe("midStepFace", () => {
     expect(midStepFace(plan, "running", "build")).toEqual({ _tag: "Open" })
     expect(midStepFace(plan, "gate", "build")).toEqual({
       _tag: "Line",
-      line: "Plan waiting on build · back to the composer with its document when you approve",
+      line: "Plan waiting on build · back to the orchestrator with its document when you approve",
     })
   })
 
   it("says where the plan went once the step's document was approved", () => {
     expect(midStepFace(makeMidStepPlan({ outcome: "reworking" }), "done", "build")).toEqual({
       _tag: "Line",
-      line: "Plan proposed · back with the composer, with build's document",
+      line: "Plan proposed · back with the orchestrator, with build's document",
     })
     expect(
       midStepFace(makeMidStepPlan({ outcome: "withdrawn", why: "replaced" }), "done", "build"),

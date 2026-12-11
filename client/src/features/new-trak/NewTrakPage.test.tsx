@@ -108,22 +108,19 @@ const renderNew = () => {
  * paint, so every case has to wait for it once before it can do anything.
  */
 const field = (): Promise<HTMLElement> =>
-  screen.findByRole("textbox", { name: "What do you want done?" })
+  screen.findByRole("textbox", { name: "What are we working on?" })
 
 const startButton = (): HTMLElement => screen.getByRole("button", { name: "Start trak" })
 
 /**
- * A tile, by the agent it names. Anchored at the start rather than a bare substring: the
- * blurb follows the name inside the tile, and once an agent is picked the send button is
- * called `Start <agent>` — so an unanchored match finds two.
+ * A row of the `@` picker, by the agent it names. Anchored at the start: the sentence
+ * follows the name inside the row.
  */
 const named = (name: string): RegExp => new RegExp(`^${name}`)
-const tile = (name: string): HTMLElement => screen.getByRole("button", { name: named(name) })
-const tileAsync = (name: string): Promise<HTMLElement> =>
-  screen.findByRole("button", { name: named(name) })
-
-const composeCard = (): Promise<HTMLElement> =>
-  screen.findByRole("button", { name: /Compose a plan/ })
+const offer = (name: string): Promise<HTMLElement> =>
+  within(screen.getByRole("group", { name: "Start with an agent" })).findByRole("button", {
+    name: named(`@${name}`),
+  })
 
 /**
  * A segment of the run-mode strip, by the name on it — Title case, because that is what
@@ -140,31 +137,26 @@ const typeInto = async (text: string): Promise<void> => {
 }
 
 describe("the new trak drawer", () => {
-  it("draws a navigator with nothing in it to press", async () => {
+  it("asks one question, with no tab bar and no rail", async () => {
     server.use(emptyList, library())
     renderNew()
-    // The bar is the real one with no map behind it — the position, the arrows, and the
-    // trak's four surfaces — so every control it draws is there and disabled. Drawn
-    // rather than absent so that nothing moves when the map arrives; disabled rather than
-    // inert markup so that what cannot be pressed says so to a pointer and to a screen
-    // reader alike.
-    const nav = await screen.findByRole("navigation")
-    const controls = within(nav).getAllByRole("button")
-    expect(controls).toHaveLength(7)
-    for (const control of controls) expect(control).toHaveProperty("disabled", true)
-    for (const surface of ["Compose", "Map", "Trak", "Changes"])
-      expect(within(nav).getByRole("button", { name: surface })).toBeDefined()
+
+    // Nothing exists yet to navigate: the header, the question and the field are the
+    // screen, and the detail drawer grows its bands around the trak as it arrives.
+    expect(await screen.findByRole("heading", { name: "What are we working on?" })).toBeDefined()
+    expect(screen.queryByRole("navigation", { name: "Trak navigator" })).toBeNull()
+    expect(screen.queryByRole("list", { name: "Positions" })).toBeNull()
+    // The cursor is already in the field, because the first thing to do here is type.
+    expect(await field()).toHaveFocus()
   })
 
-  it("holds the rail's width open before there is a plan to put in it", async () => {
+  it("lays a starter into the field for the person to finish", async () => {
     server.use(emptyList, library())
     renderNew()
+    await field()
 
-    // The same argument as the disabled bar above, one band lower: the rail's box is drawn
-    // with nothing in it, so starting a trak does not slide the pane sideways when its
-    // positions arrive. Empty means no list — the marks are what would carry one.
-    await screen.findByRole("navigation")
-    expect(screen.queryByRole("list", { name: "Positions" })).toBeNull()
+    await userEvent.click(screen.getByRole("button", { name: "Fix a bug" }))
+    expect(await field()).toHaveValue("Fix ")
   })
 
   it("will not start a trak with nothing to compose from", async () => {
@@ -246,41 +238,49 @@ describe("the new trak drawer", () => {
  * trak is being started *as*.
  */
 describe("choosing what a trak starts as", () => {
-  it("offers Compose a plan and every startable agent, with Compose a plan chosen", async () => {
-    server.use(emptyList, library())
+  it("offers every startable agent while an @ is typed at the start, and none otherwise", async () => {
+    server.use(emptyList, library([...AGENTS, makeAgent({ name: "resolve", start: false })]))
     renderNew()
 
-    // Chosen is `aria-pressed`, which is the only part of "the edge alone" a test can
-    // see — and the only part a screen reader can. On load it is the composer's, which
-    // is today's behaviour with the shelf drawn under it.
-    expect(await composeCard()).toHaveAttribute("aria-pressed", "true")
-    expect(await tileAsync("ui-prototype")).toHaveAttribute("aria-pressed", "false")
-    expect(tile("research")).toHaveAttribute("aria-pressed", "false")
-    // The two that cannot work with no prior step are not drawn at all — the engine
-    // filters, so there is nothing here to keep in step with it.
-    expect(screen.queryByRole("button", { name: /resolve/ })).toBeNull()
+    await typeInto("@")
+    expect(await offer("ui-prototype")).toBeDefined()
+    expect(await offer("research")).toBeDefined()
+    // An agent a person may not start with is not offered.
+    expect(screen.queryByRole("button", { name: /@resolve/ })).toBeNull()
+
+    // The prefix narrows the list.
+    await typeInto("re")
+    expect(await offer("research")).toBeDefined()
+    expect(screen.queryByRole("button", { name: /@ui-prototype/ })).toBeNull()
+
+    // Past the name, the picker has said what it had to.
+    await typeInto("search ")
+    expect(screen.queryByRole("group", { name: "Start with an agent" })).toBeNull()
   })
 
   it("shows one sentence of a description, not the whole of it", async () => {
     server.use(emptyList, library())
     renderNew()
 
+    await typeInto("@")
     // The cut is at the first sentence, and the period in `.atelier/` is not one.
-    const prototype = await tileAsync("ui-prototype")
+    const prototype = await offer("ui-prototype")
     expect(prototype).toHaveTextContent("Settles what a screen should do by building it.")
     expect(prototype).not.toHaveTextContent(".atelier")
   })
 
-  it("starts the agent that was picked, and says so on the button", async () => {
+  it("starts the agent picked, with the words after its name, and says so on the button", async () => {
     const sent: { body?: unknown } = {}
     server.use(emptyList, library(), startsRecording(sent))
     renderNew()
 
-    await userEvent.click(await tileAsync("ui-prototype"))
-    expect(tile("ui-prototype")).toHaveAttribute("aria-pressed", "true")
-    expect(await composeCard()).toHaveAttribute("aria-pressed", "false")
-    // The send is icon-only, so the choice is spoken in its name and nowhere else.
-    await userEvent.type(await field(), "Draw the finished screen")
+    await typeInto("@ui")
+    await userEvent.click(await offer("ui-prototype"))
+    expect(await field()).toHaveValue("@ui-prototype ")
+    // A name with nothing after it is a turn with nothing in it.
+    expect(screen.getByRole("button", { name: "Start ui-prototype" })).toBeDisabled()
+    await typeInto("Draw the finished screen")
+    // The send is icon-only, so the choice is spoken in its name besides the `@` itself.
     await userEvent.click(screen.getByRole("button", { name: "Start ui-prototype" }))
 
     await waitFor(() => {
@@ -292,26 +292,27 @@ describe("choosing what a trak starts as", () => {
     })
   })
 
-  it("sends no agent at all when Compose a plan is what is chosen", async () => {
+  it("sends an @ that names no agent to the orchestrator as written", async () => {
     const sent: { body?: unknown } = {}
     server.use(emptyList, library(), startsRecording(sent))
     renderNew()
 
-    // Picked and then unpicked: the composer is the *absence* of an agent, not a name
-    // the request carries, so going back to it must leave the field off entirely.
-    await userEvent.click(await tileAsync("research"))
-    await userEvent.click(await composeCard())
-    await userEvent.type(await field(), "Add a --json flag")
+    await typeInto("@nobody")
+    expect(await screen.findByText(/No agent by that name/)).toBeDefined()
+    await typeInto(" knows how the export works?")
     await userEvent.click(startButton())
 
     await waitFor(() => {
-      expect(sent.body).toEqual({ description: "Add a --json flag", mode: "manual" })
+      expect(sent.body).toEqual({
+        description: "@nobody knows how the export works?",
+        mode: "manual",
+      })
     })
   })
 
   it("still starts a trak when the agents cannot be read", async () => {
-    // Compose a plan is this screen's own copy, so a library that will not load costs
-    // the eight tiles and nothing else. A blank pane here would be the failure.
+    // The orchestrator needs no agent file, so a library that will not load costs the
+    // picker and nothing else.
     server.use(
       emptyList,
       http.get("*/api/agents", () => new HttpResponse(null, { status: 500 })),
@@ -319,8 +320,6 @@ describe("choosing what a trak starts as", () => {
     )
     const { router } = renderNew()
 
-    expect(await composeCard()).toHaveAttribute("aria-pressed", "true")
-    expect(await screen.findByRole("alert")).toHaveTextContent("Could not read which agents")
     await typeInto("Add a --json flag")
     await userEvent.click(startButton())
     await waitFor(() => {

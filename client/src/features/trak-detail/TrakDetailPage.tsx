@@ -2,7 +2,7 @@
  * One trak and every piece it has out, as a drawer over the list.
  *
  * **A spawn's children are navigated from here and acted on here, and there is nowhere
- * else.** The map draws each piece's own plan as a column at the spawn's position and the
+ * else.** The rail draws each piece's own plan as a column at the spawn's position and the
  * arrows walk into them, so any step of any piece is a position this pane can show — and
  * **the drawer acts for whichever trak owns that position**, not for the trak the page is
  * of. So the acting hooks below are keyed to `spot.trak.id` and `spot.trak`'s custody, and a
@@ -18,11 +18,11 @@
  * on two surfaces at once, the two take one hook rather than two pending states for one
  * press. `useSpot` carries why the position is in the URL.
  *
- * **Two altitudes, one surface at a time.** The position you are at is where you live;
- * the trak — its map and its details — is one move away, and the bar is the whole
- * navigator. Replacing rather than adjoining is what lets the agent's turns have the
- * full width at every size, and it is also why nothing here carries a *you are here*
- * mark: when you are looking at the map you are on the map, not on a step.
+ * **One surface at a time, and the orchestrator's thread first.** A trak opens on the
+ * thread, which is the whole trak read as one conversation; a step is opened from its card,
+ * and the trak's details and its changes are one move away. The bar is the whole navigator.
+ * Replacing rather than adjoining is what lets the agent's turns have the full width at
+ * every size.
  *
 
  * **A press goes on the card; typing goes in the footer.** Approving is a press in the
@@ -1171,11 +1171,11 @@ const menuOf = (viewing: Viewing, onReport: (id: string) => void, phone: boolean
  * The navigator band, decided here and drawn under the header — two shapes for one job.
  *
  * Below the breakpoint the surface bar replaces the step bar, and the step level becomes
- * the Agent tab. **On that tab alone** the strip of marks and the directive block sit under
+ * the Step tab. **On that tab alone** the strip of marks and the directive block sit under
  * it — the strip does the desk rail's job and the block the wide segment's, arrows
- * included. Compose, Map, Trak and Changes draw neither: Compose and the map already show
- * every position, and the person chose to keep the other two clear. One layout in the tree at a time, which is
- * `usePhone`'s contract. Out here for `bandEnding`'s reason: the page was over the
+ * included. Orchestrator, Trak and Changes draw neither: the thread already shows every
+ * position, and the person chose to keep the other two clear. One layout in the tree at a
+ * time, which is `usePhone`'s contract. Out here for `bandEnding`'s reason: the page was over the
  * hundred-line limit, and a band built from facts it already holds is not a decision.
  */
 const navigatorFor = (args: {
@@ -1249,15 +1249,14 @@ const chromeFor = (
 
 /**
  * The rail beside the pane, and none at all below the breakpoint — there the rail is the
- * strip across the Agent tab, `navigatorFor`'s, and 48px down the edge would be a second
+ * strip across the Step tab, `navigatorFor`'s, and 48px down the edge would be a second
  * copy of it.
  *
- * **Slid out on the map, for the same reason.** The map draws every position at full size,
- * so beside it the strip is the copy. It stays mounted and moves — `Rail` carries what that
- * costs — and the pane's column below travels with it, laid out at the width that surface
- * gets from the frame the move starts, which is `columnFor`'s. The map gains no *you are
- * here* mark in exchange: the bar above it names the position, and that is the standing
- * decision in the header.
+ * **Slid out on the orchestrator's thread, for the same reason.** The thread draws every
+ * position as a card, so beside it the strip is the copy, and the thread takes the drawer's
+ * full width. It stays mounted and moves — `Rail` carries what that costs — and the pane's
+ * column below travels with it, laid out at the width that surface gets from the frame the
+ * move starts, which is `columnFor`'s.
  */
 const railFor = (
   phone: boolean,
@@ -1267,7 +1266,7 @@ const railFor = (
   onPick: (to: string) => void,
 ): ReactNode =>
   phone ? undefined : (
-    <Rail open={level !== "map"}>
+    <Rail open={level !== "compose"}>
       <TrakRail bands={bands} at={at} onPick={onPick} />
     </Rail>
   )
@@ -1312,14 +1311,14 @@ const diffFor = ({
 /**
  * The pane's column beside the rail: on the desk, two widths, and it travels with the rail.
  *
- * **The map's pane is the drawer's full width; every other surface's is the width beside
- * the rail.** The 48px the rail occupies on Agent, Trak and Changes is the map's to use,
+ * **The thread's pane is the drawer's full width; every other surface's is the width beside
+ * the rail.** The 48px the rail occupies on Step, Trak and Changes is the thread's to use,
  * which is why it is not padded off or clipped there — and on the other three nothing sits
  * behind the strip, so the chat bar's send, a card's Approve and the pane's own scrollbar
  * all stay at an edge a person can reach. What holds while the rail slides is that *neither
  * pane changes width during the move*: a surface change swaps the pane's content on the
- * same frame the move starts, so the map is laid out at its full width from its first
- * frame and a transcript at its narrower one from its first, and the column then travels
+ * same frame the move starts, so the thread is laid out at its full width from its
+ * first frame and a transcript at its narrower one from its first, and the column then travels
  * 48px with the rail — the `Drawer`'s own `overflow-hidden` clips whichever edge is out.
  * Not one width for both: that would put a press behind the rail.
  *
@@ -1338,7 +1337,7 @@ const columnFor = (phone: boolean, level: Level): string =>
   phone
     ? "flex min-h-0 min-w-0 flex-1 flex-col"
     : `flex min-h-0 min-w-0 flex-none flex-col transition-[margin-left] ${SLIDE} ${
-        level === "map" ? "ml-0 w-full" : "ml-12 w-[calc(100%-48px)]"
+        level === "compose" ? "ml-0 w-full" : "ml-12 w-[calc(100%-48px)]"
       }`
 
 /**
@@ -1469,7 +1468,7 @@ const TrakDetailPage = (): ReactNode => {
   const { id } = route.useParams()
   const { data, isError, error } = useTrakDetail(id)
   // The breakpoint, read here and passed down: below it the drawer is the whole screen,
-  // the surface bar replaces the step bar, and the strip across the Agent tab the rail. Beside it, the
+  // the surface bar replaces the step bar, and the strip across the Step tab the rail. Beside it, the
   // device's notifications about this trak closed as it opens.
   const [phone] = [usePhone(), useClearNotifications(`trak:${id}`)]
   // Whether a field below the chrome has the keyboard up, which is when a phone hides it.
@@ -1482,7 +1481,8 @@ const TrakDetailPage = (): ReactNode => {
   // viewed inside its parent, so this drawer redirects into it below rather than drawing.
   const parent = useParent(data?.log)
 
-  const [level, setLevel] = useState<Level>("step")
+  // The orchestrator's thread is where a trak opens: a step is opened from its card.
+  const [level, setLevel] = useState<Level>("compose")
   // The library, for the mark each position's agent wears and the models the plan gate's
   // swap offers. Unconditional and cheap, and a position whose mark cannot be resolved draws
   // the fallback rather than nothing.
@@ -1562,8 +1562,9 @@ const TrakDetailPage = (): ReactNode => {
    *
    * **The altitude decides when git is asked.** On Changes for the tab, and on the step
    * only while that position filed a change map — which reads the step's slice under the
-   * tab's key, and whose Open in Changes lands this tab on a file. Never on the map, which
-   * is what keeps a drawer left open on Map from running `git diff` every fifteen seconds.
+   * tab's key, and whose Open in Changes lands this tab on a file. Never on the thread,
+   * which is what keeps a drawer left open there from running `git diff` every fifteen
+   * seconds.
    * The tab's count is the one read at every altitude, and it asks only when the trak's
    * transcript or state moves — `useUncommittedFiles`.
    */
@@ -1695,7 +1696,7 @@ const TrakDetailPage = (): ReactNode => {
           </OfTrak>
 
           {/* At the step altitude only: the
-              conversation is what you are typing into, and the map and the details are two
+              conversation is what you are typing into, and the details are two
               moves away from it rather than two things to talk to. It closes rather than
               disappearing whenever it is *here* and there is nothing to say — a shut bar
               with the reason in it, which is not the same as no bar. */}

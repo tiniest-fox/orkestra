@@ -1827,7 +1827,7 @@ describe("TraksListPage — the git bar's way through", () => {
     fireEvent.click(within(bar).getByRole("button", { name: "Resolve in a Trak" }))
 
     // Nothing was started: the request is in the field, and the person presses New Trak.
-    const field = await screen.findByLabelText("What do you want done?")
+    const field = await screen.findByLabelText("What are we working on?")
     expect(field).toHaveValue("Merge `origin/main` into `main` and resolve the conflicts.")
     // The notice stood over that page's corner, so it is put away; the bar is as it was.
     expect(within(bar).queryByRole("alert")).not.toBeInTheDocument()

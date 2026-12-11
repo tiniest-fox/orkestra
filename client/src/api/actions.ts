@@ -32,8 +32,7 @@ const decodeMergePreview = Schema.decodeUnknownSync(MergePreviewSchema)
  * thing.
  *
  * `model` is the opposite case and is sent only when a person pressed one: absent means
- * the agent file's own, which is what every door but New Chat asks for and what New Chat
- * asks for until a tile is pressed. It goes with `agent` — the engine refuses one sent
+ * the agent file's own, which is what New Trak asks for. It goes with `agent` — the engine refuses one sent
  * alone — and it is one of `listModels`' names.
  *
  * `attachments` are the ids `uploadAttachment` answered with, for the files the

@@ -48,6 +48,8 @@ import {
   answersFor,
   finished,
   previews,
+  intoStep,
+  stepped,
 } from "./TrakDetailPage.support"
 
 describe("the intent, one move from the gate", () => {
@@ -281,6 +283,7 @@ describe("the chat bar through a drive letting go", () => {
         />
       </QueryClientProvider>,
     )
+    await intoStep()
 
     const field = await screen.findByPlaceholderText<HTMLTextAreaElement>("Say something…")
     field.focus()
@@ -635,6 +638,7 @@ describe("the presses that leave the step", () => {
       ),
     )
     renderDetail()
+    await stepped()
 
     fireEvent.click(await screen.findByRole("button", { name: "File it" }))
     expect(await screen.findByText("Nothing is running here to interrupt.")).toBeDefined()
@@ -701,6 +705,7 @@ describe("the recompose sheet", () => {
       }),
     )
     renderDetail()
+    await stepped()
 
     fireEvent.click(await screen.findByRole("button", { name: "Recompose" }))
     const open = sheet()
@@ -735,6 +740,7 @@ describe("the recompose sheet", () => {
       acts(() => HttpResponse.json({ _tag: "Driving" }, { status: 409, statusText: "Driving" })),
     )
     renderDetail()
+    await stepped()
 
     fireEvent.click(await screen.findByRole("button", { name: "Recompose" }))
     const field = screen.getByRole<HTMLTextAreaElement>("textbox", {
@@ -751,6 +757,7 @@ describe("the recompose sheet", () => {
   it("shuts on Escape and on Cancel without losing what was typed", async () => {
     server.use(emptyList, answers(talking()))
     renderDetail()
+    await stepped()
 
     fireEvent.click(await screen.findByRole("button", { name: "Recompose" }))
     const field = screen.getByRole("textbox", { name: "What should happen instead?" })
@@ -951,7 +958,7 @@ describe("a position the engine is working at", () => {
     await goTo("planner — sketch the routes")
     expect(screen.queryByText("Stopped while committing the work")).toBeNull()
 
-    fireEvent.click(screen.getByRole("button", { name: "Compose" }))
+    fireEvent.click(screen.getByRole("button", { name: "Orchestrator" }))
     const thread = await screen.findByRole("list", { name: "Compose thread" })
     expect(within(thread).getByText("Stopped while committing the work")).toBeDefined()
     fireEvent.click(within(thread).getByRole("button", { name: "Resume" }))

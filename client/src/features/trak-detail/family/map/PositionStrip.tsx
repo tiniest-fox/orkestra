@@ -1,6 +1,6 @@
 /**
  * The phone's rail: every position of the plan as marks across the screen, under the
- * surface tabs and on the Agent tab only.
+ * surface tabs and on the Step tab only.
  *
  * **`TrakRail` turned on its side.** The same `walk(bands)` order, the same 24px plates
  * and corner marks (`RailMark`), the same 14px tiles inside a spawn (`StripSpawn`), so

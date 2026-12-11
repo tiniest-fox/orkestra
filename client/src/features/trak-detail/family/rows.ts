@@ -15,7 +15,7 @@
  * **One row is not a plan entry at all.** Once the plan has run out the list gains a final
  * position with nothing behind it — the trak's own ending, as a row — so a person can
  * finish the trak from the surface they were reading it on. It is a `MapRow` and not a
- * shape of its own because `focus`, `StepBar`, `StepMark` and `TrakMap` all take one, and
+ * shape of its own because `focus`, `StepBar`, `StepMark` and the rails all take one, and
  * a union there would touch every one of them so that a single row could be different.
  * **On a trak parked at a wait it is not the last row**: the plan ran out of what could
  * run, not of entries, so the ending stands before the entry the wait holds and the
@@ -77,7 +77,7 @@ export interface Continues {
 
 /**
  * A fact at the plate's corner that is neither *who ran this* nor *how it went*, with the
- * words for a reader who cannot see it — the family `TrakMap`'s unread bolt and hand-up
+ * words for a reader who cannot see it — the family the unread bolt and the hand-up
  * arrow belong to, at the same disc and the same corner. A tone rather than a fixed colour,
  * because a wait has a tone of its own and an ask borrows the hand-up's.
  */
@@ -98,7 +98,7 @@ export interface Parked {
   readonly now: number
 }
 
-/** One row of the map: a plan entry — a compose, an agent turn or a spawn — or the ending. */
+/** One position of the plan: a plan entry — a compose, an agent turn or a spawn — or the ending. */
 export interface MapRow {
   /** Stable across polls: the entry's index, which never changes once it has run. */
   readonly key: string
@@ -145,7 +145,7 @@ export interface MapRow {
    * the kind's on every row that is not one agent's turn.
    *
    * **Carried rather than derived at the mark, and decided here rather than anywhere
-   * else.** Two surfaces draw the same position at full size — the map's rows and the
+   * else.** Two surfaces draw the same position — the thread's cards and the
    * strip's squares — and a glyph each of them worked out would be two alphabets waiting
    * to disagree, which is the drift `format/tone` exists to stop one level down. Deciding
    * it where the plan entry is in hand is also what keeps a spawn from being *inferred*:
@@ -205,7 +205,7 @@ export interface MapRow {
   /**
    * What this trak's composer handed up to its parent, on the ending row of a piece that
    * did — `undefined` on every other row, and on the ending of a trak that handed up
-   * nothing. `TrakMap` marks the plate with it and `FinishedView` prints it; the caption
+   * nothing. `FinishedView` prints it; the caption
    * says so in words, because the phone's directive block draws the caption and no badge.
    */
   readonly handUp: string | undefined
@@ -214,7 +214,7 @@ export interface MapRow {
    * turn's last `Background` level, 0 where it never wrote one.
    *
    * A fact about the transcript, carried on the row so the three position surfaces —
-   * the rails' badge, the map's line, the directive block's sentence — cannot count
+   * the rails' badge, the thread's card, the directive block's sentence — cannot count
    * differently.
    * Each gates its drawing on `status === "running"`, the same fact the plate's chase
    * reads: a crashed turn's last level survives on disk, and a count on a dead position
@@ -225,10 +225,10 @@ export interface MapRow {
    * The conversation this step was told to pick up — `undefined` on every row whose
    * entry names none, which is every row that is not an agent step's and most that are.
    *
-   * Carried on the row for the reason `atGate` is: three surfaces mark the position
-   * (`TrakMap`, and both rails through `RailMark`) and the step's own pane says it in a
+   * Carried on the row for the reason `atGate` is: both rails mark the position
+   * through `RailMark` and the step's own pane says it in a
    * sentence (`ContinuesNotice`), and a fact each of them resolved for itself would be
-   * four answers waiting to disagree. The proposal card is the one surface that does not
+   * three answers waiting to disagree. The proposal card is the one surface that does not
    * read this — nothing has run at the plan gate, so it draws the entry's bare key.
    */
   readonly continues: Continues | undefined
@@ -260,7 +260,7 @@ export interface MapRow {
    * something asked for wears a hand, which is what tells it from a re-cut the composer
    * scheduled — same plate, same word, and the caption is the only other difference.
    *
-   * Decided here for `mark`'s reason: the map and the rail both draw it, and a glyph each
+   * Decided here for `mark`'s reason: the rail and the strip both draw it, and a glyph each
    * of them picked would be two answers waiting to disagree. It is a fact about the entry
    * rather than about the moment, so a settled ask keeps it — beside the unread bolt on an
    * unattended trak, which is why which corner each takes is `corners.ts`'s and not a
@@ -273,8 +273,7 @@ export interface MapRow {
    *
    * It is what moves the ending. A trak with a wait is at rest with a step still to run,
    * so its ending stands before the entry the wait holds rather than after the last one,
-   * and reads *Held* over the condition. The entries under it are still the plan, which is
-   * what `TrakMap` reads this for: no rule above such a row, and the guide runs through it.
+   * and reads *Held* over the condition. The entries under it are still the plan.
    */
   readonly waiting: WaitingDto | undefined
 }
@@ -445,9 +444,9 @@ const continuesOf = (
 }
 
 /**
- * The map, as rows.
+ * The plan, as rows.
  *
- * **There is always a composer row**, which is what lets the map do without an empty
+ * **There is always a composer row**, which is what lets the rail do without an empty
  * state: a trak whose composer has not landed a plan has no entries at all, and a child
  * was born holding one it never composed. Both get a row without an entry behind it — it
  * still carries whatever the composer has run, which for the first of the two is often a
@@ -582,7 +581,7 @@ const marksBy = (marks: readonly MarkDto[], byHand: ReadonlySet<number>): Marks 
 const endRow = (
   state: TrakStateDto,
   moved: boolean,
-  /** `handedUp`, off the same log — what the ending row carries for `TrakMap`'s badge. */
+  /** `handedUp`, off the same log — what the ending row carries for `FinishedView`. */
   handUp: string | undefined,
   parked: Parked | undefined,
 ): MapRow | undefined => {
@@ -616,7 +615,7 @@ const endRow = (
     label: undefined,
     pieces: undefined,
     // The merge commit on the host branch, in the slot a step's own commit takes — the
-    // row's right-hand side answers *what did this leave behind* everywhere on the map,
+    // row's right-hand side answers *what did this leave behind* everywhere it is drawn,
     // and for the ending that is where the work landed.
     sha: ending._tag === "Merged" ? ending.sha : undefined,
     turns: [],
@@ -688,7 +687,7 @@ const composerOnly = (
       kind: "compose",
       status: composerStatus(state, false, true),
       mark: ListTree,
-      title: "composer",
+      title: "orchestrator",
       caption: composerCaption(plan),
       label: undefined,
       pieces: undefined,
@@ -827,7 +826,7 @@ export const mapRows = (
         // One family for both: a *list* is what the composer produces, and the second
         // says it was produced again. A rotating arrow would read as a retry.
         mark: first ? ListTree : ListRestart,
-        title: first ? "composer" : "re-compose",
+        title: first ? "orchestrator" : "re-compose",
         // Three sources, one each. A compose the composer planned says what it is for; one
         // something asked for says what it was asked; and the run that wrote the plan is
         // the only one that may caption itself with its title.
@@ -865,11 +864,7 @@ export const mapRows = (
  * exactly as long as it had one, which is the drift `MapRow.mark` and `format/tone` exist
  * to stop one level down.
  *
- * `TrakMap` states the same rule and cannot share this. Its row already draws the title
- * and the caption as text, so it adds the status word alone in an `sr-only` span — an
- * `aria-label` there would replace the name the row actually has. The rule the three
- * agree on is *a row with no status is named without a status word*; only the two that
- * build a whole label share the code.
+ * The rule both follow is *a row with no status is named without a status word*.
  */
 export const positionName = (row: Pick<MapRow, "title" | "caption" | "status">): string =>
   `${row.title} — ${row.caption}${row.status === undefined ? "" : ` — ${statusText(row.status)}`}`

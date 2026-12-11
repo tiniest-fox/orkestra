@@ -1,5 +1,5 @@
 /**
- * The Compose tab's bar: where a person asks the trak's composer something while a step
+ * The Orchestrator tab's bar: where a person asks the trak's composer something while a step
  * runs, beside the step tab's bar, which talks to the step.
  *
  * **It sends to the composer, never the step.** What is typed here is the `compose`
@@ -41,12 +41,12 @@ const ComposeBar = ({
 }): ReactNode => (
   <ChatBar
     id="compose-bar"
-    label="Ask the composer"
+    label="Ask the orchestrator"
     value={closed === undefined ? asking.draft : ""}
     onChange={asking.write}
     onSend={asking.send}
-    placeholder={closed ?? "Ask the composer…"}
-    sendLabel="Ask the composer"
+    placeholder={closed ?? "Ask the orchestrator…"}
+    sendLabel="Ask the orchestrator"
     busy={asking.isPending}
     disabled={closed !== undefined || asking.isPending}
     said={asking.said ?? approving?.said ?? filing?.said}

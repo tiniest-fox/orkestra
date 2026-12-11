@@ -13,13 +13,11 @@ describe("the doors to a new trak", () => {
   it("are all on with nothing blocked", () => {
     const doors = startDoors([makeAgent()], claudeOnly, { claude: undefined, codex: undefined })
     expect(doors.trak).toEqual({ known: true, off: undefined })
-    expect(doors.chat).toEqual({ known: true, off: undefined })
   })
 
   it("are off where every choice runs on a blocked CLI, a bare name counting as claude", () => {
     const doors = startDoors([makeAgent({ model: "sonnet" })], claudeOnly, claudeOff)
     expect(doors.trak.off).toBe(BLOCK)
-    expect(doors.chat.off).toBe(BLOCK)
   })
 
   it("stay on while one choice runs on codex", () => {
@@ -29,7 +27,6 @@ describe("the doors to a new trak", () => {
       claudeOff,
     )
     expect(doors.trak.off).toBeUndefined()
-    expect(doors.chat.off).toBeUndefined()
     expect(doors.blockOf("opus")).toBe(BLOCK)
     expect(doors.blockOf("codex/gpt-5.6-sol")).toBeUndefined()
   })
@@ -42,13 +39,11 @@ describe("the doors to a new trak", () => {
   it("stay on, and unknown, while a list is out", () => {
     const doors = startDoors(undefined, undefined, claudeOff)
     expect(doors.trak).toEqual({ known: false, off: undefined })
-    expect(doors.chat).toEqual({ known: false, off: undefined })
     expect(startDoors(undefined, claudeOnly, claudeOff).trak.known).toBe(false)
   })
 
   it("never block a CLI no slot is asked about", () => {
     const doors = startDoors([], makeModels({ default: "gemini/pro", allowed: [] }), claudeOff)
-    expect(doors.chat.off).toBeUndefined()
     expect(doors.trak.off).toBeUndefined()
   })
 })

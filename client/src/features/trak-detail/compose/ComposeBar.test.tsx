@@ -50,7 +50,7 @@ describe("ComposeBar", () => {
         phone={false}
       />,
     )
-    fireEvent.click(screen.getByRole("button", { name: "Ask the composer" }))
+    fireEvent.click(screen.getByRole("button", { name: "Ask the orchestrator" }))
     expect(send).toHaveBeenCalledTimes(1)
   })
 
@@ -66,7 +66,7 @@ describe("ComposeBar", () => {
         phone={false}
       />,
     )
-    const field = screen.getByRole("textbox", { name: "Ask the composer" })
+    const field = screen.getByRole("textbox", { name: "Ask the orchestrator" })
     expect(field).toHaveProperty("disabled", true)
     expect(field.getAttribute("placeholder")).toBe("The trak has ended — nothing to ask")
     fireEvent.click(screen.getByRole("button", { name: "File it" }))

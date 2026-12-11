@@ -3,7 +3,8 @@
 // The check parser's four steps over the same comment block, with its own keys:
 // what a hosted process declares is whether it has a page, how long it may take to come
 // up, which processes have to be up first and — for a server whose port is fixed elsewhere —
-// which port it takes, and nothing about an exit, because exiting is not what it is for. Whether the names in `needs:` exist is the library's to say.
+// which port it takes, and nothing about an exit, because exiting is not what it is for.
+// Whether the names in `needs:` exist is the library's to say.
 
 import { Either, Schema } from "effect"
 import type { LoadFailed } from "../types/errors.js"

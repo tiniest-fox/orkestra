@@ -59,8 +59,10 @@ The filename, without `.sh`, is the job's name, in lowercase kebab case. Another
 ## What the engine does with it
 
 - **It runs each job once per checkout.** A job that passed is not run again in that
-  checkout, across engine restarts, until the checkout is made again. A job that failed
-  runs again on the next call of a trigger.
+  checkout, across engine restarts, until the checkout is made again. The engine tells a
+  checkout that was made again by the missing `.orkestra/.units/`, and records it on the
+  trak's log as `CheckoutRemade`. A job that failed runs again on the next call of a
+  trigger.
 - **It runs at most two units at a time in one checkout**, jobs, processes and tool
   installs together, in the order they were queued. Warm units queue as the checkout is
   made, each after the units it needs.
@@ -85,10 +87,11 @@ A shim is a POSIX `sh` script. When it runs, it:
 
 1. runs the real command at once when `ORKESTRA_UNIT` is set, or when the unit's status
    is `passed`;
-2. otherwise asks the engine to start the unit, through the trak's own address, with
-   `curl` or else `wget`;
-3. checks `.orkestra/.units/<unit>/status` once a second, and prints
+2. otherwise checks `.orkestra/.units/<unit>/status` once a second, and prints
    `waiting for <unit> (<n> s so far)` on stderr every ten seconds;
+3. while that status is `lazy` or missing, asks the engine to start the unit each second,
+   through the trak's own address, with `curl` or else `wget`, so a request the engine
+   never heard is made again;
 4. on `failed`, prints the unit's output from `.orkestra/.units/<unit>/output` on stderr
    and exits 1;
 5. on `passed`, runs the next program of the same name on `PATH` past the shim directory,

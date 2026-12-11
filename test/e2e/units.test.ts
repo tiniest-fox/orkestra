@@ -14,6 +14,8 @@ import { TrakId } from "../../src/workflow/domain/trak.js"
 import {
   prepared,
   sources,
+  TRAK,
+  unitsOverShells,
   until,
   withUnits,
   bash,
@@ -144,6 +146,42 @@ const nobodyListening = (dir: string, checkout: string) =>
     return ran.stderr
   })
 
+const firstRequestLost = (dir: string, checkout: string, route: Ref.Ref<readonly string[]>) =>
+  Effect.gen(function* () {
+    yield* prepared(
+      checkout,
+      sources({ jobs: new Map([job(dir, "db", { triggers: ["fakepsql"] })]) }),
+    )
+    const ran = yield* bash(checkout, "fakepsql; echo after", shimmed(checkout))
+    expect(ran).toMatchObject({ code: 0 })
+    expect(ran.stdout).toContain("after")
+    expect(order(dir)).toEqual(["db"])
+    return yield* Ref.get(route)
+  })
+
+/**
+ * Two engine lives over one checkout: `db` passes in the first, the checkout is made again,
+ * and a second adapter — a restarted engine, holding nothing — prepares it from what the log
+ * said passed. `kept` leaves the old unit state in place, as a checkout nobody remade does.
+ */
+const remadeAcrossARestart = (dir: string, kept: boolean) =>
+  Effect.gen(function* () {
+    const src = sources({ jobs: new Map([job(dir, "db", { triggers: ["fakepsql"] })]) })
+    const first = scratch("checkout-")
+    yield* prepared(first, src)
+    yield* until(() => statusOf(first, "db") === "passed")
+    const checkout = kept ? first : scratch("checkout-")
+    const events = yield* Effect.provide(
+      Effect.gen(function* () {
+        const reported = yield* prepared(checkout, src, TRAK, new Set(["db"]))
+        yield* bash(checkout, "fakepsql; true", shimmed(checkout))
+        return reported
+      }),
+      unitsOverShells({ toolsRoot: join(scratch("tools-"), "tools") }),
+    )
+    return { told: yield* told(events), status: statusOf(checkout, "db") }
+  })
+
 /** `rclone <word>` in the `i`th checkout, its shims first on PATH. */
 const rclone = (checkouts: readonly string[], i: number, word: string) =>
   bash(checkouts[i] ?? "", `rclone ${word}`, shimmed(checkouts[i] ?? ""))
@@ -200,6 +238,33 @@ describe("a checkout's units", () => {
       nobodyListening(scratch("units-"), scratch("checkout-")),
     )
     expect(said).toContain("waiting for a-lazy (0 s so far)")
+  })
+})
+
+describe("a shim's request", () => {
+  it("is made again while its unit stands lazy, so a request the engine never heard is not the end", async () => {
+    const route = Ref.unsafeMake<readonly string[]>([])
+    const heard = await withUnits(
+      true,
+      (r) => firstRequestLost(scratch("units-"), scratch("checkout-"), r.route ?? route),
+      1,
+    )
+    // The lost one, then the one that queued `db`, and none once it moved.
+    expect(heard).toEqual(["POST db Bearer tok", "POST db Bearer tok"])
+  })
+})
+
+describe("a checkout made again", () => {
+  it("runs every unit afresh across a restart, and says so on the log", async () => {
+    const after = await withUnits(false, () => remadeAcrossARestart(scratch("units-"), false))
+    expect(after.told).toEqual(["CheckoutRemade ", "UnitStarted db", "UnitPassed db"])
+    expect(after.status).toBe("passed")
+  })
+
+  it("keeps what passed in a checkout that was not made again", async () => {
+    const after = await withUnits(false, () => remadeAcrossARestart(scratch("units-"), true))
+    expect(after.told).toEqual([])
+    expect(after.status).toBe("passed")
   })
 })
 

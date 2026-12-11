@@ -558,6 +558,14 @@ const UnitFailed = Schema.TaggedStruct("UnitFailed", {
   output: Schema.String,
 })
 /**
+ * The trak's checkout was found made again — a new sandbox, or a checkout put back where it
+ * went missing — holding nothing its units made, though the log says some passed. **Moves
+ * nothing**: every unit before it counts as never run, so the next preparation runs them
+ * again. Written by the first preparation of the new checkout rather than by the remake,
+ * which a restart could otherwise separate from it.
+ */
+const CheckoutRemade = Schema.TaggedStruct("CheckoutRemade", { ...recorded })
+/**
  * The setup `SetupStarted` began failed, and the trak stops `Failed{worktree}` from
  * wherever it was. `reason` names the checkout and holds what the script printed;
  * `output` is what it printed alone, for a surface to draw. `runnersOnly` and `carried`
@@ -1525,6 +1533,7 @@ export const Event = Schema.Union(
   UnitStarted,
   UnitPassed,
   UnitFailed,
+  CheckoutRemade,
   MergeFailed,
   Conflicted,
   StepRefused,
@@ -1582,10 +1591,16 @@ export const isSetupEvent = (e: Event): e is SetupEvent =>
   e._tag === "SetupStarted" || e._tag === "SetupPassed" || e._tag === "SetupFailed"
 
 /** The three events that say where one of a checkout's units stands. */
-export type UnitEvent = Extract<Event, { _tag: "UnitStarted" | "UnitPassed" | "UnitFailed" }>
+export type UnitEvent = Extract<
+  Event,
+  { _tag: "UnitStarted" | "UnitPassed" | "UnitFailed" | "CheckoutRemade" }
+>
 
 export const isUnitEvent = (e: Event): e is UnitEvent =>
-  e._tag === "UnitStarted" || e._tag === "UnitPassed" || e._tag === "UnitFailed"
+  e._tag === "UnitStarted" ||
+  e._tag === "UnitPassed" ||
+  e._tag === "UnitFailed" ||
+  e._tag === "CheckoutRemade"
 
 /**
  * What a **child** trak is born with, beside its request. See `TrakCreated`.
@@ -1948,6 +1963,7 @@ export const Events = {
   unitStarted: (unit: string): Event => UnitStarted.make({ unit }),
   unitPassed: (unit: string): Event => UnitPassed.make({ unit }),
   unitFailed: (unit: string, output: string): Event => UnitFailed.make({ unit, output }),
+  checkoutRemade: (): Event => CheckoutRemade.make({}),
   // The killed turn's three are `stopped`'s, read off the run record before the kill.
   // `outcome` is the script's: what it printed, and what readying its spawn left beside it.
   setupFailed: (

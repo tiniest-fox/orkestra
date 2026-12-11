@@ -478,9 +478,16 @@ const carriesSession = (
 
 /** Where a unit of the trak's checkout stands, for the next preparation of it. */
 const unitFacts = (t: Trak, e: UnitEvent): Trak => {
-  const standing =
-    e._tag === "UnitStarted" ? "running" : e._tag === "UnitPassed" ? "passed" : "failed"
-  return { ...t, units: new Map(t.units).set(e.unit, standing) }
+  switch (e._tag) {
+    case "CheckoutRemade":
+      return { ...t, units: new Map() }
+    case "UnitStarted":
+      return { ...t, units: new Map(t.units).set(e.unit, "running") }
+    case "UnitPassed":
+      return { ...t, units: new Map(t.units).set(e.unit, "passed") }
+    case "UnitFailed":
+      return { ...t, units: new Map(t.units).set(e.unit, "failed") }
+  }
 }
 
 /** Absorb the event's *data* into the trak. Says nothing about state. */

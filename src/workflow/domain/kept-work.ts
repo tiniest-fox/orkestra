@@ -37,6 +37,7 @@ const RAN_IN_CHECKOUT: Readonly<Record<Event["_tag"], boolean>> = {
   UnitStarted: false,
   UnitPassed: false,
   UnitFailed: false,
+  CheckoutRemade: false,
   // Ends a turn only where it names one — see `ranAfter`.
   SetupFailed: false,
   MergeFailed: false,

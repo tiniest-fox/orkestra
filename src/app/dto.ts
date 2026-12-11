@@ -202,6 +202,7 @@ import {
   SetupStartedDto,
   SetupPassedDto,
   UnitFailedDto,
+  CheckoutRemadeDto,
   UnitPassedDto,
   UnitStartedDto,
   SetupFailedDto,
@@ -1383,6 +1384,8 @@ const unitBody = (event: UnitEvent): EventDto => {
       return UnitPassedDto.make({ unit: event.unit })
     case "UnitFailed":
       return UnitFailedDto.make({ unit: event.unit, output: event.output })
+    case "CheckoutRemade":
+      return CheckoutRemadeDto.make({})
   }
 }
 

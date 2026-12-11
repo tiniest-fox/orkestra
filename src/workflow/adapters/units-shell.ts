@@ -88,33 +88,33 @@ shims=${quoted(join(checkout, SHIMS_DIR))}
 units=${quoted(join(checkout, UNITS_DIR))}
 installed=${installed}
 if [ -z "\${${UNIT_VARIABLE}:-}" ]; then
-  status=
-  [ -r "$units/$unit/status" ] && read -r status < "$units/$unit/status"
-  if [ "$status" != passed ]; then
-    if [ -r "$units/engine" ]; then
-      { read -r url; read -r token; } < "$units/engine"
-      if command -v curl >/dev/null 2>&1; then
-        ${UNIT_VARIABLE}=shim curl -fsS -o /dev/null -X POST -H "authorization: Bearer $token" "$url/$unit" 2>/dev/null
-      elif command -v wget >/dev/null 2>&1; then
-        ${UNIT_VARIABLE}=shim wget -q -O /dev/null --post-data= --header="authorization: Bearer $token" "$url/$unit" 2>/dev/null
-      fi
-    fi
-    waited=0
-    while :; do
-      status=
-      [ -r "$units/$unit/status" ] && read -r status < "$units/$unit/status"
-      case "$status" in
-        passed) break ;;
-        failed)
-          echo "$unit failed, so $trigger did not run:" >&2
-          [ -r "$units/$unit/output" ] && while IFS= read -r line || [ -n "$line" ]; do printf '%s\\n' "$line"; done < "$units/$unit/output" >&2
-          exit 1 ;;
-      esac
-      [ $((waited % 10)) -eq 0 ] && echo "waiting for $unit ($waited s so far)" >&2
-      ${UNIT_VARIABLE}=shim sleep 1
-      waited=$((waited + 1))
-    done
-  fi
+  waited=0
+  while :; do
+    status=
+    [ -r "$units/$unit/status" ] && read -r status < "$units/$unit/status"
+    case "$status" in
+      passed) break ;;
+      failed)
+        echo "$unit failed, so $trigger did not run:" >&2
+        [ -r "$units/$unit/output" ] && while IFS= read -r line || [ -n "$line" ]; do printf '%s\\n' "$line"; done < "$units/$unit/output" >&2
+        exit 1 ;;
+      queued | running) ;;
+      # Nobody has started it, or the engine forgot it: ask, and again each second until
+      # it moves, since a request the engine never heard leaves it here for good.
+      *)
+        if [ -r "$units/engine" ]; then
+          { read -r url; read -r token; } < "$units/engine"
+          if command -v curl >/dev/null 2>&1; then
+            ${UNIT_VARIABLE}=shim curl -fsS -o /dev/null -X POST -H "authorization: Bearer $token" "$url/$unit" 2>/dev/null
+          elif command -v wget >/dev/null 2>&1; then
+            ${UNIT_VARIABLE}=shim wget -q -O /dev/null --post-data= --header="authorization: Bearer $token" "$url/$unit" 2>/dev/null
+          fi
+        fi ;;
+    esac
+    [ $((waited % 10)) -eq 0 ] && echo "waiting for $unit ($waited s so far)" >&2
+    ${UNIT_VARIABLE}=shim sleep 1
+    waited=$((waited + 1))
+  done
 fi
 if [ -n "$installed" ] && [ -x "$installed/$trigger" ]; then exec "$installed/$trigger" "$@"; fi
 set -f
@@ -227,8 +227,6 @@ interface Ctx {
   readonly hosted: HostedProcessesShape
   readonly sandboxes: Option.Option<SandboxesShape>
   readonly held: Ref.Ref<ReadonlyMap<TrakId, Held>>
-  /** Traks whose checkout was made again, whose next `prepare` ignores what passed before. */
-  readonly remade: Set<TrakId>
   readonly lock: Effect.Semaphore
   readonly fibers: FiberMap.FiberMap<string>
   readonly fork: (key: string, effect: Effect.Effect<void>) => unknown
@@ -399,6 +397,17 @@ const closure = (h: Held, name: string, into: string[] = []): string[] => {
   return into
 }
 
+/**
+ * Whether the checkout holds no `UNITS_DIR`: made again since its units last ran, as no
+ * remake carries a directory git ignores. A checkout that could not be asked is taken as
+ * kept, so a failed spawn does not run every job a second time.
+ */
+const stateGone = (ctx: Ctx, cwd: string) =>
+  Effect.map(
+    ctx.sh(cwd, 'if [ -d "$1" ]; then echo kept; else echo gone; fi', [UNITS_DIR]),
+    (ran) => ran.passed && ran.output.trim() === "gone",
+  )
+
 const prepare =
   (ctx: Ctx): UnitsShape["prepare"] =>
   (checkout) =>
@@ -408,7 +417,9 @@ const prepare =
         if (known !== undefined && known.checkout.cwd === checkout.cwd) return
         const units = unitsOf(checkout.sources)
         if (units.length === 0) return
-        const passed = ctx.remade.delete(checkout.trak) ? new Set<string>() : checkout.passed
+        const remade = checkout.passed.size > 0 && (yield* stateGone(ctx, checkout.cwd))
+        if (remade) yield* checkout.report(Events.checkoutRemade())
+        const passed = remade ? new Set<string>() : checkout.passed
         // With nobody listening for a shim's request, a lazy unit would never start.
         const listening = ctx.options.engine !== undefined
         const startsNow = [
@@ -452,9 +463,8 @@ const request =
 
 const stop =
   (ctx: Ctx): UnitsShape["stop"] =>
-  (trak, remade) =>
+  (trak) =>
     Effect.gen(function* () {
-      if (remade === true) ctx.remade.add(trak)
       const h = (yield* Ref.get(ctx.held)).get(trak)
       if (h === undefined) return
       yield* Ref.update(ctx.held, (all) => {
@@ -482,7 +492,6 @@ export const ShellUnitsLayer = (
         sandboxes: yield* Effect.serviceOption(Sandboxes),
         held: yield* Ref.make<ReadonlyMap<TrakId, Held>>(new Map()),
         lock: yield* Effect.makeSemaphore(1),
-        remade: new Set(),
         fibers,
         fork: yield* FiberMap.runtime(fibers)(),
       }

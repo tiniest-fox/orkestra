@@ -54,6 +54,9 @@ export interface UnitsShape {
    * Make the checkout's shims and status files, and queue its warm units — every unit,
    * where nothing listens. Nothing where this engine already holds the checkout, so it is
    * asked before every piece of work there; a unit the log says passed is not run again.
+   * **A checkout with no `UNITS_DIR` was made again** since those units passed, since
+   * nothing carries that directory across: `prepare` reports `CheckoutRemade` and runs
+   * every unit afresh.
    */
   readonly prepare: (checkout: UnitCheckout) => Effect.Effect<void>
   /**
@@ -61,12 +64,8 @@ export interface UnitsShape {
    * queue. A unit that failed is queued again. Answers once its status file says queued.
    */
   readonly request: (trak: TrakId, name: string) => Effect.Effect<UnitAsked>
-  /**
-   * End every unit this engine runs for the trak, and forget its checkout. `remade` says the
-   * checkout was made again, so the next `prepare` runs every unit, whatever the log says
-   * passed in the one before.
-   */
-  readonly stop: (trak: TrakId, remade?: boolean) => Effect.Effect<void>
+  /** End every unit this engine runs for the trak, and forget its checkout. */
+  readonly stop: (trak: TrakId) => Effect.Effect<void>
 }
 
 export class Units extends Context.Tag("workflow/Units")<Units, UnitsShape>() {}

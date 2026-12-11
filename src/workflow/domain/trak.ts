@@ -1114,8 +1114,9 @@ export interface Trak {
   readonly setup: "running" | "passed" | "failed" | undefined
   /**
    * Where each of the checkout's jobs and tool installs stands, by unit name, as the log
-   * last said. A unit not in it has not started. Read when work resumes in the checkout,
-   * so a unit that passed is not run again there.
+   * last said since the checkout was last made — `CheckoutRemade` empties it. A unit not in
+   * it has not started. Read when work resumes in the checkout, so a unit that passed is not
+   * run again there.
    */
   readonly units: ReadonlyMap<string, "running" | "passed" | "failed">
   /**

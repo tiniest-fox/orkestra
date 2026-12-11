@@ -166,38 +166,42 @@ export const unitsOverShells = (options: UnitsOptions) =>
 
 /**
  * A loopback server standing in for the engine's unit route: a POST to `/<trak>/units/<name>`
- * is the adapter's `request`, and every one is kept in `heard`. Closed with the scope.
+ * is the adapter's `request`, and every one is kept in `heard`. The first `lost` requests
+ * are answered 503 and never reach the adapter, as one through a tunnel that was down.
+ * Closed with the scope.
  */
-export const unitRoute = Effect.gen(function* () {
-  const units = yield* Units
-  const runtime = yield* Effect.runtime()
-  const heard = yield* Ref.make<readonly string[]>([])
-  const server = createServer((req, res) => {
-    const [, trak, , name] = (req.url ?? "").split("/")
-    const asked = Effect.zipRight(
-      Ref.update(heard, (h) => [
-        ...h,
-        `${req.method ?? ""} ${name ?? ""} ${req.headers.authorization ?? ""}`,
-      ]),
-      units.request(TrakId.make(trak ?? ""), name ?? ""),
-    )
-    Runtime.runFork(runtime)(
-      Effect.map(asked, (answer) => {
-        res.statusCode = answer === "queued" ? 202 : 404
-        res.end()
+export const unitRoute = (lost = 0) =>
+  Effect.gen(function* () {
+    const units = yield* Units
+    const runtime = yield* Effect.runtime()
+    const heard = yield* Ref.make<readonly string[]>([])
+    const server = createServer((req, res) => {
+      const [, trak, , name] = (req.url ?? "").split("/")
+      const line = `${req.method ?? ""} ${name ?? ""} ${req.headers.authorization ?? ""}`
+      const asked = Effect.flatMap(
+        Ref.modify(heard, (h) => [h.length < lost, [...h, line]]),
+        (dropped) =>
+          dropped
+            ? Effect.succeed("lost" as const)
+            : units.request(TrakId.make(trak ?? ""), name ?? ""),
+      )
+      Runtime.runFork(runtime)(
+        Effect.map(asked, (answer) => {
+          res.statusCode = answer === "queued" ? 202 : answer === "lost" ? 503 : 404
+          res.end()
+        }),
+      )
+    })
+    yield* Effect.acquireRelease(
+      Effect.async<void>((resume) => {
+        server.listen(0, "127.0.0.1", () => resume(Effect.void))
       }),
+      () => Effect.sync(() => server.close()),
     )
+    const address = server.address()
+    const port = typeof address === "object" && address !== null ? address.port : 0
+    return { base: `http://127.0.0.1:${String(port)}`, heard }
   })
-  yield* Effect.acquireRelease(
-    Effect.async<void>((resume) => {
-      server.listen(0, "127.0.0.1", () => resume(Effect.void))
-    }),
-    () => Effect.sync(() => server.close()),
-  )
-  const address = server.address()
-  const port = typeof address === "object" && address !== null ? address.port : 0
-  return { base: `http://127.0.0.1:${String(port)}`, heard }
-})
 
 /** Every event the adapter reported, in order. */
 export const reports = Effect.map(Ref.make<readonly Event[]>([]), (events) => ({
@@ -223,13 +227,14 @@ export const until = (ready: () => boolean) =>
 
 /**
  * Run `body` over the adapter with an engine listening for shims at a loopback route, or
- * none where `listening` is false.
+ * none where `listening` is false. The route loses the first `lost` requests.
  */
 export const withUnits = <A, E>(
   listening: boolean,
   body: (base: {
     readonly route: Ref.Ref<readonly string[]> | undefined
   }) => Effect.Effect<A, E, Units>,
+  lost = 0,
 ) => {
   const at = { base: "" }
   const layer = unitsOverShells({
@@ -240,7 +245,7 @@ export const withUnits = <A, E>(
     Effect.scoped(
       Effect.gen(function* () {
         if (!listening) return yield* body({ route: undefined })
-        const route = yield* unitRoute
+        const route = yield* unitRoute(lost)
         at.base = route.base
         return yield* body({ route: route.heard })
       }),
@@ -249,9 +254,14 @@ export const withUnits = <A, E>(
 }
 
 /** Prepare `checkout`'s units, keeping what they report. */
-export const prepared = (checkout: string, src: UnitSources, trak = TRAK) =>
+export const prepared = (
+  checkout: string,
+  src: UnitSources,
+  trak = TRAK,
+  passed: ReadonlySet<string> = new Set(),
+) =>
   Effect.gen(function* () {
     const { events, report } = yield* reports
-    yield* (yield* Units).prepare({ trak, cwd: checkout, sources: src, passed: new Set(), report })
+    yield* (yield* Units).prepare({ trak, cwd: checkout, sources: src, passed, report })
     return events
   })

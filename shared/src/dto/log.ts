@@ -1030,6 +1030,8 @@ export const UnitFailedDto = Schema.TaggedStruct("UnitFailed", {
   unit: Schema.String,
   output: Schema.String,
 })
+/** The trak's checkout was found made again, so every unit before it runs again. */
+export const CheckoutRemadeDto = Schema.TaggedStruct("CheckoutRemade", { ...recorded })
 /**
  * The setup that `SetupStarted` began failed, and the trak stopped. `reason` names the
  * checkout and holds what the script printed. `sessionId`, `step` and `usage` are
@@ -1559,6 +1561,7 @@ export const EventDto = Schema.Union(
   UnitStartedDto,
   UnitPassedDto,
   UnitFailedDto,
+  CheckoutRemadeDto,
   MergeFailedDto,
   ConflictedDto,
   StepRefusedDto,

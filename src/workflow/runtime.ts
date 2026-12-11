@@ -1779,12 +1779,13 @@ const passedUnits = (trak: Trak): ReadonlySet<string> =>
   new Set([...trak.units].filter(([, at]) => at === "passed").map(([name]) => name))
 
 /**
- * A checkout made again: what this engine held of the old one is forgotten, and the next
- * work there makes its units ready afresh — every one, since nothing they made survived.
+ * A checkout made again: what this engine held of the old one is forgotten. The next work
+ * there finds the new checkout without its unit state, which `Units.prepare` records as
+ * `CheckoutRemade` — so a restart in between still runs every unit afresh.
  */
 const unitsRemade = (id: string) =>
   Effect.flatMap(Effect.serviceOption(Units), (units) =>
-    Option.isNone(units) ? Effect.void : units.value.stop(TrakId.make(id), true),
+    Option.isNone(units) ? Effect.void : units.value.stop(TrakId.make(id)),
   )
 
 /**

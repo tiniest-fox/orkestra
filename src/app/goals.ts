@@ -328,12 +328,13 @@ const goalTrak = (goal: Goal, named: string) =>
 
 /**
  * The gates a trak's person answers and the composer does not: a plan, an artifact to
- * approve, questions, and a conversation. A goal's moves reach a trak that has stopped
+ * approve, questions, and a conversation — a step's or the composer's. A goal's moves reach a trak that has stopped
  * stuck or on a failing check, and one that is running.
  */
 const persons = (state: TrakState): boolean =>
   state._tag === "AwaitingProposal" ||
   state._tag === "AwaitingComposerAnswers" ||
+  state._tag === "AwaitingComposerChat" ||
   (state._tag === "AwaitingHuman" && state.kind !== "stuck" && state.kind !== "checks")
 
 /**

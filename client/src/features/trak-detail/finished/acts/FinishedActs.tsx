@@ -1,26 +1,23 @@
 /**
- * The presses on the finished position, and the two endings that have none.
+ * The presses on the finished position, the box that sends the trak back, and the two
+ * endings that have none.
  *
- * **The row is two groups that cannot push each other.** The doors — *More work on it* and
- * *Ask about it* — hold the left and never move, relabel or change weight. The one press
- * that ends the trak holds the right edge, in one cell, and `endingCell` decides what is in
- * it: a ghost *Checking GitHub…* while the forge's answer can still decide it, then Merge,
- * a loud Archive, the `⋯` holding Archive, or nothing. So as the forge and the preview
- * answer, only that cell changes, and the right alignment is what keeps its width from
- * reaching the doors. On a phone the row is three equal cells — the doors, then the ending
- * — with short labels, and the third holds its place filled or not. Merge and Archive never
- * appear ahead of the doors once the forge answers, so the doors never move.
+ * **The box stands open above the row wherever the state takes more work** — `doors`, from
+ * `changesOffered`. What is typed there, with whatever was ticked on the pull-request half,
+ * goes to the Orchestrator: the same word the bar on its thread sends, which the engine
+ * turns into a re-entry at rest. There is no door to press first, so nothing on this
+ * surface asks a person to choose who reads it.
  *
- * **Only the ending is loud.** The doors are always quiet; a row whose cell is the `⋯` or
- * empty has no loud press, because nothing on it is the next step.
+ * **The row holds one press, the ending, at its right edge**, in one cell `endingCell`
+ * decides: a ghost *Checking GitHub…* while the forge's answer can still decide it, then
+ * Merge, a loud Archive, the `⋯` holding Archive, or nothing. On a phone it fills the row.
  *
- * **The band sits on the pane's bottom edge, always** — `FinishedFoot`. **The box opens
- * inside it, above the row**, with its Send and Cancel at its own foot: nothing is inserted
- * into the row while it is open, and the door that opened it reads as taken. **On a phone
- * the box opens in the row's place**, with everything that stands above the row — and the
- * way out of the box is the way back to the row. The chrome above the pane stays pinned
- * there, so a box over the row as well left a ticked comment no room to be seen or unticked
- * in.
+ * **Only the ending is loud** — the box's Send is quiet, because the box is always there. A
+ * row whose cell is the `⋯` or empty has no loud press, because nothing on it is the next
+ * step.
+ *
+ * **The band sits on the pane's bottom edge, always** — `FinishedFoot` — with the box inside
+ * it, above the row, and its Send at its own foot.
  *
  * **Merge carries its destination in its label**, because a host merge goes into whatever
  * branch the daemon's machine is standing on. It is shown before it is honoured, and until
@@ -37,7 +34,7 @@
  * will not merge**, on a line above the row in GitHub's wording, and once the forge reports
  * the merge the cell is the loud Archive. GitHub's refusal of a press goes in the refusal
  * line above the row. On a phone the press stands on its own full-width line above the
- * doors, and the cell keeps the `⋯`.
+ * row, and the cell keeps the `⋯`.
  *
  * **Auto-merge's switch stands before that merge press**, on a trak that can take it —
  * `AutoMergePress`, with a line above the row naming the method it will merge by. The
@@ -46,24 +43,15 @@
  *
  * **Archive always confirms first.** Either trigger opens `components/Confirmation` —
  * floated above the row for the loud press, in the menu's own popover for the `⋯` — with
- * the row still visible underneath, so the two doors are never unreachable. The trigger
+ * the row and the box still visible underneath. The trigger
  * stays live while the panel is open rather than `disabled`: a disabled crimson press
  * paints its ink at 1.47:1, and the open panel is what says which press was taken. The
  * panel's one line is the whole scope, and it changes with what is true: a merged trak's
  * merge commit stays, an unmerged branch's work goes, a branch nothing was committed to
  * has nothing to lose, and a held step is dropped.
  *
- * **Every ending with a pane offers both doors, `Merged` included.** Refusing a merged trak on
- * the grounds that more work on it is a new trak is wrong here, because a merged trak is
- * exactly the one you have a question about afterwards and one row is easier to learn than two.
- * `controls.ts` is where it is decided and carries why; nothing here reads a `_tag`.
- *
- * **Two presses, one box, and nothing in it to pick.** *More work on it* opens the box and
- * *Ask about it* opens the same box worded for a question — the label, the foot line, the
- * placeholder and the send are `doorWords`, and the agent goes on the request rather than
- * being chosen anywhere on screen. The press you took is disabled while its box is open and
- * the other one is not: pressing it changes the door under whatever has been typed or
- * ticked, which is the same one re-entry either way.
+ * **Every ending with a pane offers the box, `Merged` included**: a merged trak is exactly
+ * the one somebody has a question about afterwards. `controls.ts` decides it and carries why.
  *
  * **A refusal is drawn only where its own press is.** `useMerge` lives on the page, so a
  * mutation error outlives the state it was earned at — the merge's is gated on the cell
@@ -72,20 +60,14 @@
  * child's dirty parent is plated above the card by `FinishedView`, with the press that
  * commits it, and `refusedAbove` is the pane saying so.
  *
- * **The box opens on its own once something has been ticked**, because a tick on the
- * pull-request half above has to land somewhere a person can see it. A box opened that way
- * shuts when the last picked thing is removed, and its Cancel reads *Clear*: it removes
- * every tick and shuts the box, so **no press on this surface can be pressed and change
- * nothing.**
- *
- * **Neither route opens it where the state does not offer more work**: a pick survives the
- * press that moved the trak on, so `doors` gates the box as well as the presses that open
- * it. The pane above draws its ticks off that one answer too — `FinishedView` asks it once.
+ * **With something ticked, the box's way out is *Clear***: it removes every tick, so no
+ * press on this surface can be pressed and change nothing. A pick survives the press that
+ * moved the trak on, so `doors` gates the box itself — the pane above draws its ticks off
+ * that one answer too.
  */
 
 import type { KeyboardEvent, ReactNode } from "react"
 import { useState } from "react"
-import type { LucideIcon } from "lucide-react"
 import { Archive, GitMerge, MessageSquarePlus } from "lucide-react"
 import Button from "../../../../components/Button"
 import ConfirmSheet from "../../../../components/ConfirmSheet"
@@ -96,8 +78,8 @@ import AutoMergePress from "./AutoMergePress"
 import MergeSplit, { CheckingPress } from "./MergeSplit"
 import ChangeRequest from "./ChangeRequest"
 import FinishedFoot from "./FinishedFoot"
-import type { Door, EndingCell } from "../finished"
-import { archiveScope, doorWords, pullMergeWords } from "../finished"
+import type { EndingCell } from "../finished"
+import { archiveScope, pullMergeWords, REENTRY_WORDS } from "../finished"
 import type { PullMerge } from "../../pull-request/pullRequest"
 import { pickedBase, reentryBody } from "../../pull-request/picks/reentryBody"
 import type { Picked } from "../../pull-request/picks/reentryBody"
@@ -154,7 +136,7 @@ const BlockedLine = ({ pull }: { readonly pull: PullMerge | undefined }): ReactN
  * press or pick, GitHub's reason it will not merge, then auto-merge — a refused switch, where
  * it stands, muted for sends spent and the waiting tone for a stop, and the method it will
  * merge by. On a phone the switch and the merge press follow, each on its own line, because
- * the row's third cell holds only the `⋯`.
+ * the row's cell holds only the `⋯`.
  */
 const PullMergeAbove = ({
   said,
@@ -214,7 +196,7 @@ const PullMergeAbove = ({
  * pressing it does: a merge that goes in puts the work there, and one that does not
  * sends the trak back to the composer for a resolution. Naming the branch as well
  * would be two facts competing for the same few words, and only one of them is news.
- * A phone says the verb alone, so that three presses fit one row.
+ * A phone says the verb alone.
  */
 const mergeLabel = (
   destination: string | undefined,
@@ -232,112 +214,44 @@ const mergeLabel = (
         : `Merge into ${destination}`
 
 /**
- * Which door the box is open on, or none.
- *
- * A tick above opens the box without a press, because it has to land somewhere visible —
- * but only where the state actually takes more work. A pick made at `Finished` outlives
- * the press that sent the trak to `Closing`, and drawing the box for it there would offer
- * a send the route answers `409 NotAtRest`.
- *
- * **A tick opens the plan door**, because a ticked failing check is something to change
- * and the composer is what does something about it. The press still wins where both say
- * something: ticking and then asking is a question with the check quoted under it.
- */
-const doorOf = (
-  offered: boolean,
-  asking: Door | undefined,
-  picked: readonly Picked[],
-): Door | undefined => (!offered ? undefined : (asking ?? (picked.length > 0 ? "plan" : undefined)))
-
-/**
- * The open box's send, and its way out — at the box's own foot.
+ * The box's send, and its way out — at the box's own foot.
  *
  * **The body is composed here and nowhere else**, off the same list and sentence the box
- * draws. Blank is what turns the press off, which is why it is one question rather than
- * two. **With something ticked the way out reads *Clear***, because what holds the box
- * open is the picked list: shutting it without emptying the list would be a press that
- * changes nothing on screen.
+ * draws. Blank is what turns the press off. **The way out is *Clear*, and only with
+ * something ticked**: the box stays open whatever is typed, so with nothing ticked there is
+ * nothing for a press to shut.
  */
 const SendPress = ({
-  door,
   changes,
   picked,
-  onShut,
   onClear,
 }: {
-  readonly door: Door
   readonly changes: Changes
   readonly picked: readonly Picked[]
-  readonly onShut: () => void
   readonly onClear: () => void
 }): ReactNode => {
   const body = reentryBody(picked, changes.what)
-  const words = doorWords(door)
   return (
     <span className="flex gap-2">
       <Button
+        variant="quiet"
         icon={MessageSquarePlus}
         busy={changes.isPending}
         disabled={changes.disabled || body === ""}
         onClick={() => {
-          // The base rides only the plan door: it is the composer that is told to merge it.
-          changes.send(
-            body,
-            words.agent,
-            words.agent === undefined ? pickedBase(picked) : undefined,
-          )
+          changes.send(body, pickedBase(picked))
         }}
       >
-        {words.send}
+        {REENTRY_WORDS.send}
       </Button>
-      <Button
-        variant="ghost"
-        onClick={() => {
-          if (picked.length > 0) onClear()
-          onShut()
-        }}
-      >
-        {picked.length > 0 ? "Clear" : "Cancel"}
-      </Button>
+      {picked.length > 0 && (
+        <Button variant="ghost" onClick={onClear}>
+          Clear
+        </Button>
+      )}
     </span>
   )
 }
-
-/** The open box, with its send and its way out at its own foot. */
-const OpenBox = ({
-  door,
-  glyph,
-  changes,
-  picked,
-  onRemove,
-  taken,
-  onShut,
-  onClear,
-  phone,
-}: {
-  readonly door: Door
-  readonly glyph: LucideIcon
-  readonly changes: Changes
-  readonly picked: readonly Picked[]
-  readonly onRemove: (key: string) => void
-  readonly taken: boolean
-  readonly onShut: () => void
-  readonly onClear: () => void
-  readonly phone: boolean
-}): ReactNode => (
-  <ChangeRequest
-    door={door}
-    glyph={glyph}
-    changes={changes}
-    picked={picked}
-    onRemove={onRemove}
-    taken={taken}
-    phone={phone}
-    actions={
-      <SendPress door={door} changes={changes} picked={picked} onShut={onShut} onClear={onClear} />
-    }
-  />
-)
 
 /**
  * The archive's two homes, and the one confirmation both open. Loud, the press is the
@@ -595,8 +509,8 @@ const Ending = ({
 interface FinishedActsProps {
   /** What the right-hand cell holds — `endingCell`, the one part of the row that changes. */
   readonly cell: EndingCell
-  /** Whether the state takes more work — `changesOffered`. It draws the doors and gates the
-   *  box, whatever has been ticked. */
+  /** Whether the state takes more work — `changesOffered`. It draws the box, whatever has
+   *  been ticked. */
   readonly doors: boolean
   /** Whether the branch is in — the forge says merged, or a wait found it landed. With
    *  `moved` and `waiting` it decides what Archive's panel says. */
@@ -609,9 +523,6 @@ interface FinishedActsProps {
   readonly destination: string | undefined
   /** Whether that merge would conflict — `undefined` until the preview answers. */
   readonly conflicts: boolean | undefined
-  /** The mark the ask door's agent wears, resolved off the wire by `FinishedView` — the
-   *  fallback while the agents query is out, which is what `agentGlyph` promises. */
-  readonly askGlyph: LucideIcon
   readonly merge: Merge
   /** The open pull request the forge merge press is drawn from — `pullMergeOf`. */
   readonly pull: PullMerge | undefined
@@ -631,49 +542,9 @@ interface FinishedActsProps {
   readonly onRemove: (key: string) => void
   /** Removes every tick — the box's *Clear*. */
   readonly onClear: () => void
-  /** Below the seam: three equal cells and the short labels. */
+  /** Below the seam: the ending fills the row, and the short labels. */
   readonly phone: boolean
 }
-
-/** The two doors, each disabled while its own box is the open one. */
-const DoorPresses = ({
-  open,
-  glyph,
-  disabled,
-  phone,
-  onOpen,
-}: {
-  readonly open: Door | undefined
-  readonly glyph: LucideIcon
-  readonly disabled: boolean
-  readonly phone: boolean
-  readonly onOpen: (door: Door) => void
-}): ReactNode => (
-  <>
-    <Button
-      variant="quiet"
-      icon={MessageSquarePlus}
-      block={phone}
-      disabled={open === "plan" || disabled}
-      onClick={() => {
-        onOpen("plan")
-      }}
-    >
-      {phone ? "More work" : "More work on it"}
-    </Button>
-    <Button
-      variant="quiet"
-      icon={glyph}
-      block={phone}
-      disabled={open === "ask" || disabled}
-      onClick={() => {
-        onOpen("ask")
-      }}
-    >
-      {phone ? "Ask" : "Ask about it"}
-    </Button>
-  </>
-)
 
 const FinishedActs = ({
   cell,
@@ -682,7 +553,6 @@ const FinishedActs = ({
   moved,
   waiting,
   instead,
-  askGlyph,
   merge,
   pullMerging,
   refusedAbove,
@@ -694,11 +564,6 @@ const FinishedActs = ({
   // What only the ending cell reads — and `autoMerge`, which the line above the row reads too.
   ...ending
 }: FinishedActsProps): ReactNode => {
-  const [asking, setAsking] = useState<Door | undefined>(undefined)
-  const door = doorOf(doors, asking, picked)
-  // A phone's box stands in the row's place, and so in place of what stands above the row.
-  const row = !phone || door === undefined
-
   // Never an empty space where buttons were: a state with nothing on offer says so.
   if (cell === "none" && !doors)
     return instead === undefined ? null : (
@@ -710,26 +575,18 @@ const FinishedActs = ({
   return (
     <FinishedFoot>
       <div className="flex flex-col gap-3">
-        {door !== undefined && (
-          <OpenBox
-            door={door}
-            glyph={askGlyph}
+        {doors && (
+          <ChangeRequest
             changes={changes}
             picked={picked}
             onRemove={onRemove}
-            taken={asking !== undefined}
-            onShut={() => {
-              setAsking(undefined)
-            }}
-            onClear={onClear}
             phone={phone}
+            actions={<SendPress changes={changes} picked={picked} onClear={onClear} />}
           />
         )}
-        <Refused said={door === undefined ? undefined : changes.said} files={[]} />
-        {row && cell === "merge" && !refusedAbove && (
-          <Refused said={merge.said} files={merge.files} />
-        )}
-        {row && cell === "mergePull" && (
+        <Refused said={doors ? changes.said : undefined} files={[]} />
+        {cell === "merge" && !refusedAbove && <Refused said={merge.said} files={merge.files} />}
+        {cell === "mergePull" && (
           <PullMergeAbove
             said={pullMerging.said}
             pull={ending.pull}
@@ -739,22 +596,11 @@ const FinishedActs = ({
             phone={phone}
           />
         )}
-        {/* Three equal cells below the seam, so three presses always fit one line; at desk
-            each press hugs its label and the spacer pushes the ending to the right edge.
+        {/* The ending holds the right edge at desk and fills the row on a phone.
             `relative` is the loud Archive's confirmation's containing block. */}
-        {row && (
-          <div className="relative grid grid-cols-3 gap-2 sm:flex sm:items-center">
-            {doors && (
-              <DoorPresses
-                open={door}
-                glyph={askGlyph}
-                disabled={changes.disabled}
-                phone={phone}
-                onOpen={setAsking}
-              />
-            )}
-            <span className="hidden flex-1 sm:block" />
-            <span className="col-start-3 flex min-w-0 justify-end">
+        {cell !== "none" && (
+          <div className="relative flex items-center justify-end">
+            <span className="flex min-w-0 justify-end max-sm:flex-1">
               <Ending
                 {...ending}
                 cell={cell}

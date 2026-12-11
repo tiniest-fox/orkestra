@@ -322,6 +322,7 @@ const reenter = (gate: Gate | undefined): Decision => {
   if (gate === undefined) return fail("a reply arrived with no gate to return to", "engine")
   if (gate._tag === "AwaitingComposerAnswers") return awaitHuman(gate, "AnswerQuestions")
   if (gate._tag === "AwaitingProposal") return awaitHuman(gate, "Approve", "Chat")
+  if (gate._tag === "AwaitingComposerChat") return awaitHuman(gate, "Chat")
   return stepGate(gate.step, gate.kind)
 }
 
@@ -1243,6 +1244,7 @@ const restartFrom = (t: Trak, position: TrakState): Decision => {
   switch (position._tag) {
     case "AwaitingProposal":
     case "AwaitingComposerAnswers":
+    case "AwaitingComposerChat":
     case "AwaitingHuman":
       return reenter(position)
 
@@ -1695,9 +1697,13 @@ const onChildLanded = (t: Trak, i: number): Decision => {
 const onComposerOutput = (t: Trak, out: ComposerOutput): Decision => {
   switch (out.type) {
     case "message":
-      // Same rule as a step, and no special case for the composer: the gate it
-      // returns to is the plan gate, because that is where the human was.
-      return reenter(t.lastGate)
+      // Same rule as a step. A reply to a chat at the plan gate returns to the plan
+      // gate, because that is where the human was. A reply with no plan gate behind it
+      // — the opening words, a re-entry, or another turn of that talk — is a
+      // conversation, and parks at the composer's own conversation gate: `talked`.
+      return t.lastGate === undefined || t.lastGate._tag === "AwaitingComposerChat"
+        ? talked(t)
+        : reenter(t.lastGate)
 
     case "proposal": {
       // A plan is the one output that commits every step after it, so it waits.
@@ -1761,6 +1767,37 @@ const onComposerOutput = (t: Trak, out: ComposerOutput): Decision => {
       return fail(out.error, "agent")
   }
 }
+
+/**
+ * The composer talked with a person and filed nothing, so the person is standing in the
+ * conversation — `onOutput`'s conversational step, for the composer.
+ *
+ * Unattended the conversation has no other side, so the composer is told so and told to
+ * file: `Unread` puts the turn through `elicit`, whose union holds no prose, which is the
+ * whole bound.
+ *
+ * `lastGate` is what tells this apart from a reply at the plan gate. It is `undefined`
+ * before the first gate and again after a re-entry — `recordFacts` clears it there,
+ * because the gate it named belonged to the work that came to rest.
+ */
+const talked = (t: Trak): Decision =>
+  approvedInAdvance(t)
+    ? compose(t, Triggers.unread())
+    : awaitHuman(TrakState.AwaitingComposerChat(), "Chat")
+
+/** A person talking with the composer at its conversation gate — re-compose with the words. */
+const onComposerChat = (t: Trak, action: HumanAction): Decision =>
+  action._tag === "Chat"
+    ? Decision.Advance({
+        next: TrakState.Composing(),
+        commands: [
+          Command.Compose({
+            description: t.description,
+            trigger: Triggers.message(action.message, action.attachments, action.voices),
+          }),
+        ],
+      })
+    : fail(`${action._tag} at the composer's conversation — only a chat applies here`, "engine")
 
 /**
  * Where approving a plan enters it: the first entry that has not run.
@@ -2076,6 +2113,7 @@ const onPress = (t: Trak, e: Extract<Event, { readonly _tag: "HumanActed" }>): D
   // rather than a `proposal === undefined` test, which stopped meaning "the
   // composer asked" the moment a plan could be revised mid-flight.
   if (t.state._tag === "AwaitingComposerAnswers") return onComposerAnswers(t, e.action)
+  if (t.state._tag === "AwaitingComposerChat") return onComposerChat(t, e.action)
   // A recompose pressed while a step's turn runs. The route has killed the turn by
   // taking the drive over — the shape `fileRoute` uses — so what is left is the same
   // move a replan at a gate makes: keep whatever the turn edited, and let the boundary

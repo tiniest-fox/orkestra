@@ -45,13 +45,13 @@ import type {
 import { ENGINE_FRAME_TAGS, EngineFrameDto as EngineFrameSchema } from "@orkestra/shared/dto/stream"
 import {
   answer,
+  askComposer,
   approve,
   archiveTrak,
   archiveUnfinishedTrak,
   mergePreview,
   mergeTrak,
   commitAndMergeTrak,
-  reenterTrak,
   resume,
   fileTrak,
   replan,
@@ -1018,56 +1018,24 @@ describe("replan", () => {
   })
 })
 
-describe("reenterTrak", () => {
-  it("POSTs the sentence the composer is going to be handed", async () => {
-    let seen: unknown
+describe("askComposer", () => {
+  it("POSTs the compose action, with the forge's base only where one was ticked", async () => {
+    const seen: unknown[] = []
     server.use(
-      http.post(`${ORIGIN}/api/traks/${ID}/reenter`, async ({ request }) => {
-        seen = await request.json()
+      http.post(`${ORIGIN}/api/traks/${ID}/act`, async ({ request }) => {
+        seen.push(await request.json())
         return HttpResponse.json({ id: ID }, { status: 202 })
       }),
     )
 
-    await reenterTrak(ID, "name the step by its instruction")
+    await askComposer(ID, "name the step by its instruction")
+    await askComposer(ID, "resolve the conflict", "main")
 
-    // `ReenterRequestDto`, whose one required field is the sentence — which is why the
-    // surface that sends this asks for one before it will press. **And no `agent` key at
-    // all**, not one carrying `null`: absent is what the route reads as *the composer*, so
-    // the plan door has to send the body it always sent.
-    expect(seen).toEqual({ what: "name the step by its instruction" })
-  })
-
-  /** The second door. `generic` is the only name the route takes, and a name rather than a
-   *  flag because it is what the log keeps — see `ReenterRequestDto`. */
-  it("POSTs the agent's name when the press that fired named one", async () => {
-    let seen: unknown
-    server.use(
-      http.post(`${ORIGIN}/api/traks/${ID}/reenter`, async ({ request }) => {
-        seen = await request.json()
-        return HttpResponse.json({ id: ID }, { status: 202 })
-      }),
-    )
-
-    await reenterTrak(ID, "why did the review step reject the first attempt?", "generic")
-
-    expect(seen).toEqual({
-      what: "why did the review step reject the first attempt?",
-      agent: "generic",
-    })
-  })
-
-  it("hands back the refusal for a trak that is still going", async () => {
-    const notAtRest: RefusalDto = { _tag: "NotAtRest" }
-    server.use(
-      http.post(`${ORIGIN}/api/traks/${ID}/reenter`, () =>
-        HttpResponse.json(notAtRest, { status: 409, statusText: "NotAtRest" }),
-      ),
-    )
-
-    await expect(reenterTrak(ID, "again")).rejects.toMatchObject({
-      status: 409,
-      refusal: notAtRest,
-    })
+    // No `base` key at all where none was ticked: absent is what the route reads.
+    expect(seen).toEqual([
+      { action: "compose", message: "name the step by its instruction" },
+      { action: "compose", message: "resolve the conflict", base: "main" },
+    ])
   })
 })
 

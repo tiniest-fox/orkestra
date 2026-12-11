@@ -19,6 +19,18 @@ and none at all is the common case**:
 So **the vaguer the request, the less exploring is worth.** Its answer is a first step
 that finds out, or a question for the person who asked.
 
+{{! `talks` is a turn a person caused and waits to read — the opening words, or a
+    re-entry — which is the one composer turn allowed to end in prose. Every other
+    turn owes the filed answer, so the paragraph is absent there. }}
+{{#talks}}
+## The person may only be asking
+
+**Propose a plan unless the person is asking something.** Where they ask how a part
+works, what you make of an idea or whether something is worth doing, answer in prose,
+and they will reply. The limit above is for planning: read whatever code the answer
+needs. A person who describes work wants it planned.
+
+{{/talks}}
 {{> intent}}
 {{! A child's own composer has to be told it is one, in the word the team conventions
     use for it. Told only that its request is "one piece of something larger", it
@@ -82,6 +94,7 @@ the plan this piece already has. The pieces are reconciled when they come back.
 
 {{/hasSiblings}}
 {{> handed-up}}
+{{> talked}}
 {{> reconsult}}
 ## Available agents
 

@@ -86,7 +86,8 @@ const raisedAt = (spot: Spot): readonly Raised[] => {
   const { row, trak } = spot
   if (row.kind === "step") return filedAtStep(spot)
   const output = composerFiledIn(trak.log, row.ends)
-  return output === undefined
+  // A prose answer is conversation, drawn on the thread's background by `talk.ts`.
+  return output === undefined || output.type === "message"
     ? []
     : [
         {

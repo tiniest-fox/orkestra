@@ -232,6 +232,7 @@ import {
   AwaitingHumanDto,
   AwaitingProposalDto,
   AwaitingComposerAnswersDto,
+  AwaitingComposerChatDto,
   CheckRunDto,
   HostedDidNotComeUpDto,
   HostedExitedDto,
@@ -498,6 +499,8 @@ export const toStateDto = (state: TrakState, failedFrom?: TrakState): TrakStateD
       return AwaitingProposalDto.make({})
     case "AwaitingComposerAnswers":
       return AwaitingComposerAnswersDto.make({})
+    case "AwaitingComposerChat":
+      return AwaitingComposerChatDto.make({})
     case "AgentWorking":
       return AgentWorkingDto.make({ step: state.step })
     case "Stopping":
@@ -1343,6 +1346,7 @@ const conversationBody = (event: ConversationEvent): EventDto => {
         ...(event.sessionId === undefined ? {} : { sessionId: event.sessionId }),
         read: [...event.read],
         ...(event.failed === undefined ? {} : { failed: event.failed }),
+        ...(event.text === undefined ? {} : { text: event.text }),
         ...toSpentDto(event.usage),
       })
     case "MidStepProposed":
@@ -1813,6 +1817,7 @@ const standingAt = (
     case "Composing":
     case "AwaitingProposal":
     case "AwaitingComposerAnswers":
+    case "AwaitingComposerChat":
       return "composer"
     case "HandingOff":
     case "AgentWorking":
@@ -2517,6 +2522,7 @@ const retryAt = (position: TrakState): "rerun" | "gate" | "nowhere" => {
     // nothing spent. The trak is parked, not stuck.
     case "AwaitingProposal":
     case "AwaitingComposerAnswers":
+    case "AwaitingComposerChat":
     case "AwaitingHuman":
       return "gate"
 

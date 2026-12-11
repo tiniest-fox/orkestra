@@ -1398,7 +1398,8 @@ const ComposerAsked = Schema.TaggedStruct("ComposerAsked", {
  *
  * **Moves nothing.** Everything the conversation decides it decides by calling
  * `propose_plan` or `propose_hand_off`, each appended while the turn runs; the turn's own
- * words are only ever drawn. `sessionId` is the trak's one composer session, which every
+ * words are only ever drawn, and `text` holds them, so the thread draws the reply from the
+ * log and a replay reproduces it. `sessionId` is the trak's one composer session, which every
  * later composer turn resumes — the one the provider announced, or the one the turn
  * resumed — and **absent where neither exists**: a turn that failed before its provider
  * started a session on a trak with none names no session, because resuming one nobody
@@ -1414,6 +1415,8 @@ const ComposerConversed = Schema.TaggedStruct("ComposerConversed", {
   sessionId: Schema.optional(SessionId),
   read: Schema.Array(Schema.String),
   failed: Schema.optional(Schema.String),
+  /** What the turn answered. Absent where it failed or said nothing, and on older logs. */
+  text: Schema.optional(Schema.String),
 })
 
 /**
@@ -2066,12 +2069,14 @@ export const Events = {
     read: readonly string[],
     usage: Usage | undefined,
     failed?: string,
+    text?: string,
   ): Event =>
     ComposerConversed.make({
       ...(sessionId === undefined ? {} : { sessionId }),
       read,
       ...(usage === undefined ? {} : { usage }),
       ...(failed === undefined ? {} : { failed }),
+      ...(text === undefined || text.trim() === "" ? {} : { text }),
     }),
   midStepProposed: (
     id: string,

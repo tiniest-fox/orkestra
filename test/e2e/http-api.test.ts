@@ -2286,6 +2286,50 @@ describe("a holder on the record with no drive behind it", () => {
   })
 })
 
+/** The composer answering in prose, then planning once the person replies. */
+const TALKS = onPrompt(/Compose a pipeline/, "It lives in src/parse.", "talks")
+const PLANS_ON_REPLY = {
+  ...composer("plan"),
+  when: (r: SessionRequest) => r.prompt === "then plan a fix",
+}
+const reentered = (log: readonly Event[]): Extract<Event, { _tag: "Reentered" }> | undefined =>
+  log.find((e): e is Extract<Event, { _tag: "Reentered" }> => e._tag === "Reentered")
+const count = (tags: readonly string[], tag: string): number => tags.filter((t) => t === tag).length
+
+/** The bar's one word, `compose`, routed by where the trak stands. */
+describe("the bar's word to the composer", () => {
+  it("routes the bar's word at rest to a re-entry of the composer", async () => {
+    await runFlow([composer("plan"), step(1, "plan", reply.artifact("the work"))], (id) =>
+      Effect.gen(function* () {
+        yield* create(id, "d")
+        yield* act(id, 0, human.approve())
+        yield* act(id, 1, human.approve())
+        const tags = yield* drove(id, "act", {
+          action: "compose",
+          message: "does it cover the offline case?",
+          base: "main",
+        })
+        expect(tags).toContain("Reentered")
+        const back = reentered(yield* eventsOf(id))
+        expect(back).toMatchObject({ what: "does it cover the offline case?", base: "main" })
+        expect(back?.agent).toBeUndefined()
+      }),
+    )
+  })
+
+  it("routes the bar's word at the composer's conversation gate to a chat on the drive", async () => {
+    await runFlow([TALKS, PLANS_ON_REPLY], (id) =>
+      Effect.gen(function* () {
+        expectState(yield* create(id, "where does parsing live?"), "AwaitingComposerChat")
+        const tags = yield* drove(id, "act", { action: "compose", message: "then plan a fix" })
+        expect(tags).not.toContain("ComposerAsked")
+        expect(count(tags, "HumanActed")).toBe(1)
+        expectState(replayHistory(id, yield* eventsOf(id)), "AwaitingProposal")
+      }),
+    )
+  })
+})
+
 describe("the rest of what a command line needs", () => {
   const refusalOf = (response: HttpServerResponse) =>
     Effect.map(jsonOf(response), Schema.decodeUnknownSync(RefusalDto))

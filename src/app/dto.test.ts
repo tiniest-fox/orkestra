@@ -133,6 +133,7 @@ describe("toStateDto — exhausts TrakState", () => {
       TrakState.AwaitingComposerAnswers(),
       { _tag: "AwaitingComposerAnswers" },
     ],
+    ["AwaitingComposerChat", TrakState.AwaitingComposerChat(), { _tag: "AwaitingComposerChat" }],
     [
       "AwaitingHuman{stuck}",
       TrakState.AwaitingHuman({ step: 1, kind: "stuck" }),

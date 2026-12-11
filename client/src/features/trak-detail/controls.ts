@@ -72,6 +72,7 @@ type Gate = Extract<TrakStateDto, { readonly _tag: "AwaitingHuman" }>["kind"]
 export const chatAccepted = (state: TrakStateDto): boolean => {
   switch (state._tag) {
     case "AwaitingProposal":
+    case "AwaitingComposerChat":
     case "AwaitingHuman":
       return true
 
@@ -137,6 +138,8 @@ export const messageKept = (state: TrakStateDto): boolean => {
       return true
 
     case "AwaitingProposal":
+
+    case "AwaitingComposerChat":
     case "AwaitingComposerAnswers":
     case "AwaitingHuman":
     case "AwaitingChildren":
@@ -180,6 +183,7 @@ export const composerAwaitsAnswers = (state: TrakStateDto): boolean => {
     case "Preparing":
     case "Composing":
     case "AwaitingProposal":
+    case "AwaitingComposerChat":
     case "AgentWorking":
     case "Stopping":
     case "CheckRunning":
@@ -250,6 +254,7 @@ export const workAwaitsAnswers = (state: TrakStateDto): boolean => {
     case "Preparing":
     case "Composing":
     case "AwaitingProposal":
+    case "AwaitingComposerChat":
     case "AwaitingComposerAnswers":
     case "AgentWorking":
     case "Stopping":
@@ -395,6 +400,7 @@ const turnInFlight = (state: TrakStateDto): boolean => {
     case "Stopping":
     case "Preparing":
     case "AwaitingProposal":
+    case "AwaitingComposerChat":
     case "AwaitingComposerAnswers":
     case "CheckRunning":
     case "AwaitingHuman":
@@ -482,6 +488,7 @@ export const unfiledGate = (state: TrakStateDto): boolean => {
     case "Preparing":
     case "Composing":
     case "AwaitingProposal":
+    case "AwaitingComposerChat":
     case "AwaitingComposerAnswers":
     case "AgentWorking":
     case "Stopping":
@@ -538,6 +545,7 @@ const stepTurnInFlight = (state: TrakStateDto): boolean => {
     case "Preparing":
     case "Composing":
     case "AwaitingProposal":
+    case "AwaitingComposerChat":
     case "AwaitingComposerAnswers":
     case "CheckRunning":
     case "AwaitingHuman":
@@ -621,6 +629,7 @@ const atStepGate = (state: TrakStateDto): boolean => {
     case "Preparing":
     case "Composing":
     case "AwaitingProposal":
+    case "AwaitingComposerChat":
     case "AwaitingComposerAnswers":
     case "AgentWorking":
     case "Stopping":
@@ -661,6 +670,7 @@ export const planAwaitsApproval = (state: TrakStateDto): boolean => {
     case "Preparing":
     case "Composing":
     case "AwaitingComposerAnswers":
+    case "AwaitingComposerChat":
     case "AgentWorking":
     case "Stopping":
     case "CheckRunning":
@@ -727,6 +737,7 @@ export const workAwaitsApproval = (state: TrakStateDto): boolean => {
     case "Preparing":
     case "Composing":
     case "AwaitingProposal":
+    case "AwaitingComposerChat":
     case "AwaitingComposerAnswers":
     case "AgentWorking":
     case "Stopping":
@@ -779,6 +790,7 @@ export const restartOffered = (state: TrakStateDto, running: boolean): boolean =
     case "Preparing":
     case "Composing":
     case "AwaitingProposal":
+    case "AwaitingComposerChat":
     case "AwaitingComposerAnswers":
     case "AgentWorking":
     case "Stopping":
@@ -820,6 +832,7 @@ export const failedRecomposeOffered = (state: TrakStateDto, running: boolean): b
     case "Preparing":
     case "Composing":
     case "AwaitingProposal":
+    case "AwaitingComposerChat":
     case "AwaitingComposerAnswers":
     case "AgentWorking":
     case "Stopping":
@@ -864,6 +877,7 @@ export const modelSwitchOffered = (state: TrakStateDto, running: boolean): boole
     case "Preparing":
     case "Composing":
     case "AwaitingProposal":
+    case "AwaitingComposerChat":
     case "AwaitingComposerAnswers":
     case "AgentWorking":
     case "Stopping":
@@ -974,6 +988,7 @@ export const finishedPosition = (state: TrakStateDto): EndStateDto | undefined =
     case "Preparing":
     case "Composing":
     case "AwaitingProposal":
+    case "AwaitingComposerChat":
     case "AwaitingComposerAnswers":
     case "AgentWorking":
     case "Stopping":
@@ -1018,6 +1033,7 @@ export const mergeOffered = (state: TrakStateDto): boolean => {
     case "Preparing":
     case "Composing":
     case "AwaitingProposal":
+    case "AwaitingComposerChat":
     case "AwaitingComposerAnswers":
     case "AgentWorking":
     case "Stopping":
@@ -1074,6 +1090,7 @@ export const destinationAsked = (state: TrakStateDto): boolean => {
     case "Preparing":
     case "Composing":
     case "AwaitingProposal":
+    case "AwaitingComposerChat":
     case "AwaitingComposerAnswers":
     case "AgentWorking":
     case "Stopping":
@@ -1117,6 +1134,7 @@ export const archiveOffered = (state: TrakStateDto): boolean => {
     case "Preparing":
     case "Composing":
     case "AwaitingProposal":
+    case "AwaitingComposerChat":
     case "AwaitingComposerAnswers":
     case "AgentWorking":
     case "Stopping":
@@ -1173,6 +1191,7 @@ export const archiveUnfinishedOffered = (state: TrakStateDto): boolean => {
     case "Preparing":
     case "Composing":
     case "AwaitingProposal":
+    case "AwaitingComposerChat":
     case "AwaitingComposerAnswers":
     case "AgentWorking":
     case "Stopping":
@@ -1232,6 +1251,7 @@ export const changesOffered = (state: TrakStateDto): boolean => {
     case "Preparing":
     case "Composing":
     case "AwaitingProposal":
+    case "AwaitingComposerChat":
     case "AwaitingComposerAnswers":
     case "AgentWorking":
     case "Stopping":
@@ -1281,6 +1301,7 @@ export const openersOffered = (state: TrakStateDto): boolean => {
     case "Preparing":
     case "Composing":
     case "AwaitingProposal":
+    case "AwaitingComposerChat":
     case "AwaitingComposerAnswers":
     case "AgentWorking":
     case "Stopping":
@@ -1328,6 +1349,7 @@ export const modeSettable = (state: TrakStateDto): boolean => {
     case "Preparing":
     case "Composing":
     case "AwaitingProposal":
+    case "AwaitingComposerChat":
     case "AwaitingComposerAnswers":
     case "AgentWorking":
     case "Stopping":
@@ -1369,6 +1391,7 @@ export const autoMergeSettable = (state: TrakStateDto): boolean => {
     case "Preparing":
     case "Composing":
     case "AwaitingProposal":
+    case "AwaitingComposerChat":
     case "AwaitingComposerAnswers":
     case "AgentWorking":
     case "Stopping":

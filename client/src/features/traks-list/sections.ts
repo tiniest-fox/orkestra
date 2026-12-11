@@ -284,6 +284,7 @@ export const sectionOf = (
   switch (state._tag) {
     case "AwaitingProposal":
     case "AwaitingComposerAnswers":
+    case "AwaitingComposerChat":
     case "AwaitingHuman":
       return "attention"
     case "Preparing":
@@ -389,6 +390,7 @@ const atRest = (state: TrakStateDto): boolean => {
     case "Composing":
     case "AwaitingProposal":
     case "AwaitingComposerAnswers":
+    case "AwaitingComposerChat":
     case "AgentWorking":
     case "Stopping":
     case "CheckRunning":

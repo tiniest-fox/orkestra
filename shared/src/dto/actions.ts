@@ -244,12 +244,15 @@ export const ActRequestDto = Schema.Union(
   Schema.Struct({ action: Schema.Literal("permit"), granted: Schema.Boolean }),
   // The owner's answer at a step asking for an MCP server; refused from anyone else.
   Schema.Struct({ action: Schema.Literal("server"), connected: Schema.Boolean }),
-  // Said to the trak's composer — the Compose bar — rather than to the step running; taken
-  // whatever the trak is doing short of rest, and never a step's message.
+  // Said to the trak's composer — the bar on its thread — in every state, and never a
+  // step's message: a chat at the composer's own gates, a re-entry at rest, and a word to
+  // its conversation beside the trak anywhere else. `base` is `ReenterRequestDto`'s, read
+  // only at rest.
   Schema.Struct({
     action: Schema.Literal("compose"),
     message: Schema.String,
     attachments: AttachmentIdsDto,
+    base: Schema.optional(Schema.String),
   }),
   // A person's decision on a hand-off the composer proposed, by its id: open it as a new
   // trak cut from the default branch, or keep it in this one.

@@ -23,6 +23,7 @@ const states: StateSamples = {
   Preparing: { _tag: "Preparing" },
   Composing: { _tag: "Composing" },
   AwaitingProposal: { _tag: "AwaitingProposal" },
+  AwaitingComposerChat: { _tag: "AwaitingComposerChat" },
   AgentWorking: { _tag: "AgentWorking", step: 2 },
   Stopping: { _tag: "Stopping", step: 2 },
   CheckRunning: { _tag: "CheckRunning", step: 2 },
@@ -92,7 +93,7 @@ describe("trakLabel", () => {
   })
 
   it("says `waiting` at exactly the states a human is standing at", () => {
-    // The three `asGate` recognises. Nothing else may claim a human is owed something.
+    // The four `asGate` recognises. Nothing else may claim a human is owed something.
     const waiting = Object.entries(states)
       .filter(([, state]) => trakLabel(state).tone === "waiting")
       .map(([tag]) => tag)
@@ -105,6 +106,7 @@ describe("trakLabel", () => {
     // with nothing on its branch is owed nothing and is not, which is the case below.
     expect(waiting).toEqual([
       "AwaitingComposerAnswers",
+      "AwaitingComposerChat",
       "AwaitingHuman",
       "AwaitingProposal",
       "Finished",

@@ -9,6 +9,7 @@ import {
   makeDetail,
   makeHandOffProposal,
   makeHandOffProposed,
+  makeHumanActed,
   makeMidStepPlan,
   makeMidStepProposed,
   makePlan,
@@ -94,5 +95,62 @@ describe("talkByItem", () => {
     const build = thread.findIndex((item) => item.spot.row.title === "build")
     const asked = talk.get(build)?.[0]
     expect(asked?._tag === "Asked" && asked.waiting).toBe(true)
+  })
+
+  /** The log's words win over the transcript's, so a reload draws what the turn said. */
+  it("draws a conversation reply from the log where the log carries its words", () => {
+    const trak = talking({
+      log: [
+        makeTrakCreated({ at: 10 }),
+        makeComposerReturned({ sessionId: "s-c", at: 100 }),
+        makeComposerAsked({ id: "m-1", message: "what about offline?", at: 1_500 }),
+        makeComposerConversed({
+          sessionId: "s-c",
+          read: ["m-1"],
+          text: "Offline is a later trak.",
+          at: 2_200,
+        }),
+      ],
+      midStep: [],
+      handOffProposals: [],
+    })
+    const { thread, talk } = placed(trak)
+    const build = thread.findIndex((item) => item.spot.row.title === "build")
+    const reply = talk.get(build)?.find((t) => t._tag === "Replied")
+    expect(reply?._tag === "Replied" && reply.text).toBe("Offline is a later trak.")
+  })
+
+  /** A prose answer on the composer's own drive, and the person's reply at its gate, are
+   *  talk — not a card raised for a decision. */
+  it("draws the composer's prose answer and the chat that replied to it as talk", () => {
+    const trak = makeDetail({
+      id: "t-1",
+      state: { _tag: "AwaitingComposerChat" },
+      plan: undefined,
+      log: [
+        makeTrakCreated({ at: 10 }),
+        makeComposerReturned({
+          sessionId: "s-c",
+          output: { type: "message", text: "It lives in src/parse." },
+          at: 100,
+        }),
+        makeHumanActed({
+          step: 0,
+          action: { _tag: "Chat", message: "then plan a fix" },
+          at: 200,
+        }),
+        makeComposerReturned({
+          sessionId: "s-c",
+          output: { type: "message", text: "Do you want tests too?" },
+          at: 300,
+        }),
+      ],
+      transcript: [],
+    })
+    const { talk } = placed(trak)
+    const all = [...talk.values()].flat()
+    expect(
+      all.map((t) => (t._tag === "Asked" ? t.message : t._tag === "Replied" ? t.text : "")),
+    ).toEqual(["It lives in src/parse.", "then plan a fix", "Do you want tests too?"])
   })
 })

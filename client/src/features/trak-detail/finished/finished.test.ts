@@ -7,7 +7,6 @@
  * were stamped with a time.
  */
 
-import { GENERIC_AGENT } from "../../../format/engineAgent"
 import { describe, expect, it } from "vitest"
 import type { EventDto, PlanDto } from "../../../api/types"
 import {
@@ -27,7 +26,7 @@ import {
   arrowEnd as arrowEndOf,
   branchMoved,
   destination,
-  doorWords,
+  REENTRY_WORDS,
   ending,
   endingCell,
   endingTitle,
@@ -533,33 +532,11 @@ describe("handedUp", () => {
   })
 })
 
-describe("doorWords", () => {
-  it("names nobody at the plan door, which is what sends it to the composer", () => {
-    const words = doorWords("plan")
-
-    expect(words.agent).toBeUndefined()
-    expect(words.label).toBe("What should change?")
-    expect(words.send).toBe("Send it back")
-    expect(words.foot).toMatch(/composer/)
-  })
-
-  it("names the one agent the route accepts at the ask door", () => {
-    const words = doorWords("ask")
-
-    expect(words.agent).toBe(GENERIC_AGENT)
-    expect(words.send).toBe(`Ask ${GENERIC_AGENT}`)
-    expect(words.label).toBe("What do you want to ask?")
-  })
-
-  /** Every string differs, which is the whole of what a door is: nothing else about the box
-   *  changes, so a string shared between them is one the reader cannot tell apart. */
-  it("changes every word it has, including the hint in the empty field", () => {
-    const planDoor = doorWords("plan")
-    const askDoor = doorWords("ask")
-
-    for (const key of ["label", "foot", "send", "placeholder"] as const) {
-      expect(askDoor[key]).not.toBe(planDoor[key])
-    }
+describe("REENTRY_WORDS", () => {
+  it("names the Orchestrator as where the box goes, and nobody else", () => {
+    expect(REENTRY_WORDS.foot).toMatch(/Orchestrator/)
+    expect(REENTRY_WORDS.send).toBe("Send to the Orchestrator")
+    expect(Object.values(REENTRY_WORDS).join(" ")).not.toMatch(/generic|composer/)
   })
 })
 

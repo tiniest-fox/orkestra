@@ -435,6 +435,17 @@ export type TrakState = Data.TaggedEnum<{
    */
   AwaitingComposerAnswers: object
   /**
+   * The composer answered a person in prose and nothing is filed: the conversation
+   * gate a conversational step parks at, for the composer. Reached before any plan
+   * exists, and after a re-entry, where the person is talking to the composer rather
+   * than reading a plan. `Chat` re-runs `Compose` on its one session.
+   *
+   * Its own state rather than `AwaitingHuman{kind: conversation}`, which names a step
+   * index nothing here has, or `AwaitingProposal`, which offers an Approve with nothing
+   * to approve.
+   */
+  AwaitingComposerChat: object
+  /**
    * The plan was taken — approved, or entered on the trak's run mode — and the traks
    * its compose entry handed off are being named before it is entered. `step` is that
    * entry.
@@ -716,7 +727,13 @@ export const TrakState = Data.taggedEnum<TrakState>()
  */
 export type Gate = Extract<
   TrakState,
-  { readonly _tag: "AwaitingProposal" | "AwaitingComposerAnswers" | "AwaitingHuman" }
+  {
+    readonly _tag:
+      | "AwaitingProposal"
+      | "AwaitingComposerAnswers"
+      | "AwaitingComposerChat"
+      | "AwaitingHuman"
+  }
 >
 
 /**
@@ -774,6 +791,7 @@ export const archived = (state: TrakState): boolean =>
 export const asGate = (state: TrakState): Gate | undefined =>
   state._tag === "AwaitingProposal" ||
   state._tag === "AwaitingComposerAnswers" ||
+  state._tag === "AwaitingComposerChat" ||
   state._tag === "AwaitingHuman"
     ? state
     : undefined
@@ -1724,6 +1742,7 @@ export const nextCheckedPosition = (t: Trak): number | undefined => {
     case "Preparing":
     case "Composing":
     case "AwaitingComposerAnswers":
+    case "AwaitingComposerChat":
     case "Integrating":
     case "Finished":
     case "Merging":

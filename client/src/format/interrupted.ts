@@ -53,6 +53,7 @@ const commandInFlight = (state: TrakStateDto): boolean => {
 
     case "AwaitingProposal":
     case "AwaitingComposerAnswers":
+    case "AwaitingComposerChat":
     case "AwaitingHuman":
     case "AwaitingChildren":
     case "Finished":

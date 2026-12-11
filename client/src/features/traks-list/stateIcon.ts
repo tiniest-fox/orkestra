@@ -125,6 +125,8 @@ const ownIcon = (state: TrakStateDto): StateIcon => {
       return { icon: "clipboardCheck", running: false }
     case "AwaitingComposerAnswers":
       return { icon: "question", running: false }
+    case "AwaitingComposerChat":
+      return { icon: "messages", running: false }
     case "AgentWorking":
       return { icon: "spinner", running: true }
     // The chat bar's stop, filled there and outlined here: a person pressed it, and the

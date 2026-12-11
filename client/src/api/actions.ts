@@ -441,13 +441,14 @@ export const replan = async (id: string, reason: string): Promise<void> => {
 }
 
 /**
- * `POST /api/traks/:id/act` with `compose`. **Spends money**: the trak's composer reads
- * it in a conversation turn of its own, beside whatever the trak is doing, and never the
- * step running. Taken on any trak short of rest, so no custody refuses it; `409 AtRest` is
- * the one refusal. Answers `202`.
+ * `POST /api/traks/:id/act` with `compose`. **Spends money**: the trak's composer reads it,
+ * whatever the trak is doing, and never the step running. The engine routes it by state —
+ * a chat at the composer's own gates, a re-entry at rest (where `base` is read and a refused
+ * re-entry is a `409`), and a conversation turn beside the trak anywhere else. Answers `202`.
  */
-export const askComposer = async (id: string, message: string): Promise<void> => {
-  await post(`${trakPath(id)}/act`, { action: "compose", message })
+export const askComposer = async (id: string, message: string, base?: string): Promise<void> => {
+  // `base` is read only at rest; `JSON.stringify` drops it where it is absent.
+  await post(`${trakPath(id)}/act`, { action: "compose", message, base })
 }
 
 /**
@@ -531,32 +532,4 @@ export const setMergeMethod = async (
   method: MergeMethodRequestDto["method"],
 ): Promise<void> => {
   await post(`${trakPath(id)}/merge-method`, { method })
-}
-
-/**
- * `POST /api/traks/:id/reenter`. **Spends money either way**, and `agent` is which door.
- * Absent, the sentence goes to the composer, which runs and adds steps to the plan; named,
- * one conversational turn of that agent runs on it instead — no composer turn and no plan
- * to approve.
- *
- * **`generic` is the only name the route takes**, and any other is a `400` rather than a
- * refusal, exactly as a name that cannot start a trak is at `createTrak`. So this is not a
- * general way to hand a trak to an agent: it is the second door, and the caller that knows
- * which name is on it is `finished.ts`.
- *
- * `what` is required by the wire, so this is never a bare press — a surface offering it has
- * to have something to say first, which is a sentence somebody typed, whatever they ticked
- * on the finished pane's pull-request half, or both composed into one body. `409 NotAtRest`
- * is the refusal, for a trak that is still going; every at-rest state accepts it, `Merged`
- * included, and this client now offers all of them but `Abandoned`. See `controls.ts`.
- */
-export const reenterTrak = async (
-  id: string,
-  what: string,
-  agent?: string,
-  base?: string,
-): Promise<void> => {
-  // A bare re-entry is the body it has always been: `JSON.stringify` drops an `undefined`
-  // value, so nothing here has to build the object two ways.
-  await post(`${trakPath(id)}/reenter`, { what, agent, base })
 }

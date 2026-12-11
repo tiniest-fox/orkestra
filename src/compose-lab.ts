@@ -440,9 +440,9 @@ const lastOutput = (log: readonly Event[]): string | undefined => {
   return undefined
 }
 
-/** The two gates the composer itself is parked at, neither of which carries a step. */
+/** The three gates the composer itself is parked at, none of which carries a step. */
 const isComposerGate = (tag: string): boolean =>
-  tag === "AwaitingProposal" || tag === "AwaitingComposerAnswers"
+  tag === "AwaitingProposal" || tag === "AwaitingComposerAnswers" || tag === "AwaitingComposerChat"
 
 /**
  * What the operator wants done here, as the event that does it.

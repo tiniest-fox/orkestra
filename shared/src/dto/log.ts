@@ -1338,12 +1338,14 @@ export const ComposerAskedDto = Schema.TaggedStruct("ComposerAsked", {
 /**
  * A conversation turn of the trak's composer ended. `read` names the messages and kept
  * hand-offs it was given; `failed` is why it did not finish, and the trak carried on.
+ * `text` is what it answered, absent where it failed or said nothing, and on older logs.
  */
 export const ComposerConversedDto = Schema.TaggedStruct("ComposerConversed", {
   /** Absent where the turn failed before any session existed. */
   sessionId: Schema.optional(Schema.String),
   read: Schema.Array(Schema.String),
   failed: Schema.optional(Schema.String),
+  text: Schema.optional(Schema.String),
   ...spent,
   ...recorded,
 })

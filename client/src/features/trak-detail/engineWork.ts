@@ -210,6 +210,7 @@ export const engineWork = (
     case "Composing":
     case "AwaitingProposal":
     case "AwaitingComposerAnswers":
+    case "AwaitingComposerChat":
     case "AgentWorking":
     // A kill is the engine's command, and it still takes no pane: the turn being ended is
     // what the person pressed Stop on, so it stays on screen with `SeamLine` under it.

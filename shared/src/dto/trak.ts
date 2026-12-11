@@ -29,6 +29,8 @@ export const PreparingDto = Schema.TaggedStruct("Preparing", {})
 export const ComposingDto = Schema.TaggedStruct("Composing", {})
 export const AwaitingProposalDto = Schema.TaggedStruct("AwaitingProposal", {})
 export const AwaitingComposerAnswersDto = Schema.TaggedStruct("AwaitingComposerAnswers", {})
+/** The composer answered in prose and waits for the person's next words. */
+export const AwaitingComposerChatDto = Schema.TaggedStruct("AwaitingComposerChat", {})
 export const AgentWorkingDto = Schema.TaggedStruct("AgentWorking", { step: Schema.Number })
 export const CheckRunningDto = Schema.TaggedStruct("CheckRunning", { step: Schema.Number })
 /**
@@ -183,6 +185,7 @@ export const TrakStateDto = Schema.Union(
   ComposingDto,
   AwaitingProposalDto,
   AwaitingComposerAnswersDto,
+  AwaitingComposerChatDto,
   AgentWorkingDto,
   StoppingDto,
   CheckRunningDto,

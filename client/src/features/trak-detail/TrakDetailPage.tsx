@@ -54,7 +54,7 @@
  *
  * **The endings are the third place, and they are a position rather than a card.** Once
  * the plan has run out the picker gains a final row with no plan entry behind it, and its
- * pane is what carries Merge, More work on it, Ask about it and Close — `FinishedView`, built here
+ * pane is what carries Merge, the box that sends the trak back, and Close — `FinishedView`, built here
  * because it is a hook deep and placed by `DrawerPane` at the one row whose `kind` is
  * `end`. On a trak whose branch has a pull request it also carries what the forge says
  * about it, and no Merge at all.
@@ -1095,7 +1095,7 @@ const footFor = (
   level === "compose" ? (
     <ComposeBar
       asking={talk.asking}
-      closed={composeClosed(viewer, talk)}
+      closed={composeClosed(viewer, talk.resting)}
       {...{ approving, filing, recomposing, phone }}
     />
   ) : (

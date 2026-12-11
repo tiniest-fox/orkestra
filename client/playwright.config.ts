@@ -21,10 +21,11 @@ import { defineConfig } from "@playwright/test"
  * is the ordinary case rather than a race — and a constant pair means the second to bind
  * dies on `is already used`. Same path, same pair, every run; two worktrees, two pairs.
  *
- * **47000–48999, which must stay disjoint from `basePort`'s window and below macOS's
- * ephemeral range.** `app/discovery.ts` draws 8000 pairs from 31000, so that window is
- * 31000–46999: a pair inside it can be the one somebody's `pnpm ui` is already serving,
- * and nothing checks. It is the same technique as `basePort` rather than a call to it — a
+ * **20000–21999, which must stay disjoint from `basePort`'s window and below every
+ * kernel's ephemeral range** — Linux's starts at 32768 — since a port handed to an
+ * outgoing connection cannot be bound. `app/discovery.ts` draws 4000 pairs from 12000, so
+ * that window is 12000–19999: a pair inside it can be the one somebody's `pnpm ui` is
+ * already serving, and nothing checks. It is the same technique as `basePort` rather than a call to it — a
  * config in `client/` that imported `src/app/discovery.js` would pull the engine's module
  * graph, `effect` included, into the client package's own toolchain. Staying disjoint is
  * the only thing the copy has to keep true.
@@ -46,7 +47,7 @@ import { defineConfig } from "@playwright/test"
  * **What only a host's build draws is not here.** This config serves the public client,
  * whose slots draw nothing.
  */
-const FIRST_E2E_PORT = 47_000
+const FIRST_E2E_PORT = 20_000
 const E2E_PAIRS = 1_000
 /** `process.cwd()` under `pnpm --filter @orkestra/client e2e` is this package, so it is
  *  the worktree's own path and a second checkout is a different one. */

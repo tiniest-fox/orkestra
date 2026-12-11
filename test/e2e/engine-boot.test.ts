@@ -1,10 +1,12 @@
 // How long `startEngine` waits for an engine to answer: the boot limit, unless the engine
 // says it is migrating, and then for as long as it keeps printing. `test/support/fake-engine.ts`
 // holds its bind back to stand in for a migration, and the limits are shortened to seconds.
+// Beside it, what `startEngine` does when a child exits before it answers: a lost bind is
+// tried again on the next pair, and any other exit is reported.
 
 import { rmSync } from "node:fs"
 import { afterAll, describe, expect, it } from "vitest"
-import { startEngine, stopEngine } from "../../src/supervisor/engine.js"
+import { type EngineLaunch, startEngine, stopEngine } from "../../src/supervisor/engine.js"
 import { FAKE_LAUNCH, project } from "../support/host.js"
 
 const roots: string[] = []
@@ -61,5 +63,48 @@ describe("an engine's boot", () => {
     )
     expect(booted.thrown).toMatch(/^the engine for .* did not answer on \d+\./u)
     expect(booted.ms).toBeLessThan(10_000)
+  }, 30_000)
+
+  it("moves to the next pair when the port is taken between the probe and the child's bind", async () => {
+    // The first child loses the race on purpose and for real: it binds its port and then
+    // binds it a second time, so Node's own listener refuses with `EADDRINUSE` exactly as
+    // a child does whose port something else took after `pickPair` found it free.
+    const ports: number[] = []
+    const loser = `const net = require("node:net"); const port = Number(process.env.ORKESTRA_API_PORT); net.createServer().listen(port, "127.0.0.1", () => net.createServer().listen(port, "127.0.0.1"))`
+    const launch: EngineLaunch = {
+      ...FAKE_LAUNCH,
+      command: (root, port) => {
+        ports.push(port)
+        return ports.length === 1
+          ? { file: process.execPath, args: ["-e", loser] }
+          : FAKE_LAUNCH.command(root, port)
+      },
+    }
+    const p = project("lost-bind")
+    roots.push(p.path)
+    const engine = await startEngine(p.path, launch)
+    await stopEngine(engine)
+    expect(ports).toHaveLength(2)
+    expect(engine.port).toBe(ports[1])
+    expect(engine.port).not.toBe(ports[0])
+  }, 30_000)
+
+  it("reports any other exit before serving as it is, without trying another pair", async () => {
+    const ports: number[] = []
+    const launch: EngineLaunch = {
+      ...FAKE_LAUNCH,
+      command: (_root, port) => {
+        ports.push(port)
+        return { file: process.execPath, args: ["-e", "process.exit(3)"] }
+      },
+    }
+    const p = project("exits")
+    roots.push(p.path)
+    const thrown = await startEngine(p.path, launch).then(
+      () => undefined,
+      (e: unknown) => (e instanceof Error ? e.message : String(e)),
+    )
+    expect(thrown).toMatch(/^the engine for .* exited with 3 before serving\./u)
+    expect(ports).toHaveLength(1)
   }, 30_000)
 })

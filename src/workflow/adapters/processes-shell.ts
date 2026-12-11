@@ -114,9 +114,9 @@ export interface HostingConfig {
 }
 
 /**
- * Where a port is looked for: clear of the engine's pairs (31000–46999), the e2e
- * harness's (47000–48998), atelier's (4321–4420), stillroom's (4870–5869) and the
- * kernel's ephemeral range, which starts at 49152 on macOS.
+ * Where a port is looked for: clear of the engine's pairs (12000–19999), the e2e
+ * harness's (20000–21999), atelier's (4321–4420), stillroom's (4870–5869) and every
+ * kernel's ephemeral range, which starts at 32768 on Linux and 49152 on macOS.
  */
 const BAND_START = 22000
 const BAND_SIZE = 9000

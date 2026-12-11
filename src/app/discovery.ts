@@ -112,15 +112,17 @@ export const projectDir = (args: readonly string[]): ProjectDir => {
 }
 
 /**
- * The window a pair is drawn from: 31000–46999, as 8000 adjacent pairs.
+ * The window a pair is drawn from: 12000–19999, as 4000 adjacent pairs.
  *
- * Below macOS's ephemeral range (49152–65535), so nothing here collides with a port the
- * kernel is handing out, and above the crowded low thousands where every other dev
- * server lives. A pair is `(even, even + 1)` so the two numbers a person reads are
- * adjacent.
+ * **Below every kernel's ephemeral range** — Linux's 32768–60999 and macOS's 49152–65535 —
+ * because a port the kernel hands an outgoing connection is a port a daemon cannot bind,
+ * and on a busy machine or a CI runner one lands on a probed pair often enough to fail a
+ * boot. Above the crowded low thousands where every other dev server lives, and clear of
+ * the e2e harness's 20000–21999 and the hosted processes' 22000–30999. A pair is
+ * `(even, even + 1)` so the two numbers a person reads are adjacent.
  */
-export const FIRST_PORT = 31_000
-export const PAIRS = 8_000
+export const FIRST_PORT = 12_000
+export const PAIRS = 4_000
 
 /**
  * The project root's path decides the pair, so it has to be the canonical spelling
@@ -147,8 +149,10 @@ const HOST = "127.0.0.1"
 
 /**
  * Whether a port can be bound right now. Racy by construction — something may take it
- * between this closing and a daemon binding — but the loser of that race is a boot that
- * fails loudly rather than two servers sharing a number.
+ * between this closing and a daemon binding — so a probe only chooses where to try, and
+ * the daemon's own bind decides: `startEngine` in `src/supervisor/engine.ts` steps to the
+ * next pair when its child loses that race, and `pnpm ui` fails loudly rather than two
+ * servers sharing a number.
  */
 export const portFree = (port: number): Promise<boolean> =>
   new Promise((done) => {

@@ -22,7 +22,7 @@ describe("the port a project gets", () => {
     // Pinned rather than recomputed: a test that hashes the same way as the code cannot
     // catch the hash changing, and the hash changing is the one edit that silently
     // breaks every bookmark.
-    expect(basePort("/Users/x/Repos/orkestra")).toBe(34_916)
+    expect(basePort("/Users/x/Repos/orkestra")).toBe(15_916)
   })
 
   it("separates two worktrees of the same repository", () => {
@@ -31,7 +31,7 @@ describe("the port a project gets", () => {
     expect(worktree).not.toBe(main)
   })
 
-  it("lands inside the window, on an even number, so the pair fits below the ephemeral range", () => {
+  it("lands inside the window, on an even number, so the pair stays below every ephemeral range", () => {
     // Every eighth-of-a-percent of the space is one path away, so a spread of paths is
     // the only way to see a boundary the modulo gets wrong.
     for (let i = 0; i < 500; i++) {

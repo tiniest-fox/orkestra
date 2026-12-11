@@ -89,6 +89,7 @@ const LIB: Library = {
   checks: new Map(),
   processes: new Map(),
   tools: new Map(),
+  jobs: new Map(),
   setup: undefined,
   teardown: undefined,
   env: undefined,

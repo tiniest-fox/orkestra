@@ -14,7 +14,8 @@ Start with [concepts](concepts.md), then open the page for the file you are writ
 | [checks.md](checks.md) | `.orkestra/checks/*.sh` as checks, effects and conditions, and `deploy.sh` |
 | [check-caching.md](check-caching.md) | how a check's passes and unit proofs skip work |
 | [processes.md](processes.md) | `.orkestra/processes/*.sh`, the long-running servers a trak keeps up |
-| [tools.md](tools.md) | `.orkestra/tools/*.sh`, commands a sandbox installs on first call |
+| [tools.md](tools.md) | `.orkestra/tools/*.sh`, commands the engine installs on first call |
+| [jobs.md](jobs.md) | `.orkestra/jobs/*.sh`, work a checkout needs done once, the commands that wait for it, and the shim directory |
 | [goals.md](goals.md) | the goal file a goal's composer drafts, and `GOALS.md` |
 | [models.md](models.md) | `.orkestra/models.yaml` |
 | [worktrees.md](worktrees.md) | `.orkestra/worktrees/setup.sh`, `teardown.sh` and `env.sh` |
@@ -29,7 +30,8 @@ Start with [concepts](concepts.md), then open the page for the file you are writ
   agents/          one .md file per role
   checks/          shell scripts an agent names as checks, effects or conditions
   processes/       long-running servers
-  tools/           commands a sandbox installs
+  tools/           commands the engine installs
+  jobs/            work a checkout needs done once
   worktrees/       setup.sh, teardown.sh, env.sh
   models.yaml
   fleet.yaml
@@ -43,7 +45,7 @@ Start with [concepts](concepts.md), then open the page for the file you are writ
 **Every file is optional; the directory is not.** Orkestra ships a fleet of agents, so an
 empty `.orkestra/` is a working project. The engine walks up from the directory it
 starts in to the nearest `.orkestra/`, as git finds `.git`, and reads only the names
-above. Any other entry is left alone. An agent, check, process or tool file is a contract:
+above. Any other entry is left alone. An agent, check, job, process or tool file is a contract:
 an unknown key fails the load, naming the file, and the engine refuses to start until it
 is fixed.
 
@@ -63,4 +65,4 @@ team's, as [models.md](models.md) describes; every other file there replaces the
 whole.
 
 The engine also keeps runtime state beside these files — `.database/`, `.worktrees/` and
-`.trak/`. Those are the engine's, and nothing in this reference asks you to write them.
+`.trak/`, and `.shims/` and `.units/` in each checkout. Those are the engine's, and nothing in this reference asks you to write them.

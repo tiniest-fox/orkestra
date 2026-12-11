@@ -1,6 +1,6 @@
 ---
 name: provider-hazards
-description: The rules in orkestra's process and provider code that look removable and are not. Read before touching agent/providers/, process-node.ts, runs-file.ts, cli-provider.ts or elicit.ts, and before adding an engine action that crosses into a sandbox — and before simplifying anything about process killing, error handling or session ids there — and before writing code that needs a GitHub token.
+description: The rules in orkestra's process and provider code that look removable and are not. Read before touching agent/providers/, process-node.ts, runs-file.ts, cli-provider.ts or elicit.ts, and before adding an engine action that crosses into a sandbox or a spawn that runs commands in a checkout — and before simplifying anything about process killing, error handling or session ids there — and before writing code that needs a GitHub token.
 ---
 
 # Provider and process hazards
@@ -332,6 +332,37 @@ it happen, the Store keeps the turn for later, and 38 ticks are not 38 things th
 happened. The token estimate stays on the event and out of the line for the same reason —
 the first tick's number would stand for the whole burst. A burst is ticks carrying the
 same `text`: two Codex summaries in a row are two lines, because they are two thoughts.
+
+## The shim directory is first on PATH only where nothing rebuilds PATH after the spawn
+
+A turn handed `SessionRequest.shims` spawns with `ProcessSpec.pathFirst`, which
+`process-node.ts` lays over the child's `PATH`. Claude's shell keeps that order. **Codex's
+shell rebuilds `PATH`** from a snapshot of the login profile and always puts its bundled
+`codex-path` directory first, which holds its own `rg`. So a prepend alone loses there:
+a trigger the profile or `codex-path` shadows runs at once, before its unit is ready.
+`allow_login_shell=false` and `shell_environment_policy.set.PATH` each still leave
+`codex-path` ahead.
+
+**`pathByBashEnv: true` on a provider's spec is the answer.** The turn is also handed
+`BASH_ENV` naming `<checkout>/.orkestra/.units/path.sh`, which bash sources before each
+command and which moves the shim directory to the front. A provider whose shell rebuilds
+`PATH` sets it. Only bash reads `BASH_ENV`, so a Codex shell that is zsh still finds the
+real command first.
+
+- **A new spawn in a checkout carries one of the two**, or its triggers never wait: a turn
+  through `shims`, a check or an effect through the `BASH_ENV` that `unitEnv` in
+  `runtime.ts` adds, since the check runner builds its own environment. A hosted process
+  started by a press or `start_process` carries neither.
+- **Never reach the front with `PATH` in `env`.** In a sandbox an explicit `PATH` replaces
+  the sandbox's whole login `PATH`, so `pathFirst` applies on this machine only, and the
+  host puts `<checkout>/.orkestra/.shims/` first on the sandbox's login `PATH` itself.
+  `BASH_ENV` crosses as ordinary `env`.
+- **A value an agent's command needs does not travel in a variable named `…TOKEN`.**
+  Codex's shell drops every such variable, so a shim reads the engine's address and the
+  trak token from `.orkestra/.units/engine`, mode 600.
+- **A sandboxed check or effect reaches the engine only while `engineReached` holds the
+  trak's port open.** A turn holds the port itself; without it, a shim never gets its
+  request to the engine and only waits.
 
 ## A person's images travel beside the prompt, in each provider's own frame
 

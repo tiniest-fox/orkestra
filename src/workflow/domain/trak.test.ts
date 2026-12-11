@@ -204,6 +204,7 @@ describe("a borrowed conversation the library can no longer price", () => {
     checks: new Map(),
     processes: new Map(),
     tools: new Map(),
+    jobs: new Map(),
     setup: undefined,
     teardown: undefined,
     env: undefined,
@@ -247,6 +248,7 @@ const UNDECLARED = {
   deploy: undefined,
   goals: "",
   tools: new Map(),
+  jobs: new Map(),
 }
 
 const work: Agent = {

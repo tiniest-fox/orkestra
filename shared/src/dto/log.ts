@@ -1017,6 +1017,21 @@ export const WorktreeReadyDto = Schema.TaggedStruct("WorktreeReady", {
 export const SetupStartedDto = Schema.TaggedStruct("SetupStarted", { ...recorded })
 /** The setup that `SetupStarted` began passed. */
 export const SetupPassedDto = Schema.TaggedStruct("SetupPassed", { ...recorded })
+/** One of the checkout's units — a job, or a tool's install — began. */
+export const UnitStartedDto = Schema.TaggedStruct("UnitStarted", {
+  ...recorded,
+  unit: Schema.String,
+})
+/** The unit `UnitStarted` began is ready. */
+export const UnitPassedDto = Schema.TaggedStruct("UnitPassed", { ...recorded, unit: Schema.String })
+/** The unit `UnitStarted` began failed; `output` is what it printed. */
+export const UnitFailedDto = Schema.TaggedStruct("UnitFailed", {
+  ...recorded,
+  unit: Schema.String,
+  output: Schema.String,
+})
+/** The trak's checkout was found made again, so every unit before it runs again. */
+export const CheckoutRemadeDto = Schema.TaggedStruct("CheckoutRemade", { ...recorded })
 /**
  * The setup that `SetupStarted` began failed, and the trak stopped. `reason` names the
  * checkout and holds what the script printed. `sessionId`, `step` and `usage` are
@@ -1543,6 +1558,10 @@ export const EventDto = Schema.Union(
   SetupStartedDto,
   SetupPassedDto,
   SetupFailedDto,
+  UnitStartedDto,
+  UnitPassedDto,
+  UnitFailedDto,
+  CheckoutRemadeDto,
   MergeFailedDto,
   ConflictedDto,
   StepRefusedDto,

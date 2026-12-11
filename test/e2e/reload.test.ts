@@ -231,7 +231,16 @@ const declare = (name: string, said: string): HostedProcess => {
   const path = join(SCRATCH, `${name}-${said}.sh`)
   writeFileSync(path, `#!/bin/bash\necho "${said}"\nexec node -e '${SERVE}'\n`)
   chmodSync(path, 0o755)
-  return { name, description: `the ${name} process`, page: true, readySeconds: 10, needs: [], path }
+  return {
+    name,
+    description: `the ${name} process`,
+    page: true,
+    readySeconds: 10,
+    needs: [],
+    triggers: [],
+    warm: false,
+    path,
+  }
 }
 
 const pidOf = (record: string, name: string): number | undefined => {

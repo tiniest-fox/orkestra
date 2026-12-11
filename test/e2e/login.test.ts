@@ -490,7 +490,7 @@ describe("over the real router", () => {
 const trakBearer = (trak: string) => ({ authorization: `Bearer ${trakToken(TOKEN, trak)}` })
 
 describe("a turn's own token", () => {
-  it("reaches its own trak's tool routes, and the MCP and GitHub token routes a session in a sandbox dials", async () => {
+  it("reaches its own trak's tool routes, the MCP and GitHub token routes a session in a sandbox dials, and the unit route its shims call", async () => {
     await withGuard(gated, (guard) =>
       Effect.gen(function* () {
         for (const [method, path] of [
@@ -500,6 +500,7 @@ describe("a turn's own token", () => {
           ["POST", "/api/traks/t/mcp/linear"],
           ["GET", "/api/traks/t/mcp/linear"],
           ["POST", "/api/traks/t/github"],
+          ["POST", "/api/traks/t/units/db-prepare"],
         ] as const) {
           const { app, reached } = stub()
           const response = yield* through(
@@ -520,6 +521,7 @@ describe("a turn's own token", () => {
           ["POST", "/api/traks/u/mcp"],
           ["POST", "/api/traks/u/mcp/linear"],
           ["POST", "/api/traks/u/github"],
+          ["POST", "/api/traks/u/units/db-prepare"],
           ["GET", "/api/traks/t/processes"],
           ["POST", "/api/traks/t/processes/dev/restart"],
           ["GET", "/api/traks/t/processes/dev/logs"],

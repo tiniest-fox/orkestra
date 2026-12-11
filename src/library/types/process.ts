@@ -26,11 +26,15 @@ export interface HostedProcess {
    */
   readonly readySeconds: number
   /**
-   * The processes that have to be running before this one is spawned. Starting this one
-   * starts them; stopping, restarting or an exit of one of them stops this one first.
-   * Library assembly refuses a name nobody declares, and a cycle.
+   * The units that have to be ready before this one is spawned — processes, jobs or tools.
+   * Starting this one starts them; stopping, restarting or an exit of a needed process stops
+   * this one first. Library assembly refuses a name nobody declares, and a cycle.
    */
   readonly needs: readonly string[]
+  /** The executables whose call starts this process and waits until it answers on its port. */
+  readonly triggers: readonly string[]
+  /** Started as soon as the checkout is made. Off by default: a process starts when asked. */
+  readonly warm: boolean
   /**
    * The port the script is handed as `$PORT` and probed on, where the repository's own
    * config expects one — Postgres on 5432 — instead of one the engine picks. Absent, the

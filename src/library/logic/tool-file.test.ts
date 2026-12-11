@@ -21,8 +21,17 @@ describe("a sandbox tool declaration", () => {
       name: "rclone",
       description: "Cloud storage sync.",
       version: "1.68.2",
+      triggers: ["rclone"],
+      warm: false,
+      needs: [],
       path: "/repo/.orkestra/tools/rclone.sh",
     })
+  })
+
+  it("reads `triggers:`, `warm:` and `needs:`, its triggers replacing its own name", () => {
+    expect(
+      parse(file("description: d\nversion: v1\ntriggers: [rcl, rclone]\nwarm: true\nneeds: [net]")),
+    ).toMatchObject({ triggers: ["rcl", "rclone"], warm: true, needs: ["net"] })
   })
 
   it("refuses a header with no `version:`, naming the file and the key", () => {
@@ -66,6 +75,9 @@ describe("a tool's entry", () => {
       name: "rclone",
       description: "d",
       version: "1.68.2",
+      triggers: ["rclone"],
+      warm: false,
+      needs: [],
       path: "/repo/it's/rclone.sh",
     }
     expect(toolEntry(tool, "/pkg/tool-launcher.sh")).toBe(

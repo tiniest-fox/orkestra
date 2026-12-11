@@ -700,6 +700,10 @@ type Inert = Extract<
       | "AutoMergeStopped"
       | "SetupStarted"
       | "SetupPassed"
+      | "UnitStarted"
+      | "UnitPassed"
+      | "UnitFailed"
+      | "CheckoutRemade"
       | "GoalOpened"
       | "Retitled"
       | "ComposerAsked"
@@ -724,6 +728,10 @@ const movesNothing = (e: Event): e is Inert =>
   e._tag === "AutoMergeStopped" ||
   e._tag === "SetupStarted" ||
   e._tag === "SetupPassed" ||
+  e._tag === "UnitStarted" ||
+  e._tag === "UnitPassed" ||
+  e._tag === "UnitFailed" ||
+  e._tag === "CheckoutRemade" ||
   e._tag === "GoalOpened" ||
   e._tag === "Retitled" ||
   e._tag === "ComposerAsked" ||

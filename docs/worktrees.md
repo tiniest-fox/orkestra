@@ -25,7 +25,9 @@ exec npm ci
 ```
 
 **When it runs:** once in each new worktree, in the worktree, in the background beside the
-trak's first turn. A command an agent runs in the checkout waits for setup to end. A failure
+trak's first turn. A command an agent runs in the checkout waits for setup to end. Warm
+[units](jobs.md) start beside it. Setup runs with `ORKESTRA_UNIT` set, so a
+[trigger](jobs.md#the-shim-directory) it calls runs the real command at once. A failure
 stops the trak with the script's output, and leaves the worktree in place to look at. A
 retry runs it again.
 
@@ -52,6 +54,16 @@ eval "$(mise env -s bash)"
 
 It runs before every command and is never cached, because a trak may change a pinned
 version. A failure or a timeout fails the command it ran for, with its stderr.
+
+## `.orkestra/.shims/` and `.orkestra/.units/`
+
+The engine writes these two directories in every checkout and keeps them out of git:
+`.shims/` holds one executable per trigger of a [job, process or tool](jobs.md), and
+`.units/` holds where each unit stands. Every turn in the checkout has `.shims/` first on
+`PATH`, ahead of what `env.sh` sets. **A host that runs commands in a checkout on its own
+— a terminal, a sandbox's login shell — puts `<checkout>/.orkestra/.shims/` first on
+`PATH`** to get the same waiting; without it, a trigger runs at once whether or not its
+unit is ready. [jobs.md](jobs.md#the-shim-directory) describes what a shim does.
 
 ## Where a script runs: `ORKESTRA_SANDBOX`
 

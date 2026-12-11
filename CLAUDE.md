@@ -110,7 +110,7 @@ reads, is a committed symlink to that directory, and `AGENTS.md` is one to this 
 | `domain-model` | touching `workflow/domain/`, or adding an Event, Trigger, Command or state |
 | `testing-tiers` | writing a test, adding a fake, when a test seems to need a `Layer`, or when a check runs or skips the wrong test files |
 | `prompts-are-files` | editing anything under `src/prompts/`, or adding a Trigger or an engine tool |
-| `provider-hazards` | touching `agent/providers/`, `process-node.ts`, `runs-file.ts` or `cli-provider.ts`, adding an engine action that crosses into a sandbox, or writing code that needs a GitHub token |
+| `provider-hazards` | touching `agent/providers/`, `process-node.ts`, `runs-file.ts` or `cli-provider.ts`, adding an engine action that crosses into a sandbox or a spawn that runs commands in a checkout, or writing code that needs a GitHub token |
 | `code-review-lens` | reviewing a diff here — the failure modes this repo has shipped |
 | `writing-docs` | editing `README.md`, `CLAUDE.md`, a skill, anything under `docs/` or `notes/`, or a key a `src/library/logic/*-file.ts` loader accepts |
 | `client-style` | creating any file under `client/`, touching a transport file under `client/src/api/`, adding a field or a frame to a wire slice under `shared/src/dto/`, laying out a screen, or reviewing a client diff |

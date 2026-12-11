@@ -1,0 +1,277 @@
+// A checkout's units over real shells: the shims the adapter writes, what a command that
+// calls a trigger waits for and prints, the order units start in with more queued than can
+// run, a unit failing, no engine listening, and a tool installed once per machine.
+//
+// The adapter is the real one, on the node `Process` and the real check runner; a loopback
+// server stands in for the engine's unit route, which the shims reach with `curl`.
+
+import { existsSync, readFileSync } from "node:fs"
+import { join } from "node:path"
+import { Effect, Fiber, Ref } from "effect"
+import { describe, expect, it } from "vitest"
+import type { Event } from "../../src/workflow/domain/event.js"
+import { TrakId } from "../../src/workflow/domain/trak.js"
+import {
+  prepared,
+  sources,
+  TRAK,
+  unitsOverShells,
+  until,
+  withUnits,
+  bash,
+  executable,
+  job,
+  order,
+  release,
+  scratch,
+  shimmed,
+  statusOf,
+  tool,
+} from "../support/units.js"
+
+const PATH_OF = (checkout: string, real: string) => ({
+  PATH: `${join(checkout, ".orkestra", ".shims")}:${real}:${process.env["PATH"] ?? ""}`,
+})
+
+/** The tags and units of what the adapter reported. */
+const told = (events: Ref.Ref<readonly Event[]>) =>
+  Effect.map(Ref.get(events), (all) => all.map((e) => `${e._tag} ${"unit" in e ? e.unit : ""}`))
+
+const COMMANDS =
+  "ls >/dev/null && git log -1 >/dev/null 2>&1; git --version && (command -v rg >/dev/null && rg --version | head -1 || true) && echo done"
+
+const warmStillInstalling = (dir: string, checkout: string) =>
+  Effect.gen(function* () {
+    const bundle = job(dir, "bundle", { warm: true, gated: true, triggers: ["ruby"] })
+    yield* prepared(checkout, sources({ jobs: new Map([bundle]) }))
+    yield* until(() => statusOf(checkout, "bundle") === "running")
+    // A turn: the shim directory first on PATH.
+    const turn = yield* bash(checkout, COMMANDS, shimmed(checkout))
+    // A check: `BASH_ENV` puts it first, whatever PATH it was handed.
+    const check = yield* bash(checkout, COMMANDS, {
+      BASH_ENV: join(checkout, ".orkestra", ".units", "path.sh"),
+    })
+    expect([turn.code, check.code]).toEqual([0, 0])
+    expect(turn.stdout).toContain("done")
+    expect(check.stdout).toContain("done")
+    expect(`${turn.stderr}${check.stderr}`).not.toContain("waiting for")
+    // Still installing: neither command waited for it.
+    expect(statusOf(checkout, "bundle")).toBe("running")
+    release(dir, "bundle")
+    yield* until(() => statusOf(checkout, "bundle") === "passed")
+    return order(dir)
+  })
+
+const throughShebang = (dir: string, checkout: string, route: Ref.Ref<readonly string[]>) =>
+  Effect.gen(function* () {
+    const real = scratch("real-")
+    executable(join(real, "fakeruby"), '#!/bin/sh\necho "fakeruby ran $1"\n')
+    executable(join(checkout, "bin", "rspec"), "#!/usr/bin/env fakeruby\nputs 'spec'\n")
+    const events = yield* prepared(
+      checkout,
+      sources({
+        jobs: new Map([
+          job(dir, "slow", { warm: true, gated: true }),
+          job(dir, "gems", {}),
+          job(dir, "ruby-ready", { triggers: ["fakeruby"], needs: ["gems"] }),
+        ]),
+      }),
+    )
+    expect(statusOf(checkout, "ruby-ready")).toBe("lazy")
+    const ran = yield* bash(checkout, "./bin/rspec", PATH_OF(checkout, real))
+    expect(ran).toMatchObject({ code: 0, stdout: "fakeruby ran ./bin/rspec\n" })
+    expect(ran.stderr).toContain("waiting for ruby-ready (0 s so far)")
+    // Its need first, and the warm job it did not call still running.
+    expect(order(dir)).toEqual(["slow", "gems", "ruby-ready"])
+    expect(statusOf(checkout, "slow")).toBe("running")
+    expect(yield* Ref.get(route)).toEqual(["POST ruby-ready Bearer tok"])
+    release(dir, "slow")
+    return yield* told(events)
+  })
+
+const jumpsTheQueue = (dir: string, checkout: string) =>
+  Effect.gen(function* () {
+    const warm = ["w1", "w2", "w3", "w4"].map((n) => job(dir, n, { warm: true, gated: true }))
+    const db = job(dir, "db", { triggers: ["fakepsql"] })
+    yield* prepared(checkout, sources({ jobs: new Map([...warm, db]) }))
+    yield* until(() => order(dir).length === 2)
+    expect([statusOf(checkout, "w3"), statusOf(checkout, "db")]).toEqual(["queued", "lazy"])
+    const waiting = yield* Effect.fork(bash(checkout, "fakepsql; true", shimmed(checkout)))
+    yield* until(() => statusOf(checkout, "db") === "queued")
+    release(dir, "w1")
+    yield* until(() => statusOf(checkout, "db") === "passed")
+    yield* waiting.await
+    yield* until(() => order(dir).length === 4)
+    expect(statusOf(checkout, "w4")).toBe("queued")
+    for (const n of ["w2", "w3", "w4"]) release(dir, n)
+    return order(dir).slice(0, 4)
+  })
+
+const failing = (dir: string, checkout: string) =>
+  Effect.gen(function* () {
+    const db = job(dir, "db", {
+      triggers: ["fakepsql"],
+      code: 3,
+      body: "echo could not reach the database",
+    })
+    const events = yield* prepared(checkout, sources({ jobs: new Map([db]) }))
+    const ran = yield* bash(checkout, "fakepsql -c 'select 1'", shimmed(checkout))
+    expect(ran.code).not.toBe(0)
+    expect(ran.stderr).toContain("db failed, so fakepsql did not run:")
+    expect(ran.stderr).toContain("could not reach the database")
+    return yield* told(events)
+  })
+
+const nobodyListening = (dir: string, checkout: string) =>
+  Effect.gen(function* () {
+    const real = scratch("real-")
+    executable(join(real, "fakepsql"), '#!/bin/sh\necho "psql ran"\n')
+    const lazy = job(dir, "a-lazy", { triggers: ["fakepsql"], gated: true })
+    yield* prepared(
+      checkout,
+      sources({ jobs: new Map([lazy, job(dir, "b-warm", { warm: true })]) }),
+    )
+    yield* until(() => order(dir).length === 2)
+    // Warm first, then lazy, each in name order.
+    expect(order(dir)).toEqual(["b-warm", "a-lazy"])
+    const waiting = yield* Effect.fork(
+      bash(checkout, `touch ${dir}/called; fakepsql`, PATH_OF(checkout, real)),
+    )
+    // The unit cannot pass sooner than a status write after this, by which time the
+    // shim has read it running and said so.
+    yield* until(() => existsSync(join(dir, "called")))
+    release(dir, "a-lazy")
+    const ran = yield* Fiber.join(waiting)
+    expect(ran).toMatchObject({ code: 0, stdout: "psql ran\n" })
+    return ran.stderr
+  })
+
+const firstRequestLost = (dir: string, checkout: string, route: Ref.Ref<readonly string[]>) =>
+  Effect.gen(function* () {
+    yield* prepared(
+      checkout,
+      sources({ jobs: new Map([job(dir, "db", { triggers: ["fakepsql"] })]) }),
+    )
+    const ran = yield* bash(checkout, "fakepsql; echo after", shimmed(checkout))
+    expect(ran).toMatchObject({ code: 0 })
+    expect(ran.stdout).toContain("after")
+    expect(order(dir)).toEqual(["db"])
+    return yield* Ref.get(route)
+  })
+
+/**
+ * Two engine lives over one checkout: `db` passes in the first, the checkout is made again,
+ * and a second adapter — a restarted engine, holding nothing — prepares it from what the log
+ * said passed. `kept` leaves the old unit state in place, as a checkout nobody remade does.
+ */
+const remadeAcrossARestart = (dir: string, kept: boolean) =>
+  Effect.gen(function* () {
+    const src = sources({ jobs: new Map([job(dir, "db", { triggers: ["fakepsql"] })]) })
+    const first = scratch("checkout-")
+    yield* prepared(first, src)
+    yield* until(() => statusOf(first, "db") === "passed")
+    const checkout = kept ? first : scratch("checkout-")
+    const events = yield* Effect.provide(
+      Effect.gen(function* () {
+        const reported = yield* prepared(checkout, src, TRAK, new Set(["db"]))
+        yield* bash(checkout, "fakepsql; true", shimmed(checkout))
+        return reported
+      }),
+      unitsOverShells({ toolsRoot: join(scratch("tools-"), "tools") }),
+    )
+    return { told: yield* told(events), status: statusOf(checkout, "db") }
+  })
+
+/** `rclone <word>` in the `i`th checkout, its shims first on PATH. */
+const rclone = (checkouts: readonly string[], i: number, word: string) =>
+  bash(checkouts[i] ?? "", `rclone ${word}`, shimmed(checkouts[i] ?? ""))
+
+const racingInstalls = (dir: string, checkouts: readonly string[]) =>
+  Effect.gen(function* () {
+    const src = sources({ tools: new Map([tool(dir, "rclone")]) })
+    for (const [i, c] of checkouts.entries()) yield* prepared(c, src, TrakId.make(`t${String(i)}`))
+    const both = yield* Effect.all([rclone(checkouts, 0, "one"), rclone(checkouts, 1, "two")], {
+      concurrency: 2,
+    })
+    expect(both.map((r) => r.stdout)).toEqual(["installed rclone one\n", "installed rclone two\n"])
+    expect((yield* rclone(checkouts, 2, "three")).stdout).toBe("installed rclone three\n")
+    return readFileSync(join(dir, "installs"), "utf8")
+  })
+
+describe("a checkout's units", () => {
+  it("lets rg, git and ls run at once in a turn and in a check while a warm job installs", async () => {
+    const ran = await withUnits(true, () =>
+      warmStillInstalling(scratch("units-"), scratch("checkout-")),
+    )
+    expect(ran).toEqual(["bundle"])
+  })
+
+  it("makes a command through a shebang script wait for the trigger's unit and its needs", async () => {
+    const route = Ref.unsafeMake<readonly string[]>([])
+    const reported = await withUnits(true, (heard) =>
+      throughShebang(scratch("units-"), scratch("checkout-"), heard.route ?? route),
+    )
+    expect(reported).toEqual([
+      "UnitStarted slow",
+      "UnitStarted gems",
+      "UnitPassed gems",
+      "UnitStarted ruby-ready",
+      "UnitPassed ruby-ready",
+    ])
+  })
+
+  it("starts a unit a command waits for ahead of warm units still queued", async () => {
+    // `db` took the first free slot, and `w3` the one `db` freed.
+    const started = await withUnits(true, () =>
+      jumpsTheQueue(scratch("units-"), scratch("checkout-")),
+    )
+    expect(started).toEqual(["w1", "w2", "db", "w3"])
+  })
+
+  it("fails the waiting command with the unit's output, and reports `UnitFailed`", async () => {
+    const reported = await withUnits(true, () => failing(scratch("units-"), scratch("checkout-")))
+    expect(reported).toEqual(["UnitStarted db", "UnitFailed db"])
+  })
+
+  it("with no engine listening, starts every unit in queue order and a shim only waits", async () => {
+    const said = await withUnits(false, () =>
+      nobodyListening(scratch("units-"), scratch("checkout-")),
+    )
+    expect(said).toContain("waiting for a-lazy (0 s so far)")
+  })
+})
+
+describe("a shim's request", () => {
+  it("is made again while its unit stands lazy, so a request the engine never heard is not the end", async () => {
+    const route = Ref.unsafeMake<readonly string[]>([])
+    const heard = await withUnits(
+      true,
+      (r) => firstRequestLost(scratch("units-"), scratch("checkout-"), r.route ?? route),
+      1,
+    )
+    // The lost one, then the one that queued `db`, and none once it moved.
+    expect(heard).toEqual(["POST db Bearer tok", "POST db Bearer tok"])
+  })
+})
+
+describe("a checkout made again", () => {
+  it("runs every unit afresh across a restart, and says so on the log", async () => {
+    const after = await withUnits(false, () => remadeAcrossARestart(scratch("units-"), false))
+    expect(after.told).toEqual(["CheckoutRemade ", "UnitStarted db", "UnitPassed db"])
+    expect(after.status).toBe("passed")
+  })
+
+  it("keeps what passed in a checkout that was not made again", async () => {
+    const after = await withUnits(false, () => remadeAcrossARestart(scratch("units-"), true))
+    expect(after.told).toEqual([])
+    expect(after.status).toBe("passed")
+  })
+})
+
+describe("a tool", () => {
+  it("installs once per machine, for two checkouts racing and a third that comes later", async () => {
+    const checkouts = [scratch("checkout-"), scratch("checkout-"), scratch("checkout-")]
+    const installs = await withUnits(true, () => racingInstalls(scratch("units-"), checkouts))
+    expect(installs).toBe("x\n")
+  })
+})

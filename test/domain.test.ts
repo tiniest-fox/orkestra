@@ -6475,8 +6475,9 @@ describe("recomposing a failed turn", () => {
   })
 })
 
+const talk = (text: string): Event => Events.composerReturned(sid, message(text))
+
 describe("the composer answering a person in prose", () => {
-  const talk = (text: string): Event => Events.composerReturned(sid, message(text))
   const opened = [create, ready, talk("it lives in src/parse — want me to change it?")]
 
   it("parks at its own conversation gate before a plan, offering Chat alone", () => {
@@ -6574,6 +6575,11 @@ describe("the composer answering a person in prose", () => {
   })
 })
 
+const saidToComposer = (log: readonly Event[], at: number): boolean => {
+  const was = statesBefore(id, log)[at]
+  return was !== undefined && atComposerGate(was)
+}
+
 /**
  * **Who a chat was said to is the state it landed in**, never what ended next. A chat at
  * the composer's gates records a nominal step, and a stopped turn or a mid-turn replan puts
@@ -6585,10 +6591,6 @@ describe("who a person's chat was said to", () => {
     { agent: "a0", instruction: "talk it through", conversational: true },
     { agent: "a1", instruction: "do step 1" },
   ])
-  const saidToComposer = (log: readonly Event[], at: number): boolean => {
-    const was = statesBefore(id, log)[at]
-    return was !== undefined && atComposerGate(was)
-  }
 
   it("keeps a chat at the plan gate the composer's after its turn is stopped and a step returns", () => {
     const log = [

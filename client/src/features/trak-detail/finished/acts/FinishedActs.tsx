@@ -17,7 +17,10 @@
  * step.
  *
  * **The band sits on the pane's bottom edge, always** — `FinishedFoot` — with the box inside
- * it, above the row, and its Send at its own foot.
+ * it, above the row, and its Send at its own foot. **On a phone the box flows at the end of
+ * the card instead**, and the band pins the row alone: pinned together, the box and an open
+ * pull request's row made a band taller than a 375×667 pane, and no part of the card could
+ * be reached.
  *
  * **Merge carries its destination in its label**, because a host merge goes into whatever
  * branch the daemon's machine is standing on. It is shown before it is honoured, and until
@@ -572,46 +575,73 @@ const FinishedActs = ({
       </FinishedFoot>
     )
 
+  const box = doors && (
+    <>
+      <ChangeRequest
+        changes={changes}
+        picked={picked}
+        onRemove={onRemove}
+        phone={phone}
+        actions={<SendPress changes={changes} picked={picked} onClear={onClear} />}
+      />
+      <Refused said={changes.said} files={[]} />
+    </>
+  )
+
+  const row = (
+    <>
+      {cell === "merge" && !refusedAbove && <Refused said={merge.said} files={merge.files} />}
+      {cell === "mergePull" && (
+        <PullMergeAbove
+          said={pullMerging.said}
+          pull={ending.pull}
+          merging={pullMerging}
+          methodPick={ending.methodPick}
+          autoMerge={ending.autoMerge}
+          phone={phone}
+        />
+      )}
+      {/* The ending holds the right edge at desk and fills the row on a phone.
+        `relative` is the loud Archive's confirmation's containing block. */}
+      {cell !== "none" && (
+        <div className="relative flex items-center justify-end">
+          <span className="flex min-w-0 justify-end max-sm:flex-1">
+            <Ending
+              {...ending}
+              cell={cell}
+              merge={merge}
+              pullMerging={pullMerging}
+              scope={archiveScope(merged, moved, waiting)}
+              phone={phone}
+            />
+          </span>
+        </div>
+      )}
+    </>
+  )
+
+  // A phone's box flows at the end of the card, and the band pins the row alone: pinned
+  // with the box, the band was taller than a 375×667 pane and covered the whole card.
+  if (phone)
+    return (
+      <>
+        {/* With no band under it, the box pays the column's bottom padding itself. */}
+        {box !== false && (
+          <div className={`flex flex-col gap-3${cell === "none" ? " pb-4" : ""}`}>{box}</div>
+        )}
+        {cell !== "none" && (
+          <FinishedFoot>
+            <div className="flex flex-col gap-3">{row}</div>
+          </FinishedFoot>
+        )}
+      </>
+    )
+
   return (
     <FinishedFoot>
       <div className="flex flex-col gap-3">
-        {doors && (
-          <ChangeRequest
-            changes={changes}
-            picked={picked}
-            onRemove={onRemove}
-            phone={phone}
-            actions={<SendPress changes={changes} picked={picked} onClear={onClear} />}
-          />
-        )}
-        <Refused said={doors ? changes.said : undefined} files={[]} />
-        {cell === "merge" && !refusedAbove && <Refused said={merge.said} files={merge.files} />}
-        {cell === "mergePull" && (
-          <PullMergeAbove
-            said={pullMerging.said}
-            pull={ending.pull}
-            merging={pullMerging}
-            methodPick={ending.methodPick}
-            autoMerge={ending.autoMerge}
-            phone={phone}
-          />
-        )}
-        {/* The ending holds the right edge at desk and fills the row on a phone.
-            `relative` is the loud Archive's confirmation's containing block. */}
-        {cell !== "none" && (
-          <div className="relative flex items-center justify-end">
-            <span className="flex min-w-0 justify-end max-sm:flex-1">
-              <Ending
-                {...ending}
-                cell={cell}
-                merge={merge}
-                pullMerging={pullMerging}
-                scope={archiveScope(merged, moved, waiting)}
-                phone={phone}
-              />
-            </span>
-          </div>
-        )}
+        {box}
+        {row}
       </div>
     </FinishedFoot>
   )

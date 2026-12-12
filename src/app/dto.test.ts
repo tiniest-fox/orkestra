@@ -2190,18 +2190,19 @@ describe("toLogDto and the Appended frame — `toComposer`", () => {
     ).not.toHaveProperty("toComposer")
   })
 
+  const at = (was: TrakState) =>
+    toFrameDto(
+      Frame.Appended({
+        id,
+        seq: 3,
+        event: talked[3] ?? Events.closed(),
+        trak: emptyTrak(id),
+        was,
+      }),
+      LIB,
+    )
+
   it("marks the frame's press off the state the frame says it landed in", () => {
-    const at = (was: TrakState) =>
-      toFrameDto(
-        Frame.Appended({
-          id,
-          seq: 3,
-          event: talked[3] ?? Events.closed(),
-          trak: emptyTrak(id),
-          was,
-        }),
-        LIB,
-      )
     expect(at(TrakState.AwaitingProposal())).toMatchObject({ event: { toComposer: true } })
     expect(at(TrakState.AwaitingHuman({ step: 1, kind: "conversation" }))).not.toHaveProperty(
       "event.toComposer",

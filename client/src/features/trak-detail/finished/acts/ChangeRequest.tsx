@@ -1,8 +1,9 @@
 /**
- * The box in the band, above the press row, open whenever the trak at rest takes more work:
- * what has been ticked, the sentence to send with it, where it goes, and — at its foot — the
- * send and the way out, which `FinishedActs` hands in as `actions`. It sits inside the
- * pinned band so the send is on screen whenever the box is.
+ * The box above the press row, open whenever the trak at rest takes more work: what has
+ * been ticked, the sentence to send with it, where it goes, and — at its foot — the send and
+ * the way out, which `FinishedActs` hands in as `actions`. At a desk it sits inside the
+ * pinned band so the send is on screen whenever the box is; on a phone it flows at the end
+ * of the card, which `FinishedActs` says why.
  *
  * **It goes to the Orchestrator**, as the bar on its thread does, and the copy says so —
  * somebody who reads the box as a note to themselves will write one and it will become a

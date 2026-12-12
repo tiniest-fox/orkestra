@@ -456,6 +456,11 @@ test("keeps the finished pane's presses on screen under a long pull-request card
     return box !== null && box.y >= 0 && box.y + box.height <= viewport.height
   }
 
+  // A step opens at its end, where a live turn is, so the pane goes to its top first.
+  await page.getByText(LAST_WORDS).evaluate((node: Element) => {
+    node.closest(".overflow-y-auto")?.scrollTo(0, 0)
+  })
+
   // The premise: the card runs past the pane, so the press would be off screen if it were
   // in the flow. Then the press, on screen anyway — and still there once the reader has
   // scrolled to the end.
@@ -469,7 +474,7 @@ test("keeps the finished pane's presses on screen under a long pull-request card
 })
 
 /**
- * The request box with several things ticked. The box opens inside the pinned band, so the
+ * The request box with several things ticked. The box is inside the pinned band, so the
  * band is bounded rather than grown per tick: past two lines the ticked list scrolls inside
  * the box. Unbounded, three ticks covered the whole pane at 375×667. So the band is the
  * same height at two ticks as at more, and a ticked row scrolled clear of it is pressable.
@@ -494,7 +499,7 @@ test("keeps the card readable with several comments ticked and the box open", as
   await expect(boxes.first()).toBeVisible()
   await boxes.nth(0).check()
   await boxes.nth(1).check()
-  await expect(page.getByText("What should change?")).toBeAttached()
+  await expect(page.getByText("What next?")).toBeAttached()
   const two = (await band.boundingBox())?.height
   await boxes.nth(2).check()
   await boxes.nth(3).check()
@@ -502,7 +507,7 @@ test("keeps the card readable with several comments ticked and the box open", as
   expect((await band.boundingBox())?.height).toBe(two)
 
   // The presses that have to stay reachable are in the band, wherever the pane is scrolled.
-  const send = page.getByRole("button", { name: "Send it back" })
+  const send = page.getByRole("button", { name: "Send to the Orchestrator" })
   const archive = page.getByRole("button", { name: "Archive", exact: true })
   expect(await inside(send)).toBe(true)
   expect(await inside(archive)).toBe(true)
@@ -530,15 +535,15 @@ test("keeps the card readable with several comments ticked and the box open", as
 })
 
 /**
- * A door pressed from the pinned band answers in the box, which opens inside the band above
- * the row — on screen however long the review is — and takes focus into its field.
+ * The box's field is in the pinned band above the row, so it is on screen however long the
+ * review is, and a press into it leaves it focused and under nothing.
  */
-test("brings the field a door opens on screen, focused and under nothing", async ({ page }) => {
+test("keeps the box's field on screen, focused and under nothing", async ({ page }) => {
   await stubbed(page)
   await page.goto(`/traks/${ENDED_ID}`)
   await openStep(page)
-  // Not before the review has drawn: the door press exists from the first paint, and the
-  // case is about the box opening on a pane that runs past the screen.
+  // Not before the review has drawn: the box exists from the first paint, and the case is
+  // about its field on a pane that runs past the screen.
   await expect(page.getByText(LAST_WORDS)).toBeAttached()
 
   const viewport = page.viewportSize()
@@ -556,11 +561,9 @@ test("brings the field a door opens on screen, focused and under nothing", async
     })
   }
 
-  await page.getByRole("button", { name: "More work on it" }).click()
-  expect(await shown(page.getByRole("textbox", { name: "What should change?" }))).toBe(true)
-
-  await page.getByRole("button", { name: "Ask about it" }).click()
-  expect(await shown(page.getByRole("textbox", { name: "What do you want to ask?" }))).toBe(true)
+  const field = page.getByRole("textbox", { name: "What next?" })
+  await field.click()
+  expect(await shown(field)).toBe(true)
 })
 
 /**

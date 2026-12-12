@@ -301,6 +301,19 @@ describe("the box on a phone", () => {
     expect(screen.getByRole("button", { name: "Merge" })).toBeInTheDocument()
   })
 
+  /** Pinned together, the box and an open pull request's row were taller than the pane. */
+  it("pins the row alone, with the box in the flow above it", () => {
+    draw({ cell: "merge", picked: TWO, phone: true })
+    expect(screen.getByRole("textbox", { name: "What next?" }).closest(".sticky")).toBeNull()
+    expect(screen.getByRole("button", { name: "Merge" }).closest(".sticky")).not.toBeNull()
+  })
+
+  it("draws the box with no band under it where the row is empty", () => {
+    draw({ cell: "none", picked: [], phone: true })
+    expect(screen.getByRole("textbox", { name: "What next?" })).toBeInTheDocument()
+    expect(document.querySelector(".sticky")).toBeNull()
+  })
+
   it("keeps the named lines and the row at desk", () => {
     draw({ cell: "merge", picked: TWO })
     expect(screen.getByText("reviewer-a on a.ts")).toBeInTheDocument()

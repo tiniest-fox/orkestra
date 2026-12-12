@@ -201,16 +201,16 @@ describe("talk typed at rest", () => {
   })
 })
 
+const words = (trak: TrakDetailDto): readonly (string | undefined)[] =>
+  [...placed(trak).talk.values()]
+    .flat()
+    .map((t) => (t._tag === "Asked" ? t.message : t._tag === "Replied" ? t.text : undefined))
+
 /**
  * Who a chat was said to is the engine's `toComposer`, never what ended next. These two
  * orderings are the ones a guess from the next ending gets wrong, each way round.
  */
 describe("who a chat in the thread was said to", () => {
-  const words = (trak: TrakDetailDto): readonly (string | undefined)[] =>
-    [...placed(trak).talk.values()]
-      .flat()
-      .map((t) => (t._tag === "Asked" ? t.message : t._tag === "Replied" ? t.text : undefined))
-
   it("keeps a composer chat whose turn was stopped and a step's return came next", () => {
     const trak = makeDetail({
       id: "t-1",

@@ -4,7 +4,7 @@ import type { Estimate, Usage } from "../../agent/types/usage.js"
 import type { TranscriptEntry } from "../../agent/types/transcript-entry.js"
 import type { PreparingPhase } from "../../vcs/types/preparing.js"
 import type { Event } from "../domain/event.js"
-import type { GoalId, Trak, TrakId } from "../domain/trak.js"
+import type { GoalId, Trak, TrakId, TrakState } from "../domain/trak.js"
 import type { CheckRun } from "./checks.js"
 import type { HostedRun } from "./hosted-processes.js"
 import type { Holder } from "./runs.js"
@@ -60,6 +60,11 @@ export type Frame = Data.TaggedEnum<{
      * fields would be a second list to keep in step with the read.
      */
     readonly trak: Trak
+    /**
+     * The state the trak stood in as the event landed — what says who a press at a nominal
+     * step was made to, which the trak it became no longer can.
+     */
+    readonly was: TrakState
   }
   Activity: { readonly id: TrakId; readonly seq: number; readonly entry: TranscriptEntry }
   /** The trak is gone. A watcher holding a seq for it must forget it, not re-read. */

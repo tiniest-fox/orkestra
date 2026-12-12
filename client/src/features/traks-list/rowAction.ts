@@ -45,6 +45,8 @@ export const rowAction = (state: TrakStateDto): string | undefined => {
       return "Approve"
     case "AwaitingComposerAnswers":
       return "Answer"
+    case "AwaitingComposerChat":
+      return "Reply"
     case "AwaitingHuman":
       return gateAction(state.kind)
     // `Archive`, whatever the status beside it reads — "Ready to merge" on a branch

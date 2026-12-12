@@ -127,17 +127,15 @@ const renderList = (): void => {
 }
 
 describe("the traks list on a phone", () => {
-  it("carries both doors in the dock, and a row's right side is never a button", async () => {
+  it("carries the door in the dock, and a row's right side is never a button", async () => {
     renderList()
     const dock = await screen.findByRole("navigation", { name: "Start a trak" })
-    // One split pill, New Chat on the left and New Trak on the right — the order is the
-    // seam's, so it is asserted as an order and not as two presences.
+    // One pill, one door.
     expect(
       within(dock)
         .getAllByRole("link")
         .map((a) => a.getAttribute("href")),
-    ).toEqual(["/traks/chat", "/traks/new"])
-    expect(within(dock).getByRole("link", { name: "New Chat" })).toBeInTheDocument()
+    ).toEqual(["/traks/new"])
     expect(within(dock).getByRole("link", { name: "New Trak" })).toBeInTheDocument()
 
     // The row at a gate keeps its title link; its action link and its activity line are

@@ -17,8 +17,8 @@
  * ending's alone, and a compose entry continues nothing. Capping rather than stacking is
  * what keeps a sixth fact from silently overpainting a fifth; a test pins the cap.
  *
- * **Which facts a surface draws is the surface's**, passed in as `drawn`: the map says a
- * running row's count in words under its caption and the rail says nothing of gates, so
+ * **Which facts a surface draws is the surface's**, passed in as `drawn`: the rail says nothing
+ * of gates, so
  * neither list is this file's to decide. The placement is.
  */
 

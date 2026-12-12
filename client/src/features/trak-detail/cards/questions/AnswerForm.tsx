@@ -132,7 +132,7 @@ const OptionPress = ({
         <span className="absolute right-2.5 top-2 flex items-center text-source-machine">
           <Star size={12} aria-hidden />
           {/* The glyph is the only thing on this surface saying it, so a reader who cannot
-              see it gets the word — the same shape as `TrakMap`'s mark. */}
+              see it gets the word. */}
           <span className="sr-only">recommended</span>
         </span>
       ) : undefined}

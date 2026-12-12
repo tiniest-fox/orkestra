@@ -131,7 +131,7 @@ const Page = ({
   readonly agents: readonly AgentDto[]
   /** The goal stack, or nothing while the goals have not answered. */
   readonly goals: ReactNode
-  /** Which doors to a new trak a host has turned off — the dock's halves and Resolve in a Trak. */
+  /** Whether a host has turned the door to a new trak off — the dock's and Resolve in a Trak. */
   readonly off: DoorsOff
   readonly children: ReactNode
 }): ReactNode => (
@@ -238,10 +238,9 @@ const TraksListPage = (): ReactNode => {
       />
     )
 
-  // Which doors to a new trak a host has turned off. The dock, the git bar's Resolve in a
-  // Trak, `NothingOpen` and the empty list below all read the one answer the app bar does.
-  const doors = useStartDoors()
-  const off = { chat: doors.chat.off, trak: doors.trak.off }
+  // Whether a host has turned the door to a new trak off. The dock, the git bar's Resolve in
+  // a Trak, `NothingOpen` and the empty list below all read the one answer the app bar does.
+  const off = { trak: useStartDoors().trak.off }
 
   const library = agents.data ?? []
   const chrome = { phone, git, processes, usage, tools, list: data, agents: library, off }
@@ -273,7 +272,7 @@ const TraksListPage = (): ReactNode => {
   if (data.traks.length === 0 && data.archived === 0) {
     return (
       <Page {...chrome} goals={stack}>
-        <NoTraks off={off.trak ?? off.chat} />
+        <NoTraks off={off.trak} />
       </Page>
     )
   }

@@ -12,9 +12,11 @@ import {
   makeDetail,
   makeHandOffProposal,
   makeHandOffProposed,
+  makeHumanActed,
   makeMidStepPlan,
   makeMidStepProposed,
   makePlan,
+  makeProposal,
   makeSession,
   makeSpawned,
   makeTool,
@@ -119,7 +121,7 @@ describe("ComposeTab", () => {
   it("draws a finished position as one line and a planned one as a line with its title alone", () => {
     drawn({ _tag: "AgentWorking", step: 1 })
     expect(screen.queryByRole("article", { name: "review" })).toBeNull()
-    expect(screen.getByRole("button", { name: /^2-review/ }).textContent).toBe("2-reviewcheck it")
+    expect(screen.getByText("check it").parentElement?.textContent).toBe("2-reviewcheck it")
     cleanup()
     const onPick = drawn({ _tag: "AgentWorking", step: 2 })
     expect(screen.queryByRole("article", { name: "build" })).toBeNull()
@@ -129,7 +131,9 @@ describe("ComposeTab", () => {
 
   it("folds what a position filed once it is settled, and opens it on a press", () => {
     drawn({ _tag: "AgentWorking", step: 2 })
-    const fold = screen.getByRole("button", { name: "Filed its document · Summary" })
+    const fold = screen.getByRole("button", {
+      name: "Filed its document · Summary",
+    })
     expect(screen.queryByText("the export works")).toBeNull()
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull()
     fireEvent.click(fold)
@@ -152,7 +156,15 @@ describe("ComposeTab", () => {
   it("draws a failed check's gate face on the document it judged", () => {
     drawn(
       { _tag: "AwaitingHuman", step: 1, kind: "checks" },
-      { more: [makeCheckFailed({ step: 1, name: "verify", output: "expected 3 rows, got 2" })] },
+      {
+        more: [
+          makeCheckFailed({
+            step: 1,
+            name: "verify",
+            output: "expected 3 rows, got 2",
+          }),
+        ],
+      },
     )
     expect(screen.getByText(/verify failed/)).toBeTruthy()
     expect(screen.getByText(/expected 3 rows, got 2/)).toBeTruthy()
@@ -222,7 +234,7 @@ describe("ComposeTab cards at a stop or a start", () => {
 })
 
 describe("ComposeTab card contents", () => {
-  it("holds the talk said beside the running position as bubbles inside its card", () => {
+  it("draws the talk said beside the running position after its card, never inside it", () => {
     drawn(
       { _tag: "AgentWorking", step: 2 },
       {
@@ -235,10 +247,10 @@ describe("ComposeTab card contents", () => {
       },
     )
     const card = screen.getByRole("article", { name: "review" })
-    const talk = within(card).getByRole("list", {
-      name: "Talk with the composer",
-    })
-    expect(within(talk).getByText("what about the offline case?")).toBeTruthy()
+    expect(within(card).queryByText("what about the offline case?")).toBeNull()
+    const rows = [...screen.getByRole("list", { name: "Compose thread" }).children]
+    const at = rows.findIndex((li) => li.contains(card))
+    expect(rows[at + 1]?.textContent).toContain("what about the offline case?")
   })
 
   it("leads each card with the composer's label, and the instruction's first line without one", () => {
@@ -270,26 +282,37 @@ describe("ComposeTab card contents", () => {
     expect(screen.getByRole("button", { name: /^2-review/ }).textContent).toBe("2-reviewcheck it")
   })
 
-  it("leads a composer's card with the label of the plan its run proposed", () => {
+  it("draws a position nothing has reached as a line that cannot be pressed", () => {
+    const onPick = drawn({ _tag: "AgentWorking", step: 1 })
+    // A step is a subagent a person opens once it has run: before that it is drawn, and
+    // there is nothing to press.
+    expect(screen.queryByRole("button", { name: /^2-review/ })).toBeNull()
+    fireEvent.click(screen.getByText("check it"))
+    expect(onPick).not.toHaveBeenCalled()
+  })
+
+  it("opens with the person's words, whether an agent or the orchestrator took them", () => {
     drawn(
-      { _tag: "AgentWorking", step: 2 },
+      { _tag: "AgentWorking", step: 1 },
       {
-        more: [
-          makeComposerReturned({
-            sessionId: "s-plan",
-            output: {
-              type: "proposal",
-              title: "Export a transcript",
-              label: "Plan the export",
-              steps: [makeAgentStep({ agent: "build", instruction: "do the thing" })],
-            },
-          }),
-        ],
+        detail: {
+          log: [
+            makeTrakCreated({
+              description: "Draw the door",
+              plan: makeProposal(),
+            }),
+          ],
+        },
       },
     )
-    expect(screen.getByRole("button", { name: /^composer/ }).textContent).toContain(
-      "Plan the export",
-    )
+    const thread = screen.getByRole("list", { name: "Compose thread" })
+    expect(within(thread).getAllByRole("listitem")[0]?.textContent).toContain("Draw the door")
+    cleanup()
+    drawn({ _tag: "AgentWorking", step: 1 })
+    const opened = within(screen.getByRole("list", { name: "Compose thread" })).getAllByRole(
+      "listitem",
+    )[0]
+    expect(opened?.textContent).toContain("export a transcript")
   })
 
   it("opens a position on its own tab when its row is pressed", () => {
@@ -308,8 +331,19 @@ const acts = (): {
   const approve = vi.fn<(plan: string) => void>()
   const open = vi.fn<(id: string) => void>()
   const keep = vi.fn<(id: string) => void>()
-  const approval = { approve, isPending: false, disabled: false, said: undefined }
-  const deciding = { open, keep, isPending: false, disabled: false, said: undefined }
+  const approval = {
+    approve,
+    isPending: false,
+    disabled: false,
+    said: undefined,
+  }
+  const deciding = {
+    open,
+    keep,
+    isPending: false,
+    disabled: false,
+    said: undefined,
+  }
   return { acts: { approval, deciding }, approve, open, keep }
 }
 
@@ -330,7 +364,9 @@ describe("ComposeTab talk with the composer", () => {
         acts: pressed.acts,
       },
     )
-    const entry = screen.getByRole("listitem", { name: "review · running now" })
+    const entry = screen.getByRole("listitem", {
+      name: "review · running now",
+    })
     expect(within(entry).getByText("Running now · reads this at its next tool call")).toBeTruthy()
     fireEvent.click(screen.getByRole("button", { name: "Approve" }))
     // The id of the plan drawn, so a newer plan or the step's gate is refused, not approved.
@@ -349,7 +385,7 @@ describe("ComposeTab talk with the composer", () => {
     )
     expect(
       screen.getByRole("button", {
-        name: "Plan waiting on build · back to the composer with its document when you approve",
+        name: "Plan waiting on build · back to the orchestrator with its document when you approve",
       }),
     ).toBeTruthy()
     // The one Approve is the step's own gate, the document's.
@@ -376,11 +412,75 @@ describe("ComposeTab talk with the composer", () => {
       { _tag: "AgentWorking", step: 2 },
       {
         more: [makeMidStepProposed({ id: "p-1", step: 2 }), makeHandOffProposed({ id: "h-1" })],
-        detail: { midStep: [waiting], handOffProposals: [makeHandOffProposal({ id: "h-1" })] },
+        detail: {
+          midStep: [waiting],
+          handOffProposals: [makeHandOffProposal({ id: "h-1" })],
+        },
       },
     )
     expect(screen.queryByRole("button", { name: "Open" })).toBeNull()
     // The gate stub's own button is the only Approve, and nothing is at a gate here.
     expect(screen.getAllByRole("listitem", { name: "review · running now" })).toHaveLength(1)
+  })
+})
+
+describe("ComposeTab the orchestrator's rows", () => {
+  it("draws the composer's run on the thread's background, its plan folded to one line", () => {
+    drawn({ _tag: "AgentWorking", step: 2 })
+    expect(screen.queryByRole("article", { name: "orchestrator" })).toBeNull()
+    expect(screen.queryByRole("button", { name: /^orchestrator/ })).toBeNull()
+    expect(
+      screen.getByRole("button", {
+        name: "Proposed a plan · Export a transcript",
+      }),
+    ).toBeTruthy()
+  })
+
+  it("draws a plan proposed after a prose reply under the reply and the person's answer", () => {
+    drawn(
+      { _tag: "AwaitingProposal" },
+      {
+        detail: {
+          plan: undefined,
+          log: [
+            makeTrakCreated({ description: "where does the export live?" }),
+            makeComposerReturned({
+              sessionId: "s-plan",
+              output: {
+                type: "message",
+                text: "In src/export. Want it changed?",
+              },
+            }),
+            makeHumanActed({
+              step: 0,
+              action: { _tag: "Chat", message: "Yes, plan that step." },
+              toComposer: true,
+            }),
+            makeComposerReturned({
+              sessionId: "s-plan",
+              output: {
+                type: "proposal",
+                title: "Change the export",
+                steps: [
+                  makeAgentStep({
+                    agent: "build",
+                    instruction: "do the thing",
+                  }),
+                ],
+              },
+            }),
+          ],
+        },
+      },
+    )
+    const text = screen.getByRole("list", { name: "Compose thread" }).textContent
+    const order = [
+      "where does the export live?",
+      "In src/export. Want it changed?",
+      "Yes, plan that step.",
+      "Change the export",
+    ].map((words) => text.indexOf(words))
+    expect(order.every((at) => at >= 0)).toBe(true)
+    expect(order).toEqual(order.toSorted((a, b) => a - b))
   })
 })

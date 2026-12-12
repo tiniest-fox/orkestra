@@ -36,6 +36,7 @@ const mergeOnTheTable = (state: TrakState): boolean => {
     case "Composing":
     case "AwaitingProposal":
     case "AwaitingComposerAnswers":
+    case "AwaitingComposerChat":
     case "AgentWorking":
     case "Stopping":
     case "CheckRunning":

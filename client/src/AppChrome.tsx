@@ -42,7 +42,7 @@
 
 import type { ReactNode } from "react"
 import { Outlet } from "@tanstack/react-router"
-import { MessageSquare, Plus, Search } from "lucide-react"
+import { Plus, Search } from "lucide-react"
 import type { OpenerKindDto } from "./api/types"
 import BlockedDoor, { MUTED } from "./components/BlockedDoor"
 import Button from "./components/Button"
@@ -110,46 +110,27 @@ const ProjectOpeners = (): ReactNode => {
 }
 
 /**
- * New Chat and New Trak. **A door whose every choice a host has blocked stays in place,
- * muted**, and its press opens the host's answer under it (`BlockedDoor`) rather than a page
- * that would send the person back. In the slot for `ProjectOpeners`' reason: the doors ask
- * the agents and the models, which must not be asked before the login.
+ * New Trak. **A door whose every choice a host has blocked stays in place, muted**, and its
+ * press opens the host's answer under it (`BlockedDoor`) rather than a page that would send
+ * the person back. In the slot for `ProjectOpeners`' reason: the door asks the agents and
+ * the models, which must not be asked before the login.
  */
 const StartDoorButtons = (): ReactNode => {
-  const { chat, trak } = useStartDoors()
-  return (
-    <>
-      {chat.off === undefined ? (
-        <Button to="/traks/chat" size="sm" variant="quiet" icon={MessageSquare}>
-          New Chat
-        </Button>
-      ) : (
-        <BlockedDoor block={chat.off} at="below-end">
-          {(press) => (
-            <span className={MUTED}>
-              <Button size="sm" variant="quiet" icon={MessageSquare} {...press}>
-                New Chat
-              </Button>
-            </span>
-          )}
-        </BlockedDoor>
+  const { trak } = useStartDoors()
+  return trak.off === undefined ? (
+    <Button to="/traks/new" size="sm" icon={Plus}>
+      New Trak
+    </Button>
+  ) : (
+    <BlockedDoor block={trak.off} at="below-end">
+      {(press) => (
+        <span className={MUTED}>
+          <Button size="sm" icon={Plus} {...press}>
+            New Trak
+          </Button>
+        </span>
       )}
-      {trak.off === undefined ? (
-        <Button to="/traks/new" size="sm" icon={Plus}>
-          New Trak
-        </Button>
-      ) : (
-        <BlockedDoor block={trak.off} at="below-end">
-          {(press) => (
-            <span className={MUTED}>
-              <Button size="sm" icon={Plus} {...press}>
-                New Trak
-              </Button>
-            </span>
-          )}
-        </BlockedDoor>
-      )}
-    </>
+    </BlockedDoor>
   )
 }
 
@@ -184,14 +165,12 @@ const AppChrome = (): ReactNode => {
       layout={covered ? "covered" : phone ? { name } : undefined}
       action={
         /* The actions slot the round drew and turned off, because nothing in this
-         client could start a trak. It can now, two ways — and the gate empties the
-         slot again while locked, because both are links to routes the guard refuses.
-         New Chat is the quieter of the two: it opens a trak too, but one that is a
-         conversation first, so it must not read as the second primary.
+         client could start a trak. It can now — and the gate empties the slot again
+         while locked, because the door is a link to a route the guard refuses.
 
          Hidden below the phone breakpoint, where the top bar keeps the mark, the word
-         and the search glyph: the list's dock carries both doors there, under the
-         thumb, as one split pill. CSS rather than the hook because the chrome holds
+         and the search glyph: the list's dock carries the door there, under the
+         thumb, as one pill. CSS rather than the hook because the chrome holds
          no state and the dock is the list page's own. */
         <span className="flex items-center gap-2">
           <SearchDoor />

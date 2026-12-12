@@ -98,8 +98,8 @@ const Field = ({
   readonly rows?: number
   readonly disabled?: boolean
   /**
-   * Take the cursor on mount. For a screen whose only control is this field — the
-   * New Chat drawer — where anything else would be a click before the first word.
+   * Take the cursor on mount. For a screen whose first control is this field — the empty
+   * trak — where anything else would be a click before the first word.
    */
   readonly autoFocus?: boolean
   /** No edge, no ground and no ring of its own: the box around it draws all three. */

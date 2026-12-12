@@ -432,6 +432,7 @@ const frameOf = (id: TrakId, frameId: number) =>
         seq: log.length,
         event: log[log.length - 1] ?? Events.closed(),
         trak: replayHistory(id, log),
+        was: replayHistory(id, log.slice(0, -1)).state,
       }),
     }
     return framed
@@ -609,6 +610,7 @@ describe("a hand-off from a goal's trak", () => {
               seq: 1,
               event: handed ?? Events.closed(),
               trak: yield* replayed(sender),
+              was: (yield* replayed(sender)).state,
             }),
           }
           yield* watchGoalTraks(Stream.make(frame))

@@ -1,6 +1,6 @@
 /**
- * The band at the finished pane's bottom edge that holds the press row, and the box above
- * it while one is open.
+ * The band at the finished pane's bottom edge that holds the press row, and at a desk the
+ * box above it.
  *
  * **On the pane's bottom edge always, even under a short card.** The pane's column is at
  * least the scroller's height and `mt-auto` pushes the band to its foot; `sticky` holds it

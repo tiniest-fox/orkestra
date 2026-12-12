@@ -13,8 +13,7 @@
  * before this could not promise: children used to stack with their steps running *across*,
  * so two children of one step and one child of two steps were the same two tiles in the
  * same place, told apart only by a hairline. Here the axes carry the meaning — down is one
- * trak's progress, across is two traks at once — which is the same thing `TrakMap`'s lanes
- * say at full size, and a reader who has learned the map has already learned this.
+ * trak's progress, across is two traks at once.
  *
  * **Two abreast, then wrap.** Two 14px columns and the rule between them come to about
  * 41px, inside the 48px rail — and a spawn of nine wraps to five rows rather than widening

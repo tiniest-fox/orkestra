@@ -164,7 +164,7 @@ const raisedUnplannedWork = (t: Trak, i: number): boolean =>
  * files immediately has not changed what the plan asked for.
  *
  * **Asked ahead of every mode, not only in `STOPS`.** A person's question of a trak at
- * rest and New Chat's named agent both arrive as such an entry — see `conversationWith`
+ * rest and the agent an `@agent` start names both arrive as such an entry — see `conversationWith`
  * — and an answer the mode took for them was one the person who asked never saw.
  * Nothing on the entry tells those from one the composer planned, so every
  * conversational entry stops.

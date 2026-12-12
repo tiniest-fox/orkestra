@@ -233,8 +233,8 @@ const kindWords = (state: Failed): Omit<FailureWords, "press"> => {
     case "agent":
       return state.recompose === "composer"
         ? {
-            chip: "the composer gave up",
-            head: "the composer gave up",
+            chip: "the orchestrator gave up",
+            head: "the orchestrator gave up",
             line: "It stopped on the plan rather than on the way it was being run. Running it again on the same conversation usually lands here twice.",
             says: AGAIN,
           }
@@ -416,11 +416,11 @@ export interface RecomposeWords {
  */
 export const recomposeWords = (at: "step" | "composer"): RecomposeWords => ({
   press: "Recompose…",
-  heading: "Send the rest of the plan back to the composer?",
+  heading: "Send the rest of the plan back to the orchestrator?",
   says:
     at === "composer"
-      ? "Starts the composer again on a fresh session. The new plan stops for you."
-      : "Drops this turn’s edits and sends the rest of the plan back to the composer on a fresh session. The new plan stops for you.",
+      ? "Starts the orchestrator again on a fresh session. The new plan stops for you."
+      : "Drops this turn’s edits and sends the rest of the plan back to the orchestrator on a fresh session. The new plan stops for you.",
   send: "Recompose",
-  placeholder: "Anything the composer should know — optional",
+  placeholder: "Anything the orchestrator should know — optional",
 })

@@ -1,17 +1,16 @@
 /**
- * `models.yaml` as the engine loaded it — what a chat may run on, and what it runs on
- * when nobody picks.
+ * `models.yaml` as the engine loaded it — what a step may run on, and what the orchestrator
+ * runs on.
  *
- * **In `hooks/` because two screens ask**: New Chat's picker, and the plan gate's, where a
- * proposed step's model can be swapped.
+ * **In `hooks/` because two places ask**: the start doors, for the CLI the orchestrator runs
+ * on, and the plan gate, where a proposed step's model can be swapped.
  *
  * **No `refetchInterval`, for `useAgents`' reason exactly.** The file is read at boot and
  * on a reload pressed in the project menu, and nothing that happens to a trak changes it;
  * a screen that mounts this after a reload asks again.
  *
- * **A failure here is not a failure of the screen.** Sending nothing about a model is
- * what every chat did before the picker existed, and the engine then runs the default —
- * so the field stays live and `NewChatPage` draws the list's absence as a line.
+ * **A failure here is not a failure of the screen.** Sending nothing about a model runs
+ * the default, so a door stays live while this list is out.
  */
 
 import { useQuery } from "@tanstack/react-query"

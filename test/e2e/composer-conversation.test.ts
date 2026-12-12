@@ -84,6 +84,12 @@ const events = (id: TrakId) => Effect.flatMap(Store, (store) => store.events(id)
 const tagged = (log: readonly Event[], tag: Event["_tag"]): number =>
   log.filter((e) => e._tag === tag).length
 
+/** What the conversation turn said, off the event that ended it. */
+const conversedText = (log: readonly Event[]): string | undefined => {
+  const ended = log.find((e) => e._tag === "ComposerConversed")
+  return ended?._tag === "ComposerConversed" ? ended.text : undefined
+}
+
 /** The compose entry each `ComposerReturned` names, in log order. */
 const composerEntries = (log: readonly Event[]): readonly (number | undefined)[] =>
   log.flatMap((e) => (e._tag === "ComposerReturned" ? [e.entry] : []))
@@ -202,6 +208,8 @@ describe("a conversation turn while a step runs", () => {
           expect(tagged(log, "MessageWaiting")).toBe(0)
           expect(tagged(log, "ComposerAsked")).toBe(1)
           expect(tagged(log, "ComposerConversed")).toBe(1)
+          // The reply is on the log, so a reload draws it and a replay reproduces it.
+          expect(conversedText(log)).toBe("It should; I have proposed a review after this step.")
           expect(tagged(log, "AgentReturned")).toBe(1)
           expect((yield* current(id)).state._tag).toBe("AwaitingHuman")
           // It resumed the composer's own session, and was told what the person said.

@@ -49,7 +49,7 @@ export const refusalSaid = (refusal: RefusalDto): string => {
     case "NoFailedEffect":
       return "That trak is not stopped on a failed effect, so there is nothing to skip."
     case "NotRecomposable":
-      return "Only a failed agent or composer turn can go back to the composer."
+      return "Only a failed agent or orchestrator turn can go back to the orchestrator."
     // Git's own account of why the checkout could not be put back.
     case "EditsKept":
       return `Nothing was sent: the failed turn’s edits could not be dropped. ${refusal.why}`

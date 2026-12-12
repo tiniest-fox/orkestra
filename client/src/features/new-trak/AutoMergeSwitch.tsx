@@ -9,8 +9,8 @@
  * the trak's own mode panel. It opens on the last choice, as the mode does — see
  * `useAutoMerge`.
  *
- * **`pt-1 pb-1` keeps the footer's rhythm.** `ModePicker` ends on half a gap and
- * `ChatBar` starts on half a gap, so a band between them pays both halves.
+ * **`pt-1` keeps the rhythm under the field.** `ModePicker` ends on half a gap, so this
+ * row pays the other half.
  */
 
 import type { ReactNode } from "react"

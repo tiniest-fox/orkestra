@@ -12,6 +12,7 @@ const states: StateSamples = {
   Preparing: { _tag: "Preparing" },
   Composing: { _tag: "Composing" },
   AwaitingProposal: { _tag: "AwaitingProposal" },
+  AwaitingComposerChat: { _tag: "AwaitingComposerChat" },
   AwaitingComposerAnswers: { _tag: "AwaitingComposerAnswers" },
   AgentWorking: { _tag: "AgentWorking", step: 2 },
   Stopping: { _tag: "Stopping", step: 2 },

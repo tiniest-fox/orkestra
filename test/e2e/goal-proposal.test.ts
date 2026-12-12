@@ -86,6 +86,7 @@ const frameOf = (id: TrakId) =>
         seq: log.length,
         event: log[log.length - 1] ?? Events.closed(),
         trak: replayHistory(id, log),
+        was: replayHistory(id, log.slice(0, -1)).state,
       }),
     }
     return framed

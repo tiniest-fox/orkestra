@@ -60,10 +60,10 @@ const TalkView = ({
           }`}
         >
           {talk.live
-            ? "The composer is answering…"
+            ? "The orchestrator is answering…"
             : talk.failed === undefined
-              ? "The composer answered without words"
-              : `The composer could not answer · ${talk.failed}`}
+              ? "The orchestrator answered without words"
+              : `The orchestrator could not answer · ${talk.failed}`}
         </li>
       )
     case "Plan":

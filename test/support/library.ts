@@ -39,7 +39,7 @@ const summaryOnly = (what: string) => [
  * flow that re-enters a finished trak with a question have something to run.
  *
  * `start: true` and its model is this fixture's `composer:`, both for the reason the
- * real one has them: New Chat opens a trak with it, and a file the engine ships names
+ * real one has them: an `@generic` start opens a trak with it, and a file the engine ships names
  * no model of its own.
  */
 const generic: Agent = {

@@ -124,7 +124,7 @@ describe("finding the directory", () => {
     expect(lib.generic).toMatchObject({
       name: "generic",
       permission: "write",
-      // A person may open a trak with it — New Chat is that door — and the fleet's
+      // A person may open a trak with it — the `@` picker is that door — and the fleet's
       // own `start:` is what says so, rather than a screen deciding.
       start: true,
       icon: "bot",

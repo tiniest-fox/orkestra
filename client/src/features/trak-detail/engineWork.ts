@@ -164,7 +164,7 @@ export const engineWork = (
     case "HandingOff":
       return {
         icon: GitBranchPlus,
-        doing: "Naming the traks the composer handed off",
+        doing: "Naming the traks the orchestrator handed off",
         sentence:
           "Each one is opened on the default branch and runs on its own from there; nothing here waits on it.",
         stopped: "Stopped while naming the new traks",
@@ -210,6 +210,7 @@ export const engineWork = (
     case "Composing":
     case "AwaitingProposal":
     case "AwaitingComposerAnswers":
+    case "AwaitingComposerChat":
     case "AgentWorking":
     // A kill is the engine's command, and it still takes no pane: the turn being ended is
     // what the person pressed Stop on, so it stays on screen with `SeamLine` under it.

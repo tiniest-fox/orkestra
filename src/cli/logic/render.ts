@@ -62,6 +62,7 @@ export const decisionOf = (state: TrakStateDto): "Advance" | "Await" | "Settle" 
   switch (state._tag) {
     case "AwaitingProposal":
     case "AwaitingComposerAnswers":
+    case "AwaitingComposerChat":
     case "AwaitingHuman":
     // Parked on traks rather than on a person, but parked: the engine does nothing
     // further here on its own.
@@ -136,6 +137,12 @@ export const parkedAt = (state: TrakStateDto, plan: PlanDto | undefined): Parked
       return {
         title: "THE PLAN · the composer cannot plan without an answer",
         ask: "answers",
+        step: 0,
+      }
+    case "AwaitingComposerChat":
+      return {
+        title: "THE COMPOSER · it answered you. reply, or close the trak",
+        ask: "conversation",
         step: 0,
       }
     case "AwaitingHuman":

@@ -140,8 +140,8 @@ the table above is as on `auto`.
 
 **An entry planned as a conversation stops at its artifact on every mode**:
 `plannedAsConversation`, asked in `warrantFor` ahead of the mode and after `resolving`. A
-person's question of a trak at rest and New Chat's named agent both arrive as such an
-entry (`conversationWith`), and nothing on it tells them from one the composer planned.
+person's question of a trak at rest and the agent an `@agent` start names both arrive
+as such an entry (`conversationWith`), and nothing on it tells them from one the composer planned.
 
 **A conflict auto-merge sent the trak back for answers every gate in advance, on every
 mode**, until the trak rests: `Trak.resolving`, set by a `Reentered` whose `cause` is
@@ -492,7 +492,7 @@ re-reads, so a surface offering one is not the last line of defence. One predica
 where nothing is — both off `skippable` — and `AnswerQuestions` where the step asked,
 `Permit` where it asked to run a refused command, `AnswerServer` where it asked its owner for
 a server, `Chat` everywhere else. Every site that parks a step calls it, first park and re-entry
-alike, and `test/domain.test.ts` asserts the two agree for every kind. The composer's two
+alike, and `test/domain.test.ts` asserts the two agree for every kind. The composer's three
 gates are the only offers written by hand.
 
 **A chat is answered in prose, and an envelope is held to less only where a document
@@ -562,6 +562,14 @@ approving a plan enters it at its resume point and answering the composer re-run
 display hint. **Nothing routes backward**: a state whose approval routes to an earlier
 position is the signal that it should be its own state.
 
+**`AwaitingComposerChat` is the composer's third gate: it answered in prose.** A turn the
+person started — `Initial`, `Message`, or a re-entry nobody else caused (`composerTalks`)
+— may end in a message rather than a plan; it parks here, taking only `Chat`, which
+re-composes under `Message`. A prose reply at the plan gate stays at the plan gate
+(`lastGate`), which is why `Reentered` clears `lastGate`: a re-entry's reply parks here
+rather than re-opening a gate the trak left. A run mode that approves in advance composes
+again under `Unread` instead of parking.
+
 **An approval at the plan gate may carry the person's edits, and then the plan that runs
 is not the one the composer proposed.** `recordFacts` lays `Approve.edits` over
 `Trak.plan` before `decide` reads the first entry, and the newest `ComposerReturned`
@@ -601,6 +609,19 @@ the next turn reads the session the last one left. It ends in `ComposerConversed
 the session — none where the turn failed before its provider started one, which leaves
 `composerSession` as it was — and takes what it read off the list. All six of the conversation's events are inert
 in `decide` but one.
+
+**Every word a person sends the composer is the `compose` act, in every state**, and
+`composeAct` in `app/routes/actions.ts` routes it: a `Chat` at the composer's conversation
+or plan gate, a `Reentered` naming no agent at rest, and a conversation turn anywhere
+else — the composer's question gate included, where a `Chat` would fail the trak
+`Failed{engine}`. A surface that talks to the composer sends `compose` and never picks the
+route itself. `POST /reenter` stays for the CLI and goals.
+
+**Every composer prompt carries what people said to the steps since the composer last
+answered**, read off the log by `dialogue.ts`: chats, messages a running step read, answers
+beside their questions, and the steps' prose replies — words only. A new way for a person
+to say something to a step must reach `dialogue.ts`, or the composer plans without an
+agreement the person already reached.
 
 **What it decides it decides by tool call**, on the composer side of the trak's tools
 (`?as=composer`, `app/composer-tools.ts`):

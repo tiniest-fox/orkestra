@@ -1,11 +1,11 @@
 /**
  * Say something to the trak's composer — the Compose bar. **Spends money**: the composer
- * reads it in a conversation turn of its own.
+ * reads it, whatever the trak is doing.
  *
- * `useSendChat`'s contract, with its one difference kept and one more: **custody does not
- * disable it at all.** The engine takes a word to the composer whatever the trak is doing
- * short of rest, beside the drive rather than as one, so the page hands in `blocked` —
- * the trak at rest, or a viewer who may not chat — and nothing about who holds the trak.
+ * `useSendChat`'s contract, with one difference: **custody does not disable it at all.** The
+ * engine takes a word to the composer in every state and routes it itself — a chat at the
+ * composer's gates, a conversation turn beside anything running, a re-entry at rest — so
+ * nothing about who holds the trak shuts it. The viewer's level is the page's to apply.
  *
  * **The draft is held per trak**, for `useSendChat`'s reason: the page keys this to the
  * trak owning the position on screen, and the bar never unmounts. It is emptied only once
@@ -49,7 +49,7 @@ export const askComposerMutationOptions = (
     ]),
 })
 
-export const useAskComposer = (id: string, blocked: boolean): Asking => {
+export const useAskComposer = (id: string): Asking => {
   const cache = useQueryClient()
   const [drafts, setDrafts] = useState<Readonly<Record<string, string>>>({})
   const draft = drafts[id] ?? ""
@@ -63,7 +63,7 @@ export const useAskComposer = (id: string, blocked: boolean): Asking => {
     },
   })
   useScopedTo(id, mutation.reset)
-  const disabled = mutation.isPending || blocked
+  const disabled = mutation.isPending
   const error = mutation.error ?? undefined
   return {
     draft,

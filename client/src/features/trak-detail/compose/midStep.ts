@@ -58,13 +58,13 @@ export const midStepFace = (
             _tag: "Line",
             line:
               status === "gate"
-                ? `Plan waiting on ${name} · back to the composer with its document when you approve`
+                ? `Plan waiting on ${name} · back to the orchestrator with its document when you approve`
                 : `Plan waiting on ${name}`,
           }
     case "reworking":
       return {
         _tag: "Line",
-        line: `Plan proposed · back with the composer, with ${name}'s document`,
+        line: `Plan proposed · back with the orchestrator, with ${name}'s document`,
       }
     case "applied":
       return { _tag: "Line", line: `Plan approved · ${carried(plan.running, name)}` }

@@ -2,7 +2,7 @@
 
 import { Schema } from "effect"
 import { type Attachment, Attached, attachedField } from "./attachment.js"
-import { Voice } from "./trak.js"
+import { type Reconsult, Voice } from "./trak.js"
 
 const InitialTrigger = Schema.TaggedStruct("Initial", {})
 /**
@@ -237,6 +237,26 @@ type Pick = (typeof UnansweredTrigger.Type)["picks"][number]
  * can be derived from.
  */
 export const isConversation = (t: Trigger): boolean => t._tag === "Message"
+
+/**
+ * May the composer answer this turn in prose rather than file?
+ *
+ * **The turns a person caused and is waiting to read**: the trak's opening words
+ * (`Initial`), a person's words at a composer gate (`Message`), and a person's re-entry
+ * of a trak at rest — a `Reconsulted` turn answering a `Reentered` ask with no `cause`.
+ * A send-back the forge caused carries one, and nobody reads that reply. Every other
+ * composer turn owes a filed answer: a step raised something, or a person said they
+ * would not be there (`Unanswered`, `Unread`).
+ *
+ * Asked of the composer alone; a step's own question is `isConversation` with its entry's
+ * `conversational`.
+ */
+export const composerTalks = (t: Trigger, reconsult: Reconsult | undefined): boolean =>
+  t._tag === "Initial" ||
+  t._tag === "Message" ||
+  (t._tag === "Reconsulted" &&
+    reconsult?.why._tag === "Reentered" &&
+    reconsult.why.cause === undefined)
 
 /**
  * Does this turn take a `conversational` step's deferred deadline away?

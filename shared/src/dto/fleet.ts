@@ -83,9 +83,7 @@ export type AgentDto = Schema.Schema.Type<typeof AgentDto>
  *
  * Its own route rather than a field on `AgentDto`, because neither half is a property of
  * any one agent: the list is what validates every `model:`, and `default` is the composer's
- * model and the engine's own agent's — so it is what a chat runs on when nobody picks.
- * New Chat's picker lists `allowed` verbatim with `default` chosen, and sends a name
- * back on `CreateTrakRequestDto.model` only when a person pressed one.
+ * model and the engine's own agent's. The plan gate's model pick lists `allowed`.
  *
  * **A model is a bare string here, and the `<provider>/<name>` grammar is the wire's.**
  * A qualified entry runs on that CLI; a bare one on `claude`. A surface may split it to

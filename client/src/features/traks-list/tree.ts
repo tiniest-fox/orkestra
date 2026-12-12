@@ -61,6 +61,7 @@ export const stillOut = (state: TrakStateDto): boolean => {
     case "Composing":
     case "AwaitingProposal":
     case "AwaitingComposerAnswers":
+    case "AwaitingComposerChat":
     case "AgentWorking":
     case "Stopping":
     case "CheckRunning":

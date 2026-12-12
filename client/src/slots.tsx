@@ -149,7 +149,7 @@ export interface StartBlock {
  * Whether a trak started on `cli` would run for this viewer, asked before anything starts:
  * `undefined` when it may go ahead, or the host's `StartBlock`. Public decides which CLI a
  * choice runs on and asks once per CLI — the host is told only the CLI, never an agent or a
- * model — and turns off every New Trak and New Chat door, and every choice on their pages,
+ * model — and turns off every New Trak door, and every choice on its page,
  * that would only run on a blocked one.
  *
  * **A hook rather than a value**, because the answer may change while a page is open: a host

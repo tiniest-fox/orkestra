@@ -79,7 +79,7 @@ export const server = setupServer(
   // Who is in and what the viewer may press: an engine serving one person — nobody in it and
   // nobody to invite — so no case draws faces, a Share press or a band unless it says so.
   http.get("*/api/traks/:id/access", () => HttpResponse.json(ALONE)),
-  // The map and the Changes tab ask the branch's changes; a case about them answers its own.
+  // The step and the Changes tab ask the branch's changes; a case about them answers its own.
   http.get("*/api/traks/:id/changes", () => HttpResponse.json(makeChanges({ files: [] }))),
 )
 
@@ -171,25 +171,72 @@ export const openCall = async (name: string | RegExp): Promise<void> => {
   fireEvent.click(await screen.findByRole("button", { name }))
 }
 
+/** A surface tab's own word, which the position's segment beside them never starts with. */
+const SURFACE_TAB = /^(Orchestrator|Trak|Changes)/
+
+/**
+ * Press into the step surface once the real drawer is up: the desk's position segment, or the
+ * phone's Step tab. Waits for the Orchestrator tab to be pressable, because the loading frame
+ * draws the same bar disabled.
+ */
+export const intoStep = async (root: HTMLElement = document.body): Promise<void> => {
+  // Asked again on every try: the loading frame's tab is a different element, and stays
+  // disabled after the real drawer replaces it. Scoped to the case's own render, so a
+  // press still waiting when its case ends gives up rather than landing in the next one.
+  const thread = await waitFor(
+    () => {
+      if (!root.isConnected) throw new Error("the case that rendered this has ended")
+      const tab = within(root).getByRole("button", { name: "Orchestrator" })
+      expect(tab).toBeEnabled()
+      return tab
+    },
+    { timeout: 4000 },
+  )
+  const nav = thread.closest("nav")
+  if (nav === null) return
+  const segment = within(nav)
+    .getAllByRole("button")
+    .find(
+      (b) =>
+        b.textContent === "Step" ||
+        (b.getAttribute("aria-label") === null && !SURFACE_TAB.test(b.textContent)),
+    )
+  if (segment !== undefined) fireEvent.click(segment)
+}
+
 /**
  * The drawer under a memory history, and the router it is given back.
  *
  * The router is returned because the position lives in the URL now: a case about *where a
  * link lands* has to read `state.location` rather than infer it from what drew.
+ *
+ * **A trak opens on the orchestrator's thread, and most cases here are about the step**, so
+ * by default this presses into the step surface once the drawer has loaded — what a person
+ * does to read a step. A case about the thread, or about what the drawer opens on, passes
+ * `"thread"` and stays where it landed.
  */
-export const renderAt = (path: string) => {
+export const renderAt = (path: string, opens: "step" | "thread" = "step") => {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const router = createRouter({
     routeTree,
     history: createMemoryHistory({ initialEntries: [path] }),
   })
-  render(
+  const { container } = render(
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />
     </QueryClientProvider>,
   )
+  // Not awaited: every case waits for what it is about, which the step surface draws only
+  // once this has pressed. A drawer that never loads lets it give up quietly. A case whose
+  // control the thread draws too — a gate's buttons — awaits `stepped()` before reaching it.
+  if (opens === "step") pending = intoStep(container).catch(() => undefined)
   return router
 }
+
+let pending: Promise<void> = Promise.resolve()
+
+/** Settles once the last `renderAt` has pressed into the step surface, or given up. */
+export const stepped = (): Promise<void> => pending
 
 export const renderDetail = (): void => {
   renderAt(`/traks/${ID}`)
@@ -202,7 +249,7 @@ export const answers = (body: TrakDetailDto) =>
  * The loaded drawer, waited for by the one control the frame before it words differently.
  *
  * `LoadingDrawer` draws the real `StepBar` with everything in it disabled, so a query that
- * waits for *Map* or *Previous step* to **appear** resolves on the frame that cannot be
+ * waits for *Trak* or *Previous step* to **appear** resolves on the frame that cannot be
  * pressed — and an assertion that something is absent passes on it for the wrong reason.
  * The loading frame labels its chat field `Loading the trak…` on purpose, which leaves the
  * loaded page's own label as the unambiguous thing to wait for.
@@ -215,18 +262,6 @@ export const press = async (name: string | RegExp): Promise<void> => {
   await loaded()
   fireEvent.click(screen.getByRole("button", { name }))
 }
-
-/**
- * The map's own rows, and never the rail's.
- *
- * `TrakRail` draws every position down the edge of the pane under the *same* accessible
- * names the map's rows carry, so an unscoped query for one finds two. That is a fact about
- * the screen rather than about the test — the two lists are labelled *Plan* and *Positions*
- * so a reader can tell them apart, and this asks the same question a reader would.
- */
-// No return annotation: `within` is generic over its query set, and naming a type here
-// collapses it to `any`, which the type-aware lint then reports at every call site.
-export const map = () => within(screen.getByRole("list", { name: "Plan" }))
 
 /**
  * Move to a position by pressing its mark in the rail.
@@ -254,12 +289,11 @@ export const step = async (name: "Next step" | "Previous step"): Promise<void> =
   })
 }
 
-export const goTo = async (name: string): Promise<void> => {
+export const goTo = async (name: string | RegExp): Promise<void> => {
   // The rail rather than the chat field, because it is a *stronger* guard than `loaded()`:
   // the loading frame draws `Rail` empty, with no list inside it at all, so this can only
-  // ever resolve once the real drawer has mounted. **Not from the map**: the rail is slid
-  // out there and `aria-hidden`, so this query never resolves — a test standing on the map
-  // presses a row in `map()` instead.
+  // ever resolve once the real drawer has mounted. **Not from the orchestrator's thread**:
+  // the rail is slid out there and `aria-hidden`, so this query never resolves.
   const rail = within(await screen.findByRole("list", { name: "Positions" }))
   // Waited for the same way `step` waits, and for the same reason: the position is in the
   // URL, so a press here is a navigation rather than a `setState`. A query fired before it
@@ -269,7 +303,9 @@ export const goTo = async (name: string): Promise<void> => {
   // Matched on the head of the name rather than the whole of it: a position's press is
   // named for the position *and* for how it is going, and these tests are about which
   // position. `TrakRail`'s own test is where the status half is asserted.
-  fireEvent.click(rail.getByRole("button", { name: (label: string) => label.startsWith(name) }))
+  const named = (label: string): boolean =>
+    typeof name === "string" ? label.startsWith(name) : name.test(label)
+  fireEvent.click(rail.getByRole("button", { name: named }))
   await waitFor(() => {
     expect(screen.getByRole("navigation").textContent).not.toBe(at)
   })
@@ -349,7 +385,7 @@ export const working = (over: Partial<TrakDetailDto> = {}): TrakDetailDto =>
  *
  * Every instruction in these fixtures is unique, deliberately: the bar captions the
  * position you are standing at, so a caption shared with a row would be found whether the
- * map drew it or not.
+ * rail drew it or not.
  */
 export const C1 = "c1111111-2222-4333-8444-555555555555"
 export const C2 = "c2222222-2222-4333-8444-555555555555"

@@ -11,6 +11,7 @@ const states: StateSamples = {
   Preparing: { _tag: "Preparing" },
   Composing: { _tag: "Composing" },
   AwaitingProposal: { _tag: "AwaitingProposal" },
+  AwaitingComposerChat: { _tag: "AwaitingComposerChat" },
   AgentWorking: { _tag: "AgentWorking", step: 2 },
   Stopping: { _tag: "Stopping", step: 2 },
   CheckRunning: { _tag: "CheckRunning", step: 2 },
@@ -36,7 +37,7 @@ const states: StateSamples = {
 
 describe("rowAction", () => {
   it("offers a word at exactly the states a person can do something about", () => {
-    // The three gates, plus the two states that are at rest and still owe a person a
+    // The four gates, plus the two states that are at rest and still owe a person a
     // decision. Everything else belongs to the engine or is over, and a word there
     // would be an affordance for something nobody can do.
     const offered = Object.entries(states)
@@ -45,6 +46,7 @@ describe("rowAction", () => {
       .sort()
     expect(offered).toEqual([
       "AwaitingComposerAnswers",
+      "AwaitingComposerChat",
       "AwaitingHuman",
       "AwaitingProposal",
       "Failed",

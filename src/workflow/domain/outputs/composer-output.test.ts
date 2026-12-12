@@ -118,7 +118,7 @@ describe("the agent a step names", () => {
     expect(decode([piecesOf("build", "reveiw")])).toContain("unknown agent(s): reveiw")
   })
 
-  it("refuses a step naming a model — that field is New Chat's, and the composer is never told of it", () => {
+  it("refuses a step naming a model — that field is the person's, and the composer is never told of it", () => {
     // The schema carries `model` so the door's pick survives the log, which means a
     // composer that wrote one would decode. Refused rather than dropped: dropped, the
     // plan would run on a model other than the one it says, with nothing reporting it.

@@ -1,7 +1,7 @@
 // Tier 2: New Trak with a host that blocks claude, at desk and at phone width. The page's
 // own guards are `NewTrakPage.test.tsx`'s, under the public default; what is pinned here is
-// what the slot changes — which tiles are off, what stands in the field's place, what a
-// press can still start, and that the page follows the slot's answer while it is open.
+// what the slot changes — which agents are off, what stands over the field, what can still
+// be started, and that the page follows the slot's answer while it is open.
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { RouterProvider, createMemoryHistory, createRouter } from "@tanstack/react-router"
@@ -84,35 +84,29 @@ const renderNew = () => {
   return { router }
 }
 
-const FIELD = "What do you want done?"
-const compose = (): Promise<HTMLElement> => screen.findByRole("button", { name: /Compose a plan/ })
-const tile = (name: string): Promise<HTMLElement> =>
-  screen.findByRole("button", { name: new RegExp(`^${name}`) })
+const FIELD = "What are we working on?"
+const field = (): Promise<HTMLElement> => screen.findByRole("textbox", { name: FIELD })
+const offer = (name: string): Promise<HTMLElement> =>
+  screen.findByRole("button", { name: new RegExp(`^@${name}`) })
 
 describe.each([
   ["desk", (): void => {}],
   ["phone", atPhone],
 ])("New Trak with claude blocked, at %s width", (_width, size) => {
-  it("keeps the blocked default chosen, with the host's answer in place of the field", async () => {
+  it("puts the host's answer over the field and shuts the send to the orchestrator", async () => {
     size()
     setStartBlock("claude", CLAUDE_BLOCK)
     renderNew()
-    const plan = await compose()
-    await waitFor(() => {
-      expect(plan).toBeDisabled()
-    })
-    expect(plan).toHaveAttribute("aria-pressed", "true")
-    expect(await tile("build")).toBeDisabled()
-    expect(await tile("port")).toBeEnabled()
     expect(await screen.findByText(CLAUDE_BLOCK.sentence)).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "Add Claude credential" })).toHaveAttribute(
       "href",
       CLAUDE_BLOCK.action.href,
     )
-    expect(screen.queryByLabelText(FIELD)).toBeNull()
+    await userEvent.type(await field(), "Add a --json flag")
+    expect(screen.getByRole("button", { name: "Start trak" })).toBeDisabled()
   })
 
-  it("starts a trak on a codex agent", async () => {
+  it("turns the blocked agents off in the picker, and starts one on codex", async () => {
     size()
     setStartBlock("claude", CLAUDE_BLOCK)
     const sent: { body?: unknown } = {}
@@ -123,9 +117,11 @@ describe.each([
       }),
     )
     renderNew()
-    await userEvent.click(await tile("port"))
+    await userEvent.type(await field(), "@")
+    expect(await offer("build")).toBeDisabled()
+    await userEvent.click(await offer("port"))
     expect(screen.queryByText(CLAUDE_BLOCK.sentence)).toBeNull()
-    await userEvent.type(await screen.findByLabelText(FIELD), "Port the exporter")
+    await userEvent.type(await field(), "Port the exporter")
     await userEvent.click(screen.getByRole("button", { name: "Start port" }))
     await waitFor(() => {
       expect(sent.body).toMatchObject({ description: "Port the exporter", agent: "port" })
@@ -142,21 +138,22 @@ describe.each([
     })
   })
 
-  it("stays open when it becomes blocked, and gives the typed text back when the block lifts", async () => {
+  it("stays open when it becomes blocked, and keeps what was typed", async () => {
     size()
     server.use(library([BUILD]))
     const { router } = renderNew()
-    await userEvent.type(await screen.findByLabelText(FIELD), "Keep this")
+    await userEvent.type(await field(), "Keep this")
     act(() => {
       setStartBlock("claude", CLAUDE_BLOCK)
     })
     expect(await screen.findByText(CLAUDE_BLOCK.sentence)).toBeInTheDocument()
-    expect(screen.queryByLabelText(FIELD)).toBeNull()
+    expect(await field()).toHaveValue("Keep this")
     expect(router.state.location.pathname).toBe("/traks/new")
     act(() => {
       setStartBlock("claude", undefined)
     })
-    expect(await screen.findByLabelText(FIELD)).toHaveValue("Keep this")
-    expect(await compose()).toBeEnabled()
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Start trak" })).toBeEnabled()
+    })
   })
 })

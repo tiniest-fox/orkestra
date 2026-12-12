@@ -128,7 +128,7 @@ const paneAt = (key: string): void => {
  * reader is.
  */
 const appended = (
-  level: "step" | "map",
+  level: "step" | "trak",
   scrolledTo?: number,
 ): { readonly writes: readonly number[] } => {
   // Rebuilt per render, as the page does it: the bands are a projection of the answer the
@@ -526,18 +526,17 @@ describe("DrawerPane, on staying with the live turn", () => {
     expect(appended("step", 700).writes).toContain(1000)
   })
 
-  it("does not move the map, which nothing appends to under a reader", () => {
-    expect(appended("map").writes).toEqual([])
+  it("does not move the trak's details, which nothing appends to under a reader", () => {
+    expect(appended("trak").writes).toEqual([])
   })
 })
 
 /**
- * The record of what nobody read, which is two drawings of one fact and has to reach both.
+ * The record of what nobody read, which has to reach the document it is about.
  *
  * A wiring test for this file's reason: `UnattendedBand` asserts what it draws when it is
- * handed a warrant, and the map's mark is three lines of JSX. What can be wrong is whether
- * the row's own answer reaches either — the pane hands the band down four components, and
- * the mark is read off a row a pure module built.
+ * handed a warrant. What can be wrong is whether the row's own answer reaches it — the pane
+ * hands the band down four components.
  */
 describe("DrawerPane, on the gates the engine took", () => {
   /** A round of complaint and fix: the re-cut that planned it, and the fix itself. */
@@ -591,7 +590,7 @@ describe("DrawerPane, on the gates the engine took", () => {
     log: [...round.log, makeCheckFailed({ step: 4 }), makeHumanActed({ step: 4 })],
   }
 
-  const unreadPaneAt = (level: "map" | "step", key: string, on: TrakDetailDto = round): void => {
+  const unreadPaneAt = (level: "step", key: string, on: TrakDetailDto = round): void => {
     const bands = familyBands(on, noChildren, [], NOW)
     render(
       <DrawerPane
@@ -612,13 +611,6 @@ describe("DrawerPane, on the gates the engine took", () => {
     )
   }
 
-  it("marks the rows the engine let through, and only those", () => {
-    unreadPaneAt("map", "step:4")
-
-    // Five entries and an ending, two of them marked — the re-cut and the fix it planned.
-    expect(screen.getAllByText("automatically approved")).toHaveLength(2)
-  })
-
   it("puts the reason on the document, where the press would have been", () => {
     unreadPaneAt("step", "step:4")
 
@@ -633,31 +625,11 @@ describe("DrawerPane, on the gates the engine took", () => {
     expect(screen.queryByText("automatically approved")).toBeNull()
   })
 
-  it("takes the mark off a gate a person stood at, leaving the round's other one", () => {
-    unreadPaneAt("map", "step:4", stoodAt)
-
-    // One mark where there were two: the re-cut still went through unread, and the fix
-    // it planned did not.
-    expect(screen.getAllByText("automatically approved")).toHaveLength(1)
-  })
-
   it("takes the band off the document that person approved", () => {
     unreadPaneAt("step", "step:4", stoodAt)
 
     expect(screen.queryByText("automatically approved")).toBeNull()
     expect(screen.queryByText("smart · nothing asked for a person")).toBeNull()
-  })
-
-  /**
-   * A hold and a gate the engine took are one union on one field now, so both surfaces
-   * tell them apart by `_tag` rather than by which field they read. The map's is the one
-   * that can lie: a bolt reading `automatically approved` over an entry somebody asked to
-   * hold until they accepted it claims the opposite of what happened.
-   */
-  it("draws no bolt on a row a hold held, which is nobody's automatic approval", () => {
-    unreadPaneAt("map", "step:4", { ...round, marks: [{ _tag: "Held", at: 4 }] })
-
-    expect(screen.queryAllByText("automatically approved")).toHaveLength(0)
   })
 })
 

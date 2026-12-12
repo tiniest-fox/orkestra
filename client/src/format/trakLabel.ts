@@ -100,6 +100,9 @@ export const trakLabel = (state: TrakStateDto, branchMoved: boolean): TrakLabel 
     // and its instruction line say which one this is.
     case "AwaitingComposerAnswers":
       return { label: "Questions need answers", tone: "waiting" }
+    // The words a step's conversation gate reads, for the Orchestrator: a reply waits.
+    case "AwaitingComposerChat":
+      return { label: "Orchestrator awaiting response", tone: "waiting" }
     case "AgentWorking":
       return { label: "Working…", tone: "working" }
     // `working` rather than `waiting`: a person asked, and the engine owes the kill.

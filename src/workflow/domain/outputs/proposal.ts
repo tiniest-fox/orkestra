@@ -169,14 +169,12 @@ const AgentStep = Schema.Struct({
   wait_for: Schema.optional(WaitFor),
   /**
    * The model this step runs on instead of its agent file's `model:`, and absent for
-   * every step but the one a person opened New Chat with and one a person picked a
-   * model for at the plan gate.
+   * every step but one a person picked a model for at the plan gate.
    *
    * **A person's field, never the composer's.** A model is the largest cost lever in
    * the system, so it is set by a person and by nothing an agent writes:
    * `ComposerOutputFor` refuses a proposal carrying it, so a step nobody picked for runs
-   * on its own agent file. The create route, or the act route for a pick at the gate,
-   * has already checked the name against `models.yaml` by the time it is here.
+   * on its own agent file. The act route has already checked the name against `models.yaml` by the time it is here.
    *
    * Optional on `continues`' terms — a log written before this field decodes unchanged.
    * Ask `modelOf` rather than the field.
@@ -555,12 +553,9 @@ export const childPlan = (c: Child): Proposal => {
  * request, which reads character-for-character as a row with no plan at all. The
  * alternatives were asking a person for a short title in the form, and making
  * `Plan.title` optional across the domain; both cost more.
- *
- * `model` is New Chat's pick, and absent for every other door: the entry then runs on
- * the agent file's own. See `AgentStep.model`.
  */
-export const openingPlan = (agent: string, request: string, model?: string): Proposal =>
-  proposal(request, [conversationWith(agent, request, model)])
+export const openingPlan = (agent: string, request: string): Proposal =>
+  proposal(request, [conversationWith(agent, request)])
 
 /**
  * One entry: this agent, on this sentence, as a conversation.
@@ -573,16 +568,11 @@ export const openingPlan = (agent: string, request: string, model?: string): Pro
  * `conversational: true` for `openingPlan`'s reason: what was asked for is a
  * conversation, and the flag only defers the artifact past the first turn.
  *
- * `model` is optional because only one of the doors offers a pick — the re-entry sends
- * none and the entry runs on the agent file's own, exactly as before the field existed.
+ * Neither door carries a model: the entry runs on the agent file's own, and only the plan
+ * gate's pick sets one.
  */
-export const conversationWith = (agent: string, instruction: string, model?: string): AgentStep =>
-  AgentStep.make({
-    agent,
-    instruction,
-    conversational: true,
-    ...(model === undefined ? {} : { model }),
-  })
+export const conversationWith = (agent: string, instruction: string): AgentStep =>
+  AgentStep.make({ agent, instruction, conversational: true })
 
 /**
  * Tagged, because it is one member of the composer's output union — a Proposal

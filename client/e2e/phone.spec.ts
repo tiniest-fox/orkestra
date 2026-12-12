@@ -22,7 +22,7 @@ import {
  * This file runs only under the `phone` project — 375×667, `hasTouch`, `isMobile` — and
  * every case in it asserts a geometry or a computed style. That is the whole reason it
  * exists: happy-dom loads no stylesheet and reports every box as 0, so the phone layout's
- * claims — the 44px touch floor, the full-screen trak and New Chat pages, the safe-area
+ * claims — the 44px touch floor, the full-screen trak and New Trak pages, the safe-area
  * insets, Enter behaving as a newline under a coarse pointer — are held by class strings nothing reads
  * until a browser lays them out. The `*.phone.test.tsx` files assert which components
  * render; these assert what they measure.
@@ -238,6 +238,14 @@ const openReview = async (page: Page): Promise<void> => {
 }
 
 /**
+ * Press into the step surface. A trak opens on the orchestrator's thread, and the cases here
+ * that open one were written against the step's — the phone's Step tab.
+ */
+const openStep = async (page: Page): Promise<void> => {
+  await page.getByRole("button", { name: "Step", exact: true }).click()
+}
+
+/**
  * One handler over every `/api/traks…` path, as `app.spec.ts` stubs — and every POST is
  * counted and refused rather than passed through, because the engine behind the proxy is
  * real and a POST that reached it would spend. The count is what the Enter case asserts
@@ -279,6 +287,7 @@ const coarse = (page: Page): Promise<boolean> =>
 test("a trak is a full-screen page with a back control at the touch floor", async ({ page }) => {
   await stubbed(page)
   await page.goto(`/traks/${GATED_ID}`)
+  await openStep(page)
 
   expect(await coarse(page)).toBe(true)
 
@@ -312,29 +321,25 @@ test("every control that acts on the list clears 44px on both axes", async ({ pa
   )
   expect(shortRows).toEqual([])
 
-  // The dock's two halves and the section's own fold. The push band's two presses
+  // The dock's door and the section's own fold. The push band's two presses
   // cannot be measured here — a Playwright context answers `Notification.permission`
   // with `denied`, and the band opens only at `default` — but both are the same
   // `Button size="sm"` whose floor the gate's submit pins below.
-  const chat = page.getByRole("link", { name: "New Chat" })
   const trak = page.getByRole("link", { name: "New Trak" })
   expect(
     await underFloor([
-      ["New Chat", chat],
       ["New Trak", trak],
       ["section fold", page.getByRole("button", { name: "Needs you" })],
     ]),
   ).toEqual([])
 
-  // One pill, split on the screen's centre line: the seam between the halves is where
-  // the raised New Trak button's centre was, so New Trak's half starts at the centre and
-  // New Chat's ends there. Measured as the two edges rather than as a width, so the
-  // seam's own pixel can change without touching this.
-  const chatAt = await chat.evaluate((node) => node.getBoundingClientRect().right)
-  const trakAt = await trak.evaluate((node) => node.getBoundingClientRect().left)
-  expect(chatAt).toBeLessThanOrEqual(375 / 2)
-  expect(trakAt).toBeGreaterThanOrEqual(375 / 2)
-  expect(trakAt - chatAt).toBeLessThanOrEqual(2)
+  // One pill, on the screen's centre line.
+  const pill = await trak.evaluate((node) => {
+    const { left, right } = node.getBoundingClientRect()
+    return { left, right }
+  })
+  expect(pill.left).toBeLessThan(375 / 2)
+  expect(pill.right).toBeGreaterThan(375 / 2)
 })
 
 /** Claude's plan usage, read a minute ago and polling — the tab at its widest. */
@@ -393,10 +398,9 @@ test("the dock's four tabs fit at 375px and they and the sheet's presses clear 4
   expect(new Set(widths).size).toBe(1)
   expect(Math.max(...boxes.map((box) => box.right))).toBeLessThanOrEqual(375)
   // Two each side of the pill, never under it.
-  const chat = page.getByRole("link", { name: "New Chat" })
   const trak = page.getByRole("link", { name: "New Trak" })
   expect(boxes[1]?.right).toBeLessThanOrEqual(
-    await chat.evaluate((node) => node.getBoundingClientRect().left),
+    await trak.evaluate((node) => node.getBoundingClientRect().left),
   )
   expect(boxes[2]?.left).toBeGreaterThanOrEqual(
     await trak.evaluate((node) => node.getBoundingClientRect().right),
@@ -457,7 +461,7 @@ test("the notice row's dismiss and its fix presses clear 44px on both axes", asy
     ]),
   ).toEqual([])
   // The row sits over the band and the pill overhangs it, so the press must clear both.
-  const pill = page.getByRole("link", { name: "New Chat" })
+  const pill = page.getByRole("link", { name: "New Trak" })
   expect(await stash.evaluate((node) => node.getBoundingClientRect().bottom)).toBeLessThanOrEqual(
     await pill.evaluate((node) => node.getBoundingClientRect().top),
   )
@@ -473,67 +477,60 @@ test("the notice row's dismiss and its fix presses clear 44px on both axes", asy
   ).toEqual([])
 })
 
-test("New Chat is a full-screen page whose controls clear the floor and whose foot reads the inset", async ({
+test("New Trak is a full-screen page whose controls clear the floor and whose pane reads the inset", async ({
   page,
 }) => {
   const acted = await stubbed(page)
-  await page.goto("/traks/chat")
+  await page.goto("/traks/new")
 
-  const drawer = page.getByRole("complementary", { name: "New Chat" })
-  const field = drawer.getByRole("textbox", { name: "What do you want to know?" })
+  const drawer = page.getByRole("complementary", { name: "New Trak" })
+  const field = drawer.getByRole("textbox", { name: "What are we working on?" })
   await expect(field).toBeVisible()
   expect(await sizeOf(drawer)).toEqual({ width: 375, height: 667 })
 
-  // Below the breakpoint the inert bands are not drawn, so the screen is the back
-  // control, the model picker in the pane, the field and the send — and all of them owe
-  // the floor. The send is disabled until something is typed, and a disabled control is
-  // still a box a thumb lands on. The picker's tiles are measured through the first one:
-  // they are one grid cell wide at two across, so every tile is the same box.
+  // No tab bar and no rail: the back control, the field and its send, the mode strip, the
+  // auto-merge row and the starters — and all of them owe the floor. The send is disabled
+  // until something is typed, and a disabled control is still a box a thumb lands on.
   expect(
     await underFloor([
       ["Back", drawer.getByRole("link", { name: "Back" })],
-      [
-        "model tile",
-        drawer.getByRole("group", { name: "Which model answers" }).getByRole("button").first(),
-      ],
-      ["chat field", field],
-      ["Start chat", drawer.getByRole("button", { name: "Start chat" })],
+      ["field", field],
+      ["Start trak", drawer.getByRole("button", { name: "Start trak" })],
+      ["mode", drawer.getByRole("button", { name: /^Manual/ })],
+      ["auto-merge", drawer.getByRole("switch", { name: /Auto-merge/ })],
+      ["starter", drawer.getByRole("button", { name: "Fix a bug" })],
     ]),
   ).toEqual([])
 
-  // The chat bar is the only thing between the pane and the home indicator, so it is the
-  // payer — `pb-foot`, 16px plus the inset. Two readings of one declaration, apart by
-  // exactly the inset, for the reservation case's reason.
+  // The pane is the last thing above the home indicator, so it is the payer. Two readings
+  // of one declaration, apart by exactly the inset, for the reservation case's reason.
   const foot = (): Promise<number> =>
     page.evaluate(() => {
-      const box = document.querySelector("aside textarea")?.closest(".pb-foot")
-      return box === null || box === undefined
-        ? Number.NaN
-        : Number.parseFloat(getComputedStyle(box).paddingBottom)
+      const box = document.querySelector("aside .overflow-y-auto")
+      return box === null ? Number.NaN : Number.parseFloat(getComputedStyle(box).paddingBottom)
     })
   const flat = await foot()
   expect(flat).not.toBeNaN()
   await simulateInset(page)
   expect((await foot()) - flat).toBe(INSET)
 
-  // Nothing here pressed the send, and the stub would have counted it if it had: the
-  // first send is what creates the trak, and creating one spends.
+  // Nothing here pressed the send, and the stub would have counted it if it had.
   expect(acted.sent()).toBe(0)
 })
 
 test("every control that acts on a gate clears 44px on both axes", async ({ page }) => {
   await stubbed(page)
   await page.goto(`/traks/${GATED_ID}`)
+  await openStep(page)
 
   const drawer = page.getByRole("complementary", { name: "Trak" })
   await expect(drawer.getByRole("button", { name: "Send answers" })).toBeVisible()
 
   expect(
     await underFloor([
-      // The five surfaces, which are the phone's whole navigator.
-      ["tab Agent", drawer.getByRole("button", { name: "Agent" })],
-      ["tab Compose", drawer.getByRole("button", { name: "Compose", exact: true })],
-      ["tab Map", drawer.getByRole("button", { name: "Map" })],
+      // The four surfaces, which are the phone's whole navigator.
+      ["tab Orchestrator", drawer.getByRole("button", { name: "Orchestrator", exact: true })],
+      ["tab Step", drawer.getByRole("button", { name: "Step", exact: true })],
       ["tab Trak", drawer.getByRole("button", { name: "Trak", exact: true })],
       ["tab Changes", drawer.getByRole("button", { name: "Changes" })],
       // The gate itself: the two option presses, the field an option fills, the note,
@@ -552,14 +549,15 @@ test("every control that acts on a gate clears 44px on both axes", async ({ page
   ).toEqual([])
 })
 
-test("the Compose tab's rows clear 44px, and the gate it owes keeps its presses there", async ({
+test("the Orchestrator tab's rows clear 44px, and the gate it owes keeps its presses there", async ({
   page,
 }) => {
   await stubbed(page)
   await page.goto(`/traks/${GATED_ID}`)
+  await openStep(page)
 
   const drawer = page.getByRole("complementary", { name: "Trak" })
-  await drawer.getByRole("button", { name: "Compose", exact: true }).click()
+  await drawer.getByRole("button", { name: "Orchestrator", exact: true }).click()
   const thread = drawer.getByRole("list", { name: "Compose thread" })
   await expect(thread).toBeVisible()
 
@@ -580,6 +578,7 @@ test("the press that ends a running check clears the floor, and the band grows t
 }) => {
   const acted = await stubbed(page)
   await page.goto(`/traks/${CHECKING_ID}`)
+  await openStep(page)
 
   const drawer = page.getByRole("complementary", { name: "Trak" })
   const press = drawer.getByRole("button", { name: "Stop verify" })
@@ -600,6 +599,7 @@ test("the document card's header and its face tabs clear the floor on both tabs"
 }) => {
   const acted = await stubbed(page)
   await page.goto(`/traks/${CHECKING_ID}`)
+  await openStep(page)
 
   const drawer = page.getByRole("complementary", { name: "Trak" })
   // The card that draws the faces: its header folds it, so the header is a press.
@@ -618,8 +618,8 @@ test("the document card's header and its face tabs clear the floor on both tabs"
   await expect(drawer.getByRole("button", { name: "Gate", exact: true })).toBeVisible()
   expect(await underFloor(presses())).toEqual([])
 
-  // The Compose tab draws the same card under its step, open while its check runs.
-  await drawer.getByRole("button", { name: "Compose", exact: true }).click()
+  // The Orchestrator tab draws the same card under its step, open while its check runs.
+  await drawer.getByRole("button", { name: "Orchestrator", exact: true }).click()
   await expect(drawer.getByRole("list", { name: "Compose thread" })).toBeVisible()
   await expect(drawer.getByRole("button", { name: "Gate", exact: true })).toBeVisible()
   expect(await underFloor(presses())).toEqual([])
@@ -629,6 +629,7 @@ test("the document card's header and its face tabs clear the floor on both tabs"
 test("the continues notice is one press that clears the floor", async ({ page }) => {
   const acted = await stubbed(page)
   await page.goto(`/traks/${GATED_ID}`)
+  await openStep(page)
 
   const drawer = page.getByRole("complementary", { name: "Trak" })
   // Step over to the continuing position on the strip. The key inside the sentence is
@@ -651,6 +652,7 @@ test("a low tap on either directive arrow steps, rather than opening the instruc
 }) => {
   await stubbed(page)
   await page.goto(`/traks/${GATED_ID}`)
+  await openStep(page)
 
   const block = page.getByRole("region", { name: "Current position" })
   await expect(block.getByRole("button", { name: "step 1" })).toBeVisible()
@@ -705,6 +707,7 @@ test("a field fitted before the web font swaps in is refitted to it", async ({ p
   })
   await stubbed(page)
   await page.goto(`/traks/${GATED_ID}`)
+  await openStep(page)
 
   const note = page.getByRole("textbox", { name: "Additional thoughts" })
   await expect(note).toBeVisible()
@@ -730,6 +733,7 @@ test("a field fitted before the web font swaps in is refitted to it", async ({ p
 test("Enter on a touch keyboard inserts a newline and sends nothing", async ({ page }) => {
   const acted = await stubbed(page)
   await page.goto(`/traks/${GATED_ID}`)
+  await openStep(page)
 
   expect(await coarse(page)).toBe(true)
 
@@ -786,6 +790,7 @@ test("the list's dock reservation reads the home-indicator inset", async ({ page
 test("the drawer's pane pays the inset exactly where no chat bar is below it", async ({ page }) => {
   await stubbed(page)
   await page.goto(`/traks/${GATED_ID}`)
+  await openStep(page)
   const drawer = page.getByRole("complementary", { name: "Trak" })
   await expect(drawer.getByRole("button", { name: "Send answers" })).toBeVisible()
   await simulateInset(page)
@@ -794,13 +799,8 @@ test("the drawer's pane pays the inset exactly where no chat bar is below it", a
   // pane itself pays nothing — paying twice would open a 34px band between them.
   expect(await panePadding(page)).toBe("0px")
 
-  // At the map and the trak altitudes the chat bar is withheld and nothing else sits
-  // below the pane, so the pane is the payer — `DrawerPane` carries the rule.
-  const map = drawer.getByRole("button", { name: "Map" })
-  await map.click()
-  await expect(map).toHaveAttribute("aria-current", "true")
-  expect(await panePadding(page)).toBe(`${String(INSET)}px`)
-
+  // At the trak altitude the chat bar is withheld and nothing else sits below the pane,
+  // so the pane is the payer — `DrawerPane` carries the rule.
   const trak = drawer.getByRole("button", { name: "Trak", exact: true })
   await trak.click()
   await expect(trak).toHaveAttribute("aria-current", "true")
@@ -890,17 +890,19 @@ const approving: TrakDetailDto = {
  * The finished pane's presses under a long pull-request card. The band holding them is
  * sticky in the drawer's pane, which happy-dom cannot see and an atelier proof cannot hold —
  * so the claim that Archive is on screen whatever the card's length, and that the row's
- * three cells fit the width rather than running off its right edge, is measured here.
+ * three cells fit the width rather than running off its right edge, is measured here. The
+ * box is not in the band on a phone: it flows at the card's end, on screen once scrolled to.
  */
 test("keeps the finished pane's presses on screen under a long pull-request card", async ({
   page,
 }) => {
   await stubbed(page)
   await page.goto(`/traks/${ENDED_ID}`)
+  await openStep(page)
   await openReview(page)
 
   const archive = page.getByRole("button", { name: "Archive", exact: true })
-  const ask = page.getByRole("button", { name: "Ask", exact: true })
+  const send = page.getByRole("button", { name: "Send to the Orchestrator" })
   await expect(archive).toBeVisible()
   await expect(page.getByText(LAST_WORDS)).toBeAttached()
 
@@ -918,29 +920,34 @@ test("keeps the finished pane's presses on screen under a long pull-request card
     )
   }
 
-  // The premise: the card runs past the screen, so the presses would be off it under the
-  // old arrangement. Then the presses, on screen anyway.
+  // A step opens at its end, where a live turn is, so the pane goes to its top first.
+  await page.getByText(LAST_WORDS).evaluate((node: Element) => {
+    node.closest(".overflow-y-auto")?.scrollTo(0, 0)
+  })
+
+  // The premise: the card runs past the screen, so the press would be off it under the
+  // old arrangement. Then the press, on screen anyway.
   const last = await page.getByText(LAST_WORDS).boundingBox()
   expect(last).not.toBeNull()
   expect(last?.y ?? 0).toBeGreaterThan(viewport.height)
   expect(await inside(archive)).toBe(true)
-  expect(await inside(ask)).toBe(true)
 
-  // And still on screen once the reader has scrolled to the end.
-  await page.getByText(LAST_WORDS).scrollIntoViewIfNeeded()
+  // And still on screen once the reader has scrolled to the end, with the box's send.
+  await send.scrollIntoViewIfNeeded()
   expect(await inside(archive)).toBe(true)
-  expect(await inside(ask)).toBe(true)
+  expect(await inside(send)).toBe(true)
 })
 
 /**
  * The request box with several things ticked, under the pinned chrome. On a phone the box
- * says what is ticked as a count and opens in place of the press row, so the band is the
- * same height at two ticks as at more, and a ticked row scrolled clear of it can be read and
- * unticked. With a list and the row under it, the box left 7px of pane under the chrome.
+ * says what is ticked as a count rather than a list, so it is the same height at two ticks
+ * as at more, and it flows at the card's end rather than in the band — so a ticked row
+ * scrolled clear of the band can be read and unticked.
  */
 test("keeps the card readable with several comments ticked and the box open", async ({ page }) => {
   await stubbed(page)
   await page.goto(`/traks/${ENDED_ID}`)
+  await openStep(page)
   await openReview(page)
 
   const viewport = page.viewportSize()
@@ -958,29 +965,28 @@ test("keeps the card readable with several comments ticked and the box open", as
   }
 
   const boxes = page.getByRole("checkbox", { name: /^reviewer-/ })
-  const send = page.getByRole("button", { name: "Send it back" })
-  const band = send.locator("xpath=ancestor::div[contains(@class,'sticky')][1]")
+  const send = page.getByRole("button", { name: "Send to the Orchestrator" })
+  const archive = page.getByRole("button", { name: "Archive", exact: true })
+  const band = archive.locator("xpath=ancestor::div[contains(@class,'sticky')][1]")
+  const box = page
+    .getByRole("textbox", { name: "What next?" })
+    .locator("xpath=ancestor::div[contains(@class,'rounded-surface')][1]")
   await expect(boxes.first()).toBeVisible()
   await boxes.nth(0).check()
   await boxes.nth(1).check()
-  await expect(page.getByText("What should change?")).toBeAttached()
+  await expect(page.getByText("What next?")).toBeAttached()
 
-  // A count on the label line, no list and no remove, and the row gone while it is open.
-  await expect(band.getByText("2 ticked")).toBeVisible()
-  await expect(band.getByRole("button", { name: /^Remove/ })).toHaveCount(0)
-  await Promise.all(
-    ["Archive", "Ask", "More work"].map((name) =>
-      expect(page.getByRole("button", { name, exact: true })).toHaveCount(0),
-    ),
-  )
+  // A count on the label line, and no list and no remove.
+  await expect(box.getByText("2 ticked")).toBeAttached()
+  await expect(page.getByRole("button", { name: /^Remove/ })).toHaveCount(0)
 
-  const two = (await band.boundingBox())?.height
+  const two = (await box.boundingBox())?.height
   await boxes.nth(2).check()
-  expect((await band.boundingBox())?.height).toBe(two)
+  expect((await box.boundingBox())?.height).toBe(two)
   await boxes.nth(2).uncheck()
 
-  // The send has to stay reachable, wherever the pane is scrolled.
-  expect(await inside(send)).toBe(true)
+  // The ending stays pinned wherever the pane is scrolled.
+  expect(await inside(archive)).toBe(true)
 
   // And each ticked row is still a row somebody can read and untick: scrolled clear of the
   // band, the point at its centre lands on the checkbox itself.
@@ -1002,28 +1008,34 @@ test("keeps the card readable with several comments ticked and the box open", as
   }
   expect(await uncovered(boxes.nth(0))).toBe(true)
   expect(await uncovered(boxes.nth(1))).toBe(true)
-  expect(await inside(send)).toBe(true)
+  expect(await inside(archive)).toBe(true)
   await boxes.nth(1).uncheck()
-  await expect(band.getByText("1 ticked")).toBeVisible()
+  await expect(box.getByText("1 ticked")).toBeAttached()
 
-  // The way out of the box is the way back to the row.
+  // And the send, once the reader has scrolled to the box at the card's end.
+  await send.scrollIntoViewIfNeeded()
+  expect(await inside(send)).toBe(true)
+
+  // Clear unticks what is left, and the box stays open with nothing ticked.
   await page.getByRole("button", { name: "Clear" }).click()
-  await expect(page.getByRole("button", { name: "More work", exact: true })).toBeVisible()
   await expect(boxes.nth(0)).not.toBeChecked()
+  await expect(page.getByRole("button", { name: "Clear" })).toHaveCount(0)
+  await expect(page.getByRole("textbox", { name: "What next?" })).toBeVisible()
 })
 
 /**
- * A door pressed from the pinned band answers in the box, which opens inside the band in
- * the row's place — on screen however long the review is — and takes focus into its field.
- * While the field has focus the chrome above the pane hides, so nothing pinned covers it,
- * and it comes back once the field lets go. The chat bar's field hides it the same way.
+ * The box's field flows at the card's end on a phone, and a press into it brings it on
+ * screen, focused and under nothing, the pinned band included. While the field has focus
+ * the chrome above the pane hides, so nothing pinned covers it, and it comes back once the
+ * field lets go. The chat bar's field hides it the same way.
  */
-test("brings the field a door opens on screen, focused and under nothing", async ({ page }) => {
+test("keeps the box's field on screen, focused and under nothing", async ({ page }) => {
   await stubbed(page)
   await page.goto(`/traks/${ENDED_ID}`)
+  await openStep(page)
   await openReview(page)
-  // Not before the review has drawn: the door press exists from the first paint, and the
-  // case is about the box opening on a pane that runs past the screen.
+  // Not before the review has drawn: the box exists from the first paint, and the case is
+  // about its field on a pane that runs past the screen.
   await expect(page.getByText(LAST_WORDS)).toBeAttached()
 
   const viewport = page.viewportSize()
@@ -1044,20 +1056,16 @@ test("brings the field a door opens on screen, focused and under nothing", async
   const back = page.getByRole("link", { name: "Back" })
   await expect(back).toBeVisible()
 
-  await page.getByRole("button", { name: "More work", exact: true }).click()
-  expect(await shown(page.getByRole("textbox", { name: "What should change?" }))).toBe(true)
+  const field = page.getByRole("textbox", { name: "What next?" })
+  await field.click()
+  expect(await shown(field)).toBe(true)
   await expect(back).toBeHidden()
-  // Cancel takes no focus on a phone, so the field letting go is what a press elsewhere does.
-  await page.getByRole("textbox", { name: "What should change?" }).blur()
+  await field.blur()
   await expect(back).toBeVisible()
-  await page.getByRole("button", { name: "Cancel" }).click()
-
-  await page.getByRole("button", { name: "Ask", exact: true }).click()
-  expect(await shown(page.getByRole("textbox", { name: "What do you want to ask?" }))).toBe(true)
-  await expect(back).toBeHidden()
 
   // And the agent chat bar on a live turn.
   await page.goto(`/traks/${LIVE_ID}`)
+  await openStep(page)
   const chat = page.getByRole("textbox", { name: "Say something to the agent" })
   await expect(back).toBeVisible()
   await chat.focus()
@@ -1080,7 +1088,7 @@ const reachable = (control: Locator): Promise<boolean> =>
 
 /**
  * The whole chrome stays pinned above the pane while the pane follows a live turn to its
- * end — Back, the surface tabs, the strip and the directive — and on Map and Trak too.
+ * end — Back, the surface tabs, the strip and the directive — and on Orchestrator and Trak too.
  * It used to sit at the head of the pane's scroller and go off the top with every line.
  */
 test("keeps the header, tabs, strip and directive on screen while the pane follows a live turn", async ({
@@ -1088,6 +1096,7 @@ test("keeps the header, tabs, strip and directive on screen while the pane follo
 }) => {
   await stubbed(page)
   await page.goto(`/traks/${LIVE_ID}`)
+  await openStep(page)
   await expect(page.getByText("line 60 of a turn", { exact: false })).toBeAttached()
 
   // The pane at its end, where following leaves it.
@@ -1101,13 +1110,15 @@ test("keeps the header, tabs, strip and directive on screen while the pane follo
   const back = page.getByRole("link", { name: "Back" })
   const block = page.getByRole("region", { name: "Current position" })
   expect(await reachable(back)).toBe(true)
-  expect(await reachable(page.getByRole("button", { name: "Map", exact: true }))).toBe(true)
+  expect(await reachable(page.getByRole("button", { name: "Orchestrator", exact: true }))).toBe(
+    true,
+  )
   expect(await reachable(page.getByRole("list", { name: "Positions" }))).toBe(true)
   expect(await reachable(block.getByRole("button", { name: "Previous step" }))).toBe(true)
   // One row: the floor and its hairline.
   expect((await sizeOf(block)).height).toBeLessThanOrEqual(FLOOR + 1)
 
-  // Each surface scrolled to its end, Back and the way back to Agent still reachable.
+  // Each surface scrolled to its end, Back and the way back to Step still reachable.
   const pinnedOn = async (surface: string): Promise<void> => {
     await page.getByRole("button", { name: surface, exact: true }).click()
     await page
@@ -1117,9 +1128,9 @@ test("keeps the header, tabs, strip and directive on screen while the pane follo
         node.scrollTop = node.scrollHeight
       })
     expect(await reachable(back)).toBe(true)
-    expect(await reachable(page.getByRole("button", { name: "Agent", exact: true }))).toBe(true)
+    expect(await reachable(page.getByRole("button", { name: "Step", exact: true }))).toBe(true)
   }
-  await pinnedOn("Map")
+  await pinnedOn("Orchestrator")
   await pinnedOn("Trak")
 })
 
@@ -1133,6 +1144,7 @@ test("keeps the Approve press inside the viewport when a tall document opens at 
     return route.continue()
   })
   await page.goto(`/traks/${APPROVAL_ID}`)
+  await openStep(page)
 
   const approve = page.getByRole("button", { name: "Approve", exact: true })
   await expect(approve).toBeVisible()
@@ -1225,6 +1237,7 @@ for (const card of ["short", "long"] as const)
       return route.fallback()
     })
     await page.goto(`/traks/${MENU_ID}`)
+    await openStep(page)
     if (card === "long") await openReview(page)
 
     const viewport = page.viewportSize()
@@ -1264,6 +1277,7 @@ for (const card of ["short", "long"] as const)
 test("asks the header's Archive in a sheet over the finished band", async ({ page }) => {
   await stubbed(page)
   await page.goto(`/traks/${ENDED_ID}`)
+  await openStep(page)
 
   const viewport = page.viewportSize()
   expect(viewport).not.toBeNull()
@@ -1294,6 +1308,7 @@ test("asks the header's Archive in a sheet over the finished band", async ({ pag
 test("the side panel's presses clear the floor, and its log pays the inset", async ({ page }) => {
   await stubbed(page)
   await page.goto(`/traks/${GATED_ID}`)
+  await openStep(page)
   const drawer = page.getByRole("complementary", { name: "Trak" })
   const opener = drawer.getByRole("button", { name: "Side panel" })
   await expect(opener).toBeVisible()

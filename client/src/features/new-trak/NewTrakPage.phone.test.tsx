@@ -69,25 +69,21 @@ const renderPage = (): void => {
 }
 
 describe("New Trak on a phone", () => {
-  it("draws no inert band: no navigator, the one-line header, a back control for the Close", async () => {
+  it("draws no navigator, the one-line header, and a back control for the Close", async () => {
     renderPage()
-    expect(await screen.findByRole("button", { name: /Compose a plan/ })).toBeInTheDocument()
+    expect(await screen.findByRole("heading", { name: "What are we working on?" })).toBeDefined()
 
     // The way out is the page's back control, on the left where the browser's was.
     expect(screen.getByRole("link", { name: "Back" })).toBeInTheDocument()
     expect(screen.queryByRole("link", { name: "Close" })).not.toBeInTheDocument()
 
-    // The disabled navigator is the desk's; the phone spends its height on the pane
-    // instead. The header's metadata row is the same one line at every width.
+    // No tab bar at any width; the header's metadata row is the same one line.
     expect(screen.queryByRole("navigation", { name: "Trak navigator" })).not.toBeInTheDocument()
     expect(screen.getByText("not started")).toBeInTheDocument()
 
-    // Compose is the grid's first tile there, not a card over it, so the rule that
-    // contrasts the two sides of the desk layout is not drawn.
-    expect(screen.queryByText("or start with one agent")).not.toBeInTheDocument()
-
-    // What remains is the working foot: the mode strip and the composer.
+    // The field, the mode strip and the starters under it.
+    expect(screen.getByRole("textbox", { name: "What are we working on?" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: /Manual/ })).toBeInTheDocument()
-    expect(screen.getByRole("textbox", { name: "What do you want done?" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Start with an agent" })).toBeInTheDocument()
   })
 })

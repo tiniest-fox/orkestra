@@ -72,7 +72,7 @@ const HandOffView = ({
     case "opened":
       return <Folded line="Opened as a new trak">{card}</Folded>
     case "kept":
-      return <Folded line="Kept in this trak · handed back to the composer">{card}</Folded>
+      return <Folded line="Kept in this trak · handed back to the orchestrator">{card}</Folded>
   }
 }
 

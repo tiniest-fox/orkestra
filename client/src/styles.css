@@ -59,10 +59,8 @@
   /* -- Guide. **An edge and a drawn line are not the same thing**, and this is the token
    * for the second. `border` is tuned to separate a panel from the page at the threshold
    * of visibility, which is right for something you are meant to feel rather than see —
-   * and wrong for a line that *is* the drawing. `TrakMap` found that the hard way: its
-   * first draft drew the plan's route in `border` and the route was invisible, so it
-   * carried this value as a local constant instead. The trak rail wants the same thing,
-   * which is why it is a token.
+   * and wrong for a line that *is* the drawing. A route drawn in `border` is
+   * invisible, which is why the trak rail's guide takes this token instead.
    *
    * Four times `border`'s strength, from `fg-subtle` rather than `fg-muted` so a line and
    * an edge are not the same hue at two weights.
@@ -249,6 +247,11 @@
    * a line of text rather than a code. Nothing else takes it. */
   --text-code: 24px;
   --text-code--line-height: 32px;
+  /* The empty trak's one question, "What are we working on?" — the only thing on that screen
+   * above the field, so it is set as a heading a person reads from across the room rather
+   * than as a line of the log. Nothing else takes it. */
+  --text-display: 30px;
+  --text-display--line-height: 36px;
 
   --font-sans: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", monospace;

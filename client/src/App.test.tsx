@@ -98,8 +98,8 @@ describe("the app", () => {
     // it wrong is what this file was written for.
     const start = await screen.findByRole("link", { name: "New Trak" })
     expect(start).toHaveAttribute("href", "/traks/new")
-    // The second door, beside it: a trak that is a conversation first.
-    expect(screen.getByRole("link", { name: "New Chat" })).toHaveAttribute("href", "/traks/chat")
+    // The one door: a question and a piece of work both start from it.
+    expect(screen.queryByRole("link", { name: "New Chat" })).not.toBeInTheDocument()
   })
 
   it("draws the list under the bar", async () => {
@@ -118,7 +118,6 @@ describe("the app", () => {
     expect(await screen.findByLabelText("Passphrase")).toBeInTheDocument()
     expect(screen.getByText("Orkestra")).toBeInTheDocument()
     expect(screen.queryByRole("link", { name: "New Trak" })).not.toBeInTheDocument()
-    expect(screen.queryByRole("link", { name: "New Chat" })).not.toBeInTheDocument()
     expect(screen.queryByText("No traks yet")).not.toBeInTheDocument()
     // The slot's openers never mounted, so the scan behind the listing was not asked for.
     expect(asked).not.toContain("/api/openers")
@@ -202,7 +201,7 @@ describe("the bar on a phone, with no host in front of the engine", () => {
 })
 
 describe("the project's openers in the bar", () => {
-  it("draws an editor and a terminal left of New Chat, and a press opens at the project", async () => {
+  it("draws an editor and a terminal left of New Trak, and a press opens at the project", async () => {
     const opened: unknown[] = []
     server.use(
       http.post("*/api/open", async ({ request }) => {
@@ -216,10 +215,10 @@ describe("the project's openers in the bar", () => {
       name: "Open Ghostty at the project checkout",
     })
     const editor = screen.getByRole("button", { name: "Open Zed at the project checkout" })
-    const chat = screen.getByRole("link", { name: "New Chat" })
+    const start = screen.getByRole("link", { name: "New Trak" })
     // Document order is left to right in the slot's row.
     expect(editor.compareDocumentPosition(terminal) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(terminal.compareDocumentPosition(chat) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(terminal.compareDocumentPosition(start) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 
     fireEvent.click(terminal)
     await waitFor(() => {

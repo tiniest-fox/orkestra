@@ -641,7 +641,7 @@ segment's job.
   moment one is reordered or hidden. Segments are deliberately unequal, which is also why
   `Marker` fixes its own width instead of filling what it marks.
 - **The position segment carries `name` then `caption`** — what runs it, then what it is
-  for: the map row's two lines flattened onto one, told apart by weight alone. The name
+  for, on one line, told apart by weight alone. The name
   takes no colour of its own so that the segment's lit/unlit ink still reaches it, and it
   shrinks last, because a slug is shorter than a sentence and worth keeping whole.
 - **`bare` draws a tab's glyph alone below the breakpoint**, its word kept as the name

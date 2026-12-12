@@ -480,7 +480,7 @@ re-reads, so a surface offering one is not the last line of defence. One predica
 where nothing is — both off `skippable` — and `AnswerQuestions` where the step asked,
 `Permit` where it asked to run a refused command, `AnswerServer` where it asked its owner for
 a server, `Chat` everywhere else. Every site that parks a step calls it, first park and re-entry
-alike, and `test/domain.test.ts` asserts the two agree for every kind. The composer's two
+alike, and `test/domain.test.ts` asserts the two agree for every kind. The composer's three
 gates are the only offers written by hand.
 
 **A chat is answered in prose, and an envelope is held to less only where a document
@@ -597,6 +597,19 @@ the next turn reads the session the last one left. It ends in `ComposerConversed
 the session — none where the turn failed before its provider started one, which leaves
 `composerSession` as it was — and takes what it read off the list. All six of the conversation's events are inert
 in `decide` but one.
+
+**Every word a person sends the composer is the `compose` act, in every state**, and
+`composeAct` in `app/routes/actions.ts` routes it: a `Chat` at the composer's conversation
+or plan gate, a `Reentered` naming no agent at rest, and a conversation turn anywhere
+else — the composer's question gate included, where a `Chat` would fail the trak
+`Failed{engine}`. A surface that talks to the composer sends `compose` and never picks the
+route itself. `POST /reenter` stays for the CLI and goals.
+
+**Every composer prompt carries what people said to the steps since the composer last
+answered**, read off the log by `dialogue.ts`: chats, messages a running step read, answers
+beside their questions, and the steps' prose replies — words only. A new way for a person
+to say something to a step must reach `dialogue.ts`, or the composer plans without an
+agreement the person already reached.
 
 **What it decides it decides by tool call**, on the composer side of the trak's tools
 (`?as=composer`, `app/composer-tools.ts`):

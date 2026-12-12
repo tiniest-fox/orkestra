@@ -486,7 +486,7 @@ across the gap instead of flickering enabled with stale data behind it.
 `useSkipChecks`, `useSetAutoMerge`, `useChooseOpener`, `useOpenCheckout`, `useOpenProjectCheckout`, `useProcessPress`,
 `useRebuildSandbox`, `useRecomposeFailed`, the failure notice's recompose, and
 `useSwitchModel`, its model switch — and a hook that POSTs to `/act`,
-`/resume`, `/run-now`, `/reenter`, `/file`, `/recompose` or `/switch-model` spawns a `claude`, the same spend as `pnpm
+`/resume`, `/run-now`, `/file`, `/recompose` or `/switch-model` spawns a `claude`, the same spend as `pnpm
 ork`, from a button. `useBreakOut` is not a thirtieth: it is `useStop`, `useFile` and `useRecompose`
 read from one place, so a caller cannot hand custody to a hook that must not have it —
 and `usePickerSettings` is the same shape over `useSetMode`, `useSetHold`,
@@ -649,13 +649,18 @@ client decides it again.
 
 **The Orchestrator tab's three acting hooks, `useAskComposer`, `useHandOff` and
 `useApproveMidStep`, are outside the twenty-nine and keep the same contract.** All spend, and
-none takes `running`: the `compose`, `open` and `keep` routes and a mid-step Approve go beside
-the drive rather than starting one, and a step running is exactly when each is pressed.
-`useAskComposer` takes `blocked` — the trak at rest — and holds its draft per trak, for
-`useSendChat`'s reason. `useHandOff` is one mutation for Open and Keep on every hand-off row.
+none takes `running`: the `open` and `keep` routes and a mid-step Approve go beside the
+drive rather than starting one, and the engine routes `compose` by state — a re-entry at
+rest included — so a step running is exactly when each is pressed. `useAskComposer` takes
+nothing about the trak's state and holds its draft per trak, for `useSendChat`'s reason;
+the finished pane's box is `useReenter`, which sends the same `compose` act. `useHandOff` is one mutation for Open and Keep on every hand-off row.
 `useApproveMidStep` sends the id of the plan drawn, so a press that lands after the step
 reached its gate or the composer proposed again is refused rather than approving something
 nobody saw. `useComposeTalk` reads the three from one place, as `useBreakOut` does.
+
+**Every word the client draws names the role the Orchestrator, never the composer** — a
+label, a tab, a placeholder, a refusal. Code, the wire and the log keep *composer*, so the
+word is chosen where it is drawn and nowhere upstream.
 
 **A composer turn belongs to the compose entry `ComposerReturned.entry` names, never to its
 `sessionId`.** Every composer turn on a trak resumes one session, so a session id names the
@@ -1052,7 +1057,7 @@ page does not stop. An open page loads a new address only when its run key chang
 press that deep-links moves the key.
 
 **Chrome a surface makes redundant slides out rather than unmounting.** The position rail
-is withheld on the map, which already draws every position at full size. Collapsing rather
+is withheld on the Orchestrator tab, which already draws every position as a card. Collapsing rather
 than unmounting is what the person asked for — it leaves rather than vanishes — and it owes
 three things:
 

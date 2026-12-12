@@ -43,7 +43,9 @@ for it lives. `docs/` is the public reference to `.orkestra/` for other projects
   `.orkestra/.database/`, its `~/.claude/projects/`, its processes or its log. Ask the
   read tools on the `orkestra-trak` server about another trak or a goal. They do not
   act: where a turn needs retrying, halting or killing, say so in your output, and a
-  person does it.
+  person does it. The sandbox does hold `origin/main` and `origin/HEAD`, but only as
+  fresh as the sandbox: run `git fetch origin main` before you work against the current
+  `main`.
 - Read the neighboring file before adding one. Every file has a kind, and what it
   exports determines the kind.
 - Prefer deleting an abstraction to adding a flag to it.

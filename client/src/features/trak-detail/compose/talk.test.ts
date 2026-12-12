@@ -42,7 +42,11 @@ const talking = (over: Partial<TrakDetailDto> = {}): TrakDetailDto =>
     log: [
       makeTrakCreated({ at: 10 }),
       makeComposerReturned({ sessionId: "s-c", at: 100 }),
-      makeComposerAsked({ id: "m-1", message: "what about offline?", at: 1_500 }),
+      makeComposerAsked({
+        id: "m-1",
+        message: "what about offline?",
+        at: 1_500,
+      }),
       makeMidStepProposed({ id: "p-1", step: 1, at: 2_150 }),
       makeComposerConversed({ sessionId: "s-c", read: ["m-1"], at: 2_200 }),
       makeHandOffProposed({ id: "h-1", at: 2_300 }),
@@ -56,7 +60,11 @@ const talking = (over: Partial<TrakDetailDto> = {}): TrakDetailDto =>
       makeTool({ name: "Read", position: 1, at: 1_100 }),
       makeSpawned({ pid: 3, position: "composer", at: 2_000 }),
       makeSession({ id: "s-c", position: "composer", at: 2_000 }),
-      makeText({ text: "Offline is out of scope here", position: "composer", at: 2_100 }),
+      makeText({
+        text: "Offline is out of scope here",
+        position: "composer",
+        at: 2_100,
+      }),
     ],
     midStep: [makeMidStepPlan({ id: "p-1", step: 1 })],
     handOffProposals: [makeHandOffProposal({ id: "h-1" })],
@@ -65,7 +73,9 @@ const talking = (over: Partial<TrakDetailDto> = {}): TrakDetailDto =>
 
 const placed = (trak: TrakDetailDto) => {
   const thread = composeThread(familyBands(trak, new Map(), [], 0))
-  return { thread, talk: talkByItem(thread, trak, standingIndex(thread)) }
+  const by = talkByItem(thread, trak, standingIndex(thread))
+  const talk = new Map([...by].map(([at, said]) => [at, said.map((p) => p.talk)]))
+  return { thread, talk }
 }
 
 describe("talkByItem", () => {
@@ -105,7 +115,11 @@ describe("talkByItem", () => {
       log: [
         makeTrakCreated({ at: 10 }),
         makeComposerReturned({ sessionId: "s-c", at: 100 }),
-        makeComposerAsked({ id: "m-1", message: "what about offline?", at: 1_500 }),
+        makeComposerAsked({
+          id: "m-1",
+          message: "what about offline?",
+          at: 1_500,
+        }),
         makeComposerConversed({
           sessionId: "s-c",
           read: ["m-1"],
@@ -158,6 +172,35 @@ describe("talkByItem", () => {
   })
 })
 
+describe("talk typed at rest", () => {
+  /** What a person typed at rest is their words on the thread; the engine's own re-entry is not. */
+  it("draws a re-entry a person typed as their words, and not the engine's", () => {
+    const trak = talking({
+      log: [
+        makeTrakCreated({ at: 10 }),
+        makeComposerReturned({ sessionId: "s-c", at: 100 }),
+        {
+          _tag: "Reentered",
+          what: "Does it cover the offline case?",
+          at: 1_500,
+        },
+        {
+          _tag: "Reentered",
+          what: "https://example.test/pull/1",
+          cause: { _tag: "Conflict" },
+          at: 1_600,
+        },
+      ],
+      midStep: [],
+      handOffProposals: [],
+    })
+    const asked = [...placed(trak).talk.values()]
+      .flat()
+      .flatMap((t) => (t._tag === "Asked" ? [t.message] : []))
+    expect(asked).toEqual(["Does it cover the offline case?"])
+  })
+})
+
 /**
  * Who a chat was said to is the engine's `toComposer`, never what ended next. These two
  * orderings are the ones a guess from the next ending gets wrong, each way round.
@@ -183,7 +226,12 @@ describe("who a chat in the thread was said to", () => {
           at: 200,
         }),
         makeStopped({ at: 300 }),
-        makeHumanActed({ step: 0, action: { _tag: "Approve" }, toComposer: true, at: 400 }),
+        makeHumanActed({
+          step: 0,
+          action: { _tag: "Approve" },
+          toComposer: true,
+          at: 400,
+        }),
         makeAgentReturned({ step: 1, at: 500 }),
       ],
       transcript: [],
@@ -199,7 +247,11 @@ describe("who a chat in the thread was said to", () => {
       log: [
         makeTrakCreated({ at: 10 }),
         makeComposerReturned({ sessionId: "s-c", at: 100 }),
-        makeHumanActed({ step: 1, action: { _tag: "Chat", message: "keep it small" }, at: 200 }),
+        makeHumanActed({
+          step: 1,
+          action: { _tag: "Chat", message: "keep it small" },
+          at: 200,
+        }),
         makeHumanActed({
           step: 1,
           action: { _tag: "Replan", reason: "rethink the plan" },

@@ -19,8 +19,8 @@
  *
  * Under the head, what the state owns: a running position's newest activity, or what the
  * engine is doing to start its turn; then what it raised — the document with the gate's
- * presses, at a gate — the talk said beside it, and the stopped notice where the trak
- * stopped here.
+ * presses, at a gate — and the stopped notice where the trak stopped here. What was said to
+ * the composer beside it is drawn after the card, on the thread's background.
  */
 
 import type { CSSProperties, ReactNode, Ref } from "react"
@@ -29,13 +29,11 @@ import { Chase } from "../../../components/Plate"
 import CardActivity from "./CardActivity"
 import CardContent, { type CardPresses } from "./CardContent"
 import CardHeader from "./CardHeader"
-import type { Talk } from "./talk"
 import type { ComposeItem } from "./thread"
 
 const StepCard = ({
   item,
   live,
-  talk,
   notice,
   presses,
   cardRef,
@@ -43,7 +41,6 @@ const StepCard = ({
   readonly item: ComposeItem
   /** Whether something drives the trak — a running position with nothing driving it stopped. */
   readonly live: boolean
-  readonly talk: readonly Talk[]
   readonly notice: ReactNode
   readonly presses: CardPresses
   /** The card's node, for the thread to know when it has scrolled away. */
@@ -91,7 +88,7 @@ const StepCard = ({
           className="flex min-w-0 flex-col gap-2 rounded-b-surface border-t border-border bg-surface px-3 py-2.5"
         >
           {running && <CardActivity spot={item.spot} live={live} quiet={notice !== undefined} />}
-          <CardContent item={item} talk={talk} notice={notice} presses={presses} />
+          <CardContent item={item} notice={notice} presses={presses} />
         </div>
       </div>
     </article>

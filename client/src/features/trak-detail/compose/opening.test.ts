@@ -10,8 +10,11 @@ describe("the words a trak opened with", () => {
     expect(openingWords(log)).toEqual({ text: "Draw the door", attachments: [] })
   })
 
-  it("are none on a trak the orchestrator plans, which has no plan at birth", () => {
-    expect(openingWords([makeTrakCreated({ description: "Draw the door" })])).toBeUndefined()
+  it("are the request of a trak the orchestrator plans, which no chat carries", () => {
+    expect(openingWords([makeTrakCreated({ description: "Draw the door" })])).toEqual({
+      text: "Draw the door",
+      attachments: [],
+    })
   })
 
   it("are none on a child, whose plan a composer wrote", () => {

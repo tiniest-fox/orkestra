@@ -1,10 +1,9 @@
 /**
- * The words a person opened a trak with, where the thread has nowhere else to show them.
+ * The words a person opened a trak with, which every thread opens with — no other row of
+ * it carries them: the composer reads them from the trak's birth, not from a chat.
  *
- * A trak started with `@agent` is born holding a one-entry plan and no composer turn, so no
- * row of the thread carries the request; the thread opens with it instead. A child is born
- * holding a plan too, but its words are its parent's composer's, not a person's — `parent`
- * tells the two apart. A trak the orchestrator answered carries the request in its own talk.
+ * A child is born holding a plan, and its words are its parent's composer's, not a
+ * person's — `parent` tells it apart, and it has none.
  */
 
 import type { AttachmentDto, EventDto } from "../../../api/types"
@@ -17,7 +16,7 @@ export interface OpeningWords {
 
 export const openingWords = (log: readonly EventDto[]): OpeningWords | undefined => {
   const born = log[0]
-  if (born?._tag !== "TrakCreated" || born.plan === undefined || born.parent !== undefined)
+  if (born?._tag !== "TrakCreated" || born.parent !== undefined || born.description.trim() === "")
     return undefined
   return { text: born.description, attachments: born.attachments ?? [] }
 }

@@ -7,9 +7,10 @@
  * **A reply's words are the log's** — `text` on the event that ended the turn — so a reload
  * draws them; the transcript's last words stand in only on a log written before the field.
  *
- * **In log order — a reply above what its turn filed — under the step it was said beside.** A
+ * **In log order — a reply above what its turn filed — after the step it was said beside.** A
  * mid-step plan names its step. Everything else is placed by time, under the newest position
- * that had begun when it was said: the step running then, where the person was looking.
+ * that had begun when it was said: the step running then, where the person was looking. The
+ * thread draws it on its own background after that step's card, never inside it.
  *
  * **Only the page's own trak talks.** A piece has no composer of its own to talk to.
  */
@@ -43,14 +44,30 @@ export type Talk =
       readonly live: boolean
       readonly failed: string | undefined
     }
-  | { readonly _tag: "Plan"; readonly key: string; readonly plan: MidStepPlanDto }
-  | { readonly _tag: "HandOff"; readonly key: string; readonly handOff: HandOffProposalDto }
+  | {
+      readonly _tag: "Plan"
+      readonly key: string
+      readonly plan: MidStepPlanDto
+    }
+  | {
+      readonly _tag: "HandOff"
+      readonly key: string
+      readonly handOff: HandOffProposalDto
+    }
 
 /** One piece of talk with where it goes: a step's position, or an instant to place by. */
 interface Said {
   readonly talk: Talk
   readonly step: number | undefined
   readonly at: number | undefined
+  /** The log index it was said at — `undefined` for a reply still being written. */
+  readonly index: number | undefined
+}
+
+/** One piece of talk under a thread item, with the log index that orders it among what the item filed. */
+export interface Placed {
+  readonly talk: Talk
+  readonly index: number | undefined
 }
 
 /** The composer's last words in a turn — its own, not a subagent's. */
@@ -85,6 +102,16 @@ const driveTalk = (i: number, e: EventDto): Talk | undefined => {
       by: e.by,
       waiting: false,
     }
+  // A re-entry a person typed at rest: their words, which the composer is handed. One with
+  // a `cause` is the engine's, and one naming an `agent` went to that agent, not the composer.
+  if (e._tag === "Reentered" && e.cause === undefined && e.agent === undefined)
+    return {
+      _tag: "Asked",
+      key: `reentered:${String(i)}`,
+      message: e.what,
+      by: undefined,
+      waiting: false,
+    }
   return undefined
 }
 
@@ -93,7 +120,10 @@ const replies = (
   turns: readonly Turn[],
   log: readonly EventDto[],
   state: TrakStateDto,
-): { readonly ended: ReadonlyMap<number, Talk>; readonly live: readonly Said[] } => {
+): {
+  readonly ended: ReadonlyMap<number, Talk>
+  readonly live: readonly Said[]
+} => {
   const ended = new Map<number, Talk>()
   const live: Said[] = []
   for (const [turn, how] of conversationTurns(turns, log, composerAtWork(state))) {
@@ -108,6 +138,7 @@ const replies = (
         },
         step: undefined,
         at: firstAt(turn),
+        index: undefined,
       })
     } else {
       ended.set(how.ended, {
@@ -142,25 +173,41 @@ const said = (trak: TrakDetailDto): readonly Said[] => {
         },
         step: undefined,
         at: e.at,
+        index: i,
       })
     const spoken = driveTalk(i, e)
-    if (spoken !== undefined) out.push({ talk: spoken, step: undefined, at: e.at })
+    if (spoken !== undefined) out.push({ talk: spoken, step: undefined, at: e.at, index: i })
     const reply = ended.get(i)
     // Above what the turn filed while it ran — a plan or a hand-off lands before the turn
     // ends, and the reply is what introduces it.
     if (reply !== undefined) {
       const after = out.findLastIndex((x) => x.talk._tag === "Asked" || x.talk._tag === "Replied")
-      out.splice(after + 1, 0, { talk: reply, step: undefined, at: e.at })
+      out.splice(after + 1, 0, {
+        talk: reply,
+        step: undefined,
+        at: e.at,
+        index: i,
+      })
     }
     if (e._tag === "MidStepProposed") {
       const plan = plans.find((p) => p.id === e.id)
       if (plan !== undefined)
-        out.push({ talk: { _tag: "Plan", key: plan.id, plan }, step: plan.step, at: e.at })
+        out.push({
+          talk: { _tag: "Plan", key: plan.id, plan },
+          step: plan.step,
+          at: e.at,
+          index: i,
+        })
     }
     if (e._tag === "HandOffProposed") {
       const handOff = handOffs.find((h) => h.id === e.id)
       if (handOff !== undefined)
-        out.push({ talk: { _tag: "HandOff", key: handOff.id, handOff }, step: undefined, at: e.at })
+        out.push({
+          talk: { _tag: "HandOff", key: handOff.id, handOff },
+          step: undefined,
+          at: e.at,
+          index: i,
+        })
     }
   }
   return [...out, ...live]
@@ -194,11 +241,11 @@ export const talkByItem = (
   thread: readonly ComposeItem[],
   trak: TrakDetailDto,
   standing: number,
-): ReadonlyMap<number, readonly Talk[]> => {
-  const by = new Map<number, Talk[]>()
+): ReadonlyMap<number, readonly Placed[]> => {
+  const by = new Map<number, Placed[]>()
   for (const s of said(trak)) {
     const at = placeOf(thread, s, standing)
-    by.set(at, [...(by.get(at) ?? []), s.talk])
+    by.set(at, [...(by.get(at) ?? []), { talk: s.talk, index: s.index }])
   }
   return by
 }

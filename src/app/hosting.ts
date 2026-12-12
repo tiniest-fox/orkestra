@@ -10,10 +10,12 @@
 // it through a login shell of its own.
 
 import { chmod, mkdir, writeFile } from "node:fs/promises"
+import { homedir } from "node:os"
 import { join } from "node:path"
 import { Duration, Effect, Either, Layer, Ref } from "effect"
 import { orkestraDir } from "../library/adapters/library-fs.js"
 import { ShellHostedProcessesLayer } from "../workflow/adapters/processes-shell.js"
+import { ShellUnitsLayer } from "../workflow/adapters/units-shell.js"
 import { McpServer } from "../agent/types/session.js"
 import type { GoalId, TrakId } from "../workflow/domain/trak.js"
 import { PROJECT_SANDBOX } from "../vcs/logic/paths.js"
@@ -21,6 +23,7 @@ import { Sandboxes, type SandboxesShape } from "../vcs/ports/sandboxes.js"
 import type { GoalServers, ReachedTools } from "../workflow/ports/turn-tools.js"
 import { goalToken, trakToken } from "./guard.js"
 import { ORK_ENTRY } from "./packaged.js"
+import { preferenceDirOn } from "./openers.js"
 
 /** How a turn reaches the engine serving it: its address, and the boot's token. */
 export interface Hosting {
@@ -244,3 +247,22 @@ export const hostedProcessesLayer = (cwd: string, hosting: Hosting | undefined) 
       return ShellHostedProcessesLayer({ record: join(database, "processes.json") })
     }),
   )
+
+/**
+ * The checkouts' units, with where a shim asks this engine to start one — the trak's unit
+ * route at the engine's loopback address, which `reach` makes the same address in a
+ * sandbox, and the trak's token — and where a tool installs on this machine: once per name
+ * and version, under the machine's own state directory, for every project. With no engine
+ * listening, a shim has nobody to ask, and every unit starts as its checkout is prepared.
+ */
+export const unitsLayer = (hosting: Hosting | undefined) =>
+  ShellUnitsLayer({
+    engine:
+      hosting === undefined
+        ? undefined
+        : (trak) => ({
+            url: `${hosting.engine}/api/traks/${encodeURIComponent(trak)}/units`,
+            token: trakToken(hosting.token, trak),
+          }),
+    toolsRoot: join(preferenceDirOn(process.platform, process.env, homedir()), "tools"),
+  })

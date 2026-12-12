@@ -57,6 +57,7 @@ const JobCard = ({
   const outcome = jobOutcome(job)
   /** Still going: nothing has reported or failed the launch, and the turn is driven. */
   const running = live && outcome === undefined
+  // oxlint-disable-next-line react/purity -- read once per render on purpose: the poll redraws it, and no compiler memoizes this render
   const elapsed = running ? elapsedText(head.at, Date.now()) : undefined
   // How long it ran, off the two stamps — a stored fact, not a heartbeat. Quiet, and
   // only beside a word: a bare duration on an unreported job would claim an ending.

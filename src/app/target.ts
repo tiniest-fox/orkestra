@@ -86,8 +86,8 @@ const trakOfPath = Effect.flatMap(Router.params, (p) =>
 
 /**
  * The trak a request is for when its target is one of that trak's tool routes — the two
- * the shim forwards to, and the MCP endpoints and the GitHub token route a session in a
- * sandbox dials — as the router
+ * the shim forwards to, the MCP endpoints and the GitHub token route a session in a
+ * sandbox dials, and the unit route a checkout's shims call — as the router
  * extracts `:id`: the one credential scoped to a trak is checked against it. Nothing for
  * any other target.
  */
@@ -97,6 +97,8 @@ const trakToolRoutes = Router.empty.pipe(
   Router.all("/api/traks/:id/mcp", trakOfPath),
   Router.all("/api/traks/:id/mcp/*", trakOfPath),
   Router.all("/api/traks/:id/github", trakOfPath),
+  // What a shim in the trak's checkout asks for when a command calls a unit's trigger.
+  Router.all("/api/traks/:id/units/*", trakOfPath),
 )
 
 export const trakToolsOf: Effect.Effect<

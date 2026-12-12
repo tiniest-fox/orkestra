@@ -25,6 +25,7 @@ const CheckCallConsole = ({ call }: { readonly call: CheckCall }): ReactNode => 
     if (node === null) return
     if (!going) following.current = true
     if (following.current) node.scrollTop = node.scrollHeight
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- each dependency is a trigger: it changes the DOM this effect measures or scrolls
   }, [call.output, going])
 
   return (

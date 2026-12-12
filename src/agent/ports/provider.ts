@@ -286,6 +286,13 @@ export interface CliProviderSpec {
    */
   readonly setupGate: SetupGateDelivery
   /**
+   * The CLI runs a command in a shell that rebuilds PATH — from a login profile, a snapshot,
+   * or a directory of its own that it always puts first — so a directory first on the
+   * spawn's PATH is not first there. Set, a turn handed `SessionRequest.shims` is also
+   * handed `BASH_ENV` naming its `pathFile`, which bash sources before each command.
+   */
+  readonly pathByBashEnv?: true
+  /**
    * Override 21: what each call changed, read from hooks the CLI runs before and after
    * every call that can change the checkout. The harness makes the turn a directory, hands
    * it to the settings file, and removes it when the turn ends; the hooks write snapshots

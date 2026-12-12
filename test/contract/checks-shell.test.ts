@@ -22,6 +22,7 @@ import { TrakId } from "../../src/workflow/domain/trak.js"
 import { ShellEnvironmentLayer } from "../../src/workflow/adapters/environment-shell.js"
 import { PubSubFeedLayer } from "../../src/workflow/adapters/feed-pubsub.js"
 import { type CheckOutcome, Checks } from "../../src/workflow/ports/checks.js"
+import { sandboxFlag } from "../../src/workflow/ports/environment.js"
 import { library } from "../support/library.js"
 import { Sandboxes, type SandboxesShape } from "../../src/vcs/ports/sandboxes.js"
 import { checksContract } from "./checks.js"
@@ -52,19 +53,14 @@ checksContract({
  * finding the repository's toolchain rests on.
  */
 const withEnv = (env: Check | undefined, sandboxes?: SandboxesShape): Layer.Layer<Checks> => {
-  const environment = ShellEnvironmentLayer().pipe(
-    Layer.provide(Layer.merge(NodeProcessLayer, Layer.succeed(Lib, library({ env })))),
-  )
-  const held =
+  const machine =
     sandboxes === undefined
-      ? Layer.mergeAll(NodeProcessLayer, PubSubFeedLayer, environment)
-      : Layer.mergeAll(
-          NodeProcessLayer,
-          PubSubFeedLayer,
-          environment,
-          Layer.succeed(Sandboxes, sandboxes),
-        )
-  return ShellChecksLayer.pipe(Layer.provide(held))
+      ? NodeProcessLayer
+      : Layer.merge(NodeProcessLayer, Layer.succeed(Sandboxes, sandboxes))
+  const environment = ShellEnvironmentLayer().pipe(
+    Layer.provide(Layer.merge(machine, Layer.succeed(Lib, library({ env })))),
+  )
+  return ShellChecksLayer.pipe(Layer.provide(Layer.mergeAll(machine, PubSubFeedLayer, environment)))
 }
 
 const unused = Effect.die("not called in this test")
@@ -183,6 +179,64 @@ describe("a check under the project's env script", () => {
   })
 })
 
+/** `check` run under `env`, laying `over` on it, in a trak's sandbox or on this machine. */
+const runAt = (
+  env: Check,
+  check: Check,
+  sandboxes: SandboxesShape | undefined,
+  over?: Readonly<Record<string, string>>,
+): Promise<CheckOutcome> =>
+  Effect.runPromise(
+    Effect.scoped(
+      Effect.flatMap(Checks, (checks) =>
+        checks.run(check, scratch, undefined, [], undefined, over),
+      ).pipe(Effect.timeout("15 seconds"), Effect.provide(withEnv(env, sandboxes))),
+    ),
+  )
+
+/** An env script that says what it was told, and hands it on as best it can. */
+const telling = script(
+  "env-telling",
+  'echo "${ORKESTRA_SANDBOX-unset}" > ./env-told; export ORKESTRA_SANDBOX; export ORK_TEST_TOLD="$ORKESTRA_SANDBOX"',
+)
+const told = () => readFileSync(join(scratch, "env-told"), "utf8").trim()
+const probe = script("sandbox-probe", 'echo "check:${ORKESTRA_SANDBOX-unset} env:$ORK_TEST_TOLD"')
+
+/**
+ * Where a script runs, as `docs/worktrees.md` publishes it. The spawn stays on this machine
+ * either way: what is told comes from the sandboxes' answer, as the Process port routes by it.
+ */
+describe("ORKESTRA_SANDBOX", () => {
+  it("tells env.sh 0 on this machine and 1 in a trak's sandbox, and the check neither", async () => {
+    expect((await runAt(telling, probe, undefined)).output).toBe("check:unset env:0")
+    expect(told()).toBe("0")
+    expect((await runAt(telling, probe, placing)).output).toBe("check:unset env:1")
+    expect(told()).toBe("1")
+  })
+
+  it("tells env.sh 1 for a script the project's own sandbox runs", async () => {
+    const project: SandboxesShape = {
+      ...placing,
+      placeOf: () => Effect.succeed(undefined),
+      project: Effect.succeed({ trak: "project", path: scratch }),
+    }
+    const outcome = await Effect.runPromise(
+      Effect.scoped(
+        Effect.flatMap(Checks, (checks) =>
+          checks.run(probe, scratch, undefined, [], undefined, undefined, "sandbox-probe.sh"),
+        ).pipe(Effect.timeout("15 seconds"), Effect.provide(withEnv(telling, project))),
+      ),
+    )
+    expect(outcome.output).toBe("check:unset env:1")
+  })
+
+  it("reaches a setup script the engine hands it to, over what env.sh exported", async () => {
+    const setup = script("setup-probe", 'echo "setup:${ORKESTRA_SANDBOX-unset}"')
+    expect((await runAt(telling, setup, placing, sandboxFlag(false))).output).toBe("setup:0")
+    expect((await runAt(telling, setup, undefined, sandboxFlag(true))).output).toBe("setup:1")
+  })
+})
+
 /** Asks again every few milliseconds until `ready` holds; the caller's timeout bounds it. */
 const until = <A>(read: Effect.Effect<A>, ready: (a: A) => boolean): Effect.Effect<A> =>
   Effect.flatMap(read, (a) =>
@@ -297,41 +351,41 @@ describe("exclusive checks", () => {
   })
 })
 
+const handedUnits = async (
+  check: Check,
+  proven: readonly string[],
+  interruptAfter?: number,
+): Promise<{ outcome: CheckOutcome | undefined; units: readonly string[] | undefined }> => {
+  let units: readonly string[] | undefined
+  const finished = (u: readonly string[]) => Effect.sync(() => void (units = u))
+  const outcome = await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const checks = yield* Checks
+        const fiber = yield* Effect.fork(
+          checks.run(check, scratch, undefined, [], { proven, finished }),
+        )
+        if (interruptAfter === undefined) return yield* Fiber.join(fiber)
+        yield* Effect.sleep(`${interruptAfter} millis`)
+        yield* Fiber.interrupt(fiber)
+        return undefined
+      }).pipe(Effect.timeout("15 seconds"), Effect.provide(withEnv(undefined))),
+    ),
+  )
+  return { outcome, units }
+}
+
 /**
  * The two files a check with `units:` is handed, and what comes back however the run ends.
  * The adapter's own, because the variables are how a script reaches them.
  */
 describe("a check handed units", () => {
-  const handed = async (
-    check: Check,
-    proven: readonly string[],
-    interruptAfter?: number,
-  ): Promise<{ outcome: CheckOutcome | undefined; units: readonly string[] | undefined }> => {
-    let units: readonly string[] | undefined
-    const finished = (u: readonly string[]) => Effect.sync(() => void (units = u))
-    const outcome = await Effect.runPromise(
-      Effect.scoped(
-        Effect.gen(function* () {
-          const checks = yield* Checks
-          const fiber = yield* Effect.fork(
-            checks.run(check, scratch, undefined, [], { proven, finished }),
-          )
-          if (interruptAfter === undefined) return yield* Fiber.join(fiber)
-          yield* Effect.sleep(`${interruptAfter} millis`)
-          yield* Fiber.interrupt(fiber)
-          return undefined
-        }).pipe(Effect.timeout("15 seconds"), Effect.provide(withEnv(undefined))),
-      ),
-    )
-    return { outcome, units }
-  }
-
   it("reads what is proven and appends what it proves; an unhanded check sees neither file", async () => {
     const reads = script(
       "reads-units",
       'cat "$ORKESTRA_UNITS_PROVEN"; printf "c.test.ts\\n" >> "$ORKESTRA_UNITS_OUT"',
     )
-    const { outcome, units } = await handed(reads, ["a.test.ts", "b.test.ts"])
+    const { outcome, units } = await handedUnits(reads, ["a.test.ts", "b.test.ts"])
     expect(outcome?.output).toBe("a.test.ts\nb.test.ts")
     expect(units).toEqual(["c.test.ts"])
     const unhanded = script(
@@ -346,7 +400,7 @@ describe("a check handed units", () => {
       "fails-midway",
       'printf "a.test.ts\\nb.te" >> "$ORKESTRA_UNITS_OUT"; exit 1',
     )
-    const { outcome, units } = await handed(fails, [])
+    const { outcome, units } = await handedUnits(fails, [])
     expect(outcome?.passed).toBe(false)
     expect(units).toEqual(["a.test.ts"])
   })
@@ -356,17 +410,34 @@ describe("a check handed units", () => {
       ...script("times-out", 'printf "a.test.ts\\n" >> "$ORKESTRA_UNITS_OUT"; sleep 30'),
       timeoutSeconds: 0.3,
     }
-    const { outcome, units } = await handed(slow, [])
+    const { outcome, units } = await handedUnits(slow, [])
     expect(outcome?.output).toContain("timed out")
     expect(units).toEqual(["a.test.ts"])
   })
 
   it("hands back what a run finished before it was interrupted", async () => {
     const ended = script("interrupted", 'printf "a.test.ts\\n" >> "$ORKESTRA_UNITS_OUT"; sleep 30')
-    const { units } = await handed(ended, [], 300)
+    const { units } = await handedUnits(ended, [], 300)
     expect(units).toEqual(["a.test.ts"])
   })
 })
+
+const handedBy = async (part: string, shard = "", durations = ""): Promise<string[]> => {
+  const dir = join(scratch, "verify-full")
+  mkdirSync(join(dir, "node_modules", ".bin"), { recursive: true })
+  copyFileSync(join(process.cwd(), ".orkestra", "checks", "verify.sh"), join(dir, "verify.sh"))
+  const skore = join(dir, "node_modules", ".bin", "skore")
+  writeFileSync(skore, `#!/bin/bash\nprintf '%s\\n' "$@"\n`)
+  chmodSync(skore, 0o755)
+  const env = `VERIFY_PART=${part} VERIFY_SHARD=${shard} TEST_DURATIONS_OUT=${durations}`
+  const check = script(
+    `verify-${part}-${shard.replace("/", "-")}`,
+    `cd ${JSON.stringify(dir)} && ${env} bash verify.sh`,
+  )
+  const outcome = await run(undefined, check)
+  expect(outcome.passed).toBe(true)
+  return outcome.output.trim().split("\n")
+}
 
 /**
  * The project's own `verify.sh`'s full tier, over a `skore` that prints the arguments it was
@@ -374,23 +445,6 @@ describe("a check handed units", () => {
  * is skore's.
  */
 describe("verify.sh's full tier", () => {
-  const handedBy = async (part: string, shard = "", durations = ""): Promise<string[]> => {
-    const dir = join(scratch, "verify-full")
-    mkdirSync(join(dir, "node_modules", ".bin"), { recursive: true })
-    copyFileSync(join(process.cwd(), ".orkestra", "checks", "verify.sh"), join(dir, "verify.sh"))
-    const skore = join(dir, "node_modules", ".bin", "skore")
-    writeFileSync(skore, `#!/bin/bash\nprintf '%s\\n' "$@"\n`)
-    chmodSync(skore, 0o755)
-    const env = `VERIFY_PART=${part} VERIFY_SHARD=${shard} TEST_DURATIONS_OUT=${durations}`
-    const check = script(
-      `verify-${part}-${shard.replace("/", "-")}`,
-      `cd ${JSON.stringify(dir)} && ${env} bash verify.sh`,
-    )
-    const outcome = await run(undefined, check)
-    expect(outcome.passed).toBe(true)
-    return outcome.output.trim().split("\n")
-  }
-
   /** What every call passes ahead of its commands, as `verify-light.sh`'s header declares. */
   const flags = [
     "--label",

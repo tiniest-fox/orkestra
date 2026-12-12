@@ -22,12 +22,14 @@ const scroller = (node: HTMLElement): HTMLElement | null => {
 }
 
 export const useGoneAbove = (node: HTMLElement | null): boolean => {
-  const [above, setAbove] = useState(false)
+  // An answer kept beside the node it is about, so a node gone or replaced reads as not
+  // above without the effect having to clear it first.
+  const [seen, setSeen] = useState<{ readonly node: HTMLElement; readonly above: boolean }>()
   useEffect(() => {
     // happy-dom has no observer, and a card that never floats its head is the safe answer.
-    if (node === null || typeof IntersectionObserver === "undefined") {
-      setAbove(false)
-      return undefined
+    if (node === null || typeof IntersectionObserver === "undefined") return undefined
+    const setAbove = (above: boolean): void => {
+      setSeen({ node, above })
     }
     const watching = new IntersectionObserver(
       ([entry]) => {
@@ -42,5 +44,5 @@ export const useGoneAbove = (node: HTMLElement | null): boolean => {
       watching.disconnect()
     }
   }, [node])
-  return above
+  return seen !== undefined && seen.node === node && seen.above
 }

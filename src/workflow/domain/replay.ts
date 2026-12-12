@@ -12,7 +12,9 @@ import {
   type Event,
   isConversation,
   isSetupEvent,
+  isUnitEvent,
   type SetupEvent,
+  type UnitEvent,
 } from "./event.js"
 
 /** A trak's event log. Named, because it is a domain concept, not just an array. */
@@ -474,11 +476,26 @@ const carriesSession = (
   e._tag === "Stopped" ||
   e._tag === "FilingAsked"
 
+/** Where a unit of the trak's checkout stands, for the next preparation of it. */
+const unitFacts = (t: Trak, e: UnitEvent): Trak => {
+  switch (e._tag) {
+    case "CheckoutRemade":
+      return { ...t, units: new Map() }
+    case "UnitStarted":
+      return { ...t, units: new Map(t.units).set(e.unit, "running") }
+    case "UnitPassed":
+      return { ...t, units: new Map(t.units).set(e.unit, "passed") }
+    case "UnitFailed":
+      return { ...t, units: new Map(t.units).set(e.unit, "failed") }
+  }
+}
+
 /** Absorb the event's *data* into the trak. Says nothing about state. */
 const recordFacts = (t: Trak, e: Exclude<Event, SetupEvent>): Trak => {
   if (carriesSession(e)) return e.sessionId === undefined ? t : filedSession(t, e.sessionId)
   if (e._tag === "ServerRequested") return onServerRequested(t, e)
   if (isConversation(e)) return conversationFacts(t, e)
+  if (isUnitEvent(e)) return unitFacts(t, e)
   switch (e._tag) {
     case "TrakCreated":
       return born(t, e)

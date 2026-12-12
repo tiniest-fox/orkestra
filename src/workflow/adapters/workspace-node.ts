@@ -45,12 +45,16 @@ const write = (dir: string, files: ReadonlyMap<string, string>): void => {
   }
 }
 
+const replace = (
+  dir: string,
+  files: ReadonlyMap<string, string>,
+): Effect.Effect<void, WorkspaceFailed> =>
+  Effect.try({
+    try: () => write(dir, files),
+    catch: (cause) => new WorkspaceFailed({ reason: `could not project ${dir}: ${why(cause)}` }),
+  })
+
 const makeWorkspace = (root: string, sandboxes: Option.Option<SandboxesShape>): WorkspaceShape => {
-  const replace = (dir: string, files: ReadonlyMap<string, string>) =>
-    Effect.try({
-      try: () => write(dir, files),
-      catch: (cause) => new WorkspaceFailed({ reason: `could not project ${dir}: ${why(cause)}` }),
-    })
   const project = (dir: string, files: ReadonlyMap<string, string>) =>
     Option.match(sandboxes, {
       onNone: () => replace(dir, files),

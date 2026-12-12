@@ -167,13 +167,21 @@ export const useTokens = (
   lang: Grammar | undefined,
   texts: readonly string[],
 ): readonly Lines[] | undefined => {
-  const [painted, setPainted] = useState<readonly Lines[] | undefined>(undefined)
   const joined = texts.join(JOINT)
   const scheme = useSyncExternalStore(subscribe, dark) ? "dark" : "light"
+  // What a painting was made for, kept beside it: a new grammar, text or scheme reads as
+  // not painted yet without the effect having to clear it first.
+  const asked = `${lang ?? ""}${JOINT}${scheme}${JOINT}${joined}`
+  const [painting, setPainting] = useState<{
+    readonly asked: string
+    readonly painted: readonly Lines[] | undefined
+  }>({ asked, painted: undefined })
 
   useEffect(() => {
-    setPainted(undefined)
     if (lang === undefined || joined === "") return
+    const setPainted = (painted: readonly Lines[] | undefined): void => {
+      setPainting({ asked, painted })
+    }
 
     // Guards the state write rather than the render: a card unmounted mid-fetch would
     // otherwise set state on a component that is gone.
@@ -203,7 +211,7 @@ export const useTokens = (
     return () => {
       live = false
     }
-  }, [lang, joined, scheme])
+  }, [asked, lang, joined, scheme])
 
-  return painted
+  return painting.asked === asked ? painting.painted : undefined
 }

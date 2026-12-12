@@ -23,6 +23,8 @@ describe("a hosted process declaration", () => {
       page: false,
       readySeconds: 30,
       needs: [],
+      triggers: [],
+      warm: false,
       path: "/repo/.orkestra/processes/dev.sh",
     })
   })
@@ -41,11 +43,42 @@ describe("a hosted process declaration", () => {
   })
 
   it("refuses `needs:` that is not a list of names", () => {
-    expect(parse(file("description: d\nneeds: web"))).toContain("`needs:` a list of process names")
+    expect(parse(file("description: d\nneeds: web"))).toContain(
+      "`needs:` and `triggers:` lists of names",
+    )
   })
 
-  it("refuses `port:`, because the engine picks the port", () => {
-    expect(parse(file("description: d\nport: 5173"))).toContain("the engine picks the port")
+  it("reads `triggers:` and `warm:`", () => {
+    expect(parse(file("description: d\ntriggers: [psql]\nwarm: true"))).toMatchObject({
+      triggers: ["psql"],
+      warm: true,
+    })
+  })
+
+  it("refuses a trigger that is a path", () => {
+    expect(parse(file("description: d\ntriggers: [bin/psql]"))).toContain("cannot be a command")
+  })
+
+  it("refuses `port:`, because the engine picks the port, and points to `fixed_port:`", () => {
+    const reason = parse(file("description: d\nport: 5173"))
+    expect(reason).toContain("the engine picks the port")
+    expect(reason).toContain("`fixed_port:`")
+  })
+
+  it("reads `fixed_port:` as the port the script is handed", () => {
+    expect(parse(file("description: d\nfixed_port: 5432"))).toMatchObject({ fixedPort: 5432 })
+  })
+
+  it.each(["0", "65536", "54.32", "postgres"])("refuses `fixed_port: %s`", (port) => {
+    expect(parse(file(`description: d\nfixed_port: ${port}`))).toContain(
+      "`fixed_port:` a whole number from 1 to 65535",
+    )
+  })
+
+  it("refuses `fixed_port:` beside `page: true`, which nothing here could open", () => {
+    expect(parse(file("description: d\npage: true\nfixed_port: 5432"))).toContain(
+      "`fixed_port:` cannot have `page: true`",
+    )
   })
 
   it("refuses `timeout_seconds:`, which is a check's and means nothing for a server", () => {

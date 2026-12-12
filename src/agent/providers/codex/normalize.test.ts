@@ -174,6 +174,17 @@ describe("codexNormalizer — a resume of a thread Codex has no rollout for", ()
   })
 })
 
+const change = (paths: readonly string[]): readonly ProviderEvent[] =>
+  started()(
+    itemLine("started", {
+      type: "fileChange",
+      changes: paths.map((path) => ({ path, kind: { type: "update" } })),
+    }),
+  )
+
+const outcome = (changes: readonly Record<string, unknown>[]): ProviderEvent | undefined =>
+  started()(itemLine("completed", { type: "fileChange", status: "completed", changes }))[0]
+
 describe("codexNormalizer — file changes and a command that failed", () => {
   const lines = fixture("file-change.captured.jsonl")
 
@@ -187,13 +198,6 @@ describe("codexNormalizer — file changes and a command that failed", () => {
   })
 
   it("carries every changed path of a change over several files, and none for one", () => {
-    const change = (paths: readonly string[]): readonly ProviderEvent[] =>
-      started()(
-        itemLine("started", {
-          type: "fileChange",
-          changes: paths.map((path) => ({ path, kind: { type: "update" } })),
-        }),
-      )
     expect(change(["/w/src/a.ts", "/w/src/b.ts", "/w/src/c.ts"])).toMatchObject([
       {
         _tag: "ToolUse",
@@ -240,8 +244,6 @@ describe("codexNormalizer — file changes and a command that failed", () => {
   })
 
   it("sums a change over several files, and counts none where one diff is missing", () => {
-    const outcome = (changes: readonly Record<string, unknown>[]): ProviderEvent | undefined =>
-      started()(itemLine("completed", { type: "fileChange", status: "completed", changes }))[0]
     const update = { path: "/w/a.ts", kind: { type: "update" } }
     expect(
       outcome([
@@ -443,9 +445,10 @@ describe("codexNormalizer — a failed turn", () => {
   })
 })
 
+const errorsOf = (read: readonly string[]) => eventsOf(read).filter((e) => e._tag === "ApiError")
+
 describe("codexNormalizer — a turn signed in with nothing the provider takes", () => {
   const lines = fixture("unauthorized.captured.jsonl")
-  const errorsOf = (read: readonly string[]) => eventsOf(read).filter((e) => e._tag === "ApiError")
 
   it("fails as `auth` on the error that ends the retries, and not on the retries before it", () => {
     // Nine `Reconnecting… n/5` errors carry `willRetry: true` and write nothing.
@@ -549,6 +552,17 @@ describe("codexNormalizer — reasoning", () => {
   })
 })
 
+const errorLine = (willRetry: boolean): string =>
+  JSON.stringify({
+    method: "error",
+    params: {
+      error: { message: "stream disconnected" },
+      willRetry,
+      threadId: THREAD,
+      turnId: TURN,
+    },
+  })
+
 describe("codexNormalizer — shapes the protocol documents and no run produced", () => {
   it("reads an MCP call as Mcp, named server/tool", () => {
     expect(
@@ -603,19 +617,9 @@ describe("codexNormalizer — shapes the protocol documents and no run produced"
   })
 
   it("does not fail a turn on an error Codex says it will retry", () => {
-    const error = (willRetry: boolean): string =>
-      JSON.stringify({
-        method: "error",
-        params: {
-          error: { message: "stream disconnected" },
-          willRetry,
-          threadId: THREAD,
-          turnId: TURN,
-        },
-      })
-    expect(started()(error(true))).toEqual([])
+    expect(started()(errorLine(true))).toEqual([])
     // The same line without the promise is the failure, so the case above is the flag's doing.
-    expect(started()(error(false))).toMatchObject([{ _tag: "ApiError" }])
+    expect(started()(errorLine(false))).toMatchObject([{ _tag: "ApiError" }])
   })
 
   it("reads an interrupted turn as a failure of that kind, with no answer", () => {

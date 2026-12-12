@@ -84,16 +84,14 @@ export const mergedLog = (
     last = e.at ?? last
     return { at: last, line: eventLine(e) }
   })
-  const fromEngine = engine.map(
-    (l): Timed => ({
-      at: l.at,
-      line: JSON.stringify({
-        at: new Date(l.at).toISOString(),
-        level: l.level,
-        message: l.message,
-      }),
+  const fromEngine = engine.map((l): Timed => ({
+    at: l.at,
+    line: JSON.stringify({
+      at: new Date(l.at).toISOString(),
+      level: l.level,
+      message: l.message,
     }),
-  )
+  }))
   return [...fromEvents, ...fromEngine].toSorted((a, b) => a.at - b.at).map((t) => t.line)
 }
 

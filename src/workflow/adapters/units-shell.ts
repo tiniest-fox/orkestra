@@ -1,0 +1,533 @@
+// A trak checkout's units, queued and run in this engine's memory — see `Units`. Every
+// file it writes in a checkout, and every unit it runs, goes through the `Process` port in
+// that checkout, so a checkout in a sandbox is handled as one on this machine is.
+//
+// **The shims are the contract a host relies on.** One per trigger, in
+// `<checkout>/.orkestra/.shims/`, each a POSIX `sh` script that reads its unit's status
+// file, asks the engine to start the unit where the checkout's `engine` file says one
+// listens, waits, and then runs the real program further down PATH. Nothing in a shim calls
+// a program a project could make a trigger without passing `ORKESTRA_UNIT`, so a shim never
+// waits on a shim.
+//
+// A run is forked on the runtime this layer was built with, as setup's is, so it outlives
+// the drive that asked for it.
+
+import { join } from "node:path"
+import { Effect, FiberMap, Layer, Option, Ref, Stream } from "effect"
+import { Process, type ProcessShape } from "../../agent/ports/process.js"
+import type { Check } from "../../library/types/check.js"
+import type { Job } from "../../library/types/job.js"
+import type { SandboxTool } from "../../library/types/tool.js"
+import type { UnitOf } from "../../library/types/unit.js"
+import { unitsOf } from "../../library/logic/units.js"
+import { Sandboxes, type SandboxesShape } from "../../vcs/ports/sandboxes.js"
+import { Events } from "../domain/event.js"
+import type { TrakId } from "../domain/trak.js"
+import { Checks, type ChecksShape } from "../ports/checks.js"
+import { HostedProcesses, type HostedProcessesShape } from "../ports/hosted-processes.js"
+import {
+  SHIMS_DIR,
+  UNIT_VARIABLE,
+  UNITS_DIR,
+  type UnitCheckout,
+  Units,
+  type UnitsShape,
+} from "../ports/units.js"
+
+/** How many units run at once in one checkout. Fixed: a key for it would be one more to learn. */
+export const UNITS_AT_ONCE = 2
+
+type Standing = "lazy" | "queued" | "running" | "passed" | "failed"
+
+/** One checkout this engine holds, and where each of its units stands. */
+interface Held {
+  readonly checkout: UnitCheckout
+  readonly units: ReadonlyMap<string, UnitOf>
+  readonly standing: Map<string, Standing>
+  /** Names waiting for a slot, the next to start first. */
+  queue: string[]
+  running: number
+}
+
+/** Where a shim reaches the engine serving a trak: the unit routes' base, and the bearer. */
+export interface UnitEngine {
+  readonly url: string
+  readonly token: string
+}
+
+export interface UnitsOptions {
+  /**
+   * The engine a shim asks to start a unit, for a trak; `undefined` where no engine
+   * listens, and then every unit is queued as the checkout is prepared.
+   */
+  readonly engine?: ((trak: TrakId) => UnitEngine) | undefined
+  /**
+   * Where a tool installs on this machine, once per name and version across every
+   * checkout. In a sandbox it installs under that sandbox's `$HOME/.orkestra/tools/`.
+   */
+  readonly toolsRoot: string
+}
+
+/** One word for `sh`, whatever it holds. */
+const quoted = (word: string): string => `'${word.replaceAll("'", `'\\''`)}'`
+
+/**
+ * A shim's text. `installed` is the directory a tool's install lands in — a shell word,
+ * since in a sandbox it is under `$HOME` — and empty for a job or a process.
+ */
+export const shimText = (
+  trigger: string,
+  unit: string,
+  checkout: string,
+  installed: string,
+): string => `#!/bin/sh
+# Written by Orkestra. \`${trigger}\` waits for the unit \`${unit}\` to be ready, then runs.
+trigger=${quoted(trigger)}
+unit=${quoted(unit)}
+shims=${quoted(join(checkout, SHIMS_DIR))}
+units=${quoted(join(checkout, UNITS_DIR))}
+installed=${installed}
+if [ -z "\${${UNIT_VARIABLE}:-}" ]; then
+  waited=0
+  while :; do
+    status=
+    [ -r "$units/$unit/status" ] && read -r status < "$units/$unit/status"
+    case "$status" in
+      passed) break ;;
+      failed)
+        echo "$unit failed, so $trigger did not run:" >&2
+        [ -r "$units/$unit/output" ] && while IFS= read -r line || [ -n "$line" ]; do printf '%s\\n' "$line"; done < "$units/$unit/output" >&2
+        exit 1 ;;
+      queued | running) ;;
+      # Nobody has started it, or the engine forgot it: ask, and again each second until
+      # it moves, since a request the engine never heard leaves it here for good.
+      *)
+        if [ -r "$units/engine" ]; then
+          { read -r url; read -r token; } < "$units/engine"
+          if command -v curl >/dev/null 2>&1; then
+            ${UNIT_VARIABLE}=shim curl -fsS -o /dev/null -X POST -H "authorization: Bearer $token" "$url/$unit" 2>/dev/null
+          elif command -v wget >/dev/null 2>&1; then
+            ${UNIT_VARIABLE}=shim wget -q -O /dev/null --post-data= --header="authorization: Bearer $token" "$url/$unit" 2>/dev/null
+          fi
+        fi ;;
+    esac
+    [ $((waited % 10)) -eq 0 ] && echo "waiting for $unit ($waited s so far)" >&2
+    ${UNIT_VARIABLE}=shim sleep 1
+    waited=$((waited + 1))
+  done
+fi
+if [ -n "$installed" ] && [ -x "$installed/$trigger" ]; then exec "$installed/$trigger" "$@"; fi
+set -f
+saved=$IFS
+IFS=:
+for dir in $PATH; do
+  [ -n "$dir" ] || dir=.
+  case "$dir" in "$shims" | "$shims/") continue ;; esac
+  if [ -f "$dir/$trigger" ] && [ -x "$dir/$trigger" ] && ! [ "$dir/$trigger" -ef "$0" ]; then
+    IFS=$saved
+    exec "$dir/$trigger" "$@"
+  fi
+done
+echo "$trigger: not found on PATH past $shims" >&2
+exit 127
+`
+
+/**
+ * The file `BASH_ENV` names: bash sources it before running anything, so a shell that
+ * rebuilt PATH from a profile or a snapshot finds the shim directory first again.
+ */
+export const pathText = (checkout: string): string => {
+  const shims = quoted(join(checkout, SHIMS_DIR))
+  return `# Written by Orkestra: puts ${join(checkout, SHIMS_DIR)} first on PATH.
+__ork_rest=
+__ork_ifs=$IFS
+IFS=:
+for __ork_d in $PATH; do
+  [ "$__ork_d" = ${shims} ] || __ork_rest="$__ork_rest\${__ork_rest:+:}$__ork_d"
+done
+IFS=$__ork_ifs
+PATH=${shims}"\${__ork_rest:+:}$__ork_rest"
+export PATH
+unset __ork_d __ork_rest __ork_ifs
+`
+}
+
+/**
+ * A tool's install, once per machine for each name and version: a lock directory per
+ * tool, which a holder that died gives up, and an `.installed` mark written only once the
+ * script passed. `$1` empty is a sandbox's own `$HOME/.orkestra/tools`.
+ */
+const INSTALL = `set -u
+root=\${1:-$HOME/.orkestra/tools}
+dir="$root/$2/$3"
+lock="$dir.lock"
+[ -f "$dir/.installed" ] && exit 0
+mkdir -p "$root/$2" || exit 1
+while ! mkdir "$lock" 2>/dev/null; do
+  holder=
+  [ -r "$lock/pid" ] && read -r holder < "$lock/pid"
+  if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then rm -rf "$lock"; continue; fi
+  sleep 1
+done
+echo $$ > "$lock/pid"
+trap 'rm -rf "$lock"' EXIT
+[ -f "$dir/.installed" ] && exit 0
+rm -rf "$dir" && mkdir -p "$dir" || exit 1
+bash "$4" "$dir" 2>&1 || exit $?
+: > "$dir/.installed"
+`
+
+/** Files from the arguments, three at a time — path, mode, text — under the checkout. */
+const LAY_OUT = `set -e
+cd "$1"
+shift
+rm -rf ${SHIMS_DIR}
+mkdir -p ${SHIMS_DIR} ${UNITS_DIR}
+while [ $# -gt 0 ]; do
+  mkdir -p "$(dirname "$1")"
+  printf '%s' "$3" > "$1.tmp"
+  chmod "$2" "$1.tmp"
+  mv "$1.tmp" "$1"
+  shift 3
+done
+`
+
+/** One unit's status, and its output when `$3` says one is on stdin. */
+const STATUS = `set -e
+mkdir -p "$1"
+if [ "$3" = output ]; then cat > "$1/output.tmp"; mv "$1/output.tmp" "$1/output"; fi
+printf '%s\\n' "$2" > "$1/status.tmp"
+mv "$1/status.tmp" "$1/status"
+`
+
+/** A job as the check runner takes it: a script, a directory, an exit code. */
+const asCheck = (job: Job): Check => ({
+  name: job.name,
+  description: job.description,
+  timeoutSeconds: job.timeoutSeconds,
+  askedEverySeconds: undefined,
+  exclusive: false,
+  cache: false,
+  ignoresLinguistGenerated: false,
+  units: undefined,
+  cacheAcross: "platform",
+  path: job.path,
+})
+
+interface Ran {
+  readonly passed: boolean
+  readonly output: string
+}
+
+/** What every function below works over: the ports, the checkouts held, and the fork. */
+interface Ctx {
+  readonly options: UnitsOptions
+  readonly sh: ReturnType<typeof shell>
+  readonly checks: ChecksShape
+  readonly hosted: HostedProcessesShape
+  readonly sandboxes: Option.Option<SandboxesShape>
+  readonly held: Ref.Ref<ReadonlyMap<TrakId, Held>>
+  readonly lock: Effect.Semaphore
+  readonly fibers: FiberMap.FiberMap<string>
+  readonly fork: (key: string, effect: Effect.Effect<void>) => unknown
+}
+
+const keyOf = (trak: TrakId, name: string) => `${trak}\u0000${name}`
+
+const inSandbox = (ctx: Ctx, cwd: string) =>
+  Option.match(ctx.sandboxes, {
+    onNone: () => Effect.succeed(false),
+    onSome: (s) => Effect.map(s.placeOf(cwd), (place) => place !== undefined),
+  })
+
+/** Where a tool's install lands, as a shell word: under `$HOME` in a sandbox. */
+const toolDir = (options: UnitsOptions, tool: SandboxTool, sandboxed: boolean): string =>
+  sandboxed
+    ? `"$HOME/.orkestra/tools/${tool.name}/${tool.version}"`
+    : quoted(join(options.toolsRoot, tool.name, tool.version))
+
+const statusWritten = (ctx: Ctx, cwd: string, name: string, status: Standing, output?: string) =>
+  ctx
+    .sh(
+      cwd,
+      STATUS,
+      [join(cwd, UNITS_DIR, name), status, output === undefined ? "" : "output"],
+      output,
+    )
+    .pipe(
+      Effect.tap((ran) =>
+        ran.passed
+          ? Effect.void
+          : Effect.logWarning(
+              `the status of the unit ${name} in ${cwd} was not written: ${ran.output}`,
+            ),
+      ),
+    )
+
+/** The shims, `path.sh`, the engine file and every unit's status, written at once. */
+const layOut = (
+  ctx: Ctx,
+  checkout: UnitCheckout,
+  units: readonly UnitOf[],
+  standing: ReadonlyMap<string, Standing>,
+) =>
+  Effect.gen(function* () {
+    const { cwd, trak, sources } = checkout
+    const sandboxed = yield* inSandbox(ctx, cwd)
+    const files: [string, string, string][] = []
+    for (const u of units) {
+      const tool = u.kind === "tool" ? sources.tools.get(u.name) : undefined
+      const installed = tool === undefined ? "''" : toolDir(ctx.options, tool, sandboxed)
+      for (const t of u.triggers) {
+        files.push([`${SHIMS_DIR}/${t}`, "755", shimText(t, u.name, cwd, installed)])
+      }
+      files.push([`${UNITS_DIR}/${u.name}/status`, "644", `${standing.get(u.name) ?? "lazy"}\n`])
+    }
+    files.push([`${UNITS_DIR}/path.sh`, "644", pathText(cwd)])
+    const engine = ctx.options.engine?.(trak)
+    if (engine !== undefined) {
+      files.push([`${UNITS_DIR}/engine`, "600", `${engine.url}\n${engine.token}\n`])
+    }
+    const ran = yield* ctx.sh(cwd, LAY_OUT, [cwd, ...files.flat()])
+    if (!ran.passed) yield* Effect.logWarning(`the shims in ${cwd} were not written: ${ran.output}`)
+  })
+
+/** Run one unit to its end, as its kind runs. */
+const run = (ctx: Ctx, checkout: UnitCheckout, unit: UnitOf): Effect.Effect<Ran> => {
+  const { cwd, trak, sources } = checkout
+  const env = { [UNIT_VARIABLE]: unit.name }
+  if (unit.kind === "process") {
+    return ctx.hosted.start(trak, cwd, unit.name).pipe(
+      Effect.map((r) => ({ passed: r.state._tag === "Running", output: r.log })),
+      Effect.catchTag("UnknownProcess", (e) =>
+        Effect.succeed({
+          passed: false,
+          output: `no process \`${e.name}\` is declared here${e.reason === undefined ? "" : `: ${e.reason}`}`,
+        }),
+      ),
+    )
+  }
+  if (unit.kind === "job") {
+    const job = sources.jobs.get(unit.name)
+    if (job === undefined) return Effect.succeed({ passed: false, output: "not declared" })
+    return Effect.map(ctx.checks.run(asCheck(job), cwd, undefined, [], undefined, env), (o) => ({
+      passed: o.passed,
+      output: o.output,
+    }))
+  }
+  const tool = sources.tools.get(unit.name)
+  if (tool === undefined) return Effect.succeed({ passed: false, output: "not declared" })
+  return Effect.flatMap(inSandbox(ctx, cwd), (sandboxed) =>
+    ctx.sh(
+      cwd,
+      INSTALL,
+      [sandboxed ? "" : ctx.options.toolsRoot, tool.name, tool.version, tool.path],
+      undefined,
+      env,
+    ),
+  )
+}
+
+/** Fail every queued unit whose need failed, with the reason it is not run. */
+const failBehind = (ctx: Ctx, h: Held) => {
+  for (const n of h.queue) {
+    const failed = (h.units.get(n)?.needs ?? []).find((d) => h.standing.get(d) === "failed")
+    if (failed === undefined) continue
+    h.queue = h.queue.filter((q) => q !== n)
+    h.standing.set(n, "failed")
+    ctx.fork(
+      keyOf(h.checkout.trak, n),
+      statusWritten(ctx, h.checkout.cwd, n, "failed", `${n} needs ${failed}, which failed.\n`),
+    )
+  }
+}
+
+/** Start what can start, in queue order, up to the limit. Under the lock. */
+const pump = (ctx: Ctx, trak: TrakId): Effect.Effect<void> =>
+  Effect.gen(function* () {
+    const h = (yield* Ref.get(ctx.held)).get(trak)
+    if (h === undefined) return
+    for (;;) {
+      failBehind(ctx, h)
+      if (h.running >= UNITS_AT_ONCE) return
+      const next = h.queue.find((n) =>
+        (h.units.get(n)?.needs ?? []).every((d) => h.standing.get(d) === "passed"),
+      )
+      if (next === undefined) return
+      h.queue = h.queue.filter((n) => n !== next)
+      h.standing.set(next, "running")
+      h.running += 1
+      yield* statusWritten(ctx, h.checkout.cwd, next, "running")
+      ctx.fork(keyOf(trak, next), runOne(ctx, trak, h, next))
+    }
+  })
+
+/** One unit run, its status and log written, then the next started in its slot. */
+const runOne = (ctx: Ctx, trak: TrakId, h: Held, name: string): Effect.Effect<void> =>
+  Effect.gen(function* () {
+    const unit = h.units.get(name)
+    if (unit === undefined) return
+    // A process keeps its own state, in memory: it is restarted and reaped, so a run-once
+    // record on the log would say something untrue of it the next time it went down.
+    const logged = unit.kind !== "process"
+    if (logged) yield* h.checkout.report(Events.unitStarted(name))
+    const ran = yield* run(ctx, h.checkout, unit)
+    yield* statusWritten(ctx, h.checkout.cwd, name, ran.passed ? "passed" : "failed", ran.output)
+    if (logged) {
+      yield* h.checkout.report(
+        ran.passed ? Events.unitPassed(name) : Events.unitFailed(name, ran.output),
+      )
+    }
+    yield* ctx.lock.withPermits(1)(
+      Effect.gen(function* () {
+        h.standing.set(name, ran.passed ? "passed" : "failed")
+        h.running -= 1
+        yield* pump(ctx, trak)
+      }),
+    )
+  })
+
+/** `name` and what it needs that is not ready, needs first, with no repeats. */
+const closure = (h: Held, name: string, into: string[] = []): string[] => {
+  if (into.includes(name)) return into
+  const standing = h.standing.get(name)
+  if (standing === "passed" || standing === "running") return into
+  for (const d of h.units.get(name)?.needs ?? []) closure(h, d, into)
+  into.push(name)
+  return into
+}
+
+/**
+ * Whether the checkout holds no `UNITS_DIR`: made again since its units last ran, as no
+ * remake carries a directory git ignores. A checkout that could not be asked is taken as
+ * kept, so a failed spawn does not run every job a second time.
+ */
+const stateGone = (ctx: Ctx, cwd: string) =>
+  Effect.map(
+    ctx.sh(cwd, 'if [ -d "$1" ]; then echo kept; else echo gone; fi', [UNITS_DIR]),
+    (ran) => ran.passed && ran.output.trim() === "gone",
+  )
+
+const prepare =
+  (ctx: Ctx): UnitsShape["prepare"] =>
+  (checkout) =>
+    ctx.lock.withPermits(1)(
+      Effect.gen(function* () {
+        const known = (yield* Ref.get(ctx.held)).get(checkout.trak)
+        if (known !== undefined && known.checkout.cwd === checkout.cwd) return
+        const units = unitsOf(checkout.sources)
+        if (units.length === 0) return
+        const remade = checkout.passed.size > 0 && (yield* stateGone(ctx, checkout.cwd))
+        if (remade) yield* checkout.report(Events.checkoutRemade())
+        const passed = remade ? new Set<string>() : checkout.passed
+        // With nobody listening for a shim's request, a lazy unit would never start.
+        const listening = ctx.options.engine !== undefined
+        const startsNow = [
+          ...units.filter((u) => u.warm),
+          ...(listening ? [] : units.filter((u) => !u.warm)),
+        ]
+        const h: Held = {
+          checkout,
+          units: new Map(units.map((u) => [u.name, u])),
+          standing: new Map(units.map((u) => [u.name, passed.has(u.name) ? "passed" : "lazy"])),
+          queue: [],
+          running: 0,
+        }
+        for (const u of startsNow) closure(h, u.name, h.queue)
+        for (const n of h.queue) h.standing.set(n, "queued")
+        yield* layOut(ctx, checkout, units, h.standing)
+        yield* Ref.update(ctx.held, (all) => new Map(all).set(checkout.trak, h))
+        yield* pump(ctx, checkout.trak)
+      }),
+    )
+
+const request =
+  (ctx: Ctx): UnitsShape["request"] =>
+  (trak, name) =>
+    ctx.lock.withPermits(1)(
+      Effect.gen(function* () {
+        const h = (yield* Ref.get(ctx.held)).get(trak)
+        if (h === undefined) return "notPrepared" as const
+        if (!h.units.has(name)) return "unknown" as const
+        const ahead = closure(h, name)
+        h.queue = [...ahead, ...h.queue.filter((n) => !ahead.includes(n))]
+        for (const n of ahead) {
+          if (h.standing.get(n) === "queued") continue
+          h.standing.set(n, "queued")
+          yield* statusWritten(ctx, h.checkout.cwd, n, "queued")
+        }
+        yield* pump(ctx, trak)
+        return "queued" as const
+      }),
+    )
+
+const stop =
+  (ctx: Ctx): UnitsShape["stop"] =>
+  (trak) =>
+    Effect.gen(function* () {
+      const h = (yield* Ref.get(ctx.held)).get(trak)
+      if (h === undefined) return
+      yield* Ref.update(ctx.held, (all) => {
+        const left = new Map(all)
+        left.delete(trak)
+        return left
+      })
+      yield* Effect.forEach(h.units.keys(), (n) => FiberMap.remove(ctx.fibers, keyOf(trak, n)), {
+        discard: true,
+      })
+    })
+
+export const ShellUnitsLayer = (
+  options: UnitsOptions,
+): Layer.Layer<Units, never, Process | Checks | HostedProcesses> =>
+  Layer.scoped(
+    Units,
+    Effect.gen(function* () {
+      const fibers = yield* FiberMap.make<string>()
+      const ctx: Ctx = {
+        options,
+        sh: shell(yield* Process),
+        checks: yield* Checks,
+        hosted: yield* HostedProcesses,
+        sandboxes: yield* Effect.serviceOption(Sandboxes),
+        held: yield* Ref.make<ReadonlyMap<TrakId, Held>>(new Map()),
+        lock: yield* Effect.makeSemaphore(1),
+        fibers,
+        fork: yield* FiberMap.runtime(fibers)(),
+      }
+      return { prepare: prepare(ctx), request: request(ctx), stop: stop(ctx) } satisfies UnitsShape
+    }),
+  )
+
+/**
+ * Run `script` under `sh` in `cwd` to its end: whether it exited 0, and what it printed.
+ * Every spawn carries `UNIT_VARIABLE`, so nothing it runs waits on a shim.
+ */
+const shell =
+  (proc: ProcessShape) =>
+  (
+    cwd: string,
+    script: string,
+    args: readonly string[],
+    stdin?: string,
+    env: Readonly<Record<string, string>> = { [UNIT_VARIABLE]: "orkestra" },
+  ): Effect.Effect<Ran> =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const spawned = yield* proc.spawn({
+          command: "sh",
+          args: ["-c", script, "sh", ...args],
+          cwd,
+          env,
+          stdin,
+          holdStdin: false,
+        })
+        const lines = yield* Stream.runCollect(spawned.lines)
+        const exited = yield* spawned.exited
+        const printed = [...lines].join("\n")
+        return {
+          passed: exited.code === 0,
+          output: [printed, exited.stderr.trim()].filter((s) => s !== "").join("\n"),
+        }
+      }),
+    ).pipe(Effect.catchAll((e) => Effect.succeed({ passed: false, output: e.reason })))

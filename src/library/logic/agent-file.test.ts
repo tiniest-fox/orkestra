@@ -169,12 +169,12 @@ brief
   })
 })
 
-describe("what the loader rejects", () => {
-  const missing = (key: string): string =>
-    FULL.split("\n")
-      .filter((line) => !line.startsWith(`${key}:`))
-      .join("\n")
+const missing = (key: string): string =>
+  FULL.split("\n")
+    .filter((line) => !line.startsWith(`${key}:`))
+    .join("\n")
 
+describe("what the loader rejects", () => {
   it("a missing description", () => {
     expect(parse(missing("description"))).toContain("description")
   })
@@ -245,9 +245,9 @@ describe("`effects:` — the scripts that act once the work is on the branch", (
   })
 })
 
-describe("retired keys name where the thing went", () => {
-  const withKey = (line: string) => parse(FULL.replace("model: sonnet", `model: sonnet\n${line}`))
+const withKey = (line: string) => parse(FULL.replace("model: sonnet", `model: sonnet\n${line}`))
 
+describe("retired keys name where the thing went", () => {
   it("`disallowed_tools` points at permission", () => {
     expect(withKey("disallowed_tools: [Edit]")).toContain("permission: read-only | write")
   })
@@ -282,14 +282,14 @@ describe("`conditions:` — the scripts asked before a step starts", () => {
   })
 })
 
+const body = (brief: string): string => FULL.replace(/\n\n[^\n]*\n$/, `\n\n${brief}\n`)
+
 /**
  * A body is a template that may test the flags the engine fills and nothing else, because
  * Mustache renders any other name as nothing — a misspelt flag would drop its guidance
  * on every turn.
  */
 describe("the tags a body may use", () => {
-  const body = (brief: string): string => FULL.replace(/\n\n[^\n]*\n$/, `\n\n${brief}\n`)
-
   it("takes a section and an inverted section on `opening`", () => {
     const brief = "Always.\n{{#opening}}\nA chat.\n{{/opening}}\n{{^opening}}\nNot.\n{{/opening}}"
     expect(parse(body(brief))).toMatchObject({ brief })

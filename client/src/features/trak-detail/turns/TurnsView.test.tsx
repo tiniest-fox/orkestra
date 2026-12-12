@@ -695,6 +695,9 @@ describe("TurnsView, on a transcript the engine did not position", () => {
   })
 })
 
+const ask = (question: string): EventDto =>
+  emit({ type: "questions", questions: [{ question, options: [] }] })
+
 /**
  * The other four things a step can file.
  *
@@ -757,8 +760,6 @@ describe("TurnsView, on the outputs that are not a document", () => {
     // A position that asked, was answered, and asked again. Only the newest is on the
     // table; the first is a record of what was decided, and a form on it would send answers
     // numbered against a list the agent has already replaced.
-    const ask = (question: string): EventDto =>
-      emit({ type: "questions", questions: [{ question, options: [] }] })
     const log: EventDto[] = [
       ask("Which port?"),
       makeHumanActed({

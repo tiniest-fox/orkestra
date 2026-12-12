@@ -7,7 +7,9 @@
 // own Node through `ELECTRON_RUN_AS_NODE`, so nothing has to be installed, and a host runs it
 // on its own Node. It binds a pair the way `pnpm ui` does — the one derived from the
 // project's path, stepping past a pair another project holds — and the caller then talks to
-// the engine's own loopback URL.
+// the engine's own loopback URL. A probe only says where to try: when the child's own bind
+// finds the port taken after all, the search runs again from that pair, attaching when the
+// engine that took it is this project's own.
 //
 // **One engine per project, so a running one is attached to rather than doubled.** The
 // bind is the mutex and `daemon.json` is the hint: a record whose port answers
@@ -81,6 +83,19 @@ const STOP_GRACE_MS = 5000
  */
 const RECORD_TIMEOUT_MS = 5000
 
+/**
+ * How many children may lose the bind to something that took their port after the probe,
+ * each searching again from the pair it lost, before the boot is called failed. One loss is the ordinary race;
+ * several in a row mean something is taking ports as fast as they are probed.
+ */
+const BIND_ATTEMPTS = 5
+
+/**
+ * How long a child that exited gets to close its output, so the line naming why it exited
+ * has been read. Bounded, because a grandchild holding the pipes keeps them open.
+ */
+const CLOSE_GRACE_MS = 1000
+
 const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
 /**
@@ -100,15 +115,17 @@ const attached = async (root: string): Promise<Engine | undefined> => {
     }
   }
   const pair = await pickPair(root, basePort(root), PAIR_ATTEMPTS)
-  if (!pair.ours) return undefined
-  return {
-    root,
-    port: pair.api,
-    url: urlOf(pair.api),
-    child: undefined,
-    token: await tokenFor(root, pair.api),
-  }
+  return pair.ours ? attachedOn(root, pair.api) : undefined
 }
+
+/** This project's engine found serving on `port`, which this caller did not start. */
+const attachedOn = async (root: string, port: number): Promise<Engine> => ({
+  root,
+  port,
+  url: urlOf(port),
+  child: undefined,
+  token: await tokenFor(root, port),
+})
 
 const readRecord = (root: string) =>
   Effect.runPromise(readDaemonRecord(root)).catch(() => undefined)
@@ -124,7 +141,7 @@ const tokenFor = async (root: string, port: number): Promise<string | undefined>
 }
 
 /**
- * The token the child `pid` announced, polled until it has or the deadline passes.
+ * The token `child` announced, polled until it has, it exits, or the deadline passes.
  *
  * **The pid, not only the port**: an engine that crashed left its record behind, and its
  * successor binds the same derived port and answers health before `announce` rewrites the
@@ -134,14 +151,15 @@ const tokenFor = async (root: string, port: number): Promise<string | undefined>
 const awaitToken = async (
   root: string,
   port: number,
-  pid: number | undefined,
+  child: ChildProcess,
   deadline: number,
 ): Promise<string | undefined> => {
   const record = await readRecord(root)
+  const pid = child.pid
   if (record?.port === port && (pid === undefined || record.pid === pid)) return record.token
-  if (Date.now() > deadline) return undefined
+  if (exited(child) || Date.now() > deadline) return undefined
   await wait(POLL_MS)
-  return awaitToken(root, port, pid, deadline)
+  return awaitToken(root, port, child, deadline)
 }
 
 const urlOf = (port: number): string => `http://127.0.0.1:${String(port)}/`
@@ -190,7 +208,32 @@ const exited = (child: ChildProcess): boolean =>
   child.exitCode !== null || child.signalCode !== null
 
 /**
- * Poll until the engine answers for `root`, or the child exits. Recursive rather than
+ * Whether `child` exited because `port` was taken when it came to bind — what both the
+ * engine and Node's own listener print for a bind that loses: `listen EADDRINUSE: address
+ * already in use 127.0.0.1:<port>`. The port is matched too, so a child that failed to
+ * reach some other address is not read as having lost its own.
+ */
+const lostBind = async (
+  child: ChildProcess,
+  closed: Promise<void>,
+  tail: () => string,
+  port: number,
+): Promise<boolean> => {
+  if (!exited(child)) return false
+  await Promise.race([closed, wait(CLOSE_GRACE_MS)])
+  return new RegExp(`EADDRINUSE\\b.*:${String(port)}\\b`, "u").test(tail())
+}
+
+const exitedEarly = (root: string, child: ChildProcess, tail: () => string): Error =>
+  new Error(
+    `the engine for ${root} exited with ${String(child.exitCode ?? child.signalCode)} before serving.\n\n${tail()}`,
+  )
+
+/**
+ * Poll until the engine answers for `root`, or the child exits. **An answer is not proof
+ * the child is serving**: this project's engine started by another caller answers for
+ * `root` on the same port while a child that lost the bind to it is still exiting, so
+ * `bootFrom` checks the child again once its record is in. Recursive rather than
  * a loop for `pickPair`'s reason: the next probe is worth making only once this one has
  * come back.
  */
@@ -201,11 +244,7 @@ const awaitBoot = async (
   tail: () => string,
   deadline: () => number,
 ): Promise<void> => {
-  if (exited(child)) {
-    throw new Error(
-      `the engine for ${root} exited with ${String(child.exitCode ?? child.signalCode)} before serving.\n\n${tail()}`,
-    )
-  }
+  if (exited(child)) throw exitedEarly(root, child, tail)
   if ((await answeringFor(port)) === root) return
   if (Date.now() > deadline()) {
     throw new Error(`the engine for ${root} did not answer on ${String(port)}.\n\n${tail()}`)
@@ -271,8 +310,31 @@ export const startEngine = async (
   await launch.prepare?.(root)
   const found = await attached(root)
   if (found !== undefined) return found
+  return bootFrom(root, launch, limits, basePort(root), BIND_ATTEMPTS)
+}
 
-  const pair = await pickPair(root, basePort(root), PAIR_ATTEMPTS)
+/**
+ * Start a child on the first free pair from `from`, and search again from the same pair
+ * when this child loses the bind — **the bind decides, not the probe.** A port free when
+ * `pickPair` looked can be taken by the time the child listens; the child then exits
+ * naming `EADDRINUSE`, and that is the one failure worth a second search. Every other exit
+ * is the engine's own fault and is reported as it is.
+ *
+ * **The second search starts at the lost pair, never the one after it**, because who took
+ * it decides what happens next. This project's own engine, started by another caller in
+ * the same moment, answers `/api/health` with `root`, and `pickPair` attaches to it —
+ * stepping past instead would boot a second engine over the same `.orkestra/.database/`.
+ * Another project's socket is stepped past, and a socket already let go is tried again.
+ */
+const bootFrom = async (
+  root: string,
+  launch: EngineLaunch,
+  limits: BootLimits,
+  from: number,
+  left: number,
+): Promise<Engine> => {
+  const pair = await pickPair(root, from, PAIR_ATTEMPTS)
+  if (pair.ours) return attachedOn(root, pair.api)
   const command = launch.command(root, pair.api)
   const child = spawn(command.file, command.args, {
     env: {
@@ -282,6 +344,7 @@ export const startEngine = async (
     },
     stdio: ["ignore", "pipe", "pipe"],
   })
+  const closed = new Promise<void>((done) => child.once("close", () => done()))
   const tail = tailOf(child)
   const deadline = bootDeadline(child, limits)
   const output = launch.output
@@ -305,13 +368,18 @@ export const startEngine = async (
   // boot and stall deadlines, the record deadline and any failure added later. An engine that
   // would have answered a few seconds after the deadline is killed too, on purpose —
   // the person has just been told it did not start, and one that survives that
-  // sentence is the defect. The exited branch kills nothing, harmlessly.
+  // sentence is the defect. The exited branch kills nothing, harmlessly — and the teardown
+  // runs before a retry, so the next child starts from what a stopped engine leaves.
   try {
     await awaitBoot(root, pair.api, child, tail, deadline)
-    const token = await awaitToken(root, pair.api, child.pid, Date.now() + RECORD_TIMEOUT_MS)
+    const token = await awaitToken(root, pair.api, child, Date.now() + RECORD_TIMEOUT_MS)
+    if (exited(child)) throw exitedEarly(root, child, tail)
     return started(token)
   } catch (e) {
     await stopEngine(started(undefined))
+    if (left > 1 && (await lostBind(child, closed, tail, pair.api))) {
+      return bootFrom(root, launch, limits, pair.api, left - 1)
+    }
     throw e
   }
 }

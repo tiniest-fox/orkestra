@@ -306,6 +306,21 @@ const unsaved = (error: Error) =>
     ServerResponse.empty({ status: 500 }),
   )
 
+/** A new session, set as the cookie on an empty 204. */
+const issue = (request: ServerRequest.HttpServerRequest, held: Sessions) =>
+  Effect.gen(function* () {
+    const session = yield* held.issue
+    return yield* ServerResponse.setCookie(
+      ServerResponse.empty({ status: 204 }),
+      SESSION_COOKIE,
+      session,
+      cookieAttributes(request.headers, SESSION_AGE),
+    ).pipe(
+      // A hex value on a fixed name cannot fail validation; a failure here is a bug.
+      Effect.orDie,
+    )
+  }).pipe(Effect.catchAll(unsaved))
+
 /**
  * `app`, with `USER_HEADER` dropped from a request that does not carry this boot's bearer.
  * Only the host holds the bearer, and it alone names who pressed; from anyone else — a
@@ -351,20 +366,6 @@ export const makeGuard = (config: GuardConfig): Effect.Effect<Guard, Error> =>
           return "cookie"
         return undefined
       })
-
-    const issue = (request: ServerRequest.HttpServerRequest, held: Sessions) =>
-      Effect.gen(function* () {
-        const session = yield* held.issue
-        return yield* ServerResponse.setCookie(
-          ServerResponse.empty({ status: 204 }),
-          SESSION_COOKIE,
-          session,
-          cookieAttributes(request.headers, SESSION_AGE),
-        ).pipe(
-          // A hex value on a fixed name cannot fail validation; a failure here is a bug.
-          Effect.orDie,
-        )
-      }).pipe(Effect.catchAll(unsaved))
 
     /**
      * `POST /api/session`. One at a time, and a wrong answer holds the permit for

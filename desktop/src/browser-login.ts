@@ -199,9 +199,10 @@ const profileOf = async (root: string): Promise<string> => {
 /** The profile's cookie store, wherever this Chromium version keeps it, if it has one. */
 const cookieFile = async (root: string): Promise<string | undefined> => {
   const profile = join(root, await profileOf(root))
-  for (const file of [join(profile, "Network", "Cookies"), join(profile, "Cookies")])
-    if (await exists(file)) return file
-  return undefined
+  // Newer Chromium keeps it under `Network`, so that one wins when both are there.
+  const files = [join(profile, "Network", "Cookies"), join(profile, "Cookies")]
+  const present = await Promise.all(files.map(exists))
+  return files.find((_, index) => present[index] === true)
 }
 
 /** The browser's Safe Storage password, or `undefined` when macOS did not hand it over. */

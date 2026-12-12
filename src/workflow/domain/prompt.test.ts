@@ -1014,16 +1014,16 @@ describe("buildComposerPrompt — a re-entry that answers the forge refusing a m
   })
 })
 
-describe("buildComposerPrompt — asked what the rest of the plan should be", () => {
-  /** Two steps filed, the third not: the shape every re-consultation is about. */
-  const asked = (why: Reconsult["why"]) => ({
-    ...ctxFor("- unblock: picks up work another step could not finish"),
-    trak: { ...midway, reconsult: { why } },
-    trigger: Triggers.reconsulted(),
-  })
+/** Two steps filed, the third not: the shape every re-consultation is about. */
+const reconsultedFor = (why: Reconsult["why"]) => ({
+  ...ctxFor("- unblock: picks up work another step could not finish"),
+  trak: { ...midway, reconsult: { why } },
+  trigger: Triggers.reconsulted(),
+})
 
-  const stuckAt2 = asked({ _tag: "Replanned", step: 2, reason: "try a smaller piece" })
-  const raisedAt1 = asked({
+describe("buildComposerPrompt — asked what the rest of the plan should be", () => {
+  const stuckAt2 = reconsultedFor({ _tag: "Replanned", step: 2, reason: "try a smaller piece" })
+  const raisedAt1 = reconsultedFor({
     _tag: "Raised",
     step: 1,
     requirements: ["and a mockup first"],
@@ -1079,7 +1079,7 @@ describe("buildComposerPrompt — asked what the rest of the plan should be", ()
       ]),
     }
     const p = buildComposerPrompt(templates, {
-      ...asked({ _tag: "Reentered", what: "CI is red" }),
+      ...reconsultedFor({ _tag: "Reentered", what: "CI is red" }),
       trak: { ...done, reconsult: { why: { _tag: "Reentered" as const, what: "CI is red" } } },
     })
     expect(p).toContain("This work already finished")
@@ -1094,7 +1094,7 @@ describe("buildComposerPrompt — asked what the rest of the plan should be", ()
     // this trak was actually aimed at — and conflicts again on the next press.
     const p = buildComposerPrompt(
       templates,
-      asked({ _tag: "Conflicted", paths: ["flag.ts"], into: "trak/9f2c" }),
+      reconsultedFor({ _tag: "Conflicted", paths: ["flag.ts"], into: "trak/9f2c" }),
     )
     expect(p).toContain("The merge did not go in")
     expect(p).toContain("`flag.ts`")
@@ -1106,7 +1106,10 @@ describe("buildComposerPrompt — asked what the rest of the plan should be", ()
     // A detached host `HEAD` has no branch name to record. The step still has to
     // arrive at a destination, so the absence is stated and the derivation is asked
     // for explicitly — going quiet here is what looks like nothing being required.
-    const p = buildComposerPrompt(templates, asked({ _tag: "Conflicted", paths: ["flag.ts"] }))
+    const p = buildComposerPrompt(
+      templates,
+      reconsultedFor({ _tag: "Conflicted", paths: ["flag.ts"] }),
+    )
     expect(p).toContain("Nothing recorded which branch this was aimed at")
     expect(p).not.toContain("into that step's instruction")
   })
@@ -1148,12 +1151,7 @@ describe("buildComposerPrompt — asked what the rest of the plan should be", ()
 })
 
 describe("buildComposerPrompt — a raise that came home at a join", () => {
-  const asked = (why: Reconsult["why"]) => ({
-    ...ctxFor("- unblock: picks up work another step could not finish"),
-    trak: { ...midway, reconsult: { why } },
-    trigger: Triggers.reconsulted(),
-  })
-  const raisedAt1 = asked({
+  const raisedAt1 = reconsultedFor({
     _tag: "Raised",
     step: 1,
     requirements: ["and a mockup first"],
@@ -1189,7 +1187,10 @@ describe("buildComposerPrompt — a raise that came home at a join", () => {
         },
       },
     }
-    const p = buildComposerPrompt(templates, { ...asked(joined.reconsult.why), trak: joined })
+    const p = buildComposerPrompt(templates, {
+      ...reconsultedFor(joined.reconsult.why),
+      trak: joined,
+    })
     expect(p).toContain("The children of `1-spawn` have all landed")
     expect(p).toContain("handed\nit up rather than doing it")
     expect(p).toContain("the shared parser has to be built first")
@@ -1255,6 +1256,18 @@ const DISPLACED: Record<Reconsult["why"]["_tag"], readonly [Reconsult["why"], st
   ],
 }
 
+/** The raced press: the person's words, with the ask they displaced inside. */
+const racing = (displaced: Reconsult["why"]) => ({
+  ...ctxFor("- unblock: picks up work another step could not finish"),
+  trak: {
+    ...midway,
+    reconsult: {
+      why: { _tag: "Replanned" as const, step: 2, reason: "go simpler", displaced },
+    },
+  },
+  trigger: Triggers.reconsulted(),
+})
+
 /**
  * Its own block, because what it protects is not any one reason: the composer's views
  * are spread into one object, so a key defined twice is a block rendering the other
@@ -1268,17 +1281,6 @@ const DISPLACED: Record<Reconsult["why"]["_tag"], readonly [Reconsult["why"], st
  * be a different arm.
  */
 describe("buildComposerPrompt — a person's replan that raced what the step sent back", () => {
-  /** The raced press: the person's words, with the ask they displaced inside. */
-  const racing = (displaced: Reconsult["why"]) => ({
-    ...ctxFor("- unblock: picks up work another step could not finish"),
-    trak: {
-      ...midway,
-      reconsult: {
-        why: { _tag: "Replanned" as const, step: 2, reason: "go simpler", displaced },
-      },
-    },
-    trigger: Triggers.reconsulted(),
-  })
   const complained = racing({
     _tag: "Raised",
     step: 1,

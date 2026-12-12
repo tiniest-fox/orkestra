@@ -45,6 +45,7 @@ const IdleRow = ({
 }): ReactNode => {
   const { trak, band } = row
   const name = trak.title ?? trak.description
+  // oxlint-disable-next-line react/purity -- read once per render on purpose: the poll redraws it, and no compiler memoizes this render
   const age = idleAge(activeOf(row), Date.now())
   return (
     <li data-idle>

@@ -25,7 +25,9 @@ exec npm ci
 ```
 
 **When it runs:** once in each new worktree, in the worktree, in the background beside the
-trak's first turn. A command an agent runs in the checkout waits for setup to end. A failure
+trak's first turn. A command an agent runs in the checkout waits for setup to end. Warm
+[units](jobs.md) start beside it. Setup runs with `ORKESTRA_UNIT` set, so a
+[trigger](jobs.md#the-shim-directory) it calls runs the real command at once. A failure
 stops the trak with the script's output, and leaves the worktree in place to look at. A
 retry runs it again.
 
@@ -52,6 +54,40 @@ eval "$(mise env -s bash)"
 
 It runs before every command and is never cached, because a trak may change a pinned
 version. A failure or a timeout fails the command it ran for, with its stderr.
+
+## `.orkestra/.shims/` and `.orkestra/.units/`
+
+The engine writes these two directories in every checkout and keeps them out of git:
+`.shims/` holds one executable per trigger of a [job, process or tool](jobs.md), and
+`.units/` holds where each unit stands. Every turn in the checkout has `.shims/` first on
+`PATH`, ahead of what `env.sh` sets. **A host that runs commands in a checkout on its own
+— a terminal, a sandbox's login shell — puts `<checkout>/.orkestra/.shims/` first on
+`PATH`** to get the same waiting; without it, a trigger runs at once whether or not its
+unit is ready. [jobs.md](jobs.md#the-shim-directory) describes what a shim does.
+
+## Where a script runs: `ORKESTRA_SANDBOX`
+
+The engine sets `ORKESTRA_SANDBOX` for all three scripts, so a script that does different
+work on a developer's machine and in a sandbox can branch on it:
+
+| Value | Where the script runs |
+|---|---|
+| `1` | In the trak's sandbox, under the project's runner — or, for `env.sh`, in the project's own sandbox when the command it serves runs there |
+| `0` | On the engine's machine — with no runner, and for a trak kept on the engine's machine although the project has one |
+
+It is always `0` or `1`. An unset variable means an engine older than this contract.
+`env.sh` is told where the command it serves runs, every time it is sourced.
+
+```bash
+if [ "$ORKESTRA_SANDBOX" = 1 ]; then
+  ./scripts/seed-sandbox.sh
+fi
+```
+
+It reaches only these three scripts. A check, an effect, an agent turn or a process does
+not see it, even when `env.sh` exports it: the engine strips every `ORKESTRA_*` variable
+from what `env.sh` exports. A command that needs the value gets it from a variable of the
+project's own, which `env.sh` sets from `ORKESTRA_SANDBOX`.
 
 ## The header
 

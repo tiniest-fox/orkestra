@@ -243,6 +243,16 @@ const unboundedToolCall = (
         : new EngineFailed({ reason: `${url} — ${String(cause)}` }),
   })
 
+/** Every non-2xx, as the one of two failures it actually is. */
+const failed = async (response: Response, path: string): Promise<never> => {
+  if (response.status === 401) throw new EngineFailed({ reason: REFUSED_TOKEN })
+  const refusal = decodeRefusal(await response.json().catch(() => undefined))
+  if (refusal._tag === "Right") throw new Refused({ refusal: refusal.right })
+  throw new EngineFailed({
+    reason: `${path} — ${String(response.status)} ${response.statusText}`,
+  })
+}
+
 const makeHttpEngine = ({ port, token }: Found): EngineShape => {
   const at = (path: string): string => `http://127.0.0.1:${String(port)}${path}`
 
@@ -252,16 +262,6 @@ const makeHttpEngine = ({ port, token }: Found): EngineShape => {
    */
   const credential: Record<string, string> =
     token === undefined ? {} : { authorization: `Bearer ${token}` }
-
-  /** Every non-2xx, as the one of two failures it actually is. */
-  const failed = async (response: Response, path: string): Promise<never> => {
-    if (response.status === 401) throw new EngineFailed({ reason: REFUSED_TOKEN })
-    const refusal = decodeRefusal(await response.json().catch(() => undefined))
-    if (refusal._tag === "Right") throw new Refused({ refusal: refusal.right })
-    throw new EngineFailed({
-      reason: `${path} — ${String(response.status)} ${response.statusText}`,
-    })
-  }
 
   const request = <A>(
     path: string,

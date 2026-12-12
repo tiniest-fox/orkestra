@@ -167,6 +167,14 @@ the same files, so a later check sharing the label can skip them — kept howeve
 ends, and never read by the engine. The diff view draws `linguist-generated` files
 folded, with their `+/−`, and reads a file's lines only when it is opened.
 
+A checkout's slow dependencies are **units** — a **job** under `.orkestra/jobs/` that runs
+once, a hosted process, or a tool — each started **warm** as the checkout is made or
+**lazy** on the first call of a **unit trigger**, a command its file names. The engine writes a
+**shim** per trigger into `<checkout>/.orkestra/.shims/` and puts that directory first on
+`PATH` for every turn, check and effect it spawns, so only a command that calls a trigger
+waits, saying `waiting for <unit>`. A host that runs commands in a checkout itself puts
+the same directory first on its own `PATH`; [`docs/jobs.md`](docs/jobs.md) is the contract.
+
 A **goal** sits above traks: a finished state a person approves, kept only on the goal's own log,
 and a composer that reaches it by opening the traks it is confident in, keeping a short
 plan of what is likely next, and adding traks as each lands or stops. Every move it makes is a tool call on an MCP server only its session

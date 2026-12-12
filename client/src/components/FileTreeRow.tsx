@@ -92,6 +92,7 @@ const FileTreeRow = ({
     }
     // `cut` too: it turns the row from a `div` into a `button`, which mounts a new note, and
     // an observer left on the detached one reads 0 and turns the cut back off.
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- each dependency is a trigger: it changes the DOM this effect measures or scrolls
   }, [open, file.why, cut])
   const pressable = file.body !== undefined || cut
   const Chevron = open ? ChevronDown : ChevronRight

@@ -39,6 +39,10 @@ const readUnits = async (path: string): Promise<readonly string[]> => {
   }
 }
 
+/** The part of a check's key that names the machine it ran on, as far as the check cares. */
+const part = (check: Check, machine: Machine): string =>
+  platformPart(check, machine.platform, machine.arch)
+
 const sha = (text: string): string => createHash("sha256").update(text).digest("hex")
 
 /** The text of the file at `path`, or `""` where there is none. */
@@ -85,13 +89,12 @@ export const FilePassesLayer = (
       )
       const dir = passesDir(root)
       const unitsDir = join(dir, "units")
-      const part = (check: Check): string => platformPart(check, machine.platform, machine.arch)
       const shape: PassesShape = {
         keyOf: (check, tree) =>
           Effect.tryPromise(() => readFile(check.path)).pipe(
             Effect.map((script) =>
               createHash("sha256")
-                .update(`${tree}\n${check.name}\n${part(check)}\n`)
+                .update(`${tree}\n${check.name}\n${part(check, machine)}\n`)
                 .update(script)
                 .digest("hex"),
             ),
@@ -118,7 +121,7 @@ export const FilePassesLayer = (
             check.units === undefined || !check.cache
               ? undefined
               : createHash("sha256")
-                  .update(`units\n${tree}\n${check.units}\n${part(check)}\n`)
+                  .update(`units\n${tree}\n${check.units}\n${part(check, machine)}\n`)
                   .digest("hex"),
           ),
         proven: (key) =>

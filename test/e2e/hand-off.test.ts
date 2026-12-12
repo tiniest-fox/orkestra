@@ -83,8 +83,8 @@ const handedOff = (id: TrakId) =>
 const detailOf = (id: TrakId) =>
   Effect.gen(function* () {
     const response = yield* get(`/${id}`)
-    const body: unknown = yield* Effect.promise(
-      async (): Promise<unknown> => JSON.parse(await toWeb(response).text()),
+    const body: unknown = yield* Effect.promise(async (): Promise<unknown> =>
+      JSON.parse(await toWeb(response).text()),
     )
     return Schema.decodeUnknownSync(TrakDetailDto)(body)
   })

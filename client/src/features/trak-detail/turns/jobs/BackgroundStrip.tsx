@@ -41,6 +41,7 @@ const BackgroundStrip = ({
       job.since !== undefined && (found === undefined || job.since < found) ? job.since : found,
     undefined,
   )
+  // oxlint-disable-next-line react/purity -- read once per render on purpose: the poll redraws it, and no compiler memoizes this render
   const longest = oldest === undefined ? undefined : elapsedText(oldest, Date.now())
 
   return (
@@ -67,6 +68,7 @@ const BackgroundStrip = ({
       >
         {jobs.map((job) => {
           const name = job.description ?? job.taskId
+          // oxlint-disable-next-line react/purity -- read once per render on purpose: the poll redraws it, and no compiler memoizes this render
           const running = job.since === undefined ? undefined : elapsedText(job.since, Date.now())
           return (
             <li

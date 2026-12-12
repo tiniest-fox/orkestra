@@ -436,18 +436,19 @@ const projectAt = (cache: string): SandboxesShape => ({
  * path in its directory and arguments read as `sandbox`'s, as the same path on the project's
  * sandbox names that machine's checkout.
  */
-const projectSandbox = (cache: string, sandbox: string) =>
-  Layer.effect(
+const projectSandbox = (cache: string, sandbox: string) => {
+  const there = (path: string) => path.replaceAll(cache, sandbox)
+  return Layer.effect(
     Process,
     Effect.map(Process, (inner) => ({
       ...inner,
       spawn: (spec) => {
         if (spec.inProject !== true) return inner.spawn(spec)
-        const there = (path: string) => path.replaceAll(cache, sandbox)
         return inner.spawn({ ...spec, cwd: there(spec.cwd), args: spec.args.map(there) })
       },
     })),
   ).pipe(Layer.provide(NodeProcessLayer))
+}
 
 /** A deploy script that is live for the commit it is handed, and says where it ran. */
 const DEPLOY_LIVE =

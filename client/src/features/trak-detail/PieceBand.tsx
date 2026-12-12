@@ -51,7 +51,7 @@
  */
 
 import type { ReactNode, TransitionEvent } from "react"
-import { useRef, useState } from "react"
+import { useState } from "react"
 import { CornerDownRight } from "lucide-react"
 
 /** What the band says about the piece, and the presses that act for it. */
@@ -66,10 +66,11 @@ export interface Piece {
 const PieceBand = ({ piece }: { readonly piece: Piece | undefined }): ReactNode => {
   // What to draw while collapsing. Without it the band empties on the same frame it starts
   // to close, so what leaves is a shrinking blank rather than the piece you stepped out of.
-  const last = useRef<Piece | undefined>(undefined)
+  // State set during render, as `grown` below is, so the band never paints a stale piece.
+  const [last, setLast] = useState<Piece | undefined>(piece)
   const open = piece !== undefined
-  if (open) last.current = piece
-  const shown = open ? piece : last.current
+  if (open && piece !== last) setLast(piece)
+  const shown = open ? piece : last
 
   // Whether the band has finished growing, which is when the clip below comes off. Starts
   // true where the band mounts already open — no transition runs, so no `transitionend`

@@ -103,13 +103,13 @@ describe("useEngineStream", () => {
   })
 })
 
-describe("receiveFrame", () => {
-  const cached = (): QueryClient => {
-    const client = new QueryClient()
-    client.setQueryData(queryKeys.trak(ID), held)
-    return client
-  }
+const cached = (): QueryClient => {
+  const client = new QueryClient()
+  client.setQueryData(queryKeys.trak(ID), held)
+  return client
+}
 
+describe("receiveFrame", () => {
   it("patches a trak it holds without going back to the server", () => {
     const client = cached()
     receiveFrame(client, appended)

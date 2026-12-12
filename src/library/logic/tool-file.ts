@@ -7,6 +7,7 @@ import { Either, Schema } from "effect"
 import type { LoadFailed } from "../types/errors.js"
 import type { SandboxTool } from "../types/tool.js"
 import { decodeOr, invalid, splitCommentFrontmatter } from "./frontmatter.js"
+import { badTrigger } from "./unit-keys.js"
 
 /** The command a call names, and a file and a directory in the sandbox. */
 const COMMAND = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
@@ -17,9 +18,12 @@ const VERSION = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/
 const Frontmatter = Schema.Struct({
   description: Schema.String,
   version: Schema.String,
+  triggers: Schema.optional(Schema.Array(Schema.String)),
+  warm: Schema.optional(Schema.Boolean),
+  needs: Schema.optional(Schema.Array(Schema.String)),
 })
 
-const ALLOWED: readonly string[] = ["description", "version"]
+const ALLOWED: readonly string[] = ["description", "version", "triggers", "warm", "needs"]
 
 const REJECTED: Record<string, string> = {
   url: "the script downloads the tool itself, so the address belongs in its body.",
@@ -45,8 +49,11 @@ export const parseTool = (
       shown,
       Frontmatter,
       split.fields,
-      'frontmatter needs `description:` and `version:`, and `version:` must be a string — quote a version YAML would read as a number, such as `"1.70"`.',
+      'frontmatter needs `description:` and `version:`, and `version:` must be a string — quote a version YAML would read as a number, such as `"1.70"`; `triggers:` and `needs:` must be lists of names, and `warm:` true or false.',
     )
+    const triggers = fields.triggers ?? [name]
+    const bad = badTrigger(triggers)
+    if (bad !== undefined) return yield* invalid<never>(shown, bad)
     const version = fields.version.trim()
     if (!VERSION.test(version)) {
       return yield* invalid<never>(
@@ -60,7 +67,15 @@ export const parseTool = (
         "no script after the frontmatter — a tool script has to install the tool into the directory it is handed as `$1`.",
       )
     }
-    return { name, description: fields.description.trim(), version, path }
+    return {
+      name,
+      description: fields.description.trim(),
+      version,
+      triggers,
+      warm: fields.warm ?? false,
+      needs: fields.needs ?? [],
+      path,
+    }
   })
 
 const quoted = (text: string): string => `'${text.replaceAll("'", `'\\''`)}'`

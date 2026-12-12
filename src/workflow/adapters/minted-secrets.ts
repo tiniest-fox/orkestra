@@ -9,12 +9,13 @@ import { MintedSecrets } from "../ports/minted-secrets.js"
 
 const KEPT_MS = 2 * 60 * 60 * 1000
 
+const live = (all: ReadonlyMap<string, number>, now: number): Map<string, number> =>
+  new Map([...all].filter(([, at]) => now - at < KEPT_MS))
+
 export const MintedSecretsLayer = Layer.effect(
   MintedSecrets,
   Effect.gen(function* () {
     const minted = yield* Ref.make<ReadonlyMap<string, number>>(new Map())
-    const live = (all: ReadonlyMap<string, number>, now: number) =>
-      new Map([...all].filter(([, at]) => now - at < KEPT_MS))
     return {
       record: (value) =>
         Effect.flatMap(Clock.currentTimeMillis, (now) =>

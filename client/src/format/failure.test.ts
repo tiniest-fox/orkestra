@@ -80,6 +80,9 @@ describe("failureWords, where a runner verb failed", () => {
   })
 })
 
+const line = (archiving: Failed["archiving"]): string =>
+  failureWords(failed({ kind: "archive", archiving, error: "teardown failed" })).line
+
 describe("failureWords", () => {
   it("gives an interruption its own words rather than the generic ones", () => {
     const words = failureWords(failed({ apiKind: "interrupted" }))
@@ -164,8 +167,6 @@ describe("failureWords", () => {
     // Beside git rather than alone: a failure while abandoning can be the commit that
     // precedes the teardown. *On its branch* for a close, never *not merged*: a pull
     // request GitHub merged arrives as `closed` too.
-    const line = (archiving: Failed["archiving"]): string =>
-      failureWords(failed({ kind: "archive", archiving, error: "teardown failed" })).line
     expect(line("merged")).toMatch(/^The work is merged\. /)
     expect(line("closed")).toMatch(/^The work is on its branch\. /)
     expect(line("abandoned")).toMatch(/^The trak was being abandoned\. /)

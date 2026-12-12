@@ -74,6 +74,7 @@ const MermaidBlock = ({ source }: { readonly source: string }): ReactNode => {
     watching.observe(roomNode)
     watching.observe(drawingNode)
     return () => watching.disconnect()
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- each dependency is a trigger: it changes the DOM this effect measures or scrolls
   }, [svg])
 
   const kind = diagramKind(source)

@@ -1,0 +1,104 @@
+# Jobs
+
+**Path:** `.orkestra/jobs/<name>.sh`, and `.orkestra/.local/jobs/<name>.sh` for one
+person's copy, which replaces the team's script of the same name.
+
+A job is work a checkout needs done once before some commands in it are any use: a
+database migrated and seeded, a language runtime installed, a cache warmed. The job runs
+in the trak's checkout and is done when it exits 0. Nothing waits for a job except the
+commands that name it under `triggers:`, so everything else in the checkout runs at once.
+
+Jobs, [processes](processes.md) and [tools](tools.md) are all **units**: something a
+checkout gets ready, either **warm** — started as soon as the checkout is made — or
+**lazy** — started on the first call of one of its triggers.
+
+## A minimal example
+
+```bash
+#!/bin/bash
+# ---
+# description: Creates and seeds this checkout's database.
+# triggers: [psql, rails]
+# needs: [ruby]
+# ---
+set -euo pipefail
+createdb "app_$(basename "$PWD")"
+bin/rails db:setup
+```
+
+Until the job passes, a turn or a check that runs `psql` or `rails` in the checkout waits
+for it, and then runs the real command. `rg`, `git` and `ls` never wait.
+
+## The header
+
+The same comment block a [check](checks.md#the-header) uses: a `# ---` line after the
+shebang, each field behind `# `, and a closing `# ---`. The script follows it and must not
+be empty.
+
+| Key | Type | Default | What it does |
+|---|---|---|---|
+| `description:` | string | **required** | What the job prepares |
+| `triggers:` | list of command names | `[]` | The commands that wait for this job. Each is a name a shell runs, with no path: letters, digits, `.`, `_`, `+` and `-`. Two units naming the same trigger fail the load |
+| `warm:` | boolean | `true` | Whether the job starts as soon as the checkout is made. `false` starts it on the first call of a trigger. A job with no triggers and `warm: false` runs only where another unit `needs:` it |
+| `needs:` | list of unit names | `[]` | Jobs, processes or tools that must be ready first. Starting this job starts them; a trigger of this job waits for them too. A name no file declares, or a cycle, fails the load |
+| `timeout_seconds:` | positive number | `1800` | Wall-clock limit. A job past it is killed and has failed |
+
+**An unknown key fails the load.** These fail with a message saying why:
+
+| Key | Why |
+|---|---|
+| `ready_seconds:` | a job is ready when it exits 0, so there is no port to wait for |
+| `asked_every_seconds:` | a job runs once in a checkout |
+| `start:` | `warm:` says whether a job starts with the checkout or on a trigger |
+
+## Names
+
+The filename, without `.sh`, is the job's name, in lowercase kebab case. Another unit's
+`needs:` names it by that name. A name is unique across jobs, processes and tools.
+
+## What the engine does with it
+
+- **It runs each job once per checkout.** A job that passed is not run again in that
+  checkout, across engine restarts, until the checkout is made again. The engine tells a
+  checkout that was made again by the missing `.orkestra/.units/`, and records it on the
+  trak's log as `CheckoutRemade`. A job that failed runs again on the next call of a
+  trigger.
+- **It runs at most two units at a time in one checkout**, jobs, processes and tool
+  installs together, in the order they were queued. Warm units queue as the checkout is
+  made, each after the units it needs.
+- **A unit somebody is waiting for goes to the head of the queue**, with its needs, so it
+  takes the next free slot ahead of warm units that have not started.
+- **With no engine listening for a shim**, every unit, lazy ones too, queues as the
+  checkout is made, and a trigger waits for its unit as usual.
+- **The trak's log records each run** as `UnitStarted`, then `UnitPassed` or
+  `UnitFailed` with the job's output. A failure does not stop the trak; the command that
+  waited fails instead.
+- **A job runs with `ORKESTRA_UNIT` set**, so a trigger it calls runs the real command
+  rather than waiting on a unit.
+
+## The shim directory
+
+The engine writes one executable per trigger into `<checkout>/.orkestra/.shims/`, a
+**shim**, and puts that directory first on `PATH` for every turn in the checkout. Checks
+and effects get `BASH_ENV` naming `.orkestra/.units/path.sh`, which bash sources before
+the script runs, to the same end. The engine keeps both directories out of git.
+
+A shim is a POSIX `sh` script. When it runs, it:
+
+1. runs the real command at once when `ORKESTRA_UNIT` is set, or when the unit's status
+   is `passed`;
+2. otherwise checks `.orkestra/.units/<unit>/status` once a second, and prints
+   `waiting for <unit> (<n> s so far)` on stderr every ten seconds;
+3. while that status is `lazy` or missing, asks the engine to start the unit each second,
+   through the trak's own address, with `curl` or else `wget`, so a request the engine
+   never heard is made again;
+4. on `failed`, prints the unit's output from `.orkestra/.units/<unit>/output` on stderr
+   and exits 1;
+5. on `passed`, runs the next program of the same name on `PATH` past the shim directory,
+   with the same arguments, or exits 127 when there is none.
+
+A script started through a `#!/usr/bin/env <trigger>` shebang goes through the shim the
+same way. A Codex turn's shell rebuilds `PATH` and pushes the shim directory down, so a
+Codex turn gets `BASH_ENV` too. A host that runs commands in the checkout some other way
+puts `.orkestra/.shims/` first on `PATH` itself.
+`setup.sh` and `teardown.sh` run with `ORKESTRA_UNIT` set and never wait.

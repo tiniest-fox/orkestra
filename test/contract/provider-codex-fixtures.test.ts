@@ -397,10 +397,11 @@ describe("a codex turn's pipe", () => {
 // The brief in the prompt body, and only when owed
 // ============================================================================
 
+const promptArg = async (request: SessionRequest): Promise<string> =>
+  promptIn((await outcome(request)).spawns[0]?.sent ?? []) ?? ""
+
 describe("the standing brief under codex", () => {
   const brief = { core: "CORE OF THE BRIEF", contract: "CONTRACT OF THE BRIEF" }
-  const promptArg = async (request: SessionRequest): Promise<string> =>
-    promptIn((await outcome(request)).spawns[0]?.sent ?? []) ?? ""
 
   it("opens a conversation with both halves ahead of the prompt", async () => {
     const arg = await promptArg(req({ brief }))
@@ -485,29 +486,29 @@ describe("a re-ask under codex", () => {
 // Exit codes: evidence only where no answer arrived
 // ============================================================================
 
-describe("a codex process's exit code", () => {
-  const exiting = (
-    code: number,
-    replay: readonly string[],
-  ): Promise<readonly Either.Either<ProviderEvent, ProviderFailed | ElicitFailed>[]> =>
-    Effect.runPromise(
-      Effect.gen(function* () {
-        const log = yield* Ref.make<readonly Served[]>([])
-        return yield* Effect.gen(function* () {
-          const provider = yield* Provider
-          return [...(yield* Stream.runCollect(Stream.either(provider.run(req()))))]
-        }).pipe(
-          Effect.provide(
-            cliProviderLayer(codexSpec).pipe(
-              Layer.provide(
-                Layer.succeed(Process, replaying(log, replay, { code, stderr: "killed" })),
-              ),
+const exiting = (
+  code: number,
+  replay: readonly string[],
+): Promise<readonly Either.Either<ProviderEvent, ProviderFailed | ElicitFailed>[]> =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const log = yield* Ref.make<readonly Served[]>([])
+      return yield* Effect.gen(function* () {
+        const provider = yield* Provider
+        return [...(yield* Stream.runCollect(Stream.either(provider.run(req()))))]
+      }).pipe(
+        Effect.provide(
+          cliProviderLayer(codexSpec).pipe(
+            Layer.provide(
+              Layer.succeed(Process, replaying(log, replay, { code, stderr: "killed" })),
             ),
           ),
-        )
-      }),
-    )
+        ),
+      )
+    }),
+  )
 
+describe("a codex process's exit code", () => {
   it("fails a turn the stream cut off before any answer — an interrupt, or a crash", async () => {
     const failures = (await exiting(137, fixture("sigkill.captured.jsonl"))).flatMap((e) =>
       e._tag === "Left" ? [e.left] : [],
@@ -527,30 +528,31 @@ describe("a codex process's exit code", () => {
 // The session log beside the stream, read after the exit
 // ============================================================================
 
+const homeWith = (fileName: string | undefined): string => {
+  const home = mkdtempSync(join(tmpdir(), "codex-home-"))
+  const day = join(home, "sessions", "2026", "09", "17")
+  mkdirSync(day, { recursive: true })
+  if (fileName !== undefined) {
+    writeFileSync(
+      join(day, fileName),
+      fixture("rollout-launch-shell-call.captured.jsonl").join("\n"),
+    )
+  }
+  return home
+}
+
+const eventsUnder = async (home: string): Promise<readonly ProviderEvent[]> => {
+  const { collected } = await outcome(req({ env: { CODEX_HOME: home } }))
+  expect(collected.filter((e) => e._tag === "Left")).toEqual([])
+  return collected.flatMap((e) => (e._tag === "Right" ? [e.right] : []))
+}
+
 describe("the rollout under CODEX_HOME", () => {
   // The thread `outcome` announces (`artifact-reply.synthetic.jsonl`'s), and the
   // rollout Codex kept for a launch with one shell call, filed where Codex files one:
   // `sessions/<y>/<m>/<d>/rollout-<started>-<thread>.jsonl`. The file is named for the
   // stdout fixture's thread so the two join; its contents are the captured rollout.
   const THREAD = "01a0afb0-0000-7000-8000-000000000001"
-  const homeWith = (fileName: string | undefined): string => {
-    const home = mkdtempSync(join(tmpdir(), "codex-home-"))
-    const day = join(home, "sessions", "2026", "09", "17")
-    mkdirSync(day, { recursive: true })
-    if (fileName !== undefined) {
-      writeFileSync(
-        join(day, fileName),
-        fixture("rollout-launch-shell-call.captured.jsonl").join("\n"),
-      )
-    }
-    return home
-  }
-
-  const eventsUnder = async (home: string): Promise<readonly ProviderEvent[]> => {
-    const { collected } = await outcome(req({ env: { CODEX_HOME: home } }))
-    expect(collected.filter((e) => e._tag === "Left")).toEqual([])
-    return collected.flatMap((e) => (e._tag === "Right" ? [e.right] : []))
-  }
 
   it("reads the per-call reading and the window off the announced thread's file, after the answer", async () => {
     const name = `rollout-2026-09-17T09-53-53-${THREAD}.jsonl`

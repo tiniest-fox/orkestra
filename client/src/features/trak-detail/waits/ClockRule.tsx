@@ -52,6 +52,7 @@ const ClockRule = ({
       >
         <AlarmClock size={11} aria-hidden className="shrink-0 self-center text-tone-working" />
         <span className="min-w-0 truncate text-tone-working">
+          {/* oxlint-disable-next-line react/purity -- read once per render on purpose: the poll redraws it, and no compiler memoizes this render */}
           {whenWords(until, Date.now())}
           <span className="text-fg-subtle"> · {dueWords(left)}</span>
         </span>

@@ -60,6 +60,7 @@ const source = (over: Partial<LibrarySource> = {}): LibrarySource => ({
   agents: ONE,
   checks: new Map(),
   processes: new Map(),
+  jobs: new Map(),
   tools: new Map(),
   setup: undefined,
   teardown: undefined,
@@ -187,6 +188,15 @@ describe("a file with no `---` header belongs to another engine", () => {
   })
 })
 
+const on = (models: string | undefined): unknown =>
+  Either.match(assembleLibrary(source({ models })), {
+    onLeft: (e) => e.reason,
+    onRight: ({ library }) => library.generic.model,
+  })
+
+const named = (key: string): unknown =>
+  load({ generic: SHIPPED.replace("permission: write", `${key}\npermission: write`) })
+
 describe("the agent the engine ships", () => {
   it("is beside the fleet rather than in it, so nothing that reads the fleet sees it", () => {
     // The composer's index and the set that validates a proposed plan are both built
@@ -198,11 +208,6 @@ describe("the agent the engine ships", () => {
   })
 
   it("runs on whatever this project calls `default:`, because it may not name a model", () => {
-    const on = (models: string | undefined): unknown =>
-      Either.match(assembleLibrary(source({ models })), {
-        onLeft: (e) => e.reason,
-        onRight: ({ library }) => library.generic.model,
-      })
     // Both registries list `sonnet` too, because the project's own agent names it.
     expect(on("default: haiku\nmodels: {claude: [{name: sonnet}, {name: haiku}]}")).toBe("haiku")
     expect(on("default: opus\nmodels: {claude: [{name: opus}, {name: sonnet}]}")).toBe("opus")
@@ -213,8 +218,6 @@ describe("the agent the engine ships", () => {
   it("refuses a shipped file that names a model, an effort, a check, a condition or an unshipped effect", () => {
     // Each resolves against the project's `.orkestra/`, which the engine cannot know —
     // so this is the boundary rule stated as a load failure rather than trusted.
-    const named = (key: string): unknown =>
-      load({ generic: SHIPPED.replace("permission: write", `${key}\npermission: write`) })
     // And it blames the file a person can actually open, which is not in the project.
     expect(named("model: opus")).toContain("shipped/generic.md:")
     expect(named("model: opus")).toContain("names no `model:`")
@@ -257,9 +260,9 @@ describe("the agent the engine ships", () => {
   })
 })
 
-describe("models.yaml", () => {
-  const models = (text: string) => load({ models: text })
+const models = (text: string) => load({ models: text })
 
+describe("models.yaml", () => {
   it("reads `default` and `models` grouped by CLI, keeping a Claude name bare", () => {
     expect(
       models("default: sonnet\nmodels: {claude: [{name: opus}, {name: sonnet}, {name: haiku}]}"),
@@ -361,13 +364,13 @@ describe("models.yaml", () => {
   })
 })
 
-describe("an agent's model must be one this project lists", () => {
-  const withModel = (model: string) =>
-    load({
-      models: "default: haiku\nmodels: {claude: [{name: opus}, {name: sonnet}, {name: haiku}]}",
-      agents: files([["deep", agent("thinks hard").replace("model: sonnet", `model: ${model}`)]]),
-    })
+const withModel = (model: string) =>
+  load({
+    models: "default: haiku\nmodels: {claude: [{name: opus}, {name: sonnet}, {name: haiku}]}",
+    agents: files([["deep", agent("thinks hard").replace("model: sonnet", `model: ${model}`)]]),
+  })
 
+describe("an agent's model must be one this project lists", () => {
   it("accepts a listed model", () => {
     expect(withModel("opus")).toMatchObject({ agents: new Map([["deep", { model: "opus" }]]) })
   })
@@ -384,19 +387,16 @@ describe("an agent's model must be one this project lists", () => {
   })
 })
 
-describe("an agent's effort must be a level its model's CLI takes", () => {
-  const withEffort = (model: string, effort: string) =>
-    load({
-      models:
-        "default: haiku\nmodels: {claude: [{name: sonnet}, {name: haiku}], codex: [{name: gpt}]}",
-      agents: files([
-        [
-          "deep",
-          agent("thinks hard").replace("model: sonnet", `model: ${model}\neffort: ${effort}`),
-        ],
-      ]),
-    })
+const withEffort = (model: string, effort: string) =>
+  load({
+    models:
+      "default: haiku\nmodels: {claude: [{name: sonnet}, {name: haiku}], codex: [{name: gpt}]}",
+    agents: files([
+      ["deep", agent("thinks hard").replace("model: sonnet", `model: ${model}\neffort: ${effort}`)],
+    ]),
+  })
 
+describe("an agent's effort must be a level its model's CLI takes", () => {
   it("accepts one the CLI takes, and carries it on the agent", () => {
     expect(withEffort("sonnet", "max")).toMatchObject({
       agents: new Map([["deep", { model: "sonnet", effort: "max" }]]),
@@ -429,12 +429,13 @@ describe("an agent's effort must be a level its model's CLI takes", () => {
   })
 })
 
+const merged = (team: string | undefined, local: string): unknown =>
+  Either.match(assembleLibrary(source({ models: team, localModels: local })), {
+    onLeft: (e) => `${e.path}: ${e.reason}`,
+    onRight: ({ library }) => library.models,
+  })
+
 describe(".local/models.yaml", () => {
-  const merged = (team: string | undefined, local: string): unknown =>
-    Either.match(assembleLibrary(source({ models: team, localModels: local })), {
-      onLeft: (e) => `${e.path}: ${e.reason}`,
-      onRight: ({ library }) => library.models,
-    })
   const TEAM = "default: sonnet\nmodels: {claude: [{name: opus, effort: high}, {name: sonnet}]}"
 
   it("adds its entries to the team's rather than replacing them", () => {
@@ -525,10 +526,10 @@ describe(".local/models.yaml", () => {
   })
 })
 
-describe("an agent's checks must exist", () => {
-  const withCheck = (name: string, checks: ReadonlyMap<string, ScriptSource>) =>
-    load({ agents: files([["build", agent("builds", `\nchecks:\n  - ${name}`)]]), checks })
+const withCheck = (name: string, checks: ReadonlyMap<string, ScriptSource>) =>
+  load({ agents: files([["build", agent("builds", `\nchecks:\n  - ${name}`)]]), checks })
 
+describe("an agent's checks must exist", () => {
   it("accepts a check the project declares", () => {
     expect(withCheck("verify", new Map([["verify", script("verify")]]))).toMatchObject({
       agents: new Map([["build", { checks: ["verify"] }]]),
@@ -547,14 +548,14 @@ describe("an agent's checks must exist", () => {
   })
 })
 
+const withEffect = (name: string, checks: ReadonlyMap<string, ScriptSource>) =>
+  load({ agents: files([["build", agent("builds", `\neffects:\n  - ${name}`)]]), checks })
+
 /**
  * One registry backs both lists, so the *rule* is the same and the message is not: an
  * author who typed the wrong name has to be told which of their two lists it is in.
  */
 describe("an agent's effects must exist", () => {
-  const withEffect = (name: string, checks: ReadonlyMap<string, ScriptSource>) =>
-    load({ agents: files([["build", agent("builds", `\neffects:\n  - ${name}`)]]), checks })
-
   it("accepts one the project declares, from the same registry checks come from", () => {
     expect(withEffect("open-pr", new Map([["open-pr", script("open-pr")]]))).toMatchObject({
       agents: new Map([["build", { effects: ["open-pr"] }]]),
@@ -599,10 +600,10 @@ describe("the names the engine answers itself", () => {
   })
 })
 
-describe("an agent's conditions must exist", () => {
-  const withCondition = (name: string, checks: ReadonlyMap<string, ScriptSource>) =>
-    load({ agents: files([["asana", agent("posts", `\nconditions:\n  - ${name}`)]]), checks })
+const withCondition = (name: string, checks: ReadonlyMap<string, ScriptSource>) =>
+  load({ agents: files([["asana", agent("posts", `\nconditions:\n  - ${name}`)]]), checks })
 
+describe("an agent's conditions must exist", () => {
   it("accepts one the project declares, from the registry the other two lists use", () => {
     expect(
       withCondition("pr-merged", new Map([["pr-merged", condition("pr-merged")]])),
@@ -1224,9 +1225,9 @@ const needing = (name: string, needs: string): [string, ScriptSource] => [
     text: `# ---\n# description: the ${name} server\n# needs: [${needs}]\n# ---\n\nexec serve\n`,
   },
 ]
-describe("a process's needs must be declared and must not go round", () => {
-  const declaring = (...entries: [string, ScriptSource][]) => load({ processes: new Map(entries) })
+const declaring = (...entries: [string, ScriptSource][]) => load({ processes: new Map(entries) })
 
+describe("a process's needs must be declared and must not go round", () => {
   it("accepts a need the project declares, and keeps it on the declaration", () => {
     expect(declaring(needing("web", ""), needing("gallery", "web"))).toMatchObject({
       processes: new Map([
@@ -1240,7 +1241,7 @@ describe("a process's needs must be declared and must not go round", () => {
     const reason = declaring(needing("web", ""), needing("gallery", "wbe"))
     expect(reason).toContain("processes/gallery.sh:")
     expect(reason).toContain("unknown `needs:` entr(ies): wbe")
-    expect(reason).toContain("Available: gallery, web.")
+    expect(reason).toContain("Declared: gallery, web.")
   })
 
   it("refuses a process that needs itself", () => {
@@ -1255,7 +1256,7 @@ describe("a process's needs must be declared and must not go round", () => {
 })
 
 const project = (...entries: [string, ScriptSource][]) =>
-  checkoutProcesses(new Map(), new Map(entries)).processes
+  checkoutProcesses(new Map(), new Map(entries), new Set()).processes
 const names = (found: ReturnType<typeof checkoutProcesses>) => ({
   processes: [...found.processes.keys()],
   unreadable: found.unreadable.map((u) => `${u.name}: ${u.reason}`),
@@ -1266,6 +1267,7 @@ describe("a trak's checkout declares processes over the project's", () => {
     const found = checkoutProcesses(
       project(needing("web", "")),
       new Map([needing("gallery", "web"), needing("web", "")]),
+      new Set(),
     )
     expect(names(found)).toEqual({ processes: ["gallery", "web"], unreadable: [] })
     expect(found.processes.get("web")?.path).toBe("/tmp/web.sh")
@@ -1276,7 +1278,7 @@ describe("a trak's checkout declares processes over the project's", () => {
       "broken",
       { shown: "processes/broken.sh", path: "/tmp/broken.sh", text: "exec serve\n" },
     ]
-    const found = checkoutProcesses(project(needing("web", "")), new Map([broken]))
+    const found = checkoutProcesses(project(needing("web", "")), new Map([broken]), new Set())
     expect(found.processes.has("web")).toBe(true)
     expect(found.unreadable).toMatchObject([{ name: "broken", shown: "processes/broken.sh" }])
   })
@@ -1285,13 +1287,18 @@ describe("a trak's checkout declares processes over the project's", () => {
     const found = checkoutProcesses(
       new Map(),
       new Map([needing("a", "b"), needing("b", "nowhere"), needing("c", "")]),
+      new Set(),
     )
     expect(names(found).processes).toEqual(["c"])
     expect(found.unreadable.map((u) => u.name).toSorted()).toEqual(["a", "b"])
   })
 
   it("leaves out a cycle", () => {
-    const found = checkoutProcesses(new Map(), new Map([needing("a", "b"), needing("b", "a")]))
+    const found = checkoutProcesses(
+      new Map(),
+      new Map([needing("a", "b"), needing("b", "a")]),
+      new Set(),
+    )
     expect(names(found).processes).toEqual([])
     expect(found.unreadable[0]?.reason).toContain("goes round in a circle")
   })

@@ -124,6 +124,9 @@ export const codexSpec: CliProviderSpec = {
   resumeLine: codexResumeLine,
   // No hook is configured for it, so its turn starts once setup has ended.
   setupGate: { _tag: "None" },
+  // Its shell takes PATH from a snapshot of the login profile and puts its own bundled
+  // directory, holding `rg`, ahead of everything: only `BASH_ENV` gets a shim there first.
+  pathByBashEnv: true,
   // Its hooks are configured in its home, which the engine does not write.
   callChanges: undefined,
 }

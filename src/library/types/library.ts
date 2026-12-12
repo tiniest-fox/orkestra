@@ -2,6 +2,7 @@
 
 import type { Agent } from "./agent.js"
 import type { Check } from "./check.js"
+import type { Job } from "./job.js"
 import type { HostedProcess } from "./process.js"
 import type { SandboxTool } from "./tool.js"
 
@@ -75,11 +76,16 @@ export interface Library {
    */
   readonly processes: ReadonlyMap<string, HostedProcess>
   /**
-   * `.orkestra/tools/*.sh` by name — commands a sandbox installs on their first call. Under
-   * a runner each is sent to the sandbox with an entry that installs it
-   * once and runs it; with none, each is only parsed, so a broken header is still reported.
+   * `.orkestra/tools/*.sh` by name — commands a machine installs on their first call, once
+   * for each version, through a shim in the checkout's `.orkestra/.shims/`.
    */
   readonly tools: ReadonlyMap<string, SandboxTool>
+  /**
+   * `.orkestra/jobs/*.sh` by name — work each checkout runs once, warm beside setup or on
+   * the first call of one of its triggers. With processes and tools, the checkout's units:
+   * one name space, which library assembly holds to.
+   */
+  readonly jobs: ReadonlyMap<string, Job>
   /**
    * `.orkestra/worktrees/setup.sh` — run once in each new worktree, before the
    * composer's turn. A fresh checkout has no `node_modules`, so without it the

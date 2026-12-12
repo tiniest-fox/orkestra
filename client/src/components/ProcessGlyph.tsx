@@ -23,6 +23,7 @@ const ProcessGlyph = ({
 }): ReactNode => {
   const Glyph = hostedGlyph(tag, wash)
   return (
+    // oxlint-disable-next-line react/static-components -- a module-level icon picked by a pure function; nothing is created here
     <Glyph
       size={size}
       aria-hidden

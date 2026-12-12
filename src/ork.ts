@@ -1159,6 +1159,8 @@ interface ToolsOf {
   ) => Effect.Effect<McpToolResultDto, EngineError, Engine>
 }
 
+const reason = (e: EngineError): string => (e._tag === "Refused" ? explain(e.refusal) : e.reason)
+
 /**
  * `orkestra goal-tools` and `orkestra trak-tools`: the MCP server a session's CLI starts,
  * on stdio, one JSON-RPC object per line. It holds nothing — every tool is the engine's —
@@ -1172,7 +1174,6 @@ const serveTools = (handed: Found, tools: ToolsOf) => {
   const engine = EngineHttpLayer(handed)
   const ask = <A>(effect: Effect.Effect<A, EngineError, Engine>) =>
     Effect.runPromise(Effect.either(Effect.provide(effect, engine)))
-  const reason = (e: EngineError): string => (e._tag === "Refused" ? explain(e.refusal) : e.reason)
   const answer = async (line: string): Promise<string | undefined> => {
     const incoming = readIncoming(line)
     switch (incoming.kind) {

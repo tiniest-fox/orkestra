@@ -1089,33 +1089,33 @@ const spawningFirst = [
   step(3, "work", reply.artifact("checked production")),
 ]
 
-describe("a spawn child that merged back before its parent landed", () => {
-  /**
-   * The child, merged into the parent's checkout while the parent is still ahead of
-   * its wait — then the parent lands. The child's own log says nothing about it.
-   */
-  const childBefore = (id: TrakId, say: (l: ForgeListing) => Effect.Effect<void>) =>
-    Effect.gen(function* () {
-      const parked = yield* createAndStart(id, "Add a --json flag")
-      yield* say(saying(worktreeOf(parked).branch, pull("open")))
-      const spawned = yield* act(id, 1, human.approve())
-      expect(spawned.state).toEqual({ _tag: "AwaitingChildren", step: 2 })
-      const run = slotAt(spawned, 2).children[0]
-      if (run === undefined) throw new Error("no child was spawned")
-      const started = yield* driveChild(spawned, 2, 0)
-      expectState(yield* approveAll(run.id, started), "Finished")
-      const merged = yield* advance(run.id, Events.merged())
-      expectState(merged, "Merged")
-      yield* landOnParent(merged)
-      // The parent carries on to `work`, rests on the wait, and a Merge lands it.
-      expect(waitingAt(yield* trakOf(id))).toMatchObject({ name: "merged", stopped: false })
-      const landed = yield* advance(id, Events.merged())
-      expect(landed.landed).toBeDefined()
-      const kid = yield* trakOf(run.id)
-      expect(kid.landed).toBeUndefined()
-      return kid
-    })
+/**
+ * The child, merged into the parent's checkout while the parent is still ahead of
+ * its wait — then the parent lands. The child's own log says nothing about it.
+ */
+const childBefore = (id: TrakId, say: (l: ForgeListing) => Effect.Effect<void>) =>
+  Effect.gen(function* () {
+    const parked = yield* createAndStart(id, "Add a --json flag")
+    yield* say(saying(worktreeOf(parked).branch, pull("open")))
+    const spawned = yield* act(id, 1, human.approve())
+    expect(spawned.state).toEqual({ _tag: "AwaitingChildren", step: 2 })
+    const run = slotAt(spawned, 2).children[0]
+    if (run === undefined) throw new Error("no child was spawned")
+    const started = yield* driveChild(spawned, 2, 0)
+    expectState(yield* approveAll(run.id, started), "Finished")
+    const merged = yield* advance(run.id, Events.merged())
+    expectState(merged, "Merged")
+    yield* landOnParent(merged)
+    // The parent carries on to `work`, rests on the wait, and a Merge lands it.
+    expect(waitingAt(yield* trakOf(id))).toMatchObject({ name: "merged", stopped: false })
+    const landed = yield* advance(id, Events.merged())
+    expect(landed.landed).toBeDefined()
+    const kid = yield* trakOf(run.id)
+    expect(kid.landed).toBeUndefined()
+    return kid
+  })
 
+describe("a spawn child that merged back before its parent landed", () => {
   it("runs the engine's own agent read-only at the re-entry door once the parent has landed", async () => {
     const forge = movingForge()
     await runFlowWithAgentLog(

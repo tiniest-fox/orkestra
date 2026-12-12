@@ -632,20 +632,20 @@ describe("a goal's scoping round", () => {
   })
 })
 
-describe("the other goals a composer is pointed at", () => {
-  const other = (...events: readonly GoalEvent[]): Goal => {
-    const spec = {
-      ...SPEC,
-      file: "search",
-      title: "Search",
-      line: "find anything",
-      finished: "Every page is searchable.\n\nNothing is indexed twice.",
-    }
-    const goal = replayGoal(GoalId.make("g-3"), [GoalEvents.started(spec), ...events])
-    if (goal === undefined) throw new Error("a started log replays to a goal")
-    return goal
+const other = (...events: readonly GoalEvent[]): Goal => {
+  const spec = {
+    ...SPEC,
+    file: "search",
+    title: "Search",
+    line: "find anything",
+    finished: "Every page is searchable.\n\nNothing is indexed twice.",
   }
+  const goal = replayGoal(GoalId.make("g-3"), [GoalEvents.started(spec), ...events])
+  if (goal === undefined) throw new Error("a started log replays to a goal")
+  return goal
+}
 
+describe("the other goals a composer is pointed at", () => {
   it("lists another going goal's title, line, finished state and traks, and names no file", () => {
     const me = after(...watching)
     const prompt = buildGoalPrompt(templates, me, [], [me, other(...watching)])
@@ -739,10 +739,10 @@ describe("a running goal's settings", () => {
   })
 })
 
-describe("a goal log written while auto-merge was a switch", () => {
-  const started = (autoMerge: boolean) =>
-    decoded({ _tag: "GoalStarted", spec: { ...SPEC, limits: { parallel: 1, autoMerge } } })
+const started = (autoMerge: boolean) =>
+  decoded({ _tag: "GoalStarted", spec: { ...SPEC, limits: { parallel: 1, autoMerge } } })
 
+describe("a goal log written while auto-merge was a switch", () => {
   it("reads false as never and true as the composer deciding", () => {
     expect(started(false)).toEqual(
       GoalEvents.started({ ...SPEC, limits: { parallel: 1, autoMerge: "never" } }),

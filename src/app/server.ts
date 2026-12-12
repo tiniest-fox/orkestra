@@ -56,6 +56,9 @@
 //   POST /api/traks/:id/processes/:name/{start,restart,stop}  answers once the start
 //                                   is decided. Spends nothing: a script in the checkout
 //   GET  /api/traks/:id/processes/:name/logs  that run's log, as plain text
+//   POST /api/traks/:id/units/:name  no body → the unit, and what it needs, to the front of
+//                                   the checkout's queue; 202 once its status says so. A
+//                                   shim's call, with the trak's token. Spends nothing
 //   POST /api/traks/:id/sandbox/rebuild  no body → the trak's sandbox made again with its
 //                                   uncommitted changes carried, at the next gap. Spends
 //                                   nothing, appends nothing; queued in daemon memory
@@ -228,6 +231,7 @@ import { hostRoutes } from "./routes/host.js"
 import { mergeRoutes } from "./routes/merge.js"
 import { openerRoutes } from "./routes/openers.js"
 import { processRoutes } from "./routes/processes.js"
+import { unitRoutes } from "./routes/units.js"
 import { reportRoutes } from "./routes/report.js"
 import { settingRoutes } from "./routes/settings.js"
 import { stopRoutes } from "./routes/stop.js"
@@ -280,6 +284,7 @@ export const apiRouter = <E = never, R = never>(options: ApiOptions<E, R> = {}) 
         Router.concat(changeRoutes),
         Router.concat(viewRoutes),
         Router.concat(processRoutes),
+        Router.concat(unitRoutes),
         Router.concat(openerRoutes),
         Router.concat(fileRoutes),
         Router.concat(gitRoutes),

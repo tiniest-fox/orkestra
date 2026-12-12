@@ -45,6 +45,7 @@ const CallVerdict = ({
     className={`flex min-w-0 shrink items-center gap-1.5 font-mono text-2xs ${toneInk[callTone(call.phase)]}`}
   >
     <span className="flex shrink-0 items-center">{glyph(call.phase)}</span>
+    {/* oxlint-disable-next-line react/purity -- read once per render on purpose: the poll redraws it, and no compiler memoizes this render */}
     <span className="min-w-0 truncate">{callWords(call, Date.now(), phone)}</span>
   </span>
 )

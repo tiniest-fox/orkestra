@@ -87,10 +87,11 @@ const readAt = (
       const pair = root === undefined ? read : { ...read, library: { ...read.library, root } }
       return reading.runners === undefined
         ? Effect.succeed<Held>({ pair, runners: undefined, commit })
-        : Effect.map(
-            reading.runners(read.library),
-            (files): Held => ({ pair, runners: files, commit }),
-          )
+        : Effect.map(reading.runners(read.library), (files): Held => ({
+            pair,
+            runners: files,
+            commit,
+          }))
     },
   )
 

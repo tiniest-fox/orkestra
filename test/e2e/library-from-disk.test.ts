@@ -178,6 +178,9 @@ describe("a sandbox tool under tools/", () => {
         name: "rclone",
         description: "Cloud storage sync.",
         version: "1.68.2",
+        triggers: ["rclone"],
+        warm: false,
+        needs: [],
         path,
       })
       writeFileSync(path, script("# description: Cloud storage sync."))

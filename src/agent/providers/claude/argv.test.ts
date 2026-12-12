@@ -290,10 +290,10 @@ describe("the settings file", () => {
   })
 })
 
-describe("claudeMcpConfigFile", () => {
-  const config = (servers: Record<string, McpServer>): unknown =>
-    JSON.parse(claudeMcpConfigFile(req({ mcpServers: servers })) ?? "")
+const config = (servers: Record<string, McpServer>): unknown =>
+  JSON.parse(claudeMcpConfigFile(req({ mcpServers: servers })) ?? "")
 
+describe("claudeMcpConfigFile", () => {
   it("is nothing for a session handed no server", () => {
     expect(claudeSpec.mcpConfigFile(req())).toBeUndefined()
   })

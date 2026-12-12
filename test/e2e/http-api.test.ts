@@ -1740,26 +1740,19 @@ describe("starting a trak", () => {
 const appendsTaking = (delay: Duration.DurationInput): Layer.Layer<Store, StoreFailed> =>
   Layer.effect(
     Store,
-    Effect.map(
-      Store,
-      (inner): StoreShape => ({
-        ...inner,
-        append: (id, events, at) =>
-          Effect.andThen(Effect.sleep(delay), inner.append(id, events, at)),
-      }),
-    ),
+    Effect.map(Store, (inner): StoreShape => ({
+      ...inner,
+      append: (id, events, at) => Effect.andThen(Effect.sleep(delay), inner.append(id, events, at)),
+    })),
   ).pipe(Layer.provide(MemoryStoreLayer))
 
 /** The memory store refusing every append, as a full disk or an unreachable database would. */
 const appendsFailing: Layer.Layer<Store, StoreFailed> = Layer.effect(
   Store,
-  Effect.map(
-    Store,
-    (inner): StoreShape => ({
-      ...inner,
-      append: () => Effect.fail(new StoreFailed({ reason: "the disk is full" })),
-    }),
-  ),
+  Effect.map(Store, (inner): StoreShape => ({
+    ...inner,
+    append: () => Effect.fail(new StoreFailed({ reason: "the disk is full" })),
+  })),
 ).pipe(Layer.provide(MemoryStoreLayer))
 
 /**
@@ -2177,10 +2170,10 @@ describe("the bar's word to the composer", () => {
   })
 })
 
-describe("the rest of what a command line needs", () => {
-  const refusalOf = (response: HttpServerResponse) =>
-    Effect.map(jsonOf(response), Schema.decodeUnknownSync(RefusalDto))
+const refusalOf = (response: HttpServerResponse) =>
+  Effect.map(jsonOf(response), Schema.decodeUnknownSync(RefusalDto))
 
+describe("the rest of what a command line needs", () => {
   it("says what resuming would cost, without spending it", async () => {
     await runFlow([composer("plan"), step(1, "plan", reply.artifact("the work"))], (id) =>
       Effect.gen(function* () {
@@ -3103,14 +3096,14 @@ const noOpeners: OpenersShape = {
   runInTerminal: () => Effect.succeed("unsupported"),
 }
 
-describe("the terminal and the editor at a trak's checkout", () => {
-  const pick = (kind: "terminal" | "editor", id: string) =>
-    openers({
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ kind, id }),
-    })
+const pick = (kind: "terminal" | "editor", id: string) =>
+  openers({
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ kind, id }),
+  })
 
+describe("the terminal and the editor at a trak's checkout", () => {
   it("lists the machine's terminals and editors with the one of each a press would open", async () => {
     await runFlow([], () =>
       Effect.gen(function* () {
@@ -3431,6 +3424,18 @@ describe("handing a sandboxed trak's session to a person", () => {
   })
 })
 
+/** `sandboxing`, with a Rebuild that waits once pressed, and the traks it was pressed for. */
+const rebuilding = (pressed: Ref.Ref<readonly string[]>): SandboxesShape => ({
+  ...sandboxing,
+  rebuild: (trak) =>
+    Effect.as(
+      Ref.update(pressed, (p) => [...p, trak]),
+      "waiting" as const,
+    ),
+  rebuildOf: () =>
+    Effect.map(Ref.get(pressed), (p) => (p.length === 0 ? undefined : ("waiting" as const))),
+})
+
 /**
  * A person's Rebuild of a sandboxed trak's sandbox. No custody and no event: the press is
  * handed to `Sandboxes.rebuild`, which queues it or starts it, and the detail reads back
@@ -3438,18 +3443,6 @@ describe("handing a sandboxed trak's session to a person", () => {
  */
 describe("rebuilding a sandboxed trak's sandbox", () => {
   const CARRIED = "refs/orkestra/carried/sandboxed"
-
-  /** `sandboxing`, with a Rebuild that waits once pressed, and the traks it was pressed for. */
-  const rebuilding = (pressed: Ref.Ref<readonly string[]>): SandboxesShape => ({
-    ...sandboxing,
-    rebuild: (trak) =>
-      Effect.as(
-        Ref.update(pressed, (p) => [...p, trak]),
-        "waiting" as const,
-      ),
-    rebuildOf: () =>
-      Effect.map(Ref.get(pressed), (p) => (p.length === 0 ? undefined : ("waiting" as const))),
-  })
 
   it("takes the press, answers that it waits, and the detail says so, appending nothing", async () => {
     await runFlow([], (id) =>
@@ -3968,9 +3961,6 @@ const finishedChild = (id: TrakId) =>
   })
 
 describe("merging a child into a parent whose checkout is dirty", () => {
-  const refusalOf = (response: HttpServerResponse) =>
-    Effect.map(jsonOf(response), Schema.decodeUnknownSync(RefusalDto))
-
   it("refuses the merge naming the files, and leaves the child at Finished", async () => {
     // `blank-white-booby`: git refuses to merge over an uncommitted copy, and a merge
     // issued anyway fails the child with the finishing card gone. Asked of the parent's

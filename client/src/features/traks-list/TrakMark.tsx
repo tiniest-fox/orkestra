@@ -60,6 +60,7 @@ const TrakMark = ({
   const Agent = trak.agent === undefined ? undefined : agentGlyph(agents, trak.agent)
   return (
     <Plate tone={tone} running={running}>
+      {/* oxlint-disable-next-line react/static-components -- a module-level icon picked by a pure function; nothing is created here */}
       {Agent === undefined ? <TrakIcon name={icon} size={14} /> : <Agent size={14} aria-hidden />}
     </Plate>
   )

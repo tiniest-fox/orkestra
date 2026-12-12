@@ -16,7 +16,7 @@ describe("a failed start, as the pane draws it", () => {
   })
 
   it("carries no output for an engine that printed nothing", () => {
-    const thrown = new Error(`the engine for ${ROOT} did not answer on 31000.\n\n`)
+    const thrown = new Error(`the engine for ${ROOT} did not answer on 12000.\n\n`)
     expect(failureOf(thrown).output).toBeUndefined()
   })
 })

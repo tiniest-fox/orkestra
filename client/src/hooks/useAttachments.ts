@@ -73,7 +73,9 @@ export const useAttachments = (scope: string): Attachments => {
   const uploads = useRef(new Map<string, AbortController>())
   // What the unmount below has to let go of: every preview, and every upload in flight.
   const latest = useRef(held)
-  latest.current = held
+  useEffect(() => {
+    latest.current = held
+  })
 
   useEffect(
     () => () => {

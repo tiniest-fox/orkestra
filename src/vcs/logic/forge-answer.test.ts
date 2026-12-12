@@ -751,14 +751,15 @@ describe("the listing", () => {
   })
 })
 
+const pendingChecksOf = (nodes: readonly unknown[], hasNextPage = false) =>
+  only([row({ commits: rolled("PENDING", nodes, hasNextPage) })])?.pull?.checks
+
 describe("the listing's checks", () => {
   it("tells a pending status from a running check run, as the pane does", () => {
-    const checksOf = (nodes: readonly unknown[], hasNextPage = false) =>
-      only([row({ commits: rolled("PENDING", nodes, hasNextPage) })])?.pull?.checks
     const waiting = { state: "PENDING" }
-    expect(checksOf([waiting, { status: "COMPLETED" }])).toBe("pending")
-    expect(checksOf([waiting, { status: "QUEUED" }])).toBe("running")
-    expect(checksOf([waiting], true)).toBe("running")
+    expect(pendingChecksOf([waiting, { status: "COMPLETED" }])).toBe("pending")
+    expect(pendingChecksOf([waiting, { status: "QUEUED" }])).toBe("running")
+    expect(pendingChecksOf([waiting], true)).toBe("running")
   })
 })
 

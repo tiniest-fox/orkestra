@@ -30,6 +30,7 @@ const ProcessLog = ({ process }: { readonly process: HostedProcessDto }): ReactN
   useLayoutEffect(() => {
     const node = box.current
     if (node !== null && following.current) node.scrollTop = node.scrollHeight
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- each dependency is a trigger: it changes the DOM this effect measures or scrolls
   }, [process.log])
 
   if (process.log === "")

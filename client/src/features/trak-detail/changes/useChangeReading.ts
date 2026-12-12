@@ -71,8 +71,11 @@ export const useChangeReading = (
 
   // Layout rather than passive, so the first frame painted is already at the file. The
   // cards' refs are attached by then: React sets refs before it runs layout effects.
+  // Refreshed in a layout effect declared first, so it has run by the time the jump reads it.
   const landed = useRef(onLanded)
-  landed.current = onLanded
+  useLayoutEffect(() => {
+    landed.current = onLanded
+  })
   useLayoutEffect(() => {
     if (landing === undefined) return
     if (jump(box.current, cards.current.get(landing))) setSeen(landing)

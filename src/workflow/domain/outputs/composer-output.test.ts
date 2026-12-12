@@ -204,19 +204,19 @@ describe("a compose entry — the composer scheduling its own next turn", () => 
   })
 })
 
-describe("`ambiguity`, what the compose run says it ran into", () => {
-  /** The whole envelope, so this block can leave the field out — `decode` never can. */
-  const proposed = (fields: Record<string, unknown>): unknown =>
-    Either.match(
-      Schema.decodeUnknownEither(ComposerOutputFor(AGENTS, true, false, false, noMerge))({
-        type: "proposal",
-        title: "Rate-limit the public API",
-        steps: [step("build")],
-        ...fields,
-      }),
-      { onLeft: (e) => e.message, onRight: (p) => p },
-    )
+/** The whole envelope, so this block can leave the field out — `decode` never can. */
+const proposed = (fields: Record<string, unknown>): unknown =>
+  Either.match(
+    Schema.decodeUnknownEither(ComposerOutputFor(AGENTS, true, false, false, noMerge))({
+      type: "proposal",
+      title: "Rate-limit the public API",
+      steps: [step("build")],
+      ...fields,
+    }),
+    { onLeft: (e) => e.message, onRight: (p) => p },
+  )
 
+describe("`ambiguity`, what the compose run says it ran into", () => {
   it("is required of a live turn, and the re-prompt names every rung", () => {
     // Required here and optional on `Proposal` itself, which is the split: a stored
     // log has to keep decoding, and this is where `elicit` can hand the reason back.
@@ -295,20 +295,20 @@ describe("a title is not optional", () => {
   })
 })
 
-describe("what `finished` may hand up", () => {
-  /** The decoded answer, or the failure's message. `child` is whether the trak has a parent. */
-  const finish = (fields: Record<string, unknown>, child: boolean): unknown =>
-    Either.match(
-      Schema.decodeUnknownEither(ComposerOutputFor(AGENTS, !child, child, false, noMerge))({
-        type: "finished",
-        reason: "this piece is done",
-        ...fields,
-      }),
-      { onLeft: (e) => e.message, onRight: (p) => p },
-    )
+/** The decoded answer, or the failure's message. `child` is whether the trak has a parent. */
+const finishHandingUp = (fields: Record<string, unknown>, child: boolean): unknown =>
+  Either.match(
+    Schema.decodeUnknownEither(ComposerOutputFor(AGENTS, !child, child, false, noMerge))({
+      type: "finished",
+      reason: "this piece is done",
+      ...fields,
+    }),
+    { onLeft: (e) => e.message, onRight: (p) => p },
+  )
 
+describe("what `finished` may hand up", () => {
   it("carries a hand-up on a child, which is the one trak with a parent to read it", () => {
-    expect(finish({ handUp: "the schema needs cutting first" }, true)).toEqual({
+    expect(finishHandingUp({ handUp: "the schema needs cutting first" }, true)).toEqual({
       type: "finished",
       reason: "this piece is done",
       handUp: "the schema needs cutting first",
@@ -316,79 +316,91 @@ describe("what `finished` may hand up", () => {
   })
 
   it("refuses one on a trak with no parent, so the composer is re-prompted rather than heard by nobody", () => {
-    expect(finish({ handUp: "the schema needs cutting first" }, false)).toContain("handUp")
+    expect(finishHandingUp({ handUp: "the schema needs cutting first" }, false)).toContain("handUp")
   })
 
   it("passes a plain `finished` on either", () => {
-    expect(finish({}, false)).toEqual({ type: "finished", reason: "this piece is done" })
-    expect(finish({}, true)).toEqual({ type: "finished", reason: "this piece is done" })
+    expect(finishHandingUp({}, false)).toEqual({ type: "finished", reason: "this piece is done" })
+    expect(finishHandingUp({}, true)).toEqual({ type: "finished", reason: "this piece is done" })
   })
 })
 
+/** A finish with a hand-off. `child` is whether the trak has a parent. */
+const finishHandingOff = (fields: Record<string, unknown>, child: boolean): unknown =>
+  Either.match(
+    Schema.decodeUnknownEither(ComposerOutputFor(AGENTS, !child, child, false, noMerge))({
+      type: "finished",
+      reason: "the branch is in, and what is left belongs on main",
+      ...fields,
+    }),
+    { onLeft: (e) => e.message, onRight: (p) => p },
+  )
+
+/** A plan with a hand-off beside it, on the same terms. */
+const planHandingOff = (fields: Record<string, unknown>, child: boolean): unknown =>
+  Either.match(
+    Schema.decodeUnknownEither(ComposerOutputFor(AGENTS, !child, child, false, noMerge))({
+      type: "proposal",
+      title: "Rate-limit the public API",
+      ambiguity: "none",
+      steps: [step("build")],
+      ...fields,
+    }),
+    { onLeft: (e) => e.message, onRight: (p) => p },
+  )
+
 describe("what either answer may hand off", () => {
-  /** A finish with a hand-off. `child` is whether the trak has a parent. */
-  const finish = (fields: Record<string, unknown>, child: boolean): unknown =>
-    Either.match(
-      Schema.decodeUnknownEither(ComposerOutputFor(AGENTS, !child, child, false, noMerge))({
-        type: "finished",
-        reason: "the branch is in, and what is left belongs on main",
-        ...fields,
-      }),
-      { onLeft: (e) => e.message, onRight: (p) => p },
-    )
-  /** A plan with a hand-off beside it, on the same terms. */
-  const plan = (fields: Record<string, unknown>, child: boolean): unknown =>
-    Either.match(
-      Schema.decodeUnknownEither(ComposerOutputFor(AGENTS, !child, child, false, noMerge))({
-        type: "proposal",
-        title: "Rate-limit the public API",
-        ambiguity: "none",
-        steps: [step("build")],
-        ...fields,
-      }),
-      { onLeft: (e) => e.message, onRight: (p) => p },
-    )
   const off = ["Fix the deploy hook, which fires against the wrong host once this is live"]
 
   it("carries one on a trak with no parent, on the finish and on the plan alike", () => {
-    expect(finish({ handOff: off }, false)).toMatchObject({ type: "finished", handOff: off })
-    expect(plan({ handOff: off }, false)).toMatchObject({ type: "proposal", handOff: off })
+    expect(finishHandingOff({ handOff: off }, false)).toMatchObject({
+      type: "finished",
+      handOff: off,
+    })
+    expect(planHandingOff({ handOff: off }, false)).toMatchObject({
+      type: "proposal",
+      handOff: off,
+    })
   })
 
   it("carries several, each a trak of its own", () => {
     const three = [...off, "Give the condition waits a backoff", "Cache `origin/HEAD`"]
-    expect(finish({ handOff: three }, false)).toMatchObject({ handOff: three })
+    expect(finishHandingOff({ handOff: three }, false)).toMatchObject({ handOff: three })
   })
 
   it("refuses one on a child, whose branch goes back to its parent, and names the hand-up instead", () => {
     // A child's composer is never told the field exists, so one it wrote is a guess
     // — re-prompted with the answer that reaches the parent rather than dropped.
-    expect(finish({ handOff: off }, true)).toContain("handUp")
-    expect(plan({ handOff: off }, true)).toContain("handUp")
+    expect(finishHandingOff({ handOff: off }, true)).toContain("handUp")
+    expect(planHandingOff({ handOff: off }, true)).toContain("handUp")
   })
 
   it("refuses an empty list — a key with nothing in it is left off", () => {
-    expect(finish({ handOff: [] }, false)).toContain("handOff")
+    expect(finishHandingOff({ handOff: [] }, false)).toContain("handOff")
   })
 
   it("passes a plan with none through unchanged", () => {
-    expect(plan({}, false)).not.toHaveProperty("handOff")
+    expect(planHandingOff({}, false)).not.toHaveProperty("handOff")
   })
 })
 
+/** A finish with `fields`, on a trak with a parent, in a goal, or neither. */
+const finishProposingGoal = (
+  fields: Record<string, unknown>,
+  on: "top" | "child" | "inGoal",
+): unknown =>
+  Either.match(
+    Schema.decodeUnknownEither(
+      ComposerOutputFor(AGENTS, on !== "child", on === "child", on === "inGoal", noMerge),
+    )({ type: "finished", reason: "the approach is settled", ...fields }),
+    { onLeft: (e) => e.message, onRight: (p) => p },
+  )
+
 describe("what a finish may propose as a goal", () => {
-  /** A finish with `fields`, on a trak with a parent, in a goal, or neither. */
-  const finish = (fields: Record<string, unknown>, on: "top" | "child" | "inGoal"): unknown =>
-    Either.match(
-      Schema.decodeUnknownEither(
-        ComposerOutputFor(AGENTS, on !== "child", on === "child", on === "inGoal", noMerge),
-      )({ type: "finished", reason: "the approach is settled", ...fields }),
-      { onLeft: (e) => e.message, onRight: (p) => p },
-    )
   const goal = "Rebuild the importer around streaming.\n\nSettled: one pass, no temp files."
 
   it("carries one on a top-level trak outside any goal", () => {
-    expect(finish({ goal }, "top")).toEqual({
+    expect(finishProposingGoal({ goal }, "top")).toEqual({
       type: "finished",
       reason: "the approach is settled",
       goal,
@@ -396,19 +408,22 @@ describe("what a finish may propose as a goal", () => {
   })
 
   it("refuses one on a child, naming the hand-up that reaches its parent", () => {
-    expect(finish({ goal }, "child")).toContain("handUp")
+    expect(finishProposingGoal({ goal }, "child")).toContain("handUp")
   })
 
   it("refuses one on a goal's trak, naming the hand-off that reaches the goal's composer", () => {
-    expect(finish({ goal }, "inGoal")).toContain("handOff")
+    expect(finishProposingGoal({ goal }, "inGoal")).toContain("handOff")
   })
 
   it("refuses an empty one — a key with nothing in it is left off", () => {
-    expect(typeof finish({ goal: "  " }, "top")).toBe("string")
+    expect(typeof finishProposingGoal({ goal: "  " }, "top")).toBe("string")
   })
 
   it("passes a finish with none on a goal's trak", () => {
-    expect(finish({}, "inGoal")).toEqual({ type: "finished", reason: "the approach is settled" })
+    expect(finishProposingGoal({}, "inGoal")).toEqual({
+      type: "finished",
+      reason: "the approach is settled",
+    })
   })
 })
 
@@ -524,19 +539,19 @@ describe("`wait_for`, a step's own wait on the branch", () => {
   })
 })
 
-describe("`label`, the few words a card leads with", () => {
-  const labelled = (fields: Record<string, unknown>): unknown =>
-    Either.match(
-      Schema.decodeUnknownEither(ComposerOutputFor(AGENTS, true, false, false, noMerge))({
-        type: "proposal",
-        title: "Rate-limit the public API",
-        ambiguity: "none",
-        steps: [step("build")],
-        ...fields,
-      }),
-      { onLeft: (e) => e.message, onRight: (p) => p },
-    )
+const labelled = (fields: Record<string, unknown>): unknown =>
+  Either.match(
+    Schema.decodeUnknownEither(ComposerOutputFor(AGENTS, true, false, false, noMerge))({
+      type: "proposal",
+      title: "Rate-limit the public API",
+      ambiguity: "none",
+      steps: [step("build")],
+      ...fields,
+    }),
+    { onLeft: (e) => e.message, onRight: (p) => p },
+  )
 
+describe("`label`, the few words a card leads with", () => {
   it("carries the proposal's label and each entry's onto the decoded plan", () => {
     const steps = [
       { ...step("build"), label: "Add the limiter" },

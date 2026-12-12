@@ -17,16 +17,16 @@ import FileTree, { type TreeFile } from "./FileTree"
 const clamped = (node: Element): boolean => node.classList.contains("line-clamp-2")
 
 beforeAll(() => {
-  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(
-    function (this: HTMLElement) {
-      return clamped(this) && this.textContent.includes("long") ? 48 : 0
-    },
-  )
-  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(
-    function (this: HTMLElement) {
-      return clamped(this) ? 32 : 0
-    },
-  )
+  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return clamped(this) && this.textContent.includes("long") ? 48 : 0
+  })
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return clamped(this) ? 32 : 0
+  })
 })
 afterAll(() => {
   vi.restoreAllMocks()

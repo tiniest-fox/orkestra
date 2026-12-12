@@ -278,40 +278,40 @@ describe("what the route will say about a trak", () => {
   })
 })
 
+const overBy = async (
+  ending: () => ReturnType<typeof Events.closed>,
+  landed: "Closed" | "Merged",
+): Promise<string> => {
+  let answered = "the route was never asked"
+  await runFlow(
+    ONE_STEP,
+    (id) =>
+      Effect.gen(function* () {
+        yield* create(id, "d")
+        yield* act(id, 0, human.approve())
+        yield* act(id, 1, human.approve())
+        const over = yield* advance(id, ending())
+        expectState(over, landed)
+        // The checkout has gone and the branch has not, which is the whole of
+        // why there is still something to ask about. `orDie`: git failing to
+        // answer here would be a broken fixture, not an outcome under test.
+        expect(yield* Effect.orDie((yield* Vcs).hasCheckout(id))).toBe(false)
+        expect(over.worktree?.branch).toBeDefined()
+        answered = (yield* pullRequestOf(yield* get(`/${id}/pull-request`)))._tag
+      }),
+    undefined,
+    undefined,
+    forgeSaying(OPEN),
+  )
+  return answered
+}
+
 /**
  * Where a pull-request trak spends the rest of its life. The branch outlives the
  * checkout deliberately — see `replayHistory` — and this route is what depends on
  * it: by the time anybody is reading a review, the directory has gone.
  */
 describe("a trak that is already over", () => {
-  const overBy = async (
-    ending: () => ReturnType<typeof Events.closed>,
-    landed: "Closed" | "Merged",
-  ): Promise<string> => {
-    let answered = "the route was never asked"
-    await runFlow(
-      ONE_STEP,
-      (id) =>
-        Effect.gen(function* () {
-          yield* create(id, "d")
-          yield* act(id, 0, human.approve())
-          yield* act(id, 1, human.approve())
-          const over = yield* advance(id, ending())
-          expectState(over, landed)
-          // The checkout has gone and the branch has not, which is the whole of
-          // why there is still something to ask about. `orDie`: git failing to
-          // answer here would be a broken fixture, not an outcome under test.
-          expect(yield* Effect.orDie((yield* Vcs).hasCheckout(id))).toBe(false)
-          expect(over.worktree?.branch).toBeDefined()
-          answered = (yield* pullRequestOf(yield* get(`/${id}/pull-request`)))._tag
-        }),
-      undefined,
-      undefined,
-      forgeSaying(OPEN),
-    )
-    return answered
-  }
-
   it("still answers once the trak is closed and its checkout is gone", async () => {
     expect(await overBy(Events.closed, "Closed")).toBe("PullRequest")
   })
@@ -425,6 +425,14 @@ const withOrigin = (origin: boolean) =>
 const guarded = (inner: Layer.Layer<Forge>, status: Effect.Effect<HostStatus, GitFailed>) =>
   OriginForgeLayer(inner).pipe(Layer.provide(hostSaying(status)))
 
+const listedThrough = (status: Effect.Effect<HostStatus, GitFailed>) =>
+  Effect.runPromise(
+    Effect.provide(
+      Effect.flatMap(Forge, (forge) => forge.listing([BranchName.make(BRANCH)])),
+      guarded(forgeSaying(ForgeAnswer.None(), ForgeListing.Listed({ entries: [] })), status),
+    ),
+  )
+
 describe("a project with no origin", () => {
   it("answers both forge routes NoOrigin without asking the forge", async () => {
     await runFlow(
@@ -444,14 +452,6 @@ describe("a project with no origin", () => {
       guarded(neverAsked, withOrigin(false)),
     )
   })
-
-  const listedThrough = (status: Effect.Effect<HostStatus, GitFailed>) =>
-    Effect.runPromise(
-      Effect.provide(
-        Effect.flatMap(Forge, (forge) => forge.listing([BranchName.make(BRANCH)])),
-        guarded(forgeSaying(ForgeAnswer.None(), ForgeListing.Listed({ entries: [] })), status),
-      ),
-    )
 
   it("asks the forge as before where there is an origin", async () => {
     expect(await listedThrough(withOrigin(true))).toStrictEqual(

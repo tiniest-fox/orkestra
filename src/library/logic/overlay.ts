@@ -83,12 +83,18 @@ export const overlay = (
     trees.map((t) => t.tools),
     shadows,
   )
+  // Nor a job: what a checkout gets ready is the repository's to say.
+  const jobs = union(
+    trees.map((t) => t.jobs),
+    shadows,
+  )
   return {
     source: {
       agents,
       checks,
       processes,
       tools,
+      jobs,
       shippedChecks: [...shipped.checks.keys()],
       setup: local?.setup ?? team.setup,
       teardown: local?.teardown ?? team.teardown,

@@ -55,6 +55,7 @@ const PullRequestHeader = ({
       <span
         className={`flex size-7 shrink-0 items-center justify-center rounded-surface ${toneClass[tone]}`}
       >
+        {/* oxlint-disable-next-line react/static-components -- a module-level icon picked by a pure function; nothing is created here */}
         <Icon size={15} aria-hidden />
       </span>
       <div className="flex min-w-0 flex-col gap-0.5">

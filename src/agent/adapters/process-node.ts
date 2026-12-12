@@ -28,7 +28,7 @@ import { spawn as nodeSpawn } from "node:child_process"
 import { existsSync, readFileSync } from "node:fs"
 import { createInterface } from "node:readline"
 import { Deferred, Effect, Layer, Stream } from "effect"
-import { spawnEnv } from "../logic/spawn-env.js"
+import { pathFirst, spawnEnv } from "../logic/spawn-env.js"
 import { Process, type ProcessShape, type ProcessSpec, type Spawned } from "../ports/process.js"
 import { ProcessFailed } from "../types/errors.js"
 
@@ -83,11 +83,15 @@ const spawnFailed = (spec: ProcessSpec, e: NodeJS.ErrnoException): ProcessFailed
     ...(notFound(e, spec.cwd) ? { missing: true as const } : {}),
   })
 
+/** The child's environment: the engine's, stripped, with the spec's laid over it. */
+const childEnv = (spec: ProcessSpec) =>
+  pathFirst(spawnEnv({ ...process.env, ...spec.inherits }, spec.env, spec.withhold), spec.pathFirst)
+
 const spawnProcess = (spec: ProcessSpec): Effect.Effect<Spawned, ProcessFailed> =>
   Effect.async<Spawned, ProcessFailed>((resume) => {
     const child = nodeSpawn(spec.command, [...spec.args], {
       cwd: spec.cwd,
-      env: spawnEnv({ ...process.env, ...spec.inherits }, spec.env, spec.withhold), // rule 4
+      env: childEnv(spec), // rule 4
       // rule 1: never *inherit* stdin. A pipe is fine — it is not a terminal,
       // so there is no SIGTTIN. Unless the spec holds it open, it closes as
       // soon as the content is written, so the child never waits on input that

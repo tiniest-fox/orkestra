@@ -16,7 +16,7 @@
 // on what the engine inherited. A host may provide an adapter that wraps this one and asks
 // the host.
 
-import { Duration, Effect, Either, Layer, Stream } from "effect"
+import { Duration, Effect, Either, Layer, Option, Stream } from "effect"
 import { capturedEnv } from "../../agent/logic/spawn-env.js"
 import { Process, type ProcessShape, type ProcessSpec } from "../../agent/ports/process.js"
 import type { SpawnStage } from "../../agent/types/spawn-stage.js"
@@ -27,8 +27,10 @@ import {
   Environment,
   EnvironmentFailed,
   type EnvironmentShape,
+  sandboxFlag,
 } from "../ports/environment.js"
 import { libraryNow } from "../ports/project-files.js"
+import { Sandboxes } from "../../vcs/ports/sandboxes.js"
 
 /**
  * Printed after the dump, and the only proof the dump happened. A sourced script that
@@ -43,6 +45,12 @@ const END = "__ORKESTRA_ENV_END__"
 const SOURCE_THEN_DUMP = `__orkestra_env="$1"; set --; source "$__orkestra_env" 1>&2 && env -0 && printf '%s' ${END}`
 
 const inherited: Readonly<Record<string, string>> = {}
+
+/** What the Process port does with the spec `placed` and `cwd` make: whether it lands in a sandbox. */
+type Sandboxed = (
+  cwd: string,
+  placed: Pick<ProcessSpec, "inProject" | "passOnly">,
+) => Effect.Effect<boolean>
 
 const failed = (
   script: Check,
@@ -62,13 +70,16 @@ const capture = (
   cwd: string,
   onStage: ((stage: SpawnStage) => Effect.Effect<void>) | undefined,
   placed: Pick<ProcessSpec, "inProject" | "passOnly">,
+  sandboxed: Sandboxed,
 ): Effect.Effect<Readonly<Record<string, string>>, EnvironmentFailed> =>
   Effect.gen(function* () {
     const spawned = yield* proc.spawn({
       command: "bash",
       args: ["-c", SOURCE_THEN_DUMP, "bash", script.path],
       cwd,
-      env: inherited,
+      // The one variable of the engine's family the script is handed. `capturedEnv` strips
+      // it from the dump again, so it reaches nothing the script serves.
+      env: sandboxFlag(yield* sandboxed(cwd, placed)),
       stdin: undefined,
       holdStdin: false,
       ...(onStage === undefined ? {} : { onStage }),
@@ -129,6 +140,18 @@ export const ShellEnvironmentLayer = (
     Environment,
     Effect.gen(function* () {
       const proc = yield* Process
+      const sandboxes = yield* Effect.serviceOption(Sandboxes)
+      // Asked as the Process port routes the spawn: the project's place for one naming the
+      // project, and the checkout's sandbox, if any, for `cwd` otherwise.
+      const sandboxed: Sandboxed = (cwd, placed) =>
+        Option.match(sandboxes, {
+          onNone: () => Effect.succeed(false),
+          onSome: (held) =>
+            Effect.map(
+              placed.inProject === true ? held.project : held.placeOf(cwd),
+              (place) => place !== undefined,
+            ),
+        })
       // Read on each capture rather than here, so a reload's `env.sh` is the next spawn's.
       const library = yield* libraryNow
       const shape: EnvironmentShape = {
@@ -138,7 +161,7 @@ export const ShellEnvironmentLayer = (
           Effect.flatMap(library, ({ env }) =>
             env === undefined
               ? Effect.succeed(inherited)
-              : capture(proc, env, cwd, onStage, placed),
+              : capture(proc, env, cwd, onStage, placed, sandboxed),
           ),
         // Read on each ask, so a variable set after boot is the next session's.
         engine: Effect.sync(() => ({ ...engine() })),

@@ -677,15 +677,13 @@ const heldPipes = Effect.gen(function* () {
  * widen the whole stream away.
  */
 const hanging = (turn: Turn): Stream.Stream<ProviderEvent, ProviderFailed> => {
-  const paced = (turn.paces ?? []).map(
-    (pace): Stream.Stream<ProviderEvent> =>
-      Stream.fromEffect(Effect.as(pace, ProviderEvent.Thinking({ tokens: 1, text: undefined }))),
+  const paced = (turn.paces ?? []).map((pace): Stream.Stream<ProviderEvent> =>
+    Stream.fromEffect(Effect.as(pace, ProviderEvent.Thinking({ tokens: 1, text: undefined }))),
   )
-  const answered = (turn.answered ?? []).map(
-    (a): Stream.Stream<ProviderEvent> =>
-      Stream.fromEffect(
-        Effect.as(a.after, ProviderEvent.ToolResult({ ok: true, call: a.call, parent: undefined })),
-      ),
+  const answered = (turn.answered ?? []).map((a): Stream.Stream<ProviderEvent> =>
+    Stream.fromEffect(
+      Effect.as(a.after, ProviderEvent.ToolResult({ ok: true, call: a.call, parent: undefined })),
+    ),
   )
   return Stream.concat(
     Stream.fromIterable<ProviderEvent>([

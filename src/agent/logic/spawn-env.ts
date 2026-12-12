@@ -144,3 +144,17 @@ export const environmentBlock = (env: Readonly<Record<string, string>>): string 
   `${Object.entries(env)
     .map(([name, value]) => `${name}=${value}\0`)
     .join("")}\0`
+
+/**
+ * `env` with `dir` first on its PATH and nowhere else on it — `ProcessSpec.pathFirst`.
+ * Unchanged where `dir` is absent.
+ */
+export const pathFirst = (
+  env: Readonly<Record<string, string>>,
+  dir: string | undefined,
+): Record<string, string> => {
+  if (dir === undefined) return { ...env }
+  const path = env["PATH"]
+  const rest = path === undefined ? [] : path.split(":").filter((d) => d !== dir)
+  return { ...env, PATH: [dir, ...rest].join(":") }
+}

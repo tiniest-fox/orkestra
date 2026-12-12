@@ -84,6 +84,12 @@ export interface PromptImage {
   readonly data: string
 }
 
+/** A shim directory, and the file `BASH_ENV` names to move it to the front of PATH. */
+export interface ShimPath {
+  readonly dir: string
+  readonly pathFile: string
+}
+
 export interface SessionRequest {
   readonly prompt: string
   /**
@@ -172,6 +178,12 @@ export interface SessionRequest {
    * every turn with no setup running beside it.
    */
   readonly setupGate?: SetupGate
+  /**
+   * The checkout's shim directory, which the turn's shell finds first on PATH, and the file
+   * that puts it there for a shell that rebuilds PATH — see `CliProviderSpec.pathByBashEnv`.
+   * Left out where the checkout declares no unit.
+   */
+  readonly shims?: ShimPath
   /**
    * The exec id of this turn's command, still running detached in its sandbox after the
    * engine that started it died: the provider rejoins it and reads its stream from the

@@ -29,6 +29,8 @@ const WEB: HostedProcess = {
   page: true,
   readySeconds: 5,
   needs: [],
+  triggers: [],
+  warm: false,
   path: "/project/.orkestra/processes/web.sh",
 }
 

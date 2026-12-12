@@ -915,9 +915,17 @@ const sessionLogStream = (
 const signedIn = (
   spec: CliProviderSpec,
   req: SessionRequest,
-): Pick<ProcessSpec, "env" | "credentials" | "withhold"> => {
-  const env = { ...spec.env, ...req.env }
-  if (req.signIn === undefined) return { env, credentials: unsignedCredentials(spec) }
+): Pick<ProcessSpec, "env" | "credentials" | "withhold" | "pathFirst"> => {
+  const shims = req.shims
+  const pathFirst = shims === undefined ? {} : { pathFirst: shims.dir }
+  const env = {
+    ...spec.env,
+    ...(shims !== undefined && spec.pathByBashEnv === true ? { BASH_ENV: shims.pathFile } : {}),
+    ...req.env,
+  }
+  if (req.signIn === undefined) {
+    return { env, credentials: unsignedCredentials(spec), ...pathFirst }
+  }
   const piped = spec.signInPiped
   const withhold =
     piped === undefined || req.signIn.withhold.includes(piped)
@@ -925,7 +933,7 @@ const signedIn = (
       : [...req.signIn.withhold, piped]
   const kept = Object.fromEntries(Object.entries(env).filter(([n]) => !withhold.includes(n)))
   const handed = Object.fromEntries(Object.entries(req.signIn.env).filter(([n]) => n !== piped))
-  return { env: { ...kept, ...handed }, credentials: [], withhold }
+  return { env: { ...kept, ...handed }, credentials: [], withhold, ...pathFirst }
 }
 
 /**

@@ -34,16 +34,11 @@ import { queryKeys } from "../../queryCache"
  *
  * `mode` has no absent case: the screen always holds one, because the choice is
  * remembered from the last trak rather than made afresh each time.
- *
- * `model` is absent from the one door there is: the agent file's own, or the default for
- * the orchestrator. Required and `undefined` rather than optional, so a door that forgets to
- * say sends nothing by decision rather than by omission.
  */
 export interface Start {
   readonly description: string
   readonly agent: string | undefined
   readonly mode: RunModeDto
-  readonly model: string | undefined
   /** Whether the engine merges the pull request on its own. */
   readonly autoMerge: boolean
   /** Upload ids for the files the description arrived with. */
@@ -70,10 +65,9 @@ export const createTrakMutationOptions = (
     description,
     agent,
     mode,
-    model,
     autoMerge,
     attachments,
-  }) => createTrak(description, agent, mode, model, autoMerge, attachments),
+  }) => createTrak(description, agent, mode, autoMerge, attachments),
 ) => ({
   mutationFn,
   // The list only — there is no detail to invalidate for a trak that did not exist a

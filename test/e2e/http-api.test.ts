@@ -57,7 +57,6 @@ import { CreatedDto, MergePreviewDto, ResumePreviewDto } from "@orkestra/shared/
 import { ChangesDto } from "@orkestra/shared/dto/changes"
 import { RefusalDto } from "@orkestra/shared/dto/common"
 import { AgentDto, ModelsDto } from "@orkestra/shared/dto/fleet"
-import type { EntryDto } from "@orkestra/shared/dto/log"
 import { OpenersDto, SandboxShellDto } from "@orkestra/shared/dto/openers"
 import { EngineFrameDto } from "@orkestra/shared/dto/stream"
 import {
@@ -71,7 +70,6 @@ import { SessionId, type SessionRequest } from "../../src/agent/types/session.js
 import { ToolEntry } from "../../src/agent/types/transcript-entry.js"
 import type { Usage } from "../../src/agent/types/usage.js"
 import {
-  afterRaised,
   afterReentry,
   afterReplan,
   child,
@@ -775,29 +773,6 @@ describe("recomposing a step while its turn runs", () => {
             at: undefined,
           })
         }),
-    )
-  })
-
-  it("keeps the entry a chat was opened on, and the model picked with it", async () => {
-    // The case that surfaced it: New Chat puts the pick on the one entry of a plan of
-    // one, and the composer may never write a model — so an ask that landed on that
-    // entry took the pick with it, silently. `opus` is nothing but the pick here.
-    await runFlowWithAgentLog([stepHangs(0, "generic"), afterReplan("work")], (_, agentLog) =>
-      Effect.gen(function* () {
-        const id = yield* started(
-          yield* start({ description: "Add a --json flag", agent: "generic", model: "opus" }),
-        )
-        const turn = yield* turnInFlight(id)
-        expect(modelsOf(stepRuns(yield* agentLog))).toStrictEqual(["opus"])
-
-        yield* drove(id, "act", { action: "replan", reason: "do it the other way" })
-        const detail = yield* detailOf(yield* get(`/${id}`))
-        expect(entryKinds(detail)).toStrictEqual(["agent", "compose", "agent"])
-        const opened = detail.plan?.steps[0]
-        expect(opened !== undefined && modelDrawn(opened)).toBe("opus")
-        const trak = replayHistory(id, yield* eventsOf(id))
-        expect(slotAt(trak, 0).session).toBe(turn.sessionId)
-      }),
     )
   })
 
@@ -1804,20 +1779,6 @@ const appendsFailing: Layer.Layer<Store, StoreFailed> = Layer.effect(
 const started = (response: HttpServerResponse) =>
   Effect.map(jsonOf(response), (body) => TrakId.make(Schema.decodeUnknownSync(CreatedDto)(body).id))
 
-/** The model each request was handed — what spawns the CLI, so what the pick has to reach. */
-const modelsOf = (requests: readonly SessionRequest[]): readonly string[] =>
-  requests.map((r) => r.model)
-
-/** What the header would draw for a plan entry: an agent step's resolved model. */
-const modelDrawn = (s: EntryDto): string | undefined => (s.type === "agent" ? s.model : undefined)
-
-/**
- * A step's turn, told from a composer's by the one line only a step's prompt carries —
- * rather than by the composer's marker, because a reconsult is a composer turn too.
- */
-const ranStep = (r: SessionRequest): boolean => r.prompt.includes("artifact named")
-const ranComposer = (r: SessionRequest): boolean => !ranStep(r)
-
 describe("starting a trak with one agent rather than a plan", () => {
   it("is born holding the one entry, runs it first, and never asks the composer", async () => {
     await runFlow([step(0, "plan", reply.prose("What are we optimising for?"))], () =>
@@ -1929,120 +1890,6 @@ describe("starting a trak with one agent rather than a plan", () => {
         ])
         // Standing in the conversation, which is what `conversational` bought.
         expect(detail.state).toMatchObject({ _tag: "AwaitingHuman", kind: "conversation", step: 0 })
-      }),
-    )
-  })
-})
-
-/**
- * The one field on the create request that is New Chat's alone. The pick rides the entry
- * the route builds and is read at the spawn site, so what these cases pin is that it
- * reaches the CLI for the chat's own turn and for nothing the chat grows into.
- */
-describe("the model a chat is opened with", () => {
-  it("runs the chat on the model picked, at the one site an entry's model meets its agent's", async () => {
-    // `generic`'s model in the fixture is the composer's `haiku`, so `sonnet` is a pick
-    // that can only have come from the entry. Asserted on the request the provider was
-    // handed, because that is what spawns the CLI.
-    await runFlowWithAgentLog([step(0, "generic", reply.prose("Which flag?"))], (_, agentLog) =>
-      Effect.gen(function* () {
-        const response = yield* start({
-          description: "How does the export work?",
-          agent: "generic",
-          model: "sonnet",
-        })
-        expect(response.status).toBe(202)
-        const id = yield* started(response)
-        expect(yield* logged(id, hasReturned)).toContain("AgentReturned")
-        expect(modelsOf(stepRuns(yield* agentLog))).toStrictEqual(["sonnet"])
-        // The pick is on the entry, and nowhere else: it is what a replay reads back.
-        const detail = yield* detailOf(yield* get(`/${id}`))
-        expect(detail.plan?.steps).toMatchObject([{ agent: "generic", conversational: true }])
-      }),
-    )
-  })
-
-  it("runs the steps a replanned chat grows on their own agents' models, never the pick", async () => {
-    // The chat raises work and is approved; the composer plans `work`, whose file names
-    // `sonnet`; the plan is approved. `opus` is the pick because nothing else in the
-    // flow names it — so a second `opus` anywhere would be the pick leaking.
-    await runFlowWithAgentLog(
-      [
-        step(0, "generic", reply.raising("the answer", ["the export wants a --json flag"])),
-        afterRaised("work"),
-        // Index 2: the composer's own reconsult stands at 1, between the chat and the work.
-        step(2, "work", reply.artifact("added the flag")),
-      ],
-      (_, agentLog) =>
-        Effect.gen(function* () {
-          const id = yield* started(
-            yield* start({ description: "Add a --json flag", agent: "generic", model: "opus" }),
-          )
-          yield* logged(id, hasReturned)
-          expect(yield* drove(id, "act", { action: "approve" })).toContain("ComposerReturned")
-          expect(yield* drove(id, "act", { action: "approve" })).toContain("WorkCommitted")
-          const log = yield* agentLog
-          expect(log.matched).toStrictEqual(["step:0-generic", "raised", "step:2-work"])
-          expect(modelsOf(log.requests.filter(ranStep))).toStrictEqual(["opus", "sonnet"])
-          expect(modelsOf(log.requests.filter(ranComposer))).toStrictEqual(["haiku"])
-        }),
-    )
-  })
-
-  it("runs a step continuing the chat's session on the pick, never its own agent's", async () => {
-    // The same flow, with the composer's `work` step continuing the chat's session. Its
-    // file names `sonnet`; `opus` is the pick. Both turns read `opus` because the
-    // second is the first's conversation resumed, and a session never changes model —
-    // which is also what keeps a `claude` id from being handed to `codex`.
-    await runFlowWithAgentLog(
-      [
-        step(0, "generic", reply.raising("the answer", ["the export wants a --json flag"])),
-        afterRaised({ agent: "work", instruction: "Add it.", continues: "0-generic" }),
-        step(2, "work", reply.artifact("added the flag")),
-      ],
-      (_, agentLog) =>
-        Effect.gen(function* () {
-          const id = yield* started(
-            yield* start({ description: "Add a --json flag", agent: "generic", model: "opus" }),
-          )
-          yield* logged(id, hasReturned)
-          expect(yield* drove(id, "act", { action: "approve" })).toContain("ComposerReturned")
-          expect(yield* drove(id, "act", { action: "approve" })).toContain("WorkCommitted")
-          const runs = stepRuns(yield* agentLog)
-          expect(runs.at(-1)?.resumeFrom).toBe(runs.at(0)?.sessionId)
-          expect(modelsOf(runs)).toStrictEqual(["opus", "opus"])
-          // And the header says so: the detail carries the same answer the CLI got.
-          const detail = yield* detailOf(yield* get(`/${id}`))
-          expect(detail.plan?.steps.map(modelDrawn)).toEqual(["opus", undefined, "opus"])
-        }),
-    )
-  })
-
-  it("refuses a model the list does not hold, before touching the tree", async () => {
-    // A 400 for the agent's reason: the screen sends only what `/api/models` listed,
-    // so a name that reaches here is a hand-written request.
-    await runFlow([], () =>
-      Effect.gen(function* () {
-        const store = yield* Store
-        const response = yield* start({
-          description: "Sketch it",
-          agent: "generic",
-          model: "gpt-9",
-        })
-        expect(response.status).toBe(400)
-        expect(response.statusText).toContain("gpt-9")
-        expect(yield* store.list()).toStrictEqual([])
-      }),
-    )
-  })
-
-  it("refuses a model sent with no agent — the composer's plan has no entry to carry it", async () => {
-    await runFlow([], () =>
-      Effect.gen(function* () {
-        const store = yield* Store
-        const response = yield* start({ description: "Sketch it", model: "sonnet" })
-        expect(response.status).toBe(400)
-        expect(yield* store.list()).toStrictEqual([])
       }),
     )
   })
@@ -2187,7 +2034,7 @@ describe("the agent library", () => {
 
         // The engine's own is here too — a re-entry can put it on a plan, and a row
         // that could not resolve it would draw the fallback mark, which is the failure
-        // no test sees. Its glyph is what makes that concrete. `start: true`: New Chat
+        // no test sees. Its glyph is what makes that concrete. `start: true`: the `@` picker
         // opens a trak with it, and New Trak's shelf, filtering on the field, draws it.
         expect(named(agents, "generic")).toMatchObject({ start: true, icon: "bot" })
 

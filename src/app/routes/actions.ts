@@ -98,7 +98,7 @@ import { needs, type Needed, ownsHere } from "../people.js"
  * Is this a name `/api/agents` would have offered? The create route's guard.
  *
  * `agentNamed` rather than `lib.agents`: the engine's own agent sits beside the fleet,
- * and it is startable — New Chat opens a trak with it. Reading the fleet alone would
+ * and it is startable — the `@` picker on New Trak opens a trak with it. Reading the fleet alone would
  * answer `400` to the one name the shelf draws that no project file holds.
  */
 const startable = (name: string) => Effect.map(Lib, (lib) => agentNamed(lib, name)?.start === true)
@@ -129,26 +129,6 @@ const createRoute = Router.post(
         statusText: `no agent \`${startWith}\` can start a trak`,
       })
     }
-    // The same answer for the same reason: the screen sends only what `/api/models`
-    // listed, and only beside an agent — with the composer planning there is no entry
-    // to carry a pick, and one that went nowhere would be a spend nobody could see.
-    const model = request.model
-    if (model !== undefined) {
-      const { allowed } = (yield* Lib).models
-      if (startWith === undefined) {
-        return ServerResponse.empty({
-          status: 400,
-          statusText: "a model goes with an agent: the composer plans on its own",
-        })
-      }
-      if (!allowed.includes(model)) {
-        return ServerResponse.empty({
-          status: 400,
-          statusText: `no model \`${model}\` is listed: one of ${allowed.join(", ")}`,
-        })
-      }
-    }
-
     yield* (yield* Vcs).ensureIgnored()
 
     const ids = yield* Ids
@@ -182,7 +162,7 @@ const createRoute = Router.post(
         ? Events.trakCreated(request.description, undefined, mode, autoMerge, owner, attachments)
         : Events.trakOpenedWith(
             request.description,
-            openingPlan(startWith, request.description, model),
+            openingPlan(startWith, request.description),
             mode,
             autoMerge,
             owner,
@@ -280,7 +260,7 @@ const planEditsRefused = (
  * nothing to kill. **The session is read off it and carried on the press**, as a stop
  * carries it: not for the composer, which mints a fresh one, but for the position — with
  * no session in its slot the interrupted entry reads as unrun, and the ask is written over
- * it rather than after it, deleting the entry and the model a person picked on New Chat.
+ * it rather than after it, deleting the entry and any model a person picked for it.
  * **A `Chat` off a gate is kept rather than refused** — `holdMessage` records it as
  * waiting and answers the same `202`, so a surface sends one request whichever it is.
  * **An Approve off a gate is the waiting mid-step plan's** — `approveMidStep`. An approval

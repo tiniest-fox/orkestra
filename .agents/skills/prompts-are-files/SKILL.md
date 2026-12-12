@@ -132,7 +132,7 @@ before inserting the brief: `{{#opening}}…{{/opening}}` for what only the entr
 opened with is told, `{{^opening}}…{{/opening}}` for the rest. Any other tag — a variable,
 a partial, a misspelt flag — refuses the file at load, naming it and the tag, because
 Mustache renders an unfilled name as nothing and the guidance it wraps would vanish.
-`opening` is true on New Chat and on New Trak with an agent named, and false on an Ask, a
+`opening` is true on New Trak with an agent named, and false on a re-entry's step, a
 composed plan's step and a spawned child's. Guidance that differs between those cases goes
 behind the flag, never in prose asking the agent to work out its case from its place in the
 plan. A new flag is a name in `BRIEF_FLAGS` (`src/library/types/agent.ts`) and its value in
@@ -171,7 +171,7 @@ about. It must be lowercase-kebab, because the composer writes it back verbatim.
 
 **A step's `continues:` overrides its agent's `model:` for the turn.** The runtime
 resumes the named session on the model it was minted with — the minting entry's own pick
-where New Chat or the plan gate made one, else its agent file's — so a session never changes model, and a
+where the plan gate made one, else its agent file's — so a session never changes model, and a
 Codex resume of a Claude uuid cannot be composed by naming a `codex/…` agent. `modelAt`
 in `workflow/domain/trak.ts` is the one place the rule lives. **Renaming or deleting an
 agent file while a trak runs drops the borrow**: nothing can say what model that entry's
@@ -182,7 +182,7 @@ agent a person asking something of finished work is put in front of. Same format
 parser, held on `Library.generic` rather than in `agents` — so the composer's index and
 the set that validates a plan cannot reach it, and a project file of that name is refused
 at load rather than shadowing it. It is `start: true`: a person opens a trak with it
-through New Chat, and the composer still cannot put it on a plan. Like every shipped file
+by naming it on New Trak's `@` picker, and the composer still cannot put it on a plan. Like every shipped file
 it names **no `model:`, `effort:`, `checks:`, `conditions:`, `processes:` or `skills:`**, and `effects:`
 only from `shipped/checks/` — checked in `shippedLayer`: the rest resolve against the
 project, which the engine cannot know. It runs on `default:`. On a trak

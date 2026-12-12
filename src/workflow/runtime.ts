@@ -2744,9 +2744,9 @@ const SpawnStep = Effect.fn("SpawnStep")(function* (
       ...(yield* speakersField(trak, trigger)),
     }),
     ...(yield* turnCwd(workdir(trak), turnAttachments(trak, trigger, resumeFrom))),
-    // The entry carries a model only where a person picked it on New Chat, so a plan
-    // that chat grows into runs every added step on its own agent file —
-    // `ComposerOutputFor` keeps it that way — except one that inherits a session, which
+    // The entry carries a model only where a person picked it at the plan gate, so every
+    // step the composer adds runs on its own agent file — `ComposerOutputFor` keeps it
+    // that way — except one that inherits a session, which
     // runs on the model that session was minted with, its own `model:` overridden for
     // the turn. A session never changes model, and so never CLI, mid-conversation:
     // `codex` would be handed a `claude` id to resume, or the reverse. `modelAt` is the

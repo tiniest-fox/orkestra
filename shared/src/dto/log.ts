@@ -267,8 +267,8 @@ export const AgentStepDto = Schema.Struct({
    */
   waitFor: Schema.optional(Schema.Literal("merged", "deployed")),
   /**
-   * The model this step runs on — the pick a person made on New Chat where there was
-   * one, and the agent file's `model:` otherwise. **Resolved, for `waitUntil`'s reason**:
+   * The model this step runs on — the pick a person made at the plan gate where there
+   * was one, and the agent file's `model:` otherwise. **Resolved, for `waitUntil`'s reason**:
    * that fallback is the engine's rule at the spawn site, and a client handed the agent's
    * model beside the entry's would be a second copy of it, free to drift.
    *
@@ -1427,7 +1427,7 @@ export const GoalOpenedDto = Schema.TaggedStruct("GoalOpened", {
   goal: Schema.String,
   ...recorded,
 })
-/** The trak's title became `title` — New Chat's agent naming its chat. */
+/** The trak's title became `title` — the agent a trak was opened with naming it. */
 export const RetitledDto = Schema.TaggedStruct("Retitled", {
   title: Schema.String,
   ...recorded,

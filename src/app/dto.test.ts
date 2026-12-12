@@ -358,7 +358,7 @@ describe("toDetailDto — the model a plan entry runs on", () => {
     expect(modelsOf(planned([{ agent: "work", instruction: "do it" }]))).toEqual(["opus"])
   })
 
-  it("carries the entry's pick over the agent file's, where New Chat made one", () => {
+  it("carries the entry's pick over the agent file's, where a person made one", () => {
     expect(
       modelsOf(
         planned([{ agent: "work", instruction: "ask", conversational: true, model: "sonnet" }]),

@@ -140,8 +140,8 @@ the table above is as on `auto`.
 
 **An entry planned as a conversation stops at its artifact on every mode**:
 `plannedAsConversation`, asked in `warrantFor` ahead of the mode and after `resolving`. A
-person's question of a trak at rest and New Chat's named agent both arrive as such an
-entry (`conversationWith`), and nothing on it tells them from one the composer planned.
+person's question of a trak at rest and the agent an `@agent` start names both arrive
+as such an entry (`conversationWith`), and nothing on it tells them from one the composer planned.
 
 **A conflict auto-merge sent the trak back for answers every gate in advance, on every
 mode**, until the trak rests: `Trak.resolving`, set by a `Reentered` whose `cause` is

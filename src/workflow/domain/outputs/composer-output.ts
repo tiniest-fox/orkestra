@@ -107,7 +107,7 @@ export const noMerge: AfterMerge = {
  * deploy script.
  *
  * **No `model` on any entry is the fifth.** The field is on the schema for a person's
- * pick — on New Chat, or at the plan gate — and the composer is never told of it, and one it wrote anyway is refused rather than dropped —
+ * pick at the plan gate, and the composer is never told of it, and one it wrote anyway is refused rather than dropped —
  * see `AgentStep.model`.
  *
  * **The rung the run owes is the sixth**, and it is asked last: a plan whose shape is

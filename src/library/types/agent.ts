@@ -102,7 +102,7 @@ export interface Agent {
   /**
    * The reasoning effort this role's turns run at, beating the model's own default in
    * `models.yaml` — and only on turns that run on this file's `model:`. A model a person
-   * picked on New Chat carries its own default instead, because this level was checked
+   * picked at the plan gate carries its own default instead, because this level was checked
    * against the CLI of the model named here and the pick may be on the other one.
    * `undefined` is the ordinary case: the model's default, else the CLI's.
    *
@@ -246,7 +246,7 @@ export interface Agent {
 /**
  * The flags an agent body may test, as `{{#flag}}…{{/flag}}` or `{{^flag}}…{{/flag}}`,
  * and every one the engine fills. `opening` is true on the entry a trak was opened
- * with — New Chat, or New Trak with an agent named — and false everywhere else.
+ * with — New Trak with an agent named — and false everywhere else.
  *
  * Closed, and checked at load: Mustache renders a name nobody fills as nothing, so a
  * misspelt flag would drop the guidance it wraps on every turn with no error.

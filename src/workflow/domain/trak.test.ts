@@ -309,7 +309,7 @@ describe("effortAt — the effort a step runs at, off the entry that minted its 
     expect(effortAt(t, 1, libWith(new Map(), work))).toBeUndefined()
   })
 
-  it("is the picked model's default where New Chat picked one, and never the file's level", () => {
+  it("is the picked model's default where a person picked one, and never the file's level", () => {
     // `chat`'s `max` was checked against its own model's CLI; the pick may be on the other.
     const t = planned([{ agent: "chat", instruction: "ask", conversational: true, model: "opus" }])
     expect(effortAt(t, 0, lib)).toBe("high")

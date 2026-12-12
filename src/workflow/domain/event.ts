@@ -281,8 +281,8 @@ const ServerRequested = Schema.TaggedStruct("ServerRequested", {
  * read before the kill for `Stopped`'s reason — the record's release destroys the only
  * note of it — and recorded so the position **reads as having run**. Without it the slot
  * holds no session, `firstUnrun` names the interrupted entry, and `withAsk` writes the
- * ask over that entry rather than after it: the entry vanished, and with it the model a
- * person picked on New Chat. Absent on every press made at a gate, where nothing was
+ * ask over that entry rather than after it: the entry vanished, and with it any model a
+ * person picked for it at the plan gate. Absent on every press made at a gate, where nothing was
  * killed and the position's own return already filed the session.
  *
  * `usage` rides that one press too, read off the same record and for `Stopped`'s
@@ -793,8 +793,8 @@ const HandedOff = Schema.TaggedStruct("HandedOff", {
   ids: Schema.optional(Schema.NonEmptyArray(TrakId)),
 })
 /**
- * The trak's title became `title`, which `applyEvent` folds into `Plan.title`. New Chat's
- * agent writes it through `name_chat` — the opening plan's title is the request word for
+ * The trak's title became `title`, which `applyEvent` folds into `Plan.title`. The agent a
+ * trak was opened with writes it through `name_chat` — the opening plan's title is the request word for
  * word until it does. A trak with no plan keeps none, and a later composer turn's plan
  * carries its own title and replaces this one. It moves nothing, so `decide` takes it as
  * it takes a change of mode.

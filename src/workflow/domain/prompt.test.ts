@@ -658,8 +658,8 @@ describe("the pieces beside this one", () => {
 })
 
 /**
- * The shipped `generic` brief, read off disk, so what is asserted is what a New Chat is
- * told. Its body is everything after the frontmatter.
+ * The shipped `generic` brief, read off disk, so what is asserted is what an `@generic`
+ * start is told. Its body is everything after the frontmatter.
  */
 const GENERIC = readFileSync(
   join(dirname(fileURLToPath(import.meta.url)), "..", "..", "library", "shipped", "generic.md"),
@@ -676,7 +676,7 @@ describe("buildStepPrompt — the entry a trak was opened with", () => {
   const prompt = (t: typeof trak, index: number): string =>
     buildStepPrompt(templates, { ...ctx, agent: generic, step: answer, trak: t, index })
 
-  it("tells a New Chat the chat rule and to name the chat, and an Ask on the same trak neither", () => {
+  it("tells an `@generic` start the chat rule and to name the chat, and an Ask on the same trak neither", () => {
     const chat = { ...trak, plan: proposal("Chat", [answer]) }
     const asked = { ...trak, plan: proposal("Chat", [answer, answer]) }
     const opened = prompt(chat, 0)

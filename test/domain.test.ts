@@ -2641,8 +2641,8 @@ describe("a recompose pressed while a step's turn runs", () => {
     ])
   })
 
-  it("keeps the entry a person opened a chat on, and the model they picked with it", () => {
-    // New Chat is a plan of one entry carrying the pick; the composer may never write a
+  it("keeps the entry an ask lands on, and the model a person picked for it", () => {
+    // A plan of one entry carrying a person's pick; the composer may never write a
     // model, so an ask landing on that entry loses the pick with nothing to restore it.
     const chat: Trak = {
       ...emptyTrak(id),

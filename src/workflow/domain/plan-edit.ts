@@ -60,7 +60,7 @@ const ClearWait = Schema.TaggedStruct("ClearWait", { at: Schema.Int })
 const SwapAgent = Schema.TaggedStruct("SwapAgent", { at: Schema.Int, agent: Schema.String })
 /**
  * The model the step runs on instead of its agent file's — an entry of `models.yaml`. The
- * effort follows it, from that model's own default, as it does for New Chat's pick.
+ * effort follows it, from that model's own default rather than the agent file's level.
  */
 const PickModel = Schema.TaggedStruct("PickModel", { at: Schema.Int, model: Schema.String })
 

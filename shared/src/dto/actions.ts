@@ -300,17 +300,10 @@ export type SwitchModelRequestDto = Schema.Schema.Type<typeof SwitchModelRequest
  * the composer's output shape; here it picks from `GET /api/agents` and the engine
  * builds the entry. A name that is not a startable agent is a `400` — the same answer
  * a body that does not parse gets, because that is what it is.
- *
- * `model` is the second name, and it goes with the first: the entry the engine builds
- * for `agent` runs on it instead of the agent file's `model:`. Absent is the ordinary
- * case and means the file's own. One that `GET /api/models` did not list is a `400`, as
- * is one sent with no `agent` — with the composer planning there is no entry to put it
- * on, and a pick that quietly went nowhere would be worse than a refusal.
  */
 export const CreateTrakRequestDto = Schema.Struct({
   description: Schema.String,
   agent: Schema.optional(Schema.String),
-  model: Schema.optional(Schema.String),
   /**
    * How much of it the person wants to stand at. Absent is `manual` — every gate,
    * which is what a caller that has never heard of this asks for, and what the two

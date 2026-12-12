@@ -112,7 +112,8 @@ const startChat = Effect.gen(function* () {
       body: JSON.stringify({ description: "Add a --json flag", agent: GENERIC }),
     }),
   )
-  if (response.status !== 202) return yield* Effect.die(`New Chat answered ${response.status}`)
+  if (response.status !== 202)
+    return yield* Effect.die(`the create route answered ${response.status}`)
   return TrakId.make(Schema.decodeUnknownSync(CreatedDto)(yield* jsonOf(response)).id)
 })
 
@@ -344,7 +345,7 @@ describe("a generic turn's engine tools", () => {
         expect(opened.text).toContain(`Opened goal \`${goal.id}\``)
         expect(goal.openedBy).toEqual({ from: id, call: "toolu_1" })
         expect(goal.askedModes).toEqual(["manual"])
-        // The chat is the user's who pressed New Chat, and so is the goal it opened.
+        // The chat is the user's who started it, and so is the goal it opened.
         expect(replayHistory(id, yield* (yield* Store).events(id)).owner).toBe(OWNER)
         expect(goal.owner).toBe(OWNER)
 

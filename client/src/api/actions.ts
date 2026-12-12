@@ -31,10 +31,6 @@ const decodeMergePreview = Schema.decodeUnknownSync(MergePreviewSchema)
  * held a choice and then said nothing about it would be two ways of asking for one
  * thing.
  *
- * `model` is the opposite case and is sent only when a person pressed one: absent means
- * the agent file's own, which is what New Trak asks for. It goes with `agent` — the engine refuses one sent
- * alone — and it is one of `listModels`' names.
- *
  * `attachments` are the ids `uploadAttachment` answered with, for the files the
  * description arrived with; the engine places each in the new checkout.
  *
@@ -46,7 +42,6 @@ export const createTrak = async (
   description: string,
   agent: string | undefined,
   mode: RunModeDto,
-  model: string | undefined,
   autoMerge: boolean,
   attachments: readonly string[],
 ): Promise<CreatedDto> =>
@@ -55,7 +50,6 @@ export const createTrak = async (
       description,
       mode,
       ...(agent === undefined ? {} : { agent }),
-      ...(model === undefined ? {} : { model }),
       // Off is absent, which is what a caller that has never heard of it sends.
       ...(autoMerge ? { autoMerge } : {}),
       ...withAttachments(attachments),

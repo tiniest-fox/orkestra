@@ -98,7 +98,6 @@ const NewTrakPage = (): ReactNode => {
         description,
         agent,
         mode,
-        model: undefined,
         autoMerge,
         attachments: attached.ids,
       })

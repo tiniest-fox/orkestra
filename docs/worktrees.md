@@ -89,6 +89,12 @@ not see it, even when `env.sh` exports it: the engine strips every `ORKESTRA_*` 
 from what `env.sh` exports. A command that needs the value gets it from a variable of the
 project's own, which `env.sh` sets from `ORKESTRA_SANDBOX`.
 
+A sandbox's checkout also holds `origin`'s default branch at `refs/remotes/origin/<default>`,
+with `refs/remotes/origin/HEAD` pointing at it, as a clone would. The engine fetches it when
+it seeds the sandbox, and leaves it out only where `origin` has no default branch or the
+fetch fails. **That ref is only as fresh as the sandbox**, so a script that needs the
+current default branch fetches it first.
+
 ## The header
 
 All three take the header a check takes — see [checks.md](checks.md) for every key. The

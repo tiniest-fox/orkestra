@@ -2474,8 +2474,15 @@ const hostCopyOf = (
  * - `checkout <branch>` — the branch checked out where `HEAD` names no commit yet, so a
  *   sandbox whose agent moved `HEAD` is left for `confirmOnItsBranch` to refuse. Skipped
  *   after `unheld`: it is the exec after the push.
- * - `fetch <git args…>` — last, taking the rest: the seed fetch, run only after `unheld`.
- *   Never a failure: its exit and stderr follow a `fetch-failed` line.
+ * - `trak <branch>` and `default <branch>` — what the `fetch` step fetches from `origin`:
+ *   the trak branch under its own name, and the default branch into
+ *   `refs/remotes/origin/<branch>` with `refs/remotes/origin/HEAD` set to it, so a sandbox
+ *   holds `origin/main` as a clone would. Either may be absent.
+ * - `fetch <git args…>` — last, taking the rest: the seed fetch's command, without its
+ *   refspec, run once for each branch named and only after `unheld`. Never a failure: a
+ *   failed trak fetch's exit and stderr follow a `fetch-failed` line, and the default
+ *   branch's is skipped after one; a failed default fetch, or `origin/HEAD` refused, follow
+ *   a `default-failed` line.
  *
  * A step that fails prints `failed <op>` and git's own account, and exits 1. `GH_TOKEN` is a
  * credential of this exec, handed on to the fetch alone, and nothing may prompt there.
@@ -2485,6 +2492,8 @@ const hostCopyOf = (
 const SEED_SCRIPT = `nl='
 '
 unheld=
+want=
+dflt=
 tok=\${GH_TOKEN-}
 unset GH_TOKEN
 fail() {
@@ -2504,6 +2513,9 @@ ask() {
   c=$?
   [ "$c" -le 1 ] && return "$c"
   fail "$o" "git $* exited $c: $e"
+}
+get() {
+  GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND='ssh -o BatchMode=yes' env \${tok:+"GH_TOKEN=$tok"} git "$@" 2>&1 >/dev/null
 }
 trim() {
   t=\${1#"\${1%%[![:space:]]*}"}
@@ -2574,10 +2586,27 @@ while [ $# -gt 0 ]; do
       run "check out trak branch" checkout --quiet "$1"
     shift
     ;;
+  trak)
+    want=$1
+    shift
+    ;;
+  default)
+    dflt=$1
+    shift
+    ;;
   fetch)
-    [ -z "$unheld" ] ||
-      e=$(GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND='ssh -o BatchMode=yes' env \${tok:+"GH_TOKEN=$tok"} git "$@" 2>&1 >/dev/null) ||
-      printf 'fetch-failed %s\\n%s\\n' "$?" "$e"
+    [ -n "$unheld" ] || break
+    if [ -n "$want" ]; then
+      e=$(get "$@" "+refs/heads/$want:refs/heads/$want") || {
+        printf 'fetch-failed %s\\n%s\\n' "$?" "$e"
+        break
+      }
+    fi
+    if [ -n "$dflt" ]; then
+      r=refs/remotes/origin/$dflt
+      e=$(get "$@" "+refs/heads/$dflt:$r") && e=$(git symbolic-ref refs/remotes/origin/HEAD "$r" 2>&1 >/dev/null) ||
+        printf 'default-failed %s\\n%s\\n' "$?" "$e"
+    fi
     break
     ;;
   *) fail "seed sandbox" "no step named $s" ;;
@@ -2585,10 +2614,17 @@ while [ $# -gt 0 ]; do
 done
 exit 0`
 
-/** What a seed exec printed: whether the push has to follow it, and a seed fetch that failed. */
+/** A seed fetch that failed: git's exit and its stderr. */
+interface FetchFailed {
+  readonly code: string
+  readonly stderr: string
+}
+
+/** What a seed exec printed: whether the push has to follow it, and each seed fetch that failed. */
 interface SeedSaid {
   readonly unheld: boolean
-  readonly fetchFailed: { readonly code: string; readonly stderr: string } | undefined
+  readonly fetchFailed: FetchFailed | undefined
+  readonly defaultFailed: FetchFailed | undefined
 }
 
 /** `SEED_SCRIPT`'s lines read back: a step's failure under its own op, and `op`'s where the exec failed with none. */
@@ -2598,7 +2634,8 @@ const seedSaidOf = (
   exited: Exited,
 ): Effect.Effect<SeedSaid, GitFailed> => {
   let unheld = false
-  let fetchFailed: SeedSaid["fetchFailed"] = undefined
+  let fetchFailed: FetchFailed | undefined = undefined
+  let defaultFailed: FetchFailed | undefined = undefined
   for (const [at, line] of lines.entries()) {
     const rest = lines
       .slice(at + 1)
@@ -2612,12 +2649,16 @@ const seedSaidOf = (
       fetchFailed = { code: line.slice("fetch-failed ".length), stderr: rest }
       break
     }
+    if (line.startsWith("default-failed ")) {
+      defaultFailed = { code: line.slice("default-failed ".length), stderr: rest }
+      break
+    }
   }
   if (exited.code !== 0) {
     const said = `exited ${exited.code ?? exited.signal ?? "?"}: ${exited.stderr.trim()}`
     return Effect.fail(new GitFailed({ op, reason: said }))
   }
-  return Effect.succeed({ unheld, fetchFailed })
+  return Effect.succeed({ unheld, fetchFailed, defaultFailed })
 }
 
 /** One exec of `SEED_SCRIPT` over `steps` in the sandbox's checkout, failing under `op` where it could not run. */
@@ -2707,59 +2748,56 @@ const remoteSteps = (
   })
 
 /**
- * The arguments of the seed fetch: `origin`'s `branch` into `to` — under
- * `refs/orkestra/seed/` where the seed push's negotiation reads it, and no agent's branch
- * listing shows it, or the branch itself where `origin` is the record. GitHub's SSH
- * spellings are read as HTTPS for this one command, because `GH_TOKEN` authenticates only
- * HTTPS and the sandbox holds no SSH key.
+ * The `fetch` step's command, without the refspec the script adds for each branch it
+ * fetches. GitHub's SSH spellings are read as HTTPS for this one command, because
+ * `GH_TOKEN` authenticates only HTTPS and the sandbox holds no SSH key.
  */
-const seedFetchArgs = (
-  branch: BranchName,
-  to: string = `refs/orkestra/seed/${branch}`,
-): readonly string[] => [
+const SEED_FETCH: readonly string[] = [
   ...GITHUB_SSH.flatMap(([ssh]) => ["-c", `url.https://github.com/.insteadOf=${ssh}`]),
   "fetch",
   "--quiet",
   "--no-tags",
   "--no-write-fetch-head",
   "origin",
-  `+refs/heads/${branch}:${to}`,
 ]
 
+/** The `default` step, for the default branch this machine names, or nothing where it names none or could not read one. */
+const defaultStep = (named: Either.Either<BranchName | undefined, GitFailed>): readonly string[] =>
+  Either.isRight(named) && named.right !== undefined ? ["default", named.right] : []
+
 /**
- * Why the seed push sends the whole history, where it does: no default branch to fetch,
- * one this machine could not read, or a fetch that failed. Each is logged and the seed goes
- * on, because the push is correct without the fetch and only slower.
+ * Why the sandbox lacks `origin/<default>`, where it does: no default branch to fetch, one
+ * this machine could not read, or a fetch that failed — each logged with `so`, what that
+ * costs, and the seed goes on, because nothing the seed makes needs the branch.
  */
 const seedFetchLogged = (
   trakId: string,
   named: Either.Either<BranchName | undefined, GitFailed>,
-  failed: SeedSaid["fetchFailed"],
+  failed: FetchFailed | undefined,
+  so: string,
 ): Effect.Effect<void> =>
   Either.match(named, {
-    onLeft: (e) =>
-      Effect.logWarning(`seed ${trakId}: ${e.message}, so the seed push sends the whole history`),
+    onLeft: (e) => Effect.logWarning(`seed ${trakId}: ${e.message}, so ${so}`),
     onRight: (branch) => {
       if (branch === undefined) {
-        return Effect.logInfo(
-          `seed ${trakId}: origin names no default branch, so the seed push sends the whole history`,
-        )
+        return Effect.logInfo(`seed ${trakId}: origin names no default branch, so ${so}`)
       }
       if (failed === undefined) return Effect.void
       return Effect.logWarning(
-        `seed ${trakId}: fetching ${branch} from origin exited ${failed.code}, so the seed push sends the whole history: ${failed.stderr}`,
+        `seed ${trakId}: fetching ${branch} from origin exited ${failed.code}, so ${so}: ${failed.stderr}`,
       )
     },
   })
 
 /**
- * The seed where `origin` is the record: `trak/<id>` fetched from `origin` inside the seed
- * exec, where the sandbox does not hold it, then checked out by a second. **Nothing is
- * pushed into the sandbox**, and nothing reads this machine's copy: a trak's commits reach
- * `origin` before the log names them, so `origin` holds every one a new sandbox starts
- * from. Where `origin` lacks the branch — a new trak, its branch at its recorded base —
- * this machine pushes it there first. A fetch that fails fails the seed, since it is the
- * only way the branch arrives.
+ * The seed where `origin` is the record: `trak/<id>` and the default branch fetched from
+ * `origin` inside the seed exec, where the sandbox does not hold the trak branch, then the
+ * branch checked out by a second. **Nothing is pushed into the sandbox**, and nothing reads
+ * this machine's copy: a trak's commits reach `origin` before the log names them, so
+ * `origin` holds every one a new sandbox starts from. Where `origin` lacks the branch — a
+ * new trak, its branch at its recorded base — this machine pushes it there first. A trak
+ * fetch that fails fails the seed, since it is the only way the branch arrives; a default
+ * fetch that fails is only logged.
  */
 const seedFromOrigin = (
   proc: ProcessShape,
@@ -2773,11 +2811,12 @@ const seedFromOrigin = (
     if (!(yield* originHolds(proc, repoRoot, branch))) {
       yield* pushTrak(proc, repoRoot, trakId, [])
     }
+    const named = yield* Effect.either(defaultBranch(proc, repoRoot))
     const said = yield* seedIn(
       proc,
       path,
       "start sandbox checkout",
-      [...steps, "fetch", ...seedFetchArgs(branch, `refs/heads/${branch}`)],
+      [...steps, "trak", branch, ...defaultStep(named), "fetch", ...SEED_FETCH],
       ["GH_TOKEN"],
     )
     if (!said.unheld) return
@@ -2789,6 +2828,7 @@ const seedFromOrigin = (
         }),
       )
     }
+    yield* seedFetchLogged(trakId, named, said.defaultFailed, "the sandbox lacks origin/HEAD")
     yield* seedIn(proc, path, "read sandbox head", ["checkout", branch])
   })
 
@@ -2796,9 +2836,10 @@ const seedFromOrigin = (
  * The repository in the sandbox, at the checkout's path, standing on `trak/<id>` as this
  * machine holds it — or as it already stands there. One exec of `SEED_SCRIPT` where the
  * sandbox holds the branch; where it does not, that exec fetches the default branch from
- * `origin`, so the seed push sends only what the remote lacks — the sandbox and the forge
- * are in data centers and the engine host may be on a home network — and a second checks
- * the branch out after the push. Where `origin` is the record, `seedFromOrigin` instead.
+ * `origin` into `origin/<default>`, so the seed push sends only what the remote lacks — the
+ * sandbox and the forge are in data centers and the engine host may be on a home network —
+ * and a second checks the branch out after the push. Where `origin` is the record,
+ * `seedFromOrigin` instead.
  *
  * **Each step asks before it acts**, so a create cut off halfway, and every later
  * `SetupWorktree`, end at the same checkout.
@@ -2827,17 +2868,21 @@ const seedSandbox = (
     ]
     if (record === "origin") return yield* seedFromOrigin(proc, repoRoot, trakId, steps)
     const named = yield* Effect.either(defaultBranch(proc, repoRoot))
-    const fetch =
-      Either.isRight(named) && named.right !== undefined ? seedFetchArgs(named.right) : []
+    const fetch = defaultStep(named)
     const said = yield* seedIn(
       proc,
       path,
       "start sandbox checkout",
-      fetch.length === 0 ? steps : [...steps, "fetch", ...fetch],
+      fetch.length === 0 ? steps : [...steps, ...fetch, "fetch", ...SEED_FETCH],
       fetch.length === 0 ? [] : ["GH_TOKEN"],
     )
     if (!said.unheld) return
-    yield* seedFetchLogged(trakId, named, said.fetchFailed)
+    yield* seedFetchLogged(
+      trakId,
+      named,
+      said.defaultFailed,
+      "the seed push sends the whole history and the sandbox lacks origin/HEAD",
+    )
     yield* pushToSandbox(sandboxes, repoRoot, trakId, branch, "seed sandbox")
     yield* seedIn(proc, path, "read sandbox head", ["checkout", branch])
   })

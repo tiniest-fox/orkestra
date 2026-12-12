@@ -1166,7 +1166,7 @@ describe("the orchestrator's rows", () => {
     renderDetail()
     await loaded()
 
-    await goTo("re-compose")
+    await goTo("orchestrator again")
     // A `WebFetch`, where the first run's was a `Glob` — so the folded rows say which run's
     // work this is without either of them being opened.
     expect(await screen.findByText("Fetched pages")).toBeDefined()

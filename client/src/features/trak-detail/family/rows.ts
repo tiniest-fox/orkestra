@@ -343,7 +343,7 @@ const NO_MODEL: Pick<MapRow, "model" | "window" | "effort"> = {
 
 /**
  * What a plan entry is called in one word: the agent, `5 pieces` for a spawn that names
- * several, and `re-compose` for the composer asked again. Exported for the deploy block,
+ * several, and `orchestrator again` for the composer asked again. Exported for the deploy block,
  * which draws the entries a deploy holds in the proposal card's own tiles — so the two
  * cannot name a spawn differently.
  */
@@ -354,7 +354,7 @@ export const entryName = (entry: PlanDto["steps"][number]): string => {
     case "spawn":
       return `${String(entry.children.length)} pieces`
     case "compose":
-      return "re-compose"
+      return "orchestrator again"
   }
 }
 
@@ -826,7 +826,7 @@ export const mapRows = (
         // One family for both: a *list* is what the composer produces, and the second
         // says it was produced again. A rotating arrow would read as a retry.
         mark: first ? ListTree : ListRestart,
-        title: first ? "orchestrator" : "re-compose",
+        title: first ? "orchestrator" : "orchestrator again",
         // Three sources, one each. A compose the composer planned says what it is for; one
         // something asked for says what it was asked; and the run that wrote the plan is
         // the only one that may caption itself with its title.

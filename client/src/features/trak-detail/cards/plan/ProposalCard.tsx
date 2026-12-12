@@ -144,7 +144,7 @@ const nameOf = (entry: Proposal["steps"][number]): string => {
     case "spawn":
       return pieces(entry.children.length)
     case "compose":
-      return "re-compose"
+      return "orchestrator again"
   }
 }
 

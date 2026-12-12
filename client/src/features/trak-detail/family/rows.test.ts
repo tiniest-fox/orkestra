@@ -1130,7 +1130,7 @@ describe("mapRows, on the compose entry a step's raised work bought", () => {
   })
 
   it("marks the ask apart from a re-cut the composer scheduled — same plate, same word", () => {
-    expect(drawn[2]?.title).toBe("re-compose")
+    expect(drawn[2]?.title).toBe("orchestrator again")
     expect(drawn[2]?.mark).toBe(ListRestart)
     expect(drawn[2]?.badge).toEqual({
       glyph: Hand,

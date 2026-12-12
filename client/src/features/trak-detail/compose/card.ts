@@ -23,7 +23,7 @@ export const cardShape = (row: MapRow): CardShape => {
 
 /**
  * The key a card leads with — `3-build`, the name its document files under, and `3-spawn`
- * for a spawn, whose title is a count. A composer's run is `composer` or `re-compose`.
+ * for a spawn, whose title is a count. A composer's run is `orchestrator` or `orchestrator again`.
  */
 export const cardKey = (row: Pick<MapRow, "kind" | "at" | "title" | "pieces">): string =>
   row.kind !== "step"

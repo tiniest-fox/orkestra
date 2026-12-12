@@ -1024,10 +1024,10 @@ test("keeps the card readable with several comments ticked and the box open", as
 })
 
 /**
- * The box's field is in the pinned band — on screen however long the review is — and a
- * press into it leaves it focused and under nothing. While the field has focus the chrome
- * above the pane hides, so nothing pinned covers it, and it comes back once the field lets
- * go. The chat bar's field hides it the same way.
+ * The box's field flows at the card's end on a phone, and a press into it brings it on
+ * screen, focused and under nothing, the pinned band included. While the field has focus
+ * the chrome above the pane hides, so nothing pinned covers it, and it comes back once the
+ * field lets go. The chat bar's field hides it the same way.
  */
 test("keeps the box's field on screen, focused and under nothing", async ({ page }) => {
   await stubbed(page)

@@ -705,6 +705,7 @@ type Inert = Extract<
       | "UnitPassed"
       | "UnitFailed"
       | "CheckoutRemade"
+      | "StageTimed"
       | "GoalOpened"
       | "Retitled"
       | "ComposerAsked"
@@ -733,6 +734,7 @@ const movesNothing = (e: Event): e is Inert =>
   e._tag === "UnitPassed" ||
   e._tag === "UnitFailed" ||
   e._tag === "CheckoutRemade" ||
+  e._tag === "StageTimed" ||
   e._tag === "GoalOpened" ||
   e._tag === "Retitled" ||
   e._tag === "ComposerAsked" ||

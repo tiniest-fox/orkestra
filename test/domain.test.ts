@@ -273,6 +273,10 @@ const everyEvent: Record<Event["_tag"], readonly Event[]> = {
   UnitPassed: [Events.unitPassed("db")],
   UnitFailed: [Events.unitFailed("db", "could not connect")],
   CheckoutRemade: [Events.checkoutRemade()],
+  StageTimed: [
+    Events.stageTimed({ stage: "Creating", ms: 2400 }),
+    Events.stageTimed({ stage: "fork", verb: "create", ms: 900, failed: true }),
+  ],
   // With and without the turn it killed, and with what the outcome carried beside it.
   SetupFailed: [
     Events.setupFailed("setup failed in /w:\nno lockfile", { output: "no lockfile" }),

@@ -23,3 +23,21 @@ export type PreparingPhase = Data.TaggedEnum<{
   SetupBeside: {}
 }>
 export const PreparingPhase = Data.taggedEnum<PreparingPhase>()
+
+/** A runner's verb whose stages a `StageTime` may name — see `Sandboxes.create`. */
+export type TimedVerb = "create" | "status" | "transfer"
+
+/**
+ * One stage of a trak's preparation that ended, and how long it took in milliseconds.
+ * `verb` names the runner's verb for a stage the runner timed and named itself; a stage
+ * the engine timed has none, and is named by its `PreparingPhase` tag or as `HOST_GIT`.
+ */
+export interface StageTime {
+  readonly stage: string
+  readonly verb?: TimedVerb
+  readonly ms: number
+  readonly failed?: boolean
+}
+
+/** The engine's name for its own git work on this machine before a sandbox is asked about. */
+export const HOST_GIT = "HostGit"

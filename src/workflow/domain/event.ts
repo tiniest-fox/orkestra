@@ -9,7 +9,14 @@ import { Place } from "../../agent/types/place.js"
 import { RunnerFailure } from "../../agent/types/runner-failure.js"
 import { SessionId } from "../../agent/types/session.js"
 import { Usage } from "../../agent/types/usage.js"
-import { BranchName, CommitSha, MERGE_METHOD, type MergeMethod, Worktree } from "../../vcs/index.js"
+import {
+  BranchName,
+  CommitSha,
+  MERGE_METHOD,
+  type MergeMethod,
+  type StageTime,
+  Worktree,
+} from "../../vcs/index.js"
 import { Document } from "./outputs/artifact.js"
 import { Decided, Recorded } from "./outputs/decided.js"
 import { Proposal, Split } from "./outputs/proposal.js"
@@ -565,6 +572,19 @@ const UnitFailed = Schema.TaggedStruct("UnitFailed", {
  * which a restart could otherwise separate from it.
  */
 const CheckoutRemade = Schema.TaggedStruct("CheckoutRemade", { ...recorded })
+/**
+ * One stage of a preparation ended, and took `ms` milliseconds — `failed` where it ended in
+ * a failure. A stage the runner timed carries the runner's own name for it and the `verb`
+ * it ran in; one the engine timed has no `verb`, and is a preparing phase's name or the
+ * host's git work. **Moves nothing**: written to account for the wait before the work.
+ */
+const StageTimed = Schema.TaggedStruct("StageTimed", {
+  ...recorded,
+  stage: Schema.String,
+  verb: Schema.optional(Schema.Literal("create", "status", "transfer")),
+  ms: Schema.Number,
+  failed: Schema.optional(Schema.Literal(true)),
+})
 /**
  * The setup `SetupStarted` began failed, and the trak stops `Failed{worktree}` from
  * wherever it was. `reason` names the checkout and holds what the script printed;
@@ -1537,6 +1557,7 @@ export const Event = Schema.Union(
   UnitPassed,
   UnitFailed,
   CheckoutRemade,
+  StageTimed,
   MergeFailed,
   Conflicted,
   StepRefused,
@@ -1967,6 +1988,13 @@ export const Events = {
   unitPassed: (unit: string): Event => UnitPassed.make({ unit }),
   unitFailed: (unit: string, output: string): Event => UnitFailed.make({ unit, output }),
   checkoutRemade: (): Event => CheckoutRemade.make({}),
+  stageTimed: (time: StageTime): Event =>
+    StageTimed.make({
+      stage: time.stage,
+      ms: time.ms,
+      ...(time.verb === undefined ? {} : { verb: time.verb }),
+      ...(time.failed === true ? { failed: true } : {}),
+    }),
   // The killed turn's three are `stopped`'s, read off the run record before the kill.
   // `outcome` is the script's: what it printed, and what readying its spawn left beside it.
   setupFailed: (

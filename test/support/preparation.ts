@@ -30,6 +30,8 @@ export const recordingPreparation = (
         () => left(trak, phase),
       ),
     of: () => Effect.succeed(undefined),
+    stageEnded: () => Effect.void,
+    timesTo: () => Effect.void,
   })
   return { seen, layer }
 }

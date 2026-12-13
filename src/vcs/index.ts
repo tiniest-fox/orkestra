@@ -21,6 +21,7 @@ export {
   StashedSync,
   SyncRefusal,
 } from "./types/host-status.js"
+export type { StageTime } from "./types/preparing.js"
 export { branchFor, carriedRefFor, type CheckoutPlace } from "./logic/paths.js"
 export { updateAfterMerge } from "./logic/host-status.js"
 export {

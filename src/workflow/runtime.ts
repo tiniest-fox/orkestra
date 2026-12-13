@@ -74,7 +74,7 @@ import {
 import type { CheckoutPlace } from "../vcs/logic/paths.js"
 import { GitFailed } from "../vcs/types/errors.js"
 import { HostTraks } from "../vcs/ports/host-traks.js"
-import { Sandboxes, type SandboxesShape } from "../vcs/ports/sandboxes.js"
+import { Sandboxes, type SandboxesShape, stateOf } from "../vcs/ports/sandboxes.js"
 import { runnerFilesNow } from "../vcs/ports/runners.js"
 import { duringWith, Preparation } from "../vcs/ports/preparation.js"
 import { PreparingPhase } from "../vcs/types/preparing.js"
@@ -278,17 +278,27 @@ const markHeard = (
   engineVersion: string,
   id: TrakId,
   key: string,
-) =>
+) => appendObserved(store, locks, engineVersion, id, Events.messageDelivered(key))
+
+/**
+ * `event`, which moves nothing, on the trak's log under its log permit — with no decision
+ * made and nothing run, for a caller inside work `advance` is waiting on. A failed append
+ * is logged and dropped.
+ */
+export const appendObserved = (
+  store: StoreShape,
+  locks: LocksShape,
+  engineVersion: string,
+  id: TrakId,
+  event: Event,
+): Effect.Effect<void> =>
   Effect.gen(function* () {
-    const heard = stamped(
-      versioned(Events.messageDelivered(key), engineVersion),
-      yield* Clock.currentTimeMillis,
-    )
+    const entry = stamped(versioned(event, engineVersion), yield* Clock.currentTimeMillis)
     yield* locks
       .withLog(id)(
         readAgainOnConflict(
           Effect.flatMap(store.events(id), (log) =>
-            Effect.flatMap(locks.fenced(id, log.length), (at) => store.append(id, [heard], at)),
+            Effect.flatMap(locks.fenced(id, log.length), (at) => store.append(id, [entry], at)),
           ),
         ),
       )
@@ -4370,7 +4380,7 @@ const crossSeam = (
           )(call)
     return yield* Effect.gen(function* () {
       yield* say({ phase: "readying", attempt: 0 })
-      const state = yield* retried(sandboxes.status(trak))
+      const state = stateOf(yield* retried(sandboxes.status(trak)))
       if (state !== "running") return "nothing-running" as const
       yield* retried(
         Effect.zipRight(

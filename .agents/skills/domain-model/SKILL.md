@@ -441,7 +441,9 @@ again.
 
 Which preparation a trak is in — `PreparingPhase` — is never an event: `Preparation` holds
 it in memory for the length of its work, and the work a restart resumes enters its own
-again.
+again. **How long one took is**: `StageTimed` moves nothing, and is written as each phase
+that makes a checkout ends, for the host's git work before a sandbox is asked about, and
+for each stage a runner's verb reports during a start.
 
 All three are **state-machine edges**, not something the runtime does around `advance`.
 Setup can fail, so can the commit, so can `git worktree remove` and the project's

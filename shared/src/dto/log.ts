@@ -1039,6 +1039,17 @@ export const UnitFailedDto = Schema.TaggedStruct("UnitFailed", {
 /** The trak's checkout was found made again, so every unit before it runs again. */
 export const CheckoutRemadeDto = Schema.TaggedStruct("CheckoutRemade", { ...recorded })
 /**
+ * One stage of a preparation ended after `ms` milliseconds: a runner's, named by it and
+ * carrying its `verb`, or the engine's own, with none. No surface draws it.
+ */
+export const StageTimedDto = Schema.TaggedStruct("StageTimed", {
+  ...recorded,
+  stage: Schema.String,
+  verb: Schema.optional(Schema.Literal("create", "status", "transfer")),
+  ms: Schema.Number,
+  failed: Schema.optional(Schema.Literal(true)),
+})
+/**
  * The setup that `SetupStarted` began failed, and the trak stopped. `reason` names the
  * checkout and holds what the script printed. `sessionId`, `step` and `usage` are
  * `Stopped`'s, for the turn the failure killed — absent where none was running.
@@ -1570,6 +1581,7 @@ export const EventDto = Schema.Union(
   UnitPassedDto,
   UnitFailedDto,
   CheckoutRemadeDto,
+  StageTimedDto,
   MergeFailedDto,
   ConflictedDto,
   StepRefusedDto,

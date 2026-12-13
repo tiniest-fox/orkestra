@@ -738,6 +738,10 @@ const recordFacts = (t: Trak, e: Exclude<Event, SetupEvent>): Trak => {
     case "MessageWaiting":
     case "MessageDelivered":
       return t
+
+    // An observation of how long a preparation took, which nothing replays.
+    case "StageTimed":
+      return t
   }
 }
 

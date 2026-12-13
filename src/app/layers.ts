@@ -64,7 +64,7 @@ import { StoreHealth } from "../workflow/ports/store-health.js"
 import { StoreWatch } from "../workflow/ports/store-watch.js"
 import { StoredSessions } from "../workflow/ports/stored-sessions.js"
 import { type LeftBehind, Sandboxes } from "../vcs/ports/sandboxes.js"
-import type { Preparation } from "../vcs/ports/preparation.js"
+import { Preparation } from "../vcs/ports/preparation.js"
 import { Vcs } from "../vcs/ports/vcs.js"
 import { MemoryLocksLayer } from "../workflow/adapters/locks-memory.js"
 import { ConditionsLayer } from "./conditions.js"
@@ -75,6 +75,7 @@ import { DetailsLayer } from "./details.js"
 import { HostGitLayer } from "./host-git.js"
 import { UsageMemoryLayer, usageWatching } from "./plan-usage.js"
 import {
+  appendObserved,
   Drives,
   DrivesLayer,
   type DrivesShape,
@@ -261,6 +262,24 @@ export const recordLeftBehind =
       (answer) => answer === "started",
     )
 
+/**
+ * How each ended stage of a preparation reaches its trak's log: a `StageTimed`, appended
+ * under the log permit with no decision made. Handed to the preparations at boot, because
+ * the store is built over the Process, which is built over them.
+ */
+export const stageTimesToLog = Effect.gen(function* () {
+  const store = yield* Store
+  const locks = yield* Locks
+  const engineVersion = yield* EngineVersion
+  // A time the event's schema refuses — not finite, or below zero — is said and dropped:
+  // building the event would throw inside the work it times.
+  yield* (yield* Preparation).timesTo((trak, stage) =>
+    Number.isFinite(stage.ms) && stage.ms >= 0
+      ? appendObserved(store, locks, engineVersion, TrakId.make(trak), Events.stageTimed(stage))
+      : Effect.logWarning(`${trak}: ${stage.stage} was not timed: ${String(stage.ms)} ms`),
+  )
+})
+
 const leftBehindToDrives = Effect.gen(function* () {
   const record = recordLeftBehind(yield* Drives)
   yield* (yield* Sandboxes).leftBehindTo(record)
@@ -286,7 +305,10 @@ type LibFailed = Layer.Layer.Error<LibLayer>
 /** What the machine seam builds over. */
 export interface MachineAt {
   readonly lib: LibLayer
-  /** Each trak's preparation: the one memory the engine publishes, which a spawn may tell. */
+  /**
+   * Each trak's preparation: the one memory the engine publishes, which a spawn may tell —
+   * `Resuming` while it starts a stopped sandbox, whose time then goes on the trak's log.
+   */
   readonly preparation: Layer.Layer<Preparation>
   /** The cache checkout every trak's checkout is under; `undefined` where it is the project's own. */
   readonly checkouts: string | undefined
@@ -440,11 +462,12 @@ export const engineLayers = (cwd: string, options: EngineOptions = {}) => {
     Layer.provide(Layer.mergeAll(proc, environment, lib, sandboxes)),
   )
 
+  // Read once, at boot: an upgrade takes effect on the next boot. A reload re-reads the
+  // shipped roles but not this, so the two disagree only where the package changed on
+  // disk under a running engine.
+  const engineVersion = Layer.succeed(EngineVersion, version())
   const engine = Layer.mergeAll(
-    // Read once, at boot: an upgrade takes effect on the next boot. A reload re-reads the
-    // shipped roles but not this, so the two disagree only where the package changed on
-    // disk under a running engine.
-    Layer.succeed(EngineVersion, version()),
+    engineVersion,
     MermaidDiagramsLayer,
     hostTraks,
     store,
@@ -478,6 +501,9 @@ export const engineLayers = (cwd: string, options: EngineOptions = {}) => {
     // layers built over the sandboxes.
     Layer.effectDiscard(handedToSandboxes).pipe(
       Layer.provide(Layer.mergeAll(vcs, checks, lib, sandboxes, locks, shared, store, preparation)),
+    ),
+    Layer.effectDiscard(stageTimesToLog).pipe(
+      Layer.provide(Layer.mergeAll(store, locks, preparation, engineVersion)),
     ),
     hosted,
     // Each checkout's jobs, processes and tools, queued and run beside the work, in the

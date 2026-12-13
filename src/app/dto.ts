@@ -203,6 +203,7 @@ import {
   SetupPassedDto,
   UnitFailedDto,
   CheckoutRemadeDto,
+  StageTimedDto,
   UnitPassedDto,
   UnitStartedDto,
   SetupFailedDto,
@@ -1409,8 +1410,18 @@ const conversationBody = (event: ConversationEvent): EventDto => {
   }
 }
 
-const unitBody = (event: UnitEvent): EventDto => {
+/** A checkout's units, and how long each stage of making it took. */
+const checkoutBody = (
+  event: UnitEvent | Extract<Event, { readonly _tag: "StageTimed" }>,
+): EventDto => {
   switch (event._tag) {
+    case "StageTimed":
+      return StageTimedDto.make({
+        stage: event.stage,
+        ms: event.ms,
+        ...(event.verb === undefined ? {} : { verb: event.verb }),
+        ...(event.failed === undefined ? {} : { failed: event.failed }),
+      })
     case "UnitStarted":
       return UnitStartedDto.make({ unit: event.unit })
     case "UnitPassed":
@@ -1426,7 +1437,7 @@ const eventBody = (event: Event, was: TrakState | undefined): EventDto => {
   if (isSetupEvent(event)) return toSetupDto(event)
   if (isSetting(event)) return toSettingDto(event)
   if (isConversation(event)) return conversationBody(event)
-  if (isUnitEvent(event)) return unitBody(event)
+  if (isUnitEvent(event) || event._tag === "StageTimed") return checkoutBody(event)
   switch (event._tag) {
     case "TrakCreated":
       return toTrakCreatedDto(event)

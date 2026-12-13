@@ -29,12 +29,66 @@
 // sandbox that is absent again from this machine's branch — and one whose seed stamp is
 // not this engine's, where nothing else holds it and its checkout is clean.
 
-import { Context, type Duration, type Effect, type Scope } from "effect"
+import { Context, type Duration, type Effect, Predicate, type Scope } from "effect"
 import type { CheckoutPlace } from "../logic/paths.js"
 import type { GitFailed } from "../types/errors.js"
 
 /** What the runner says of one trak's sandbox. */
 export type SandboxState = "running" | "stopped" | "absent"
+
+/** One stage of a verb the runner timed: its own name for it, and how long it took. */
+export interface RunnerStage {
+  readonly name: string
+  /** Milliseconds: a finite number of zero or more, or the stage is dropped. */
+  readonly ms: number
+  /** Where the stage failed and the verb still answered — a step tried again, say. */
+  readonly failed?: boolean
+}
+
+/**
+ * What a verb that times its stages answers beside its result, in the order they ran.
+ * Each becomes a `StageTimed` on the trak's log only where the verb runs while the trak's
+ * checkout is made — its sandbox created or resumed, then seeded. Stages a verb answers
+ * anywhere else are dropped, and an answer with none is a verb that times nothing.
+ */
+export interface RunnerStages {
+  readonly stages?: readonly RunnerStage[]
+}
+
+/** `status`'s answer from a runner that times its stages. */
+export interface StatusAnswer extends RunnerStages {
+  readonly state: SandboxState
+}
+
+/**
+ * A verb that answers nothing, or the stages it timed. Two effects rather than one over a
+ * union, so an implementation whose verb answers `Effect<void>` — whatever value it
+ * happens to carry — still is one.
+ */
+export type MaybeTimed = Effect.Effect<void, GitFailed> | Effect.Effect<RunnerStages, GitFailed>
+
+/** The state in `status`'s answer, whichever shape the runner answered in. */
+export const stateOf = (answer: SandboxState | StatusAnswer): SandboxState =>
+  typeof answer === "string" ? answer : answer.state
+
+/**
+ * The stages a verb's answer carries — none for one that timed nothing. Read with no trust
+ * in the answer's type, since a verb typed `void` may carry any value. **A stage whose `ms`
+ * is not a finite number of zero or more is dropped**: JSON writes `NaN` and `Infinity` as
+ * `null`, and one such line would leave the trak's whole log undecodable.
+ */
+export const stagesOf = (answer: unknown): readonly RunnerStage[] =>
+  Predicate.hasProperty(answer, "stages") && Array.isArray(answer.stages)
+    ? answer.stages.filter(
+        (s): s is RunnerStage =>
+          Predicate.hasProperty(s, "name") &&
+          typeof s.name === "string" &&
+          Predicate.hasProperty(s, "ms") &&
+          typeof s.ms === "number" &&
+          Number.isFinite(s.ms) &&
+          s.ms >= 0,
+      )
+    : []
 
 /** A tunnel held open: its local half, so a crash's next boot can find and kill it. */
 export interface Exposed {
@@ -78,11 +132,12 @@ export interface SandboxesShape {
   readonly holds: (trak: string) => Effect.Effect<boolean>
   /**
    * Make or find the trak's sandbox, start it, and make the directory `path` there —
-   * where the checkout goes, empty on a new sandbox. Idempotent.
+   * where the checkout goes, empty on a new sandbox. Idempotent. May answer the stages it
+   * timed.
    */
-  readonly create: (trak: string, path: string) => Effect.Effect<void, GitFailed>
-  /** What the runner reports. Starts nothing. */
-  readonly status: (trak: string) => Effect.Effect<SandboxState, GitFailed>
+  readonly create: (trak: string, path: string) => MaybeTimed
+  /** What the runner reports, with the stages it timed where it times them. Starts nothing. */
+  readonly status: (trak: string) => Effect.Effect<SandboxState | StatusAnswer, GitFailed>
   /**
    * The provider's own id for the trak's sandbox, from the `id` line `create` or `status`
    * last printed. Asks the runner nothing: `undefined` where neither has run since boot,
@@ -146,7 +201,7 @@ export interface SandboxesShape {
    * the repository at `path` in the trak's sandbox — git's own transport, carried by the
    * runner. A non-zero exit, or a runner that lost the sandbox, fails under `op`.
    * **A lost sandbox is tried again**, so `args` has to be safe to run twice — a forced
-   * fetch or push of one ref is.
+   * fetch or push of one ref is. May answer the stages it timed.
    */
   readonly transfer: (
     trak: string,
@@ -154,7 +209,7 @@ export interface SandboxesShape {
     cwd: string,
     path: string,
     args: (remote: string) => readonly string[],
-  ) => Effect.Effect<void, GitFailed>
+  ) => MaybeTimed
   /**
    * `call` — commands the Process layer sends into `trak`'s sandbox — tried again while
    * the runner cannot reach it, as a `transfer` is: through the trak's outage window inside
@@ -279,7 +334,9 @@ export interface SandboxesShape {
   /**
    * Whether an `awake` since the last ask found the trak's sandbox stopped, so the next
    * command run there is what starts it again — for a caller that says so while it does.
-   * Asking clears it.
+   * Asking clears it. **The caller says so by entering `Resuming` on `Preparation`** from
+   * the `awake` that found the sandbox stopped to the end of the command that starts it:
+   * the trak shows that phase while it waits, and the time it took goes on its log.
    */
   readonly resuming: (trak: string) => Effect.Effect<boolean>
   /**

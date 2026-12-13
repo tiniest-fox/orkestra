@@ -75,9 +75,24 @@ import {
   Removal,
   type Worktree,
 } from "../types/worktree.js"
-import { Sandboxes, type SandboxesShape } from "../ports/sandboxes.js"
-import { type During, duringWith, Preparation } from "../ports/preparation.js"
-import { PreparingPhase } from "../types/preparing.js"
+import {
+  type RunnerStages,
+  Sandboxes,
+  type SandboxesShape,
+  type SandboxState,
+  stagesOf,
+  stateOf,
+  type StatusAnswer,
+} from "../ports/sandboxes.js"
+import {
+  type During,
+  duringWith,
+  Preparation,
+  type StageRecorder,
+  stagesWith,
+  timed,
+} from "../ports/preparation.js"
+import { HOST_GIT, PreparingPhase, type TimedVerb } from "../types/preparing.js"
 import { Vcs, type VcsShape } from "../ports/vcs.js"
 
 interface GitExit {
@@ -2888,6 +2903,52 @@ const seedSandbox = (
   })
 // seed: end
 
+/** How a start tells the trak's preparation where it stands, and how long each stage took. */
+interface Preparing {
+  readonly during: During
+  readonly stages: StageRecorder
+}
+
+/** Each stage the runner timed in `answer`, handed to `record` under `verb`. */
+const runnerStages = (
+  record: StageRecorder,
+  trak: string,
+  verb: TimedVerb,
+  answer: SandboxState | RunnerStages | void,
+): Effect.Effect<void> =>
+  Effect.forEach(
+    stagesOf(answer),
+    (s) =>
+      record(trak, {
+        stage: s.name,
+        verb,
+        ms: s.ms,
+        ...(s.failed === true ? { failed: true } : {}),
+      }),
+    { discard: true },
+  )
+
+/**
+ * `sandboxes` with the stages its `create`, `status` and `transfer` report handed to
+ * `record` as each returns — for a start, whose stages go on the trak's log. A transfer
+ * anywhere else is not timed on the log, so only the start's own view of the port reports.
+ */
+const reporting = (sandboxes: SandboxesShape, record: StageRecorder): SandboxesShape => ({
+  ...sandboxes,
+  create: (trak, path) =>
+    Effect.tap(sandboxes.create(trak, path), (answer) =>
+      runnerStages(record, trak, "create", answer),
+    ),
+  status: (trak) =>
+    Effect.tap(sandboxes.status(trak), (answer: SandboxState | StatusAnswer) =>
+      runnerStages(record, trak, "status", answer),
+    ),
+  transfer: (trak, op, cwd, path, args) =>
+    Effect.tap(sandboxes.transfer(trak, op, cwd, path, args), (answer) =>
+      runnerStages(record, trak, "transfer", answer),
+    ),
+})
+
 /**
  * `createWorktree` under a runner: `runner.sh create` where `worktree add` runs, then
  * the seed. This machine's branch comes first, because it is what the seed pushes — into
@@ -2899,19 +2960,28 @@ const seedSandbox = (
  * the tools template where the runner holds none, one started again where it is stopped,
  * then the seed once `create` answers. One already running is a checkout already seeded,
  * whose seed asks and skips, so it is named nothing.
+ *
+ * **Timed on the trak's log**: the host's git work as `HOST_GIT`, each phase by the
+ * preparation, and every stage the runner reports from its verbs here.
  */
 const createSandboxed = (
   proc: ProcessShape,
   repoRoot: string,
-  sandboxes: SandboxesShape,
+  held: SandboxesShape,
   trakId: string,
   from: BranchName | undefined,
-  during: During,
+  { during, stages }: Preparing,
   record: RecordedOn,
 ): Effect.Effect<Worktree, GitFailed> =>
   Effect.gen(function* () {
-    const base = yield* hostCopyOf(proc, repoRoot, branchFor(trakId), from)
-    const state = yield* sandboxes.status(trakId)
+    const sandboxes = reporting(held, stages)
+    const base = yield* timed(
+      stages,
+      trakId,
+      HOST_GIT,
+      hostCopyOf(proc, repoRoot, branchFor(trakId), from),
+    )
+    const state = stateOf(yield* sandboxes.status(trakId))
     if (state === "running") yield* seedSandbox(proc, repoRoot, sandboxes, trakId, record)
     else {
       const phase = state === "absent" ? PreparingPhase.Creating() : PreparingPhase.Resuming()
@@ -2934,20 +3004,20 @@ const createSandboxed = (
 
 /** `Vcs.createWorktree`: a checkout on this machine, or a sandbox under a runner. */
 const createWith =
-  (where: Where, during: During, proc: ProcessShape, repoRoot: string, record: RecordedOn) =>
+  (where: Where, preparing: Preparing, proc: ProcessShape, repoRoot: string, record: RecordedOn) =>
   (trakId: string, from: BranchName | undefined): Effect.Effect<Worktree, GitFailed> =>
     where(
       trakId,
       () =>
-        during(trakId, PreparingPhase.Checkout(), () =>
+        preparing.during(trakId, PreparingPhase.Checkout(), () =>
           createWorktree(proc, repoRoot, trakId, from),
         ),
-      (sandboxes) => createSandboxed(proc, repoRoot, sandboxes, trakId, from, during, record),
+      (sandboxes) => createSandboxed(proc, repoRoot, sandboxes, trakId, from, preparing, record),
     )
 
 /** Whether the trak has a sandbox now, running or stopped — `status` in place of `worktree list`. */
 const hasSandbox = (sandboxes: SandboxesShape, trakId: string): Effect.Effect<boolean, GitFailed> =>
-  Effect.map(sandboxes.status(trakId), (state) => state !== "absent")
+  Effect.map(sandboxes.status(trakId), (answer) => stateOf(answer) !== "absent")
 
 /**
  * `carryOut` in the sandbox: the checkout's files as a commit over `HEAD`, written to the
@@ -3724,7 +3794,7 @@ const removeSandboxed = (
   Effect.gen(function* () {
     const trakId = trakOfBranch(worktree.branch)
     if (trakId !== undefined) {
-      const state = yield* sandboxes.status(trakId)
+      const state = stateOf(yield* sandboxes.status(trakId))
       if (removal._tag === "Held" && state !== "absent") {
         yield* Effect.logInfo(
           `${worktree.branch}: its sandbox is released with nothing run in it — ${removal.why}`,
@@ -4387,10 +4457,17 @@ export const GitCliLayer = (
       // Asked on every call that depends on it, for the runner file is read on each spawn.
       const held = yield* Effect.serviceOption(Sandboxes)
       const where = whereFor(held)
-      const during = duringWith(yield* Effect.serviceOption(Preparation))
+      const preparation = yield* Effect.serviceOption(Preparation)
+      const during = duringWith(preparation)
       const recorded = recordWith(where, proc, repoRoot, record)
       return {
-        createWorktree: createWith(where, during, proc, repoRoot, record),
+        createWorktree: createWith(
+          where,
+          { during, stages: stagesWith(preparation) },
+          proc,
+          repoRoot,
+          record,
+        ),
         ...recorded,
         moveOntoBase: moveWith(recorded.fetchWork, proc, repoRoot),
         discardWork: discardWith(where, proc, repoRoot),

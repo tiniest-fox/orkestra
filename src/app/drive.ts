@@ -126,6 +126,10 @@ export { COMPOSER_SIDE, ConverseComposer, midStepProposal } from "../workflow/ru
 // A lost sandbox made again, for `layers.ts` to hand the sandboxes at boot — through here
 // for the same reason. It runs inside the work that found the loss, and appends nothing.
 export { remakeSandbox, renewSandbox } from "../workflow/runtime.js"
+// An observation on a trak's log, for `layers.ts` to hand the preparations at boot — through
+// here for the same reason. It runs inside the work it times, moves nothing and decides
+// nothing, so it needs only the log permit.
+export { appendObserved } from "../workflow/runtime.js"
 // The check tool's call, for `trak-tools.ts` — through here for the same reason. It runs
 // inside the turn in flight, forked into that turn's scope, and appends no event: the
 // drive that holds the turn is the one custody it needs. `workdir` is where that turn

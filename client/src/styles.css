@@ -384,6 +384,12 @@
    * and the smaller mark going slower is what keeps the pair reading as one rhythm. -- */
   --animate-turn: turn 2.4s linear infinite;
 
+  /* -- A dash running once round an outline whose `pathLength` is 100: the segment on a
+   * running step card's edge (`RunningEdge`). Linear, so it travels at one speed round the
+   * corners and the long sides alike; 3s rather than the plate's 2s, because a lap of a
+   * card is many times longer than a lap of a plate. -- */
+  --animate-circuit: circuit 3s linear infinite;
+
   /* -- The goal banner's inner ring turning while its composer works, at 1.8s. -- */
   --animate-ring: turn 1.8s linear infinite;
 
@@ -414,6 +420,12 @@
    * Not under `motion-safe`: the bar is the only thing that says the notice will close,
    * and it moves its full width over eight seconds rather than travelling. -- */
   --animate-deplete: deplete 8s linear forwards;
+}
+
+@keyframes circuit {
+  to {
+    stroke-dashoffset: -100;
+  }
 }
 
 @keyframes deplete {

@@ -1,10 +1,10 @@
 /**
- * The phone's git bar, in the list's dock. **Four equal tabs**: left of the pill the
+ * The phone's git bar, in the list's dock. **Four equal tabs**: left of the door the
  * processes and Files, right of it every named CLI's plan usage, in one tab, and the one git
  * action. The branch name is not drawn — the sheet names it whole — so nothing in the band
  * grows with it. The action tab opens a bottom sheet holding the card, with the action and
  * Fetch as full-width rows under it: **the action tab does not press**, because a glyph a
- * thumb meets on its way to the pill is too easy a way to pull.
+ * thumb meets on its way to the door is too easy a way to pull.
  *
  * **There is no branch tab**, and the usage tab takes its place: a branch tab would open
  * the same sheet as the action tab, and the usage tab's mark and meter need more width than
@@ -82,7 +82,7 @@ const Held = (): ReactNode => <span className="flex-1" />
 /**
  * **One `Dock` at one place in the tree, with or without a status.** The dock is the
  * list's and is drawn in every state of the page, so before the first answer it is the
- * pill and the Files tab — and the answer arriving fills the held tabs rather than
+ * door and the Files tab — and the answer arriving fills the held tabs rather than
  * mounting another.
  */
 const GitDock = ({
@@ -98,7 +98,7 @@ const GitDock = ({
   readonly usage: readonly CliUsageDto[] | undefined
   /** Open the project's file tree. */
   readonly onFiles: () => void
-  /** Whether a host turned the pill's door off, which turns off Resolve in a Trak too. */
+  /** Whether a host turned the dock's door off, which turns off Resolve in a Trak too. */
   readonly off: DoorsOff
 }): ReactNode => {
   const [sheet, setSheet] = useState<Open | undefined>(undefined)

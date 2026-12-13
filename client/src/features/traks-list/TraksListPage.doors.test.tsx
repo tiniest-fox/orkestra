@@ -1,5 +1,5 @@
 // Tier 2: the doors to a new trak on the list, with a host that blocks claude — the app
-// bar's New Trak, the phone dock's pill, `NothingOpen`'s New Trak, the
+// bar's New Trak, the phone dock's door, `NothingOpen`'s New Trak, the
 // git bar's Resolve in a Trak, and the empty list. `TraksListPage.test.tsx` holds the same
 // doors under the public default, where they are links.
 
@@ -204,7 +204,7 @@ describe("the list's other doors to New Trak, with claude blocked", () => {
 })
 
 describe("the phone dock, with claude blocked", () => {
-  it("mutes the pill, which opens the host's answer", async () => {
+  it("mutes the door, which opens the host's answer", async () => {
     atPhone()
     setStartBlock("claude", CLAUDE_BLOCK)
     renderList()
@@ -217,7 +217,7 @@ describe("the phone dock, with claude blocked", () => {
     expect(within(dock).queryByText(CLAUDE_BLOCK.sentence)).toBeNull()
   })
 
-  it("turns the pill back into a link when the block lifts", async () => {
+  it("turns the door back into a link when the block lifts", async () => {
     atPhone()
     setStartBlock("claude", CLAUDE_BLOCK)
     renderList()

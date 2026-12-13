@@ -3,8 +3,11 @@
  * — the states where something is happening or someone owes something.
  *
  * **Hairline everywhere, and one heavy edge**: a failed position's, in the bad tone. A
- * running one says so with the plate's travelling outline around the whole card instead,
- * and only while something drives it — a stopped one is the same card, still.
+ * running one says so with a blue segment travelling the whole card's edge instead —
+ * `RunningEdge` — and only while something drives it; a stopped one is the same card, still.
+ *
+ * **The card indents its own content** to the title's column, past the head's mark. The
+ * thread around it indents nothing, so talk on the background shares the card's left edge.
  *
  * **The head pins inside its own card**, by `sticky`, so it stays in view while the card's
  * content scrolls under it and leaves with the card. Once the card has gone above, the
@@ -25,10 +28,10 @@
 
 import type { CSSProperties, ReactNode, Ref } from "react"
 import { useLayoutEffect, useRef, useState } from "react"
-import { Chase } from "../../../components/Plate"
 import CardActivity from "./CardActivity"
 import CardContent, { type CardPresses } from "./CardContent"
 import CardHeader from "./CardHeader"
+import RunningEdge from "./RunningEdge"
 import type { ComposeItem } from "./thread"
 
 const StepCard = ({
@@ -73,11 +76,7 @@ const StepCard = ({
         row.status === "failed" ? "border-2 border-tone-bad" : "border border-border"
       } ${running || row.status === "gate" ? "shadow-menu" : ""}`}
     >
-      {moving && (
-        <span aria-hidden className="pointer-events-none absolute -inset-[1.5px] text-tone-working">
-          <Chase radius="rounded-surface" tone="working" track={false} />
-        </span>
-      )}
+      {moving && <RunningEdge />}
       <div className="relative">
         {/* Above anything pinned in the content, which slides under it rather than over. */}
         <div ref={head} className="sticky top-0 z-20 rounded-t-surface bg-surface">
@@ -87,7 +86,11 @@ const StepCard = ({
           style={pinned}
           className="flex min-w-0 flex-col gap-2 rounded-b-surface border-t border-border bg-surface px-3 py-2.5"
         >
-          {running && <CardActivity spot={item.spot} live={live} quiet={notice !== undefined} />}
+          {running && (
+            <div className="flex min-w-0 flex-col gap-2 pl-8">
+              <CardActivity spot={item.spot} live={live} quiet={notice !== undefined} />
+            </div>
+          )}
           <CardContent item={item} notice={notice} presses={presses} />
         </div>
       </div>

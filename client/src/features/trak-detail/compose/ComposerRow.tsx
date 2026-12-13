@@ -62,7 +62,7 @@ const ComposerRow = ({
   return (
     <ul aria-label="Talk with the orchestrator" className="flex min-w-0 flex-col gap-2 py-1">
       {reason !== undefined && (
-        <li className="min-w-0 truncate pl-8 font-mono text-2xs text-fg-subtle">
+        <li className="min-w-0 truncate font-mono text-2xs text-fg-subtle">
           Back to the orchestrator · {reason}
         </li>
       )}
@@ -92,7 +92,7 @@ const ComposerRow = ({
           <CardActivity spot={item.spot} live={live} quiet={notice !== undefined} />
         </li>
       )}
-      {notice === undefined ? undefined : <li className="min-w-0 pl-8">{notice}</li>}
+      {notice === undefined ? undefined : <li className="min-w-0">{notice}</li>}
     </ul>
   )
 }

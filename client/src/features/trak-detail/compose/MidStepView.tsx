@@ -77,7 +77,7 @@ const MidStepView = ({
   )
   if (face._tag === "Line") return <Folded line={face.line}>{card}</Folded>
   return (
-    <li className="flex min-w-0 flex-col gap-1 pl-8">
+    <li className="flex min-w-0 flex-col gap-1">
       {card}
       {approval?.said === undefined ? undefined : (
         <p role="alert" className="min-w-0 whitespace-pre-wrap break-words text-sm text-tone-bad">

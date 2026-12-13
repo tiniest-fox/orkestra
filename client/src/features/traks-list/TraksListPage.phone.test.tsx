@@ -130,7 +130,7 @@ describe("the traks list on a phone", () => {
   it("carries the door in the dock, and a row's right side is never a button", async () => {
     renderList()
     const dock = await screen.findByRole("navigation", { name: "Start a trak" })
-    // One pill, one door.
+    // One door.
     expect(
       within(dock)
         .getAllByRole("link")
@@ -161,7 +161,7 @@ describe("the traks list on a phone", () => {
 describe("the git bar on a phone", () => {
   const behind = makeHostGit({ upstream: { name: "origin/main", ahead: 0, behind: 3 } })
 
-  it("is the usage and action tabs right of the pill, the action opening the git sheet", async () => {
+  it("is the usage and action tabs right of the door, the action opening the git sheet", async () => {
     server.use(http.get("*/api/git", () => HttpResponse.json(behind)))
     renderList()
     const dock = await screen.findByRole("navigation", { name: "Start a trak" })

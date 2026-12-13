@@ -62,6 +62,7 @@ const Drawer = ({
   side = "right",
   dismiss,
   wide = false,
+  fit,
   children,
 }: {
   /** What the region is called, for anything that navigates by landmark. */
@@ -79,6 +80,13 @@ const Drawer = ({
    * their rows are, so the way to another trak is still one press.
    */
   readonly wide?: boolean
+  /**
+   * The box above a phone's on-screen keyboard, where the region must sit instead of the
+   * whole screen — `new-trak/keyboardFit`. Given, `top` and `height` override `top-0
+   * bottom-0`, and the over-constrained `bottom` is ignored, as CSS ignores it whenever all
+   * three are set.
+   */
+  readonly fit?: { readonly top: number; readonly height: number }
   readonly children: ReactNode
 }): ReactNode => (
   <aside
@@ -102,6 +110,7 @@ const Drawer = ({
        `pt-safe-t` because below 780px this region is the whole screen, status bar
        included: the inset keeps the header's row out from under the notch, and it is
        0 everywhere else. */
+    style={fit === undefined ? undefined : { top: fit.top, height: fit.height }}
     className={`fixed top-0 bottom-0 z-30 flex sm:bottom-8 ${side === "left" ? "left-0 border-r" : "right-0 border-l"} ${wide ? "w-drawer-wide" : "w-drawer"} max-w-full flex-col overflow-hidden overscroll-contain border-border bg-surface pt-safe-t shadow-modal`}
   >
     {children}

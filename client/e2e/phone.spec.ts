@@ -333,13 +333,13 @@ test("every control that acts on the list clears 44px on both axes", async ({ pa
     ]),
   ).toEqual([])
 
-  // One pill, on the screen's centre line.
-  const pill = await trak.evaluate((node) => {
+  // One door, on the screen's centre line.
+  const door = await trak.evaluate((node) => {
     const { left, right } = node.getBoundingClientRect()
     return { left, right }
   })
-  expect(pill.left).toBeLessThan(375 / 2)
-  expect(pill.right).toBeGreaterThan(375 / 2)
+  expect(door.left).toBeLessThan(375 / 2)
+  expect(door.right).toBeGreaterThan(375 / 2)
 })
 
 /** Claude's plan usage, read a minute ago and polling — the tab at its widest. */
@@ -354,7 +354,7 @@ const USAGE: CliUsageDto = {
 }
 
 /**
- * The dock's four tabs — processes and Files left of the pill, Claude's plan usage and
+ * The dock's four tabs — processes and Files left of the door, Claude's plan usage and
  * the git action right of it — and the sheet the action tab opens. Stubbed so the tabs have labels to
  * find whatever this checkout's remote and processes say, and with the widest state the
  * round drew: Reconcile 12/128 on a long branch. The sheet is opened and measured, and
@@ -397,7 +397,7 @@ test("the dock's four tabs fit at 375px and they and the sheet's presses clear 4
   const widths = boxes.map((box) => Math.round(box.width))
   expect(new Set(widths).size).toBe(1)
   expect(Math.max(...boxes.map((box) => box.right))).toBeLessThanOrEqual(375)
-  // Two each side of the pill, never under it.
+  // Two each side of the door, never under it.
   const trak = page.getByRole("link", { name: "New Trak" })
   expect(boxes[1]?.right).toBeLessThanOrEqual(
     await trak.evaluate((node) => node.getBoundingClientRect().left),
@@ -460,10 +460,10 @@ test("the notice row's dismiss and its fix presses clear 44px on both axes", asy
       ["stash press", stash],
     ]),
   ).toEqual([])
-  // The row sits over the band and the pill overhangs it, so the press must clear both.
-  const pill = page.getByRole("link", { name: "New Trak" })
+  // The row sits over the band and the door overhangs it, so the press must clear both.
+  const door = page.getByRole("link", { name: "New Trak" })
   expect(await stash.evaluate((node) => node.getBoundingClientRect().bottom)).toBeLessThanOrEqual(
-    await pill.evaluate((node) => node.getBoundingClientRect().top),
+    await door.evaluate((node) => node.getBoundingClientRect().top),
   )
 
   await stash.click()

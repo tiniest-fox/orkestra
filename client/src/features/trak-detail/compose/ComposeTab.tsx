@@ -11,7 +11,8 @@
  * (`ComposerRow`), and talk said beside a step — `talk.ts` places it — follows that step's
  * card rather than going inside it, so a reply beside a running step is not read as the
  * step's own. **Nothing on the background is indented**: a reply, a run's activity and what
- * it raised start at the cards' own left edge, and only a card indents what it holds. The stopped notice, or the engine's block, ends whatever the trak stands at.
+ * it raised start at the cards' own left edge, and only a card indents what it holds. The
+ * stopped notice, or the engine's block, ends whatever the trak stands at.
  *
  * **Every thread opens with the person's words**, as the first thing on it — `opening.ts`
  * says which traks have them.

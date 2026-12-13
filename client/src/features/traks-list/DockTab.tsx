@@ -1,6 +1,6 @@
 /**
- * One of the four tabs either side of the dock's pill: a glyph alone, the band's whole
- * height, and an equal share of its half, so four of them and the pill fit at 375px
+ * One of the four tabs either side of the dock's door: a glyph alone, the band's whole
+ * height, and an equal share of its half, so four of them and the door fit at 375px
  * whatever the branch is called. The label is spoken and never drawn.
  *
  * **The corner badge is drawn here rather than in `components/`**, because the round

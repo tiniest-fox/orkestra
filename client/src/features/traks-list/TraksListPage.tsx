@@ -87,9 +87,9 @@ import EmptyState from "../../components/EmptyState"
  * should not cost a close.
  *
  * **Below the breakpoint the dock is the list's other piece of chrome**, in every state
- * of the page — starting a trak is the act that fixes an empty list, so the pill may
+ * of the page — starting a trak is the act that fixes an empty list, so the door may
  * not vanish with the rows. The `pb` is the scroller paying the dock back — the band,
- * the pill raised 16px above it, and clearance, or the last row sits under both —
+ * the door raised 16px above it, and clearance, or the last row sits under both —
  * plus `safe-b`, because the dock itself rides the home-indicator inset higher
  * (`pb-safe-b` on `Dock`) and the reservation must move with it. On desktop the inset
  * is 0 and the whole class is inert above the breakpoint anyway. The drawer's `z-30`
@@ -99,7 +99,7 @@ import EmptyState from "../../components/EmptyState"
  * shell route is this page, so the list and every drawer over it are under this tree; the
  * chrome above it may hold no data hook. On a desktop it is the strip along the foot, after
  * the outlet so its card opens over a drawer, and the list pays its 32px back with `pb-8`.
- * On a phone it is the dock's tabs, two either side of the pill. The project checkout's
+ * On a phone it is the dock's tabs, two either side of the door. The project checkout's
  * processes and the door to its files ride on it, at the strip's left edge and in the
  * dock's two left tabs.
  *

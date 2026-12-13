@@ -23,6 +23,11 @@
  * blocked default included — the host's answer stands over the field and the send is shut.
  * The field itself stays, because `@` and an agent on another CLI may still start one.
  * Arriving with every choice blocked sends the person back to the list.
+ *
+ * **On a phone, the keyboard takes the bottom of the screen, and the field and its controls
+ * stay above it** (`useKeyboardFit`). The drawer shrinks to what is visible above the keys,
+ * and the field, the run mode and auto-merge are scrolled into that box together — the
+ * browser's own pan stops at the field and leaves the controls under it behind the keys.
  */
 
 import type { ReactNode } from "react"
@@ -32,11 +37,10 @@ import ChatBar from "../../components/ChatBar"
 import StartBlockNote from "../../components/StartBlockNote"
 import Drawer from "../../components/Drawer"
 import ScreenHeader from "../../components/ScreenHeader"
-import { RefusedError } from "../../api/http"
 import AutoMergeSwitch from "./AutoMergeSwitch"
 import MentionList from "./MentionList"
 import ModePicker from "./ModePicker"
-import RefusalNotice from "./RefusalNotice"
+import StartError from "./StartError"
 import Starters from "./Starters"
 import { mentionOffers, opening } from "./mention"
 import { useAgents } from "../../hooks/useAgents"
@@ -45,6 +49,7 @@ import { usePhone } from "../../hooks/usePhone"
 import { useStartDoors, useTurnBack } from "../../hooks/useStartDoors"
 import { useCreateTrak } from "./useCreateTrak"
 import { useAutoMerge } from "./useAutoMerge"
+import { useKeyboardFit } from "./useKeyboardFit"
 import { useRunMode } from "./useRunMode"
 
 const PLACEHOLDER = "Ask a question, describe a change, or @ an agent…"
@@ -52,6 +57,7 @@ const PLACEHOLDER = "Ask a question, describe a change, or @ an agent…"
 const NewTrakPage = (): ReactNode => {
   const navigate = useNavigate()
   const phone = usePhone()
+  const { fit, keep } = useKeyboardFit(phone)
   // A description another screen wrote ahead of the person — the git bar's request for a
   // merge. Laid into the field during render, once per hand-over rather than in an
   // effect, because the page may already be open when one arrives; the person's own
@@ -104,11 +110,14 @@ const NewTrakPage = (): ReactNode => {
   }
 
   return (
-    <Drawer label="New Trak">
+    <Drawer label="New Trak" fit={fit}>
       <ScreenHeader title="New Trak" meta={["not started"]} phone={phone} />
 
-      {/* The pane is the last thing above the home indicator, so it pays the inset. */}
-      <div className="min-h-0 flex-1 overflow-y-auto bg-canvas pb-safe-b">
+      {/* The pane is the last thing above the home indicator, so it pays the inset — and
+          with the keyboard up the keys cover the indicator, so there is none to pay. */}
+      <div
+        className={`min-h-0 flex-1 overflow-y-auto bg-canvas ${fit === undefined ? "pb-safe-b" : ""}`}
+      >
         {/* `min-h-full` and `justify-center`, so the question sits in the middle of the
             pane and the column still scrolls as one when a phone's keyboard leaves less
             room than it needs. Every band below carries its own `px-4`, as it does in the
@@ -118,52 +127,46 @@ const NewTrakPage = (): ReactNode => {
             What are we working on?
           </h2>
 
-          {started.error instanceof RefusedError ? (
-            <div className="px-4 pb-3">
-              <RefusalNotice refusal={started.error.refusal} />
-            </div>
-          ) : started.error === undefined ? undefined : (
-            <p role="alert" className="px-4 pb-3 text-base text-tone-bad">
-              {started.error.message}
-            </p>
-          )}
+          <StartError error={started.error} />
 
           {block !== undefined && (
             <div role="status" className="px-4 pb-3">
               <StartBlockNote block={block} />
             </div>
           )}
-          <ChatBar
-            id="new-trak-description"
-            label="What are we working on?"
-            value={text}
-            onChange={setText}
-            onSend={send}
-            placeholder={PLACEHOLDER}
-            rows={3}
-            autoFocus
-            busy={started.isPending}
-            disabled={started.disabled}
-            sendDisabled={!ready}
-            attach={attached}
-            above={
-              offers === undefined ? undefined : (
-                <MentionList
-                  offers={offers}
-                  onPick={(name) => {
-                    setText(`@${name} `)
-                  }}
-                  blocked={(a) => blockOf(a.name) !== undefined}
-                />
-              )
-            }
-            /* The send is icon-only, so this reaches an `aria-label` and no pixels —
+          <div ref={keep} className="flex flex-col">
+            <ChatBar
+              id="new-trak-description"
+              label="What are we working on?"
+              value={text}
+              onChange={setText}
+              onSend={send}
+              placeholder={PLACEHOLDER}
+              rows={3}
+              autoFocus
+              busy={started.isPending}
+              disabled={started.disabled}
+              sendDisabled={!ready}
+              attach={attached}
+              above={
+                offers === undefined ? undefined : (
+                  <MentionList
+                    offers={offers}
+                    onPick={(name) => {
+                      setText(`@${name} `)
+                    }}
+                    blocked={(a) => blockOf(a.name) !== undefined}
+                  />
+                )
+              }
+              /* The send is icon-only, so this reaches an `aria-label` and no pixels —
                and it is the only place the choice is spoken besides the `@` itself. */
-            sendLabel={agent === undefined ? "Start trak" : `Start ${agent}`}
-          />
+              sendLabel={agent === undefined ? "Start trak" : `Start ${agent}`}
+            />
 
-          <ModePicker picked={mode} onPick={pick} />
-          <AutoMergeSwitch on={autoMerge} onToggle={pickAutoMerge} />
+            <ModePicker picked={mode} onPick={pick} />
+            <AutoMergeSwitch on={autoMerge} onToggle={pickAutoMerge} />
+          </div>
 
           <Starters onStart={setText} />
         </div>

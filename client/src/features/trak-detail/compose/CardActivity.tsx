@@ -55,20 +55,20 @@ const CardActivity = ({
       {rows.length > 0 && (
         <ol
           aria-label="Newest activity"
-          className="flex max-h-36 min-w-0 flex-col justify-end gap-2 overflow-hidden pl-8 [mask-image:linear-gradient(to_bottom,transparent,black_30%)]"
+          className="flex max-h-36 min-w-0 flex-col justify-end gap-2 overflow-hidden [mask-image:linear-gradient(to_bottom,transparent,black_30%)]"
         >
           <TurnRows rows={rows} live={live} stopJob={undefined} />
         </ol>
       )}
       {beside !== undefined && engine && (
-        <div className="flex min-w-0 flex-col gap-2 pl-8">
+        <div className="flex min-w-0 flex-col gap-2">
           <SeamLine seam={beside.seam} stopping={beside.stopping} />
           <Reattaching reattaching={beside.reattaching} />
           <PreparingLine preparing={beside.preparing} />
         </div>
       )}
       {rows.length === 0 && !engine && !quiet && live && (
-        <p role="status" className="pl-8 text-sm text-fg-muted">
+        <p role="status" className="text-sm text-fg-muted">
           Starting the turn…
         </p>
       )}

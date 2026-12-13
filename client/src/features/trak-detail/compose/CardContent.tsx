@@ -37,7 +37,7 @@ const CardContent = ({
   return (
     <>
       {item.raised.length > 0 && (
-        <ul className="flex min-w-0 flex-col gap-1">
+        <ul className="flex min-w-0 flex-col gap-1 pl-8">
           {item.raised.map((raised, i) => (
             <RaisedView
               // oxlint-disable-next-line react/no-array-index-key -- a position's raised list only grows

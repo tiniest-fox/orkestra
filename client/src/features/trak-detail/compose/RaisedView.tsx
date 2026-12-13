@@ -102,7 +102,7 @@ const RaisedView = ({
     <RaisedCard raised={raised} gate={presses} agents={agents} handOffBase={handOffBase} />
   )
   // Open while owed, and while its check runs: the console is the live thing on the row.
-  if (raised.owed || checking) return <li className="min-w-0 pl-8">{card}</li>
+  if (raised.owed || checking) return <li className="min-w-0">{card}</li>
   return <Folded line={raisedLine(raised)}>{card}</Folded>
 }
 

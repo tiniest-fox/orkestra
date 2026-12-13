@@ -10,7 +10,8 @@
  * **The composer is never a card.** A run of it is conversation on the background
  * (`ComposerRow`), and talk said beside a step — `talk.ts` places it — follows that step's
  * card rather than going inside it, so a reply beside a running step is not read as the
- * step's own. The stopped notice, or the engine's block, ends whatever the trak stands at.
+ * step's own. **Nothing on the background is indented**: a reply, a run's activity and what
+ * it raised start at the cards' own left edge, and only a card indents what it holds. The stopped notice, or the engine's block, ends whatever the trak stands at.
  *
  * **Every thread opens with the person's words**, as the first thing on it — `opening.ts`
  * says which traks have them.
@@ -145,7 +146,7 @@ const ComposeTab = ({
             </Fragment>
           )
         })}
-        {stands === -1 && notice !== undefined && <li className="min-w-0 pl-8">{notice}</li>}
+        {stands === -1 && notice !== undefined && <li className="min-w-0">{notice}</li>}
       </ol>
     </div>
   )

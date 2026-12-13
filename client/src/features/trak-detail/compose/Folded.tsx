@@ -17,7 +17,7 @@ const Folded = ({
   const [open, setOpen] = useState(false)
   const Chevron = open ? ChevronDown : ChevronRight
   return (
-    <li className="flex min-w-0 flex-col gap-2 pl-8">
+    <li className="flex min-w-0 flex-col gap-2">
       <button
         type="button"
         aria-expanded={open}

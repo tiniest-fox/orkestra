@@ -68,7 +68,7 @@ const HandOffView = ({
   )
   switch (handOff.outcome) {
     case "proposed":
-      return <li className="min-w-0 pl-8">{card}</li>
+      return <li className="min-w-0">{card}</li>
     case "opened":
       return <Folded line="Opened as a new trak">{card}</Folded>
     case "kept":

@@ -49,13 +49,13 @@ const TalkView = ({
     case "Replied":
       if (talk.text !== undefined)
         return (
-          <li className="min-w-0 pl-8">
+          <li className="min-w-0">
             <AgentMessage text={talk.text} />
           </li>
         )
       return (
         <li
-          className={`min-w-0 pl-9 font-mono text-2xs ${
+          className={`min-w-0 pl-1 font-mono text-2xs ${
             talk.failed === undefined ? "text-tone-working" : "text-tone-bad"
           }`}
         >

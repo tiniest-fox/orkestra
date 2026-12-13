@@ -44,7 +44,12 @@ export interface RunnerStage {
   readonly failed?: boolean
 }
 
-/** What a verb that times its stages answers beside its result, in the order they ran. */
+/**
+ * What a verb that times its stages answers beside its result, in the order they ran.
+ * Each becomes a `StageTimed` on the trak's log only where the verb runs while the trak's
+ * checkout is made — its sandbox created or resumed, then seeded. Stages a verb answers
+ * anywhere else are dropped, and an answer with none is a verb that times nothing.
+ */
 export interface RunnerStages {
   readonly stages?: readonly RunnerStage[]
 }

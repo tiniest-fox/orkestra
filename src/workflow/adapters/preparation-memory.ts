@@ -39,7 +39,7 @@ const newest = (all: ReadonlyMap<string, readonly Entry[]>, trak: string) =>
 /** The time `entry` spent at its phase up to `now`, where that phase is timed. */
 const endedAt = (entry: Entry, now: number, failed: boolean): StageTime | undefined =>
   TIMED[entry.phase._tag]
-    ? { stage: entry.phase._tag, ms: now - entry.since, ...(failed ? { failed } : {}) }
+    ? { stage: entry.phase._tag, ms: Math.max(0, now - entry.since), ...(failed ? { failed } : {}) }
     : undefined
 
 export const MemoryPreparationLayer = Layer.effect(

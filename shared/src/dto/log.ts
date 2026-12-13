@@ -1046,7 +1046,8 @@ export const StageTimedDto = Schema.TaggedStruct("StageTimed", {
   ...recorded,
   stage: Schema.String,
   verb: Schema.optional(Schema.Literal("create", "status", "transfer")),
-  ms: Schema.Number,
+  // Finite as well as not negative: JSON has no spelling for `NaN` or `Infinity`.
+  ms: Schema.Finite.pipe(Schema.nonNegative()),
   failed: Schema.optional(Schema.Literal(true)),
 })
 /**

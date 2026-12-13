@@ -271,8 +271,12 @@ export const stageTimesToLog = Effect.gen(function* () {
   const store = yield* Store
   const locks = yield* Locks
   const engineVersion = yield* EngineVersion
+  // A time the event's schema refuses — not finite, or below zero — is said and dropped:
+  // building the event would throw inside the work it times.
   yield* (yield* Preparation).timesTo((trak, stage) =>
-    appendObserved(store, locks, engineVersion, TrakId.make(trak), Events.stageTimed(stage)),
+    Number.isFinite(stage.ms) && stage.ms >= 0
+      ? appendObserved(store, locks, engineVersion, TrakId.make(trak), Events.stageTimed(stage))
+      : Effect.logWarning(`${trak}: ${stage.stage} was not timed: ${String(stage.ms)} ms`),
   )
 })
 
@@ -301,7 +305,10 @@ type LibFailed = Layer.Layer.Error<LibLayer>
 /** What the machine seam builds over. */
 export interface MachineAt {
   readonly lib: LibLayer
-  /** Each trak's preparation: the one memory the engine publishes, which a spawn may tell. */
+  /**
+   * Each trak's preparation: the one memory the engine publishes, which a spawn may tell —
+   * `Resuming` while it starts a stopped sandbox, whose time then goes on the trak's log.
+   */
   readonly preparation: Layer.Layer<Preparation>
   /** The cache checkout every trak's checkout is under; `undefined` where it is the project's own. */
   readonly checkouts: string | undefined

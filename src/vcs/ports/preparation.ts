@@ -82,7 +82,8 @@ export const timed = <A, E, R>(
       Effect.flatMap(Clock.currentTimeMillis, (to) =>
         record(trak, {
           stage,
-          ms: to - from,
+          // A wall clock set back mid-stage would otherwise read as a negative time.
+          ms: Math.max(0, to - from),
           ...(Exit.isFailure(exit) ? { failed: true } : {}),
         }),
       ),

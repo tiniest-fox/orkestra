@@ -5,11 +5,12 @@
 // The sandbox is a scripted runner on this machine's own disk — `create` makes the
 // directory and `transfer` runs git here — so the seed runs real git while the stages each
 // verb reports are the script's. The recorder is the one the engine hands its preparations
-// at boot.
+// at boot. The wake after an idle stop is the runner layer's own spawn, which enters
+// `Resuming` as the port asks; `wokenLog` stands in for it.
 
 import { execFileSync } from "node:child_process"
 import { mkdirSync } from "node:fs"
-import { Effect, Layer } from "effect"
+import { Effect, Either, Layer, Ref, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { NodeProcessLayer } from "../../src/agent/adapters/process-node.js"
 import { stageTimesToLog } from "../../src/app/layers.js"
@@ -21,14 +22,16 @@ import {
   type SandboxState,
   type StatusAnswer,
 } from "../../src/vcs/ports/sandboxes.js"
+import { Preparation } from "../../src/vcs/ports/preparation.js"
 import { Vcs } from "../../src/vcs/ports/vcs.js"
+import { PreparingPhase } from "../../src/vcs/types/preparing.js"
 import { GitFailed } from "../../src/vcs/types/errors.js"
 import { MemoryPreparationLayer } from "../../src/workflow/adapters/preparation-memory.js"
 import { PubSubFeedLayer } from "../../src/workflow/adapters/feed-pubsub.js"
 import { MemoryLocksLayer } from "../../src/workflow/adapters/locks-memory.js"
 import { MemoryStoreLayer } from "../../src/workflow/adapters/store-memory.js"
 import { decide } from "../../src/workflow/domain/decide.js"
-import { type Event, Events } from "../../src/workflow/domain/event.js"
+import { Event, Events } from "../../src/workflow/domain/event.js"
 import { replayHistory } from "../../src/workflow/domain/replay.js"
 import { TrakId } from "../../src/workflow/domain/trak.js"
 import { EngineVersion } from "../../src/workflow/ports/engine-version.js"
@@ -143,6 +146,60 @@ const startedLog = (runner: SandboxesShape | undefined) =>
     ),
   )
 
+/**
+ * Trak `t1`'s log after two commands in its idle-stopped sandbox, each run as the runner
+ * layer's spawn runs one: held awake, and inside `Resuming` where `awake` found the sandbox
+ * stopped, so the first command is the one that starts it.
+ */
+const wokenLog = () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const state = yield* Ref.make<SandboxState>("stopped")
+      const woke = yield* Ref.make(false)
+      const runner: SandboxesShape = {
+        ...scriptedRunner({ state: "stopped" }),
+        awake: () =>
+          Effect.as(
+            Effect.flatMap(Ref.get(state), (now) => Ref.set(woke, now === "stopped")),
+            0,
+          ),
+        resuming: () => Ref.getAndSet(woke, false),
+      }
+      const command = Ref.set(state, "running")
+      const spawn = Effect.scoped(
+        Effect.gen(function* () {
+          yield* runner.awake("t1")
+          if (yield* runner.resuming("t1")) {
+            yield* (yield* Preparation).enter("t1", PreparingPhase.Resuming())
+          }
+          yield* command
+        }),
+      )
+      yield* stageTimesToLog
+      const store = yield* Store
+      const locks = yield* Locks
+      yield* store.append(id, [Events.trakCreated("Add a --json flag")], yield* locks.fenced(id, 0))
+      yield* spawn
+      yield* spawn
+      return yield* store.events(id)
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          MemoryPreparationLayer.pipe(Layer.provide(PubSubFeedLayer)),
+          MemoryStoreLayer,
+          MemoryLocksLayer,
+          Layer.succeed(EngineVersion, "test"),
+        ),
+      ),
+    ),
+  )
+
+/** Whether `event` survives the JSON a store writes it as and reads it back from. */
+const readsBack = (event: Event): boolean =>
+  Either.isRight(
+    Schema.decodeUnknownEither(Event)(JSON.parse(JSON.stringify(Schema.encodeSync(Event)(event)))),
+  )
+
 /** Each `StageTimed` as `<verb>:<stage>`, or `<stage>` for the engine's own, in order. */
 const stagesIn = (events: readonly Event[]): readonly string[] =>
   events.flatMap((e) =>
@@ -162,7 +219,7 @@ describe("a trak's start, timed on its log", () => {
     expect(timedWell(events)).toBe(true)
   }, 20_000)
 
-  it("after an idle stop logs resuming in place of creating", async () => {
+  it("that finds its sandbox stopped logs resuming in place of creating", async () => {
     const events = await startedLog(scriptedRunner({ state: "stopped" }))
     expect(stagesIn(events)).toEqual(["HostGit", "Resuming", "Seeding"])
   }, 20_000)
@@ -218,5 +275,34 @@ describe("a trak's start, timed on its log", () => {
     // Each decides what any observation does: the trak stays where it was.
     const decided = events.filter((e) => e._tag === "StageTimed").map((e) => decide(trak, e))
     expect(decided).toEqual([0, 1, 2].map(() => decide(trak, Events.setupPassed())))
+  }, 20_000)
+
+  it("after an idle stop logs the wake the runner's spawn makes as resuming, once", async () => {
+    const events = await wokenLog()
+    expect(stagesIn(events)).toEqual(["Resuming"])
+    expect(timedWell(events)).toBe(true)
+  })
+
+  it("drops a runner stage whose time is not a finite number of zero or more", async () => {
+    const events = await startedLog(
+      scriptedRunner({
+        state: "absent",
+        create: {
+          stages: [
+            { name: "nan", ms: Number.NaN },
+            { name: "forever", ms: Number.POSITIVE_INFINITY },
+            { name: "backwards", ms: -5 },
+            { name: "fork", ms: 2100 },
+          ],
+        },
+      }),
+    )
+    expect(stagesIn(events)).toEqual(["HostGit", "create:fork", "Creating", "Seeding"])
+    expect(events.every(readsBack)).toBe(true)
+    // And the event's schema refuses one outright, rather than storing it as `null`.
+    expect(() => Events.stageTimed({ stage: "nan", ms: Number.NaN })).toThrow(/finite/)
+    expect(() => Events.stageTimed({ stage: "forever", ms: Number.POSITIVE_INFINITY })).toThrow(
+      /finite/,
+    )
   }, 20_000)
 })

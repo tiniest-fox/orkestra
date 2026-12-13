@@ -39,6 +39,7 @@ export type SandboxState = "running" | "stopped" | "absent"
 /** One stage of a verb the runner timed: its own name for it, and how long it took. */
 export interface RunnerStage {
   readonly name: string
+  /** Milliseconds: a finite number of zero or more, or the stage is dropped. */
   readonly ms: number
   /** Where the stage failed and the verb still answered — a step tried again, say. */
   readonly failed?: boolean
@@ -72,7 +73,9 @@ export const stateOf = (answer: SandboxState | StatusAnswer): SandboxState =>
 
 /**
  * The stages a verb's answer carries — none for one that timed nothing. Read with no trust
- * in the answer's type, since a verb typed `void` may carry any value.
+ * in the answer's type, since a verb typed `void` may carry any value. **A stage whose `ms`
+ * is not a finite number of zero or more is dropped**: JSON writes `NaN` and `Infinity` as
+ * `null`, and one such line would leave the trak's whole log undecodable.
  */
 export const stagesOf = (answer: unknown): readonly RunnerStage[] =>
   Predicate.hasProperty(answer, "stages") && Array.isArray(answer.stages)
@@ -81,7 +84,9 @@ export const stagesOf = (answer: unknown): readonly RunnerStage[] =>
           Predicate.hasProperty(s, "name") &&
           typeof s.name === "string" &&
           Predicate.hasProperty(s, "ms") &&
-          typeof s.ms === "number",
+          typeof s.ms === "number" &&
+          Number.isFinite(s.ms) &&
+          s.ms >= 0,
       )
     : []
 
@@ -329,7 +334,9 @@ export interface SandboxesShape {
   /**
    * Whether an `awake` since the last ask found the trak's sandbox stopped, so the next
    * command run there is what starts it again — for a caller that says so while it does.
-   * Asking clears it.
+   * Asking clears it. **The caller says so by entering `Resuming` on `Preparation`** from
+   * the `awake` that found the sandbox stopped to the end of the command that starts it:
+   * the trak shows that phase while it waits, and the time it took goes on its log.
    */
   readonly resuming: (trak: string) => Effect.Effect<boolean>
   /**

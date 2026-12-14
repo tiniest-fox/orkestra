@@ -84,17 +84,6 @@ export const approve = async (id: string, edits?: PlanEditsDto): Promise<void> =
 }
 
 /**
- * `POST /api/traks/:id/act` with `Approve`, naming the mid-step plan the person saw. **Spends
- * money**: an `interrupt` steers the running turn and a `stop` runs its step again.
- *
- * The id is what keeps the press on that plan: the engine answers `409 ProposalMoved` rather
- * than act where the step has reached its gate since, or the composer proposed again.
- */
-export const approveMidStep = async (id: string, plan: string): Promise<void> => {
-  await post(`${trakPath(id)}/act`, { action: "approve", midStep: plan })
-}
-
-/**
  * `POST /api/traks/:id/act` with `Chat`. **Spends money**: whatever is said resumes the
  * session of whoever last spoke, which is a real `claude`.
  *
@@ -442,24 +431,6 @@ export const replan = async (id: string, reason: string): Promise<void> => {
 export const askComposer = async (id: string, message: string, base?: string): Promise<void> => {
   // `base` is read only at rest; `JSON.stringify` drops it where it is absent.
   await post(`${trakPath(id)}/act`, { action: "compose", message, base })
-}
-
-/**
- * `POST /api/traks/:id/act` with `open`. **Spends money**: the hand-off the composer
- * proposed is opened as a new trak, cut from the default branch, and its composer runs.
- * Answers `202` with the new trak's id; `409 NoHandOff` where the hand-off was already
- * decided, `422 NoHandOff` where the repository names no default branch.
- */
-export const openHandOff = async (id: string, handOff: string): Promise<CreatedDto> =>
-  decodeCreated(await post(`${trakPath(id)}/act`, { action: "open", handOff }))
-
-/**
- * `POST /api/traks/:id/act` with `keep`. **Spends money**: the idea goes back to the
- * composer to fold into this trak, which is a conversation turn. Answers `204`; `409
- * NoHandOff` where the hand-off was already decided.
- */
-export const keepHandOff = async (id: string, handOff: string): Promise<void> => {
-  await post(`${trakPath(id)}/act`, { action: "keep", handOff })
 }
 
 /**

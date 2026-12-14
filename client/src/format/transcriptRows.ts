@@ -1046,7 +1046,7 @@ export const latestActivity = (
 
 /**
  * The newest `n` rows the live log would draw, oldest first, each as `latestActivity`
- * words it — the Compose tab's window onto a running step. A row that would draw no words
+ * words it. A row that would draw no words
  * is left out rather than counted, so the window holds `n` real rows where there are any.
  */
 export const recentActivity = (

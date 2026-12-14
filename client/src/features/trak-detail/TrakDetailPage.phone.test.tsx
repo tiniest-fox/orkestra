@@ -115,43 +115,17 @@ const detail = (over: Partial<TrakDetailDto> = {}): TrakDetailDto =>
     ...over,
   })
 
-/**
- * Press the Step tab once the drawer has loaded. Scoped to the case's own render, so a press
- * still waiting when its case ends gives up rather than landing in the next one.
- */
-const intoStep = async (root: HTMLElement): Promise<void> => {
-  const tab = await waitFor(
-    () => {
-      if (!root.isConnected) throw new Error("the case that rendered this has ended")
-      const found = within(root).getByRole("button", { name: "Step" })
-      expect(found).toBeEnabled()
-      return found
-    },
-    { timeout: 4000 },
-  )
-  fireEvent.click(tab)
-}
-
-let pending: Promise<void> = Promise.resolve()
-
-/** Settles once the last render has pressed into the step surface, or given up. */
-const stepped = (): Promise<void> => pending
-
 const renderDetail = (): void => {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const router = createRouter({
     routeTree,
     history: createMemoryHistory({ initialEntries: [`/traks/${ID}`] }),
   })
-  const { container } = render(
+  render(
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />
     </QueryClientProvider>,
   )
-  // A trak opens on the orchestrator's thread; these cases are about the step surface, so
-  // they press into it as a person would. Not awaited: each case waits for what it is about,
-  // and one whose control the thread draws too awaits `stepped()` first.
-  pending = intoStep(container).catch(() => undefined)
 }
 
 const answers = (body: TrakDetailDto) =>
@@ -193,7 +167,6 @@ describe("a runner failure on a phone", () => {
       ),
     )
     renderDetail()
-    await stepped()
 
     expect(await screen.findByText("the runner failed")).toBeInTheDocument()
     expect(screen.getByText("create: the region is full")).toBeInTheDocument()
@@ -221,7 +194,6 @@ describe("a setup that failed, on a phone", () => {
       ),
     )
     renderDetail()
-    await stepped()
 
     expect(await screen.findByText("the project's setup.sh failed")).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Show what it printed" }))
@@ -248,7 +220,6 @@ describe("a remake that left the uncommitted changes behind, on a phone", () => 
       ),
     )
     renderDetail()
-    await stepped()
 
     expect(
       await screen.findByText("the uncommitted changes did not come across"),
@@ -280,7 +251,7 @@ describe("the trak page on a phone", () => {
     expect(screen.queryByRole("button", { name: /Open .* at this trak's checkout/ })).toBeNull()
   })
 
-  it("replaces the step bar with four surface tabs, and the rail with the strip and the directive block", async () => {
+  it("replaces the step bar with three surface tabs, and the rail with the strip and the directive block", async () => {
     server.use(answers(detail()))
     renderDetail()
     await loaded()
@@ -296,10 +267,17 @@ describe("the trak page on a phone", () => {
     expect(within(block()).getByText("build the drawer")).toBeInTheDocument()
     expect(within(block()).queryByText("Waiting on you")).toBeNull()
 
-    // The four surfaces, the orchestrator's thread first and no Map.
-    for (const label of ["Orchestrator", "Step", "Trak", "Changes"])
-      expect(screen.getByRole("button", { name: label })).toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Map" })).toBeNull()
+    // The three surfaces, the step first and lit, and neither Orchestrator nor Map.
+    const tabs = screen.getByRole("navigation", { name: "Trak surfaces" })
+    expect(
+      within(tabs)
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual(["Step", "Trak", "Changes"])
+    expect(within(tabs).getByRole("button", { name: "Step" })).toHaveAttribute(
+      "aria-current",
+      "true",
+    )
     expect(screen.queryByRole("navigation", { name: "Trak navigator" })).not.toBeInTheDocument()
   })
 
@@ -368,14 +346,18 @@ describe("the trak page on a phone", () => {
     expect(within(band).getByRole("button", { name: "More options" })).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /Open .* at this trak's checkout/ })).toBeNull()
   })
+})
 
+describe("the surface tabs on a phone", () => {
   it("moves between surfaces through the tabs", async () => {
     server.use(answers(detail()))
     renderDetail()
     await loaded()
 
-    fireEvent.click(screen.getByRole("button", { name: "Orchestrator" }))
-    expect(await screen.findByRole("list", { name: "Compose thread" })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Trak" }))
+    expect(screen.queryByRole("region", { name: "Current position" })).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Step" }))
+    expect(screen.getByRole("region", { name: "Current position" })).toBeInTheDocument()
   })
 })
 
@@ -399,12 +381,12 @@ describe("the strip and the directive block on a phone", () => {
     )
   })
 
-  it("draws neither the strip nor the block on Orchestrator, Trak or Changes", async () => {
+  it("draws neither the strip nor the block on Trak or Changes", async () => {
     server.use(answers(detail()))
     renderDetail()
     await loaded()
 
-    for (const label of ["Orchestrator", "Trak", "Changes"]) {
+    for (const label of ["Trak", "Changes"]) {
       fireEvent.click(screen.getByRole("button", { name: label }))
       expect(screen.queryByRole("list", { name: "Positions" })).toBeNull()
       expect(screen.queryByRole("region", { name: "Current position" })).toBeNull()
@@ -429,7 +411,7 @@ describe("the pinned chrome on a phone", () => {
     renderDetail()
     await loaded()
 
-    for (const label of ["Step", "Orchestrator", "Trak"]) {
+    for (const label of ["Step", "Trak", "Changes"]) {
       fireEvent.click(screen.getByRole("button", { name: label }))
       const back = screen.getByRole("link", { name: "Back" })
       expect(back.closest(".overflow-y-auto")).toBeNull()
@@ -639,7 +621,6 @@ describe("pressing Send answers on a phone with an answer field focused", () => 
       http.get("*/api/health", () => HttpResponse.json({ cwd: "/repo", version: "0.0.0" })),
     )
     renderDetail()
-    await stepped()
     const user = userEvent.setup()
 
     const field = await screen.findByRole("textbox", {
@@ -662,7 +643,6 @@ describe("pressing Send answers on a phone with an answer field focused", () => 
   it("brings the chrome back once a press that leaves no field focused has landed", async () => {
     server.use(answers(asked()))
     renderDetail()
-    await stepped()
     const user = userEvent.setup()
 
     const field = await screen.findByRole("textbox", {
@@ -683,7 +663,6 @@ describe("pressing Send answers on a phone with an answer field focused", () => 
   it("keeps the chrome hidden when a tap moves focus after the pointer came up", async () => {
     server.use(answers(asked()))
     renderDetail()
-    await stepped()
     const user = userEvent.setup()
 
     const field = await screen.findByRole("textbox", {

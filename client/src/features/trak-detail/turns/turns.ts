@@ -170,7 +170,7 @@ const endsComposerTurn = (e: EventDto): boolean =>
     e.sessionId !== undefined)
 
 /**
- * The composer's turns that were conversation turns — the Compose bar answered beside a
+ * The composer's turns that were conversation turns — a `compose` answered beside a
  * running step — rather than the composer planning.
  *
  * **Told apart by the ending each turn met, in time.** Every composer turn on a trak runs

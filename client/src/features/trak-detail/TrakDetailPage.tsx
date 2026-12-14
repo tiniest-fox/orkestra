@@ -18,11 +18,11 @@
  * on two surfaces at once, the two take one hook rather than two pending states for one
  * press. `useSpot` carries why the position is in the URL.
  *
- * **One surface at a time, and the orchestrator's thread first.** A trak opens on the
- * thread, which is the whole trak read as one conversation; a step is opened from its card,
- * and the trak's details and its changes are one move away. The bar is the whole navigator.
+ * **Two altitudes, one surface at a time.** The position you are at is where you live, and
+ * a trak opens on its active one — the step running, or the one waiting at its gate. The
+ * trak's details and its changes are one move away, and the bar is the whole navigator.
  * Replacing rather than adjoining is what lets the agent's turns have the full width at
- * every size.
+ * every size; the rail beside the pane is what says where in the plan that position is.
  *
 
  * **A press goes on the card; typing goes in the footer.** Approving is a press in the
@@ -101,7 +101,6 @@ import type {
 } from "../../api/types"
 import Drawer from "../../components/Drawer"
 import { MarkdownLinks } from "../../components/Markdown"
-import Rail, { SLIDE } from "../../components/Rail"
 import EmptyState from "../../components/EmptyState"
 import {
   cannotRunWords,
@@ -142,7 +141,7 @@ import {
 } from "./controls"
 import { lastFiledAt } from "./filed"
 import { engineWork } from "./engineWork"
-import { type Band, familyBands, restingFor, type Spot, walk } from "./family/family"
+import { type Band, familyBands, restingFor, type Spot } from "./family/family"
 import { type OutstandingJob, outstandingNow } from "./turns/jobs/outstanding"
 import { type StoppingJob, useStopJob } from "./useStopJob"
 import OfTrak from "./turns/OfTrak"
@@ -200,8 +199,6 @@ import StepMark from "./family/map/StepMark"
 import PlacePill from "../../components/PlacePill"
 import { placeOfTurn } from "./turns/turns"
 import SurfaceBar from "./SurfaceBar"
-import ComposeBar from "./compose/ComposeBar"
-import { type ComposeTalk, composeClosed, useComposeTalk } from "./compose/useComposeTalk"
 import TrakRail from "./family/map/TrakRail"
 import { usePhone } from "../../hooks/usePhone"
 import { useTyping } from "./useTyping"
@@ -1008,23 +1005,20 @@ const NO_GATE = { actions: undefined, answering: undefined, planning: undefined 
 /**
  * The gate's slots for this viewer, and the line standing in their place for one who may
  * not drive: the presses and the form are a driver's, and the engine refuses them to anyone
- * else. The line is drawn only where a driver would have had something to press. The
- * Compose tab's presses on its talk ride along, a driver's too.
+ * else. The line is drawn only where a driver would have had something to press.
  */
 const gateFor = (
   slots: Pick<ReturnType<typeof chatSlots>, "actions" | "answering" | "planning">,
   models: ModelsDto | undefined,
   viewer: Viewer,
-  { acts }: ComposeTalk,
 ) => {
   const gate = gateOf(slots, models)
-  if (viewer.drives) return { ...gate, gateLine: undefined, composeActs: acts }
+  if (viewer.drives) return { ...gate, gateLine: undefined }
   const asked =
     gate.actions !== undefined || gate.answering !== undefined || gate.planning !== undefined
   return {
     ...NO_GATE,
     gateLine: asked ? <DriverLine drivers={viewer.drivers} /> : undefined,
-    composeActs: undefined,
   }
 }
 
@@ -1046,22 +1040,6 @@ const footerOf = (footer: ReturnType<typeof footerFor>, viewer: Viewer) =>
       }
 
 /**
- * The position the gate's presses are built against: the one on screen, except on the
- * Compose tab, which draws every position at once — there it is where the trak on screen
- * rests, so Approve lands on the document actually waiting.
- */
-const slotSpot = (
-  level: Level,
-  spot: Spot | undefined,
-  bands: readonly Band[],
-  resting: string | undefined,
-): Spot | undefined => {
-  if (level !== "compose") return spot
-  const rests = walk(bands).find((s) => s.key === resting)
-  return rests?.trak.id === spot?.trak.id ? rests : spot
-}
-
-/**
  * What stands in the chat bar's place, at the step altitude only: `undefined` where the bar
  * is drawn, and `false` at the other altitudes, where nothing is. A watcher may not chat, and
  * an ask holder may not at a trak at rest — a chat there goes through `/reenter`, which is a
@@ -1076,31 +1054,6 @@ const footerBand = (viewer: Viewer, here: TrakDetailDto, atStep: boolean): React
     return <ChatWithheld why="rest" owner={viewer.owner} drivers={viewer.drivers} />
   return undefined
 }
-
-/**
- * What stands in the chat bar's place at each altitude: on Compose the composer's bar,
- * which sits beside the step's rather than replacing it, so the step's own tab keeps its
- * direct line; elsewhere `footerBand`'s answer, `undefined` where the step's bar is drawn.
- * The presses beside the step's bar — Approve where a prose reply took it off its card,
- * File it, Recompose — are owed on Compose too, so they move beside the composer's.
- */
-const footFor = (
-  level: Level,
-  viewer: Viewer,
-  here: TrakDetailDto,
-  { approving, filing, recomposing }: ReturnType<typeof chatSlots>["footer"],
-  talk: ComposeTalk,
-  phone: boolean,
-): ReactNode =>
-  level === "compose" ? (
-    <ComposeBar
-      asking={talk.asking}
-      closed={composeClosed(viewer, talk.resting)}
-      {...{ approving, filing, recomposing, phone }}
-    />
-  ) : (
-    footerBand(viewer, here, level === "step")
-  )
 
 const finishFor = (
   trak: TrakDetailDto,
@@ -1173,8 +1126,7 @@ const menuOf = (viewing: Viewing, onReport: (id: string) => void, phone: boolean
  * Below the breakpoint the surface bar replaces the step bar, and the step level becomes
  * the Step tab. **On that tab alone** the strip of marks and the directive block sit under
  * it — the strip does the desk rail's job and the block the wide segment's, arrows
- * included. Orchestrator, Trak and Changes draw neither: the thread already shows every
- * position, and the person chose to keep the other two clear. One layout in the tree at a
+ * included. Trak and Changes draw neither: the person chose to keep them clear. One layout in the tree at a
  * time, which is `usePhone`'s contract. Out here for `bandEnding`'s reason: the page was over the
  * hundred-line limit, and a band built from facts it already holds is not a decision.
  */
@@ -1248,28 +1200,16 @@ const chromeFor = (
 )
 
 /**
- * The rail beside the pane, and none at all below the breakpoint — there the rail is the
- * strip across the Step tab, `navigatorFor`'s, and 48px down the edge would be a second
- * copy of it.
- *
- * **Slid out on the orchestrator's thread, for the same reason.** The thread draws every
- * position as a card, so beside it the strip is the copy, and the thread takes the drawer's
- * full width. It stays mounted and moves — `Rail` carries what that costs — and the pane's
- * column below travels with it, laid out at the width that surface gets from the frame the
- * move starts, which is `columnFor`'s.
+ * The rail beside the pane on every desk surface, and none at all below the breakpoint —
+ * there the rail is the strip across the Step tab, `navigatorFor`'s, and 48px down the edge
+ * would be a second copy of it.
  */
 const railFor = (
   phone: boolean,
-  level: Level,
   bands: readonly Band[],
   at: string | undefined,
   onPick: (to: string) => void,
-): ReactNode =>
-  phone ? undefined : (
-    <Rail open={level !== "compose"}>
-      <TrakRail bands={bands} at={at} onPick={onPick} />
-    </Rail>
-  )
+): ReactNode => (phone ? undefined : <TrakRail bands={bands} at={at} onPick={onPick} />)
 
 /**
  * The step's diff as the change maps on its documents read it, or `undefined` until there
@@ -1307,38 +1247,6 @@ const diffFor = ({
     },
   }
 }
-
-/**
- * The pane's column beside the rail: on the desk, two widths, and it travels with the rail.
- *
- * **The thread's pane is the drawer's full width; every other surface's is the width beside
- * the rail.** The 48px the rail occupies on Step, Trak and Changes is the thread's to use,
- * which is why it is not padded off or clipped there — and on the other three nothing sits
- * behind the strip, so the chat bar's send, a card's Approve and the pane's own scrollbar
- * all stay at an edge a person can reach. What holds while the rail slides is that *neither
- * pane changes width during the move*: a surface change swaps the pane's content on the
- * same frame the move starts, so the thread is laid out at its full width from its
- * first frame and a transcript at its narrower one from its first, and the column then travels
- * 48px with the rail — the `Drawer`'s own `overflow-hidden` clips whichever edge is out.
- * Not one width for both: that would put a press behind the rail.
- *
- * **It travels by `margin-left`, and it must not travel by `transform`.** `Lightbox` and
- * `ChangeSheet` are `fixed inset-0` inside this column with no portal, and any `transform`
- * on an ancestor — `translateX(0px)` included — becomes their containing block: measured,
- * the open picture drew at the pane's 731×620 instead of over the window. `Lightbox.tsx`
- * carries the rule and the browser tier measures the picture's box against the viewport.
- * The rail may transform, because it is this column's sibling.
- * The row carries `bg-canvas` for the move: while the narrower pane slides in, the 48px
- * between its far edge and the drawer's is the row, and on the pane's own ground it reads
- * as the pane rather than as a gap opening at the edge. The phone does none of this — it
- * has no rail.
- */
-const columnFor = (phone: boolean, level: Level): string =>
-  phone
-    ? "flex min-h-0 min-w-0 flex-1 flex-col"
-    : `flex min-h-0 min-w-0 flex-none flex-col transition-[margin-left] ${SLIDE} ${
-        level === "compose" ? "ml-0 w-full" : "ml-12 w-[calc(100%-48px)]"
-      }`
 
 /**
  * The header's way into the side panel, or nothing while it would hold nothing: a project
@@ -1465,23 +1373,19 @@ const Unreadable = ({ said }: { readonly said: string }): ReactNode => (
 )
 
 /**
- * The surface a trak opens on. The orchestrator's thread, where a step is opened from its
- * card — unless the URL arrives naming a position: a piece's own id redirected here, which
- * is what a notification links to, a copied link or a reload. That opens the position's
- * step, because a piece's steps are read on the step tab and nowhere on the thread.
+ * The surface a trak opens on: the step, where `useSpot` stands on the trak's active
+ * position — the step running, or the one waiting at its gate.
  *
- * Decided once per trak rather than on every change of `spot`, which a press in the rail
- * also writes. Per trak rather than per mount: the redirect from a piece keeps this page
- * mounted and changes only the id.
+ * Reset per trak rather than per mount: opening another trak from the list, or the redirect
+ * from a piece, keeps this page mounted and changes only the id, and a drawer left on Trak or
+ * Changes would otherwise open the next trak there.
  */
 const useOpeningLevel = (id: string): readonly [Level, Dispatch<SetStateAction<Level>>] => {
-  const { spot: arrived } = route.useSearch()
-  const opensOn: Level = arrived === undefined ? "compose" : "step"
-  const [level, setLevel] = useState<Level>(opensOn)
+  const [level, setLevel] = useState<Level>("step")
   const [openedFor, setOpenedFor] = useState(id)
   if (openedFor !== id) {
     setOpenedFor(id)
-    setLevel(opensOn)
+    setLevel("step")
   }
   return [level, setLevel]
 }
@@ -1583,9 +1487,8 @@ const TrakDetailPage = (): ReactNode => {
    *
    * **The altitude decides when git is asked.** On Changes for the tab, and on the step
    * only while that position filed a change map — which reads the step's slice under the
-   * tab's key, and whose Open in Changes lands this tab on a file. Never on the thread,
-   * which is what keeps a drawer left open there from running `git diff` every fifteen
-   * seconds.
+   * tab's key, and whose Open in Changes lands this tab on a file. Never on Trak, which is
+   * what keeps a drawer left open there from running `git diff` every fifteen seconds.
    * The tab's count is the one read at every altitude, and it asks only when the trak's
    * transcript or state moves — `useUncommittedFiles`.
    */
@@ -1601,9 +1504,8 @@ const TrakDetailPage = (): ReactNode => {
   const [side, report] = [useSidePanel(id, data, at), useReportPane(id)]
   // Both bands' endings, each keyed to its own trak, and a phone's open question.
   const ends = useBandEndings({ id, owed: data?.rebuild }, { id: at, owed: owner?.rebuild }, phone)
-  // Who is looking and what they may press, and the share list — `useViewer` — and the
-  // Compose tab's own presses, for the page's trak — `useComposeTalk`.
-  const [viewing, talk] = [useViewer(id, data?.speakers), useComposeTalk(id, data?.state)]
+  // Who is looking and what they may press, and the share list — `useViewer`.
+  const viewing = useViewer(id, data?.speakers)
 
   /** Picking a row is picking it *to read*, whichever surface you picked it from. */
   const go = (to: string): void => {
@@ -1635,8 +1537,7 @@ const TrakDetailPage = (): ReactNode => {
 
   // The gate's presses, the gate's form, and the footer band — `chatSlots` places them, and
   // a viewer who may not drive keeps none of the presses.
-  const shownAt = slotSpot(level, spot, bands, resting)
-  const slots = chatSlots(here, shownAt, driving, gate, presses, stoppingJob, viewer)
+  const slots = chatSlots(here, spot, driving, gate, presses, stoppingJob, viewer)
   const chatBar = <TrakChatBar chat={chat} phone={phone} {...slots.footer} />
 
   /** Where the trak that owns the position on screen is standing. Asked once, because both
@@ -1650,13 +1551,11 @@ const TrakDetailPage = (): ReactNode => {
    * The engine's block and the stopped notice for the trak that owns this position —
    * `engineAt` and `failureAt`, and never both: the block replaces the notice because it
    * is the same trak at the same position with the same press inside it. Where either
-   * goes, and what it displaces, is `DrawerPane`'s. Both are asked at `shownAt`, the
-   * gate's presses' position: on Compose that is where the trak rests, so the Resume press
-   * is on the thread whichever row the reader last stood on.
+   * goes, and what it displaces, is `DrawerPane`'s.
    */
-  const engine = engineAt(here, shownAt, restsAt, driving, ways.resumption, viewer)
+  const engine = engineAt(here, spot, restsAt, driving, ways.resumption, viewer)
   const failed = (t: TrakDetailDto, rests: string | undefined, run: boolean, w: FailureWays) =>
-    failureAt(t, shownAt, rests, run, w, viewer, models.data)
+    failureAt(t, spot, rests, run, w, viewer, models.data)
   const failure = engine === undefined ? failed(here, restsAt, driving, ways) : undefined
 
   const chrome = chromeFor(
@@ -1675,14 +1574,13 @@ const TrakDetailPage = (): ReactNode => {
           the row**, because it is the bottom of the conversation the pane is showing: it
           shares the pane's ground, and the rail's edge reaches the bottom rather than
           stopping short of it. **There is no rail down the edge on a phone** — the strip
-          under the surface tabs is its rail. **On the desk the rail is out of flow and slides**, and the
-          column beside it is `columnFor`'s. **Every field the chrome hides for is in here**,
+          under the surface tabs is its rail. **Every field the chrome hides for is in here**,
           the chat bar's included, so `useTyping` listens on this row and a field in the
           chrome never hides the band it is in. */}
-      <div ref={typing.root} className={`flex min-h-0 flex-1${phone ? "" : " relative bg-canvas"}`}>
-        {railFor(phone, level, bands, spot?.key, go)}
+      <div ref={typing.root} className={`flex min-h-0 flex-1${phone ? "" : " bg-canvas"}`}>
+        {railFor(phone, bands, spot?.key, go)}
 
-        <div className={columnFor(phone, level)}>
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           {/* An image an agent wrote is drawn out of the checkout belonging to whichever
               trak owns the position, which at a spawn's piece is the piece — the same
               `at` every press is keyed to, and for the same reason: a piece's shot is in
@@ -1695,7 +1593,7 @@ const TrakDetailPage = (): ReactNode => {
             <DrawerPane
               trak={data}
               {...{ level, bands, spot, failure, engine, viewer }}
-              {...gateFor(slots, models.data, viewer, talk)}
+              {...gateFor(slots, models.data, viewer)}
               // And the page's trak's, where it is resting on a position it does not own.
               // Withheld where it does: `here` is `data` there, so the two questions have the
               // same answer and drawing both would be one notice twice. Where it goes once it
@@ -1721,7 +1619,7 @@ const TrakDetailPage = (): ReactNode => {
               moves away from it rather than two things to talk to. It closes rather than
               disappearing whenever it is *here* and there is nothing to say — a shut bar
               with the reason in it, which is not the same as no bar. */}
-          {footFor(level, viewer, here, slots.footer, talk, phone) ?? chatBar}
+          {footerBand(viewer, here, level === "step") ?? chatBar}
           {sheetFor(here, presses.recomposing)}
           {endings.sheet}
           {shareSheetFor(viewing, phone)}

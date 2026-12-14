@@ -1,9 +1,8 @@
 /**
  * What the drawer is showing at whichever altitude it is at.
  *
- * Four surfaces and nothing else: the orchestrator's thread of every position and what
- * each raised, the agent's turns at this position, the trak, and what the work did to the
- * files. Split out of `TrakDetailPage`
+ * Three surfaces and nothing else: the agent's turns at this position, the trak, and what
+ * the work did to the files. Split out of `TrakDetailPage`
  * because the page was over the hundred-line limit, which is the rule doing its job — a
  * page composes, and a switch over what fills a pane is a view.
  *
@@ -43,16 +42,12 @@ import type { Level } from "../../components/StepBar"
 import { atBottom } from "../../format/scroll"
 import StepPane from "./StepPane"
 import TrakDetailsView from "./TrakDetailsView"
-import ComposeTab from "./compose/ComposeTab"
-import type { ComposeGate } from "./compose/RaisedView"
-import type { ComposeActs } from "./compose/TalkView"
 import type { TrakUsage } from "./tokens/usage"
 import type { Viewer } from "./viewer"
 
 /** Who pays the home indicator's inset under the pane, by altitude — see the pane's class. */
 const INSET: Readonly<Record<Level, string>> = {
   step: "",
-  compose: "",
   trak: " pb-safe-b",
   changes: "",
 }
@@ -66,49 +61,7 @@ const handOffOf = (trak: TrakDetailDto): HandOffBase =>
   trak.handOffGoal === undefined ? trak.handOffBase : { goal: trak.handOffGoal }
 
 /** The surfaces that grow under a reader, and so follow the bottom. */
-const FOLLOWS: ReadonlySet<Level> = new Set(["step", "compose"])
-
-/**
- * The Compose tab, with the gate's presses and the notice — the engine's block where it
- * stands in the stopped notice's place, else that notice — only where they act for the
- * trak it draws, the page's own.
- */
-const composeTab = (
-  {
-    trak,
-    here,
-    bands,
-    agents,
-    notice,
-    acts,
-    onPick,
-  }: {
-    readonly trak: TrakDetailDto
-    readonly here: TrakDetailDto
-    readonly bands: readonly Band[]
-    readonly agents: readonly AgentDto[]
-    readonly notice: ReactNode
-    readonly acts: ComposeActs | undefined
-    readonly onPick: (key: string) => void
-  },
-  gate: ComposeGate,
-): ReactNode => {
-  // Everything the page built for the position's trak is the piece's at a piece's
-  // position, and the thread draws the page's own: none of it is handed over there.
-  const own = here.id === trak.id
-  return (
-    <ComposeTab
-      trak={trak}
-      bands={bands}
-      gate={own ? gate : undefined}
-      acts={acts}
-      agents={agents}
-      handOffBase={handOffOf(trak)}
-      notice={own ? notice : undefined}
-      onPick={onPick}
-    />
-  )
-}
+const FOLLOWS: ReadonlySet<Level> = new Set(["step"])
 
 /** A stable empty list, for every row that draws no waiting message. */
 const NONE_WAITING: TrakDetailDto["messages"] = []
@@ -271,8 +224,6 @@ interface DrawerPaneProps {
   readonly viewer: Viewer
   /** Who can answer the gate, for a viewer who may not — built by the page, placed by `StepPane`. */
   readonly gateLine: ReactNode
-  /** The presses on the Compose tab's talk with the composer, for the page's trak. */
-  readonly composeActs: ComposeActs | undefined
 }
 
 const DrawerPane = ({
@@ -295,7 +246,6 @@ const DrawerPane = ({
   stopJob,
   viewer,
   gateLine,
-  composeActs,
 }: DrawerPaneProps): ReactNode => {
   const box = useRef<HTMLDivElement>(null)
   /**
@@ -323,7 +273,7 @@ const DrawerPane = ({
       showing.current = at
       following.current = true
     }
-    // Only the transcript and the Compose thread grow under a reader. The trak's details change when the
+    // Only the transcript grows under a reader. The trak's details change when the
     // trak does, and yanking either to the bottom would be the poll moving the page.
     if (FOLLOWS.has(level) && following.current) node.scrollTop = node.scrollHeight
     // `log` as well as `transcript`: what a turn filed is a card at the end of the pane
@@ -382,12 +332,6 @@ const DrawerPane = ({
           onPick={onPick}
         />
       )}
-
-      {level === "compose" &&
-        composeTab(
-          { trak, here, bands, agents, notice: engine ?? failure, acts: composeActs, onPick },
-          { actions, answering, planning, cancelling },
-        )}
 
       {level === "trak" && <TrakDetailsView trak={trak} plan={trak.plan} usage={usage} />}
 

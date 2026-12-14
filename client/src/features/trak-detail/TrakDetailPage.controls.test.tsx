@@ -18,6 +18,9 @@ import {
   makeChecksPassed,
   makeComposerReturned,
   makeDrive,
+  makeSession,
+  makeSpawned,
+  makeText,
   makeTrakCreated,
 } from "../../fixtures"
 import { applyFrame } from "../../applyFrame"
@@ -48,8 +51,6 @@ import {
   answersFor,
   finished,
   previews,
-  intoStep,
-  stepped,
 } from "./TrakDetailPage.support"
 
 describe("the intent, one move from the gate", () => {
@@ -159,6 +160,51 @@ const chats = (respond: () => Response | Promise<Response>) =>
  * be somewhere the trak is not; the bar is on screen at every position, so *where you are
  * looking* has to be part of whether it works.
  */
+describe("the composer's conversation gate", () => {
+  it("talks to the composer on its own step's tab, where its prose reply is drawn", async () => {
+    // A new trak whose composer answered a plain question in prose and waits at its own
+    // conversation gate: no plan yet, so the composer's row is the only position.
+    let seen: unknown
+    server.use(
+      emptyList,
+      answers(
+        detail({
+          state: { _tag: "AwaitingComposerChat" },
+          plan: undefined,
+          log: [
+            makeTrakCreated({ description: "what does the rail show?" }),
+            makeComposerReturned({
+              sessionId: "s-plan",
+              output: { type: "message", text: "The rail shows every position of the plan." },
+            }),
+          ],
+          transcript: [
+            makeSpawned({ pid: 100 }),
+            makeSession({ id: "s-plan", position: "composer" }),
+            makeText({ text: "The rail shows every position of the plan." }),
+          ],
+        }),
+      ),
+      http.post(`*/api/traks/${ID}/act`, async ({ request }) => {
+        seen = await request.json()
+        return HttpResponse.json({ id: ID }, { status: 202 })
+      }),
+    )
+    renderDetail()
+
+    expect(await screen.findByText("The rail shows every position of the plan.")).toBeDefined()
+    const rail = within(screen.getByRole("list", { name: "Positions" }))
+    expect(rail.getByRole("button", { current: "step" })).toHaveAccessibleName(/^orchestrator/)
+
+    const field = await screen.findByLabelText<HTMLTextAreaElement>("Say something to the agent")
+    fireEvent.change(field, { target: { value: "and on a phone?" } })
+    fireEvent.click(screen.getByRole("button", { name: "Send" }))
+    await waitFor(() => {
+      expect(seen).toEqual({ action: "chat", message: "and on a phone?" })
+    })
+  })
+})
+
 describe("the chat bar", () => {
   it("sends what was typed, and empties the field once it has landed", async () => {
     let seen: unknown
@@ -283,7 +329,6 @@ describe("the chat bar through a drive letting go", () => {
         />
       </QueryClientProvider>,
     )
-    await intoStep()
 
     const field = await screen.findByPlaceholderText<HTMLTextAreaElement>("Say something…")
     field.focus()
@@ -638,7 +683,6 @@ describe("the presses that leave the step", () => {
       ),
     )
     renderDetail()
-    await stepped()
 
     fireEvent.click(await screen.findByRole("button", { name: "File it" }))
     expect(await screen.findByText("Nothing is running here to interrupt.")).toBeDefined()
@@ -705,7 +749,6 @@ describe("the recompose sheet", () => {
       }),
     )
     renderDetail()
-    await stepped()
 
     fireEvent.click(await screen.findByRole("button", { name: "Recompose" }))
     const open = sheet()
@@ -740,7 +783,6 @@ describe("the recompose sheet", () => {
       acts(() => HttpResponse.json({ _tag: "Driving" }, { status: 409, statusText: "Driving" })),
     )
     renderDetail()
-    await stepped()
 
     fireEvent.click(await screen.findByRole("button", { name: "Recompose" }))
     const field = screen.getByRole<HTMLTextAreaElement>("textbox", {
@@ -757,7 +799,6 @@ describe("the recompose sheet", () => {
   it("shuts on Escape and on Cancel without losing what was typed", async () => {
     server.use(emptyList, answers(talking()))
     renderDetail()
-    await stepped()
 
     fireEvent.click(await screen.findByRole("button", { name: "Recompose" }))
     const field = screen.getByRole("textbox", { name: "What should happen instead?" })
@@ -934,34 +975,6 @@ describe("a position the engine is working at", () => {
     // and the branch is still named, because it is still where the work is.
     expect(screen.getByText("trak/auto-commit")).toBeDefined()
     fireEvent.click(screen.getByRole("button", { name: "Resume" }))
-
-    await waitFor(() => {
-      expect(sent).toBe(1)
-    })
-  })
-
-  it("draws the stopped block on Compose too, wherever the reader last stood", async () => {
-    // The block is asked at the row the trak rests at on Compose, not at the row on screen:
-    // a reader who walked elsewhere and then opened Compose still gets the Resume press.
-    let sent = 0
-    server.use(
-      emptyList,
-      answers(detail({ state: { _tag: "Committing", step: 2 }, worktree: WORKTREE })),
-      resumes(() => {
-        sent += 1
-        return HttpResponse.json({ id: ID }, { status: 202 })
-      }),
-    )
-    renderDetail()
-
-    expect(await screen.findByText("Stopped while committing the work")).toBeDefined()
-    await goTo("planner — sketch the routes")
-    expect(screen.queryByText("Stopped while committing the work")).toBeNull()
-
-    fireEvent.click(screen.getByRole("button", { name: "Orchestrator" }))
-    const thread = await screen.findByRole("list", { name: "Compose thread" })
-    expect(within(thread).getByText("Stopped while committing the work")).toBeDefined()
-    fireEvent.click(within(thread).getByRole("button", { name: "Resume" }))
 
     await waitFor(() => {
       expect(sent).toBe(1)

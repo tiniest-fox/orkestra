@@ -238,14 +238,6 @@ const openReview = async (page: Page): Promise<void> => {
 }
 
 /**
- * Press into the step surface. A trak opens on the orchestrator's thread, and the cases here
- * that open one were written against the step's — the phone's Step tab.
- */
-const openStep = async (page: Page): Promise<void> => {
-  await page.getByRole("button", { name: "Step", exact: true }).click()
-}
-
-/**
  * One handler over every `/api/traks…` path, as `app.spec.ts` stubs — and every POST is
  * counted and refused rather than passed through, because the engine behind the proxy is
  * real and a POST that reached it would spend. The count is what the Enter case asserts
@@ -287,7 +279,6 @@ const coarse = (page: Page): Promise<boolean> =>
 test("a trak is a full-screen page with a back control at the touch floor", async ({ page }) => {
   await stubbed(page)
   await page.goto(`/traks/${GATED_ID}`)
-  await openStep(page)
 
   expect(await coarse(page)).toBe(true)
 
@@ -521,15 +512,13 @@ test("New Trak is a full-screen page whose controls clear the floor and whose pa
 test("every control that acts on a gate clears 44px on both axes", async ({ page }) => {
   await stubbed(page)
   await page.goto(`/traks/${GATED_ID}`)
-  await openStep(page)
 
   const drawer = page.getByRole("complementary", { name: "Trak" })
   await expect(drawer.getByRole("button", { name: "Send answers" })).toBeVisible()
 
   expect(
     await underFloor([
-      // The four surfaces, which are the phone's whole navigator.
-      ["tab Orchestrator", drawer.getByRole("button", { name: "Orchestrator", exact: true })],
+      // The three surfaces, which are the phone's whole navigator.
       ["tab Step", drawer.getByRole("button", { name: "Step", exact: true })],
       ["tab Trak", drawer.getByRole("button", { name: "Trak", exact: true })],
       ["tab Changes", drawer.getByRole("button", { name: "Changes" })],
@@ -549,36 +538,11 @@ test("every control that acts on a gate clears 44px on both axes", async ({ page
   ).toEqual([])
 })
 
-test("the Orchestrator tab's rows clear 44px, and the gate it owes keeps its presses there", async ({
-  page,
-}) => {
-  await stubbed(page)
-  await page.goto(`/traks/${GATED_ID}`)
-  await openStep(page)
-
-  const drawer = page.getByRole("complementary", { name: "Trak" })
-  await drawer.getByRole("button", { name: "Orchestrator", exact: true }).click()
-  const thread = drawer.getByRole("list", { name: "Compose thread" })
-  await expect(thread).toBeVisible()
-
-  // Every press on the thread: each position's row, and the gate's own controls.
-  const rows = thread.getByRole("listitem").getByRole("button")
-  const presses = await rows.all()
-  expect(presses.length).toBeGreaterThan(2)
-  expect(
-    await underFloor([
-      ...presses.slice(0, 3).map((press, i) => [`row ${String(i)}`, press] as const),
-      ["Send answers", thread.getByRole("button", { name: "Send answers" })],
-    ]),
-  ).toEqual([])
-})
-
 test("the press that ends a running check clears the floor, and the band grows to hold it", async ({
   page,
 }) => {
   const acted = await stubbed(page)
   await page.goto(`/traks/${CHECKING_ID}`)
-  await openStep(page)
 
   const drawer = page.getByRole("complementary", { name: "Trak" })
   const press = drawer.getByRole("button", { name: "Stop verify" })
@@ -594,12 +558,9 @@ test("the press that ends a running check clears the floor, and the band grows t
   expect(acted.sent()).toBe(0)
 })
 
-test("the document card's header and its face tabs clear the floor on both tabs", async ({
-  page,
-}) => {
+test("the document card's header and its face tabs clear the floor", async ({ page }) => {
   const acted = await stubbed(page)
   await page.goto(`/traks/${CHECKING_ID}`)
-  await openStep(page)
 
   const drawer = page.getByRole("complementary", { name: "Trak" })
   // The card that draws the faces: its header folds it, so the header is a press.
@@ -617,19 +578,12 @@ test("the document card's header and its face tabs clear the floor on both tabs"
   }
   await expect(drawer.getByRole("button", { name: "Gate", exact: true })).toBeVisible()
   expect(await underFloor(presses())).toEqual([])
-
-  // The Orchestrator tab draws the same card under its step, open while its check runs.
-  await drawer.getByRole("button", { name: "Orchestrator", exact: true }).click()
-  await expect(drawer.getByRole("list", { name: "Compose thread" })).toBeVisible()
-  await expect(drawer.getByRole("button", { name: "Gate", exact: true })).toBeVisible()
-  expect(await underFloor(presses())).toEqual([])
   expect(acted.sent()).toBe(0)
 })
 
 test("the continues notice is one press that clears the floor", async ({ page }) => {
   const acted = await stubbed(page)
   await page.goto(`/traks/${GATED_ID}`)
-  await openStep(page)
 
   const drawer = page.getByRole("complementary", { name: "Trak" })
   // Step over to the continuing position on the strip. The key inside the sentence is
@@ -652,7 +606,6 @@ test("a low tap on either directive arrow steps, rather than opening the instruc
 }) => {
   await stubbed(page)
   await page.goto(`/traks/${GATED_ID}`)
-  await openStep(page)
 
   const block = page.getByRole("region", { name: "Current position" })
   await expect(block.getByRole("button", { name: "step 1" })).toBeVisible()
@@ -707,7 +660,6 @@ test("a field fitted before the web font swaps in is refitted to it", async ({ p
   })
   await stubbed(page)
   await page.goto(`/traks/${GATED_ID}`)
-  await openStep(page)
 
   const note = page.getByRole("textbox", { name: "Additional thoughts" })
   await expect(note).toBeVisible()
@@ -733,7 +685,6 @@ test("a field fitted before the web font swaps in is refitted to it", async ({ p
 test("Enter on a touch keyboard inserts a newline and sends nothing", async ({ page }) => {
   const acted = await stubbed(page)
   await page.goto(`/traks/${GATED_ID}`)
-  await openStep(page)
 
   expect(await coarse(page)).toBe(true)
 
@@ -790,7 +741,6 @@ test("the list's dock reservation reads the home-indicator inset", async ({ page
 test("the drawer's pane pays the inset exactly where no chat bar is below it", async ({ page }) => {
   await stubbed(page)
   await page.goto(`/traks/${GATED_ID}`)
-  await openStep(page)
   const drawer = page.getByRole("complementary", { name: "Trak" })
   await expect(drawer.getByRole("button", { name: "Send answers" })).toBeVisible()
   await simulateInset(page)
@@ -898,7 +848,6 @@ test("keeps the finished pane's presses on screen under a long pull-request card
 }) => {
   await stubbed(page)
   await page.goto(`/traks/${ENDED_ID}`)
-  await openStep(page)
   await openReview(page)
 
   const archive = page.getByRole("button", { name: "Archive", exact: true })
@@ -947,7 +896,6 @@ test("keeps the finished pane's presses on screen under a long pull-request card
 test("keeps the card readable with several comments ticked and the box open", async ({ page }) => {
   await stubbed(page)
   await page.goto(`/traks/${ENDED_ID}`)
-  await openStep(page)
   await openReview(page)
 
   const viewport = page.viewportSize()
@@ -1032,7 +980,6 @@ test("keeps the card readable with several comments ticked and the box open", as
 test("keeps the box's field on screen, focused and under nothing", async ({ page }) => {
   await stubbed(page)
   await page.goto(`/traks/${ENDED_ID}`)
-  await openStep(page)
   await openReview(page)
   // Not before the review has drawn: the box exists from the first paint, and the case is
   // about its field on a pane that runs past the screen.
@@ -1065,7 +1012,6 @@ test("keeps the box's field on screen, focused and under nothing", async ({ page
 
   // And the agent chat bar on a live turn.
   await page.goto(`/traks/${LIVE_ID}`)
-  await openStep(page)
   const chat = page.getByRole("textbox", { name: "Say something to the agent" })
   await expect(back).toBeVisible()
   await chat.focus()
@@ -1088,7 +1034,7 @@ const reachable = (control: Locator): Promise<boolean> =>
 
 /**
  * The whole chrome stays pinned above the pane while the pane follows a live turn to its
- * end — Back, the surface tabs, the strip and the directive — and on Orchestrator and Trak too.
+ * end — Back, the surface tabs, the strip and the directive — and on Trak too.
  * It used to sit at the head of the pane's scroller and go off the top with every line.
  */
 test("keeps the header, tabs, strip and directive on screen while the pane follows a live turn", async ({
@@ -1096,7 +1042,6 @@ test("keeps the header, tabs, strip and directive on screen while the pane follo
 }) => {
   await stubbed(page)
   await page.goto(`/traks/${LIVE_ID}`)
-  await openStep(page)
   await expect(page.getByText("line 60 of a turn", { exact: false })).toBeAttached()
 
   // The pane at its end, where following leaves it.
@@ -1110,9 +1055,7 @@ test("keeps the header, tabs, strip and directive on screen while the pane follo
   const back = page.getByRole("link", { name: "Back" })
   const block = page.getByRole("region", { name: "Current position" })
   expect(await reachable(back)).toBe(true)
-  expect(await reachable(page.getByRole("button", { name: "Orchestrator", exact: true }))).toBe(
-    true,
-  )
+  expect(await reachable(page.getByRole("button", { name: "Trak", exact: true }))).toBe(true)
   expect(await reachable(page.getByRole("list", { name: "Positions" }))).toBe(true)
   expect(await reachable(block.getByRole("button", { name: "Previous step" }))).toBe(true)
   // One row: the floor and its hairline.
@@ -1130,7 +1073,6 @@ test("keeps the header, tabs, strip and directive on screen while the pane follo
     expect(await reachable(back)).toBe(true)
     expect(await reachable(page.getByRole("button", { name: "Step", exact: true }))).toBe(true)
   }
-  await pinnedOn("Orchestrator")
   await pinnedOn("Trak")
 })
 
@@ -1144,7 +1086,6 @@ test("keeps the Approve press inside the viewport when a tall document opens at 
     return route.continue()
   })
   await page.goto(`/traks/${APPROVAL_ID}`)
-  await openStep(page)
 
   const approve = page.getByRole("button", { name: "Approve", exact: true })
   await expect(approve).toBeVisible()
@@ -1237,7 +1178,6 @@ for (const card of ["short", "long"] as const)
       return route.fallback()
     })
     await page.goto(`/traks/${MENU_ID}`)
-    await openStep(page)
     if (card === "long") await openReview(page)
 
     const viewport = page.viewportSize()
@@ -1277,7 +1217,6 @@ for (const card of ["short", "long"] as const)
 test("asks the header's Archive in a sheet over the finished band", async ({ page }) => {
   await stubbed(page)
   await page.goto(`/traks/${ENDED_ID}`)
-  await openStep(page)
 
   const viewport = page.viewportSize()
   expect(viewport).not.toBeNull()
@@ -1308,7 +1247,6 @@ test("asks the header's Archive in a sheet over the finished band", async ({ pag
 test("the side panel's presses clear the floor, and its log pays the inset", async ({ page }) => {
   await stubbed(page)
   await page.goto(`/traks/${GATED_ID}`)
-  await openStep(page)
   const drawer = page.getByRole("complementary", { name: "Trak" })
   const opener = drawer.getByRole("button", { name: "Side panel" })
   await expect(opener).toBeVisible()

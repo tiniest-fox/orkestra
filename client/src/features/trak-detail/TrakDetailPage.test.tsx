@@ -40,7 +40,6 @@ import {
   BUILT,
   openCall,
   renderDetail,
-  renderAt,
   answers,
   loaded,
   press,
@@ -55,7 +54,6 @@ import {
   previews,
   accessIs,
   sharedAt,
-  stepped,
 } from "./TrakDetailPage.support"
 
 /**
@@ -214,67 +212,60 @@ const approves = (respond: () => Response | Promise<Response>) =>
  * `NewTrakPage.test.tsx`'s: what it refuses to do is where the judgement is, because the
  * server cannot tell a deliberate click from a double one and each click is a `claude`.
  */
-/**
- * How the rail's strip is standing, found through its list — `Rail` is a box with no role
- * of its own. Collapsed rather than absent: the strip stays mounted so it can slide, and
- * happy-dom loads no stylesheet, so *is it there* is answered yes on every surface.
- *
- * **Both halves, because either alone leaves the other free to be deleted.** `inert` is
- * what takes the strip out of the accessibility tree and out of the focus order, which a
- * default role query cannot see through and a `hidden` one confirms; the transform is what
- * moves it off the edge, and being inline it is the one part of the slide happy-dom can read.
- * Asserting only the first passes on a rail that is fully visible and unreachable.
- */
-const railStanding = (): { readonly inert: boolean; readonly transform: string } => {
-  const strip = screen.getByRole("list", { name: "Positions", hidden: true }).parentElement
-  if (strip === null) throw new Error("`Rail` draws its list inside a strip")
-  return { inert: strip.hasAttribute("inert"), transform: strip.style.transform }
-}
+/** The position the rail marks as where the reader stands, by the head of its name. */
+const railAt = (): string | null =>
+  within(screen.getByRole("list", { name: "Positions" }))
+    .getAllByRole("button")
+    .find((b) => b.getAttribute("aria-current") === "step")
+    ?.getAttribute("aria-label") ?? null
 
-const OUT = { inert: true, transform: "translateX(-48px)" }
-const IN = { inert: false, transform: "" }
-
-describe("the Orchestrator tab, and the rail beside it", () => {
-  it("opens on the Orchestrator tab, ahead of the step, Trak and Changes, with no Map", async () => {
+describe("where a trak opens, and the rail beside every surface", () => {
+  it("opens a trak waiting at a gate on that step, with no Orchestrator tab", async () => {
     server.use(answers(detail()))
-    renderAt(`/traks/${ID}`, "thread")
+    renderDetail()
 
-    expect(await screen.findByRole("list", { name: "Compose thread" })).toBeDefined()
+    expect(await screen.findByText(BUILT)).toBeDefined()
+    expect(railAt()).toMatch(/^builder — build the drawer/)
     const nav = screen.getByRole("navigation", { name: "Trak navigator" })
-    const thread = within(nav).getByRole("button", { name: "Orchestrator" })
-    expect(thread).toHaveAttribute("aria-current", "true")
-    // Leftmost, and the position's segment after it; Trak and Changes close the bar.
+    expect(within(nav).queryByRole("button", { name: /Orchestrator/ })).toBeNull()
+    expect(within(nav).queryByRole("button", { name: /^Map/ })).toBeNull()
+    // The position's segment, then Trak and Changes close the bar.
     const words = within(nav)
       .getAllByRole("button")
       .filter((b) => b.getAttribute("aria-label") === null)
-      .map((b) => b.textContent)
-    expect(words[0]).toBe("Orchestrator")
-    expect(words.slice(-2).map((w) => w.replace(/\d+$/, ""))).toEqual(["Trak", "Changes"])
-    expect(within(nav).queryByRole("button", { name: /^Map/ })).toBeNull()
-    // The thread draws every position, so the rail is slid out beside it.
-    expect(railStanding()).toEqual(OUT)
+      .map((b) => b.textContent.replace(/\d+$/, ""))
+    expect(words.slice(-2)).toEqual(["Trak", "Changes"])
   })
 
-  it("slides the rail in on every other surface and out again on the thread", async () => {
+  it("opens a running trak on the step that is running", async () => {
+    server.use(answers(working()))
+    renderDetail()
+    await screen.findByRole("list", { name: "Positions" })
+
+    await waitFor(() => {
+      expect(railAt()).toMatch(/^builder — build the drawer — running/)
+    })
+    expect(screen.getByRole("navigation", { name: "Trak navigator" })).toHaveTextContent(/builder/)
+  })
+
+  it("opens a finished trak on its ending, with the What next? box", async () => {
+    server.use(emptyList, answers(finished()), previews({}))
+    renderDetail()
+
+    expect(await screen.findByRole("textbox", { name: "What next?" })).toBeDefined()
+    expect(railAt()).toMatch(/^Finished/)
+  })
+
+  it("draws the rail on Step, Trak and Changes alike", async () => {
     server.use(answers(detail()))
     renderDetail()
     await loaded()
 
     expect(screen.getByRole("list", { name: "Positions" })).toBeDefined()
-    expect(railStanding()).toEqual(IN)
-
-    // A surface change is a `setState`, not a navigation, so the rail moves on the same
-    // tick the tab is pressed.
     for (const level of [/^Trak/, /^Changes/]) {
       fireEvent.click(screen.getByRole("button", { name: level }))
       expect(screen.getByRole("list", { name: "Positions" })).toBeDefined()
-      expect(railStanding()).toEqual(IN)
     }
-
-    fireEvent.click(screen.getByRole("button", { name: "Orchestrator" }))
-    await screen.findByRole("list", { name: "Compose thread" })
-    expect(screen.queryByRole("list", { name: "Positions" })).toBeNull()
-    expect(railStanding()).toEqual(OUT)
   })
 })
 
@@ -413,7 +404,6 @@ describe("the plan gate", () => {
       }),
     )
     renderDetail()
-    await stepped()
 
     const button = await screen.findByRole("button", { name: "Approve" })
     fireEvent.click(button)
@@ -457,7 +447,6 @@ describe("the plan gate", () => {
       ),
     )
     renderDetail()
-    await stepped()
 
     fireEvent.click(await screen.findByRole("button", { name: "Approve" }))
 
@@ -563,7 +552,6 @@ describe("the composer's question gate", () => {
       }),
     )
     renderDetail()
-    await stepped()
 
     // Picking fills the field rather than settling the answer — the engine takes prose.
     fireEvent.click(await screen.findByRole("button", { name: /list only/ }))
@@ -659,7 +647,6 @@ describe("the step gate", () => {
       }),
     )
     renderDetail()
-    await stepped()
 
     fireEvent.click(await screen.findByRole("button", { name: "Approve" }))
 
@@ -795,12 +782,10 @@ describe("a trak nothing is driving", () => {
     renderDetail()
 
     await loaded()
-    await stepped()
     expect(screen.getByRole("button", { name: "Resume" })).toBeDefined()
 
     // The band is on screen on Trak too, so its absence there is the press being on the
-    // pane and nowhere else. The thread is not asked: it draws the pane's notice, Resume
-    // and all, in the card the trak stopped at.
+    // pane and nowhere else.
     fireEvent.click(screen.getByRole("button", { name: /^Trak/ }))
     expect(screen.queryByRole("button", { name: "Resume" })).toBeNull()
   })
@@ -818,7 +803,6 @@ describe("a trak nothing is driving", () => {
       }),
     )
     renderDetail()
-    await stepped()
 
     const button = await screen.findByRole("button", { name: "Resume" })
     fireEvent.click(button)
@@ -865,7 +849,6 @@ describe("a trak nothing is driving", () => {
       resumes(() => HttpResponse.json({ _tag: "Driving" }, { status: 409, statusText: "Driving" })),
     )
     renderDetail()
-    await stepped()
 
     fireEvent.click(await screen.findByRole("button", { name: "Resume" }))
 
@@ -1021,7 +1004,7 @@ describe("what the header's ending offers", () => {
     renderDetail()
 
     await loaded()
-    for (const level of [/^Orchestrator/, /^Trak/]) {
+    for (const level of [/^Trak/, /^Changes/]) {
       fireEvent.click(screen.getByRole("button", { name: level }))
       expect(screen.getByRole("button", { name: "More options" })).toBeDefined()
     }

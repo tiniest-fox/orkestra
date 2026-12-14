@@ -72,6 +72,8 @@ const RailMark = ({
       // with no `StepStatus` is not named as one that has not started.
       aria-label={positionName(spot.row)}
       aria-current={current ? "step" : undefined}
+      // What the desk rail reads to find the position a hovered or focused press is for.
+      data-spot={spot.key}
       // **`flex` is what makes the ring a square around the plate**, and without it the
       // ring hung three or four pixels below. `Plate` is an `inline-flex` `<span>`, so a
       // button that is not a flex container lays it out on a text baseline: the button's

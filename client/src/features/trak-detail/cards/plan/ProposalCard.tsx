@@ -62,7 +62,7 @@
  * refuses.
  *
  * **A plan proposed while a step runs lists that step first**, marked `now`, saying what
- * approving does to it — `running`, which the Compose tab builds. It is the plan's own
+ * approving does to it — `running`. It is the plan's own
  * entry rather than a chooser beside the card, because the step's fate is part of what is
  * approved; a different fate is asked of the composer. Such a plan is not editable: its
  * Approve is `presses`, which the route applies beside the running step and with no edits.

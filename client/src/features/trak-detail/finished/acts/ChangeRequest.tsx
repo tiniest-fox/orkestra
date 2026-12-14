@@ -5,7 +5,7 @@
  * pinned band so the send is on screen whenever the box is; on a phone it flows at the end
  * of the card, which `FinishedActs` says why.
  *
- * **It goes to the Orchestrator**, as the bar on its thread does, and the copy says so —
+ * **It goes to the Orchestrator**, and the copy says so —
  * somebody who reads the box as a note to themselves will write one and it will become a
  * plan. `REENTRY_WORDS`, in `finished.ts` with the rest of this pane's copy.
  *

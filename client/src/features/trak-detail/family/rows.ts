@@ -145,8 +145,8 @@ export interface MapRow {
    * the kind's on every row that is not one agent's turn.
    *
    * **Carried rather than derived at the mark, and decided here rather than anywhere
-   * else.** Two surfaces draw the same position — the thread's cards and the
-   * strip's squares — and a glyph each of them worked out would be two alphabets waiting
+   * else.** Two surfaces draw the same position — the desk rail's squares and
+   * the phone strip's — and a glyph each of them worked out would be two alphabets waiting
    * to disagree, which is the drift `format/tone` exists to stop one level down. Deciding
    * it where the plan entry is in hand is also what keeps a spawn from being *inferred*:
    * its mark comes from `entry.type`, never from `title` happening to read `5 pieces`.
@@ -162,8 +162,7 @@ export interface MapRow {
    * The composer's few words naming what this row is for — the entry's own `label`, and on
    * a composer's row the label of the plan its run proposed, which says what that run did.
    * `undefined` on the ending and wherever the composer wrote none, which is every trak
-   * logged before it was asked to; a surface leading with it draws the caption's first
-   * line there. Only the Compose tab's cards read it.
+   * logged before it was asked to; `shortTitle` draws the caption's first line there.
    */
   readonly label: string | undefined
   /**
@@ -214,7 +213,7 @@ export interface MapRow {
    * turn's last `Background` level, 0 where it never wrote one.
    *
    * A fact about the transcript, carried on the row so the three position surfaces —
-   * the rails' badge, the thread's card, the directive block's sentence — cannot count
+   * the rails' badge, the rail's hover card, the directive block's sentence — cannot count
    * differently.
    * Each gates its drawing on `status === "running"`, the same fact the plate's chase
    * reads: a crashed turn's last level survives on disk, and a count on a dead position
@@ -742,8 +741,8 @@ export const mapRows = (
   const end = endRow(state, branchMoved(log), handedUp(log), parked)
   // One run per compose entry, keyed by its position. The turns come from the transcript;
   // whether the entry has landed comes from the log. A conversation turn answered the
-  // Compose bar and planned nothing, so it is no compose entry's run; the Compose tab
-  // draws it.
+  // composer's side bar and planned nothing, so it is no compose entry's run; nothing
+  // draws it now that no client sends one.
   const talking = conversationTurns(turns, log, composerAtWork(state))
   const runs = composeRuns(
     turns.filter((t) => !talking.has(t)),
@@ -868,6 +867,13 @@ export const mapRows = (
  */
 export const positionName = (row: Pick<MapRow, "title" | "caption" | "status">): string =>
   `${row.title} — ${row.caption}${row.status === undefined ? "" : ` — ${statusText(row.status)}`}`
+
+/**
+ * The few words saying what a position is for: the composer's `label`, else the caption's
+ * first line — which is what every trak logged before the label existed has.
+ */
+export const shortTitle = (row: Pick<MapRow, "label" | "caption">): string =>
+  row.label ?? row.caption.trim().split("\n")[0] ?? ""
 
 /**
  * Where the drawer points when nobody has picked a row.

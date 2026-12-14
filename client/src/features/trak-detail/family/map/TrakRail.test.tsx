@@ -9,7 +9,7 @@
  * that would have to break first: the tiles being per-step rather than per-child.
  */
 
-import { cleanup, render, screen, within } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react"
 import { Hammer } from "lucide-react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { TrakDetailDto } from "../../../../api/types"
@@ -283,5 +283,63 @@ describe("TrakRail, on a column that ends on a merged piece", () => {
     // The words the coercion used to add. Asserted by absence as well as by the whole
     // name, because a future `— done` would pass a prefix match and still be a lie.
     expect(tile.getAttribute("aria-label")).not.toContain("not started")
+  })
+})
+
+/**
+ * The card a mark shows its details in. Its place is measured off the mark, which happy-dom
+ * reports as a box of 0, so what is asserted is what it says and when it is up.
+ */
+const hoverBands = (): readonly Band[] => [
+  {
+    spot: spot("step:0", "planner", { label: "Sketch the routes", caption: "plan the work" }),
+    columns: [],
+  },
+  {
+    spot: spot("step:1", "builder", {
+      status: "running",
+      tone: "working",
+      caption: "build the drawer\nand its tests",
+    }),
+    columns: [],
+  },
+  {
+    spot: spot("step:2", "2 pieces"),
+    columns: [{ id: "c1", spots: [spot("c1:wire", "wirer", { label: "Wire the band" })] }],
+  },
+]
+const card = () => screen.queryByRole("tooltip")
+
+describe("TrakRail's hover card", () => {
+  it("shows what runs the position, its status and its short title on hover", () => {
+    draw(hoverBands())
+    expect(card()).toBeNull()
+
+    fireEvent.mouseOver(positions().getByRole("button", { name: /^planner — / }))
+    expect(card()).toHaveTextContent("planner")
+    expect(card()).toHaveTextContent("done")
+    expect(card()).toHaveTextContent("Sketch the routes")
+
+    fireEvent.mouseLeave(screen.getByRole("list", { name: "Positions" }))
+    expect(card()).toBeNull()
+  })
+
+  it("falls back to the caption's first line where the composer wrote no short title", () => {
+    draw(hoverBands())
+
+    fireEvent.mouseOver(positions().getByRole("button", { name: /^builder — / }))
+    expect(card()).toHaveTextContent("running")
+    expect(card()).toHaveTextContent("build the drawer")
+    expect(card()).not.toHaveTextContent("and its tests")
+  })
+
+  it("shows on keyboard focus, a piece's tile included, and Escape takes it down", () => {
+    draw(hoverBands())
+
+    fireEvent.focus(positions().getByRole("button", { name: /^wirer — / }))
+    expect(card()).toHaveTextContent("Wire the band")
+
+    fireEvent.keyDown(screen.getByRole("list", { name: "Positions" }), { key: "Escape" })
+    expect(card()).toBeNull()
   })
 })

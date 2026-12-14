@@ -408,7 +408,7 @@ const archiveWords = (archiving: ArchiveFailedDto["archiving"]): ReturnType<type
 
 /**
  * The words of the box at the foot, which stays open at rest: what is typed there, with
- * whatever was ticked, goes to the Orchestrator — the same word the bar on its thread sends.
+ * whatever was ticked, goes to the Orchestrator.
  *
  * **Four strings: the label, the foot line, the send press and the placeholder.** The
  * placeholder is an instruction rather than a question because the Orchestrator plans what

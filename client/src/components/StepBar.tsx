@@ -8,9 +8,9 @@
  * two do different jobs. **The rail is for seeing where you are; the arrows are for
  * stepping.** Neither is a worse copy of the other.
  *
- * **One fixed layout at every altitude.** The Orchestrator tab, then a wide segment for the
- * position, then one tab for each of the trak's other surfaces — flush and ruled, with only the lit one changing when the altitude
- * does. **Do not rebuild it per level** — tabs that cross from right to left and a position
+ * **One fixed layout at every altitude.** A wide segment for the position, then one tab for
+ * each of the trak's other surfaces — flush and ruled, with only the lit one changing when
+ * the altitude does. **Do not rebuild it per level** — tabs that cross from right to left and a position
  * counter that vanishes are a layout change dressed as a state change, and read as the app
  * flinching. Every segment holds its rect to 0.0px across the switch.
  *
@@ -31,33 +31,21 @@
 
 import type { LucideIcon } from "lucide-react"
 import type { ReactNode } from "react"
-import {
-  ChevronLeft,
-  ChevronRight,
-  FileText,
-  GitCompare,
-  ListTree,
-  MessagesSquare,
-} from "lucide-react"
+import { ChevronLeft, ChevronRight, FileText, GitCompare, ListTree } from "lucide-react"
 import Button from "./Button"
 import Marker from "./Marker"
 import Plate from "./Plate"
 import Tab from "./Tab"
 import TabBar from "./TabBar"
 
-/** Which surface the drawer is showing. `step` is the agent's own turns; `compose` is the
- *  orchestrator's thread, which a trak opens on. */
-export type Level = "step" | "compose" | "trak" | "changes"
+/** Which surface the drawer is showing. `step` is the agent's own turns, which a trak opens on. */
+export type Level = "step" | "trak" | "changes"
 
 interface Surface {
   readonly key: Level
   readonly label: string
   readonly glyph: LucideIcon
 }
-
-// Before the position, leftmost: the thread is where a trak opens and where a person talks
-// to the orchestrator, and a step is opened from it — so it leads, and the step follows.
-const THREAD: Surface = { key: "compose", label: "Orchestrator", glyph: MessagesSquare }
 
 const SURFACES: readonly Surface[] = [
   { key: "trak", label: "Trak", glyph: FileText },
@@ -84,7 +72,7 @@ const StepBar = ({
   /**
    * What runs the position — the agent's name, or what the row is where it is not one
    * agent's turn: `orchestrator`, `5 pieces`, the ending's own word. The row's `title`,
-   * straight across, so the bar and the thread name a position identically.
+   * straight across, so the bar and the rail name a position identically.
    *
    * Absent on a bar with nothing behind it, which is the cold open: it knows no position,
    * and a stand-in would be naming one.
@@ -111,13 +99,6 @@ const StepBar = ({
   readonly disabled?: boolean
 }): ReactNode => (
   <TabBar label="Trak navigator">
-    <Tab
-      label={THREAD.label}
-      icon={THREAD.glyph}
-      current={level === THREAD.key}
-      disabled={disabled}
-      onClick={() => onLevel?.(THREAD.key)}
-    />
     <div
       className={`relative flex min-w-0 flex-1 items-center gap-1 pl-1 pr-2 transition-colors ${
         disabled ? "" : "hover:bg-hover-row"
@@ -125,10 +106,9 @@ const StepBar = ({
     >
       {level === "step" && <Marker />}
 
-      {/* The arrows stay live at every altitude: stepping while you are on the thread moves
-          the position this segment names — the rail is slid out beside the thread, so this
-          segment is the one thing saying where a reader stands. Beside the label rather than
-          inside it, because a button inside a button is not markup.
+      {/* The arrows stay live at every altitude: stepping while you are on the trak's details
+          moves the position this segment names. Beside the label rather than inside it,
+          because a button inside a button is not markup.
 
           No arithmetic: the rows are not a contiguous range once the composer's runs sit
           among them, so what is adjacent is the rows' to say and not this one's. */}
@@ -173,8 +153,8 @@ const StepBar = ({
 
             **No colour of its own, so it takes the segment's** — which is what keeps *lit
             is ink* true of the one thing in here that inherits it. Full ink on an unlit
-            segment would be the bar saying you are on the step surface when you are on the
-            thread.
+            segment would be the bar saying you are on the step surface when you are on
+            another.
 
             **Shrinkable, and the caption's `flex-1` is what makes it shrink last.** A
             `basis: 0` sibling takes no share of a negative free space, so the name keeps

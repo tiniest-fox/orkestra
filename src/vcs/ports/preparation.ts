@@ -10,7 +10,8 @@
 // makes a checkout, written as the phase ends or moves on — `Creating` or `Resuming`, then
 // `Seeding`, or `Checkout`, and `Rebuilding` around a rebuild's. So does a stage no phase
 // names, which its caller times and hands to `stageEnded`: the host's git work before a
-// sandbox is asked about, and each stage a runner's verb reported during a preparation.
+// sandbox is asked about, each stage a runner's verb reported during a preparation, and
+// each stage of a command run in a sandbox, which its caller records with verb `exec`.
 // The times are observations and move nothing.
 
 import { Clock, Context, Effect, Exit, Option, Scope } from "effect"
@@ -30,7 +31,10 @@ export interface PreparationShape {
   ) => Effect.Effect<MovePhase, never, Scope.Scope>
   /** The newest preparation of `trak` still running, or `undefined` where none is. */
   readonly of: (trak: string) => Effect.Effect<PreparingPhase | undefined>
-  /** A stage that no phase names ended, timed by its caller. */
+  /**
+   * A stage that no phase names ended, timed by its caller. A caller running a command in
+   * a sandbox records that command's stages here with verb `exec`.
+   */
   readonly stageEnded: StageRecorder
   /**
    * What writes each ended stage to the log, handed once at boot because the store is

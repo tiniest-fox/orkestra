@@ -6,6 +6,9 @@
 // sandbox, and every ref read — a branch diff, a conflict prediction, a merge into the
 // project — runs here against that copy. A command run *in* the checkout needs nothing
 // from this port: the Process layer sends it to the sandbox by its working directory.
+// The runner layer that runs it may record that command's stages — starting a stopped
+// sandbox, waiting for its restore, connecting before the command starts — through
+// `Preparation.stageEnded` with verb `exec`, as the host's runner reports them.
 //
 // The Vcs adapter reads this as an optional service. Left out, or answering `inUse`
 // false, every checkout is a linked worktree on this machine, as it is with no runner.

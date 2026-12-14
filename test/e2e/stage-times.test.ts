@@ -12,7 +12,9 @@ import { execFileSync } from "node:child_process"
 import { mkdirSync } from "node:fs"
 import { Effect, Either, Layer, Ref, Schema } from "effect"
 import { describe, expect, it } from "vitest"
+import { EventDto } from "@orkestra/shared/dto/log"
 import { NodeProcessLayer } from "../../src/agent/adapters/process-node.js"
+import { toEventDto } from "../../src/app/dto.js"
 import { stageTimesToLog } from "../../src/app/layers.js"
 import { GitCliLayer } from "../../src/vcs/adapters/git-cli.js"
 import {
@@ -305,4 +307,65 @@ describe("a trak's start, timed on its log", () => {
       /finite/,
     )
   }, 20_000)
+})
+
+describe("a stage a command in a sandbox reported, under verb exec", () => {
+  it("reads back from the store and through the wire as it was written", () => {
+    const event = Events.stageTimed({
+      stage: "restore",
+      verb: "exec",
+      ms: 1800,
+      failed: true,
+    })
+    expect(readsBack(event)).toBe(true)
+    const wire: unknown = JSON.parse(JSON.stringify(Schema.encodeSync(EventDto)(toEventDto(event))))
+    expect(Schema.decodeUnknownSync(EventDto)(wire)).toMatchObject({
+      _tag: "StageTimed",
+      stage: "restore",
+      verb: "exec",
+      ms: 1800,
+      failed: true,
+    })
+  })
+
+  it("lands on the trak's log through the recorder the engine hands its preparations", async () => {
+    const events = await Effect.runPromise(
+      Effect.gen(function* () {
+        yield* stageTimesToLog
+        const store = yield* Store
+        const locks = yield* Locks
+        yield* store.append(
+          id,
+          [Events.trakCreated("Add a --json flag")],
+          yield* locks.fenced(id, 0),
+        )
+        yield* (yield* Preparation).stageEnded("t1", {
+          stage: "start",
+          verb: "exec",
+          ms: 640,
+        })
+        return yield* store.events(id)
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            MemoryPreparationLayer.pipe(Layer.provide(PubSubFeedLayer)),
+            MemoryStoreLayer,
+            MemoryLocksLayer,
+            Layer.succeed(EngineVersion, "test"),
+          ),
+        ),
+      ),
+    )
+    expect(stagesIn(events)).toEqual(["exec:start"])
+    expect(events.filter((e) => e._tag === "StageTimed")).toMatchObject([
+      { stage: "start", verb: "exec", ms: 640 },
+    ])
+    // An observation like the others: the trak is where its creation left it.
+    expect(replayHistory(id, events)).toEqual(
+      replayHistory(
+        id,
+        events.filter((e) => e._tag !== "StageTimed"),
+      ),
+    )
+  })
 })

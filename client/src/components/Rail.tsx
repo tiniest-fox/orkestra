@@ -2,7 +2,7 @@
  * The strip down the left of the drawer's pane: a fixed width, an edge, and whatever the
  * caller draws in it.
  *
- * **Two drawers have to agree about it**, and only one of them knows what a trak is. `TrakDetailPage` fills it; `LoadingDrawer` draws
+ * **Two drawers have to agree about it**, and only one of them knows what a trak is. `TrakRail` fills it; `LoadingDrawer` draws
  * it empty, for exactly the reason it already draws `StepBar` `disabled` — so nothing
  * moves between the frame before a trak exists and the frame after. A second copy of this width would be a second answer about where the pane starts,
  * and the jump would appear at the one moment a person is watching.
@@ -30,52 +30,19 @@
  * `w-12` is 48px by measurement rather than taste: a 24px plate, a 3px position marker and
  * a gutter stop fitting together below about 40, and the spawn cell measures 36 wide.
  *
- * **Handed `open`, it is out of flow and slides.** The detail page withholds it on the
- * orchestrator's thread, where every position is already drawn as a card, and a person watching the surface
- * change asked for it to leave rather than vanish. So the strip is `absolute` and moves
- * `-48px` off the left edge over `SLIDE`, and the pane beside it travels with it — the
- * thread's pane at the drawer's full width, every other surface's at the width beside this
- * strip, and neither changing width while it moves, which is `TrakDetailPage`'s half. Two
- * costs, both deliberate: a slid-out strip is still in the tree,
- * so `aria-hidden` and `inert` take it out of the accessibility tree and the focus order by
- * hand and have to be kept on; and happy-dom loads no stylesheet, so a render test that asks
- * whether the rail is there is answered *yes* on every surface — it has to ask whether the
- * rail is collapsed. Without `open` it is the strip in flow the cold-open frame draws
- * empty, which is the same 48px in the same place.
+ * **It is in flow on every surface**, a plain 48px column with the pane taking the rest of
+ * the row. Nothing beside it may `transform`: `Lightbox` and `ChangeSheet` are `fixed`
+ * inside the pane. **It masks everything it holds**, `fixed` descendants
+ * included — `mask-image` clips its whole subtree — so a card that hangs off a mark goes
+ * beside it, as `TrakRail`'s does, never in it.
  */
 
 import type { ReactNode } from "react"
 
-/**
- * How fast the strip and the pane move, shared so the two cannot travel at different
- * speeds. The *property* each transitions is its own: this strip moves by `transform`, and
- * the pane beside it by `margin-left` — never `transform`, because the pane is an ancestor
- * of `Lightbox` and `ChangeSheet`, which are `fixed` and must resolve against the viewport
- * (`Lightbox.tsx` has the rule). A sibling's transform contains nothing of theirs, which is
- * why this one may. `motion-reduce` snaps both: the choice was between a slide and a cut,
- * never a fade.
- */
-export const SLIDE = "duration-[220ms] ease-out motion-reduce:transition-none"
-
-const Rail = ({
-  open,
-  children,
-}: {
-  readonly open?: boolean
-  readonly children?: ReactNode
-}): ReactNode => (
+const Rail = ({ children }: { readonly children?: ReactNode }): ReactNode => (
   <div
-    aria-hidden={open === false ? true : undefined}
-    // `inert` rather than a `tabIndex` sweep: one attribute takes the whole subtree out
-    // of focus, out of the accessibility tree and out of hit-testing.
-    inert={open === false}
-    className={`flex w-12 shrink-0 flex-col items-center overflow-y-auto border-r border-border bg-surface py-2 ${
-      open === undefined ? "" : `absolute inset-y-0 left-0 z-10 transition-transform ${SLIDE}`
-    }`}
-    style={{
-      maskImage: "linear-gradient(to bottom, #000 calc(100% - 28px), transparent)",
-      transform: open === false ? "translateX(-48px)" : undefined,
-    }}
+    className="flex w-12 shrink-0 flex-col items-center overflow-y-auto border-r border-border bg-surface py-2"
+    style={{ maskImage: "linear-gradient(to bottom, #000 calc(100% - 28px), transparent)" }}
   >
     {children}
   </div>

@@ -100,7 +100,6 @@ const paneAt = (key: string): void => {
     <DrawerPane
       viewer={viewerOf(undefined, undefined)}
       gateLine={undefined}
-      composeActs={undefined}
       agents={[]}
       changes={undefined}
       usage={NO_USAGE}
@@ -140,7 +139,6 @@ const appended = (
       <DrawerPane
         viewer={viewerOf(undefined, undefined)}
         gateLine={undefined}
-        composeActs={undefined}
         agents={[]}
         changes={undefined}
         usage={NO_USAGE}
@@ -292,7 +290,6 @@ const decidedPaneAt = (key: string): void => {
     <DrawerPane
       viewer={viewerOf(undefined, undefined)}
       gateLine={undefined}
-      composeActs={undefined}
       agents={[]}
       changes={undefined}
       usage={NO_USAGE}
@@ -376,7 +373,6 @@ describe("DrawerPane, on which position may count up", () => {
       <DrawerPane
         viewer={viewerOf(undefined, undefined)}
         gateLine={undefined}
-        composeActs={undefined}
         agents={[]}
         changes={undefined}
         usage={NO_USAGE}
@@ -472,7 +468,6 @@ describe("DrawerPane, on an ask that is live on a piece", () => {
       <DrawerPane
         viewer={viewerOf(undefined, undefined)}
         gateLine={undefined}
-        composeActs={undefined}
         agents={[]}
         changes={undefined}
         usage={NO_USAGE}
@@ -596,7 +591,6 @@ describe("DrawerPane, on the gates the engine took", () => {
       <DrawerPane
         viewer={viewerOf(undefined, undefined)}
         gateLine={undefined}
-        composeActs={undefined}
         agents={[]}
         changes={undefined}
         usage={NO_USAGE}
@@ -644,7 +638,6 @@ const waitingPane = (of: TrakDetailDto, key?: string): void => {
     <DrawerPane
       viewer={viewerOf(undefined, undefined)}
       gateLine={undefined}
-      composeActs={undefined}
       agents={[]}
       changes={undefined}
       usage={NO_USAGE}

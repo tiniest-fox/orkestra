@@ -30,6 +30,8 @@ const RailTile = ({
       onClick={() => onPick(spot.key)}
       aria-label={positionName(spot.row)}
       aria-current={current ? "step" : undefined}
+      // What the desk rail reads to find the position a hovered or focused press is for.
+      data-spot={spot.key}
       className={`flex rounded-tile ${current ? "ring-1 ring-accent" : ""}`}
     >
       {/* The mark sits still: the travelling segment is the running signal at both sizes,

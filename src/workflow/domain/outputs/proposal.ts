@@ -33,8 +33,8 @@ const WaitFor = Schema.Literal("merged", "deployed")
 
 /**
  * A few words naming what one entry is for, for a card that has one line to say it in —
- * the Compose tab's step cards. The `instruction` beside it is what the agent is told;
- * this is what a person scanning the thread reads.
+ * the hover card on the entry's mark in the rail. The `instruction` beside it is what the
+ * agent is told; this is what a person scanning the plan reads.
  *
  * **Optional, and asked for on every entry.** A log written before it replays unchanged,
  * and a card with none draws the instruction's first line. No length is enforced: a cap

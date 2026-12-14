@@ -125,7 +125,7 @@ views, its colocated hooks and its pure helpers together.
 **A feature too big to scan is grouped one level down, by what each group draws.**
 `trak-detail/` is: `changes/`, `pull-request/`, `checks/`, `turns/`, `tokens/`,
 `finished/`, `waits/`, `family/`, `cards/`, `openers/`, `deploy/`, `chat-bar/`,
-`failure/`, `run-mode/`, `report/` and `compose/`. A new file goes into the group whose word its name carries
+`failure/`, `run-mode/` and `report/`. A new file goes into the group whose word its name carries
 (`ChangeFoo.tsx` → `changes/`). The top level keeps the page shell and the hooks that act
 on the trak as a whole (`useApprove`, `useStop`, `useFile`). A group gets a
 subdirectory of its own once it splits the same way (`cards/gate/`, `finished/merge/`).
@@ -647,16 +647,9 @@ nothing, since a goal at rest has no turn to race. Which
 `/act` presses a goal offers is `GoalDto.offers`, the engine's own list, and nothing in the
 client decides it again.
 
-**The Orchestrator tab's three acting hooks, `useAskComposer`, `useHandOff` and
-`useApproveMidStep`, are outside the twenty-nine and keep the same contract.** All spend, and
-none takes `running`: the `open` and `keep` routes and a mid-step Approve go beside the
-drive rather than starting one, and the engine routes `compose` by state — a re-entry at
-rest included — so a step running is exactly when each is pressed. `useAskComposer` takes
-nothing about the trak's state and holds its draft per trak, for `useSendChat`'s reason;
-the finished pane's box is `useReenter`, which sends the same `compose` act. `useHandOff` is one mutation for Open and Keep on every hand-off row.
-`useApproveMidStep` sends the id of the plan drawn, so a press that lands after the step
-reached its gate or the composer proposed again is refused rather than approving something
-nobody saw. `useComposeTalk` reads the three from one place, as `useBreakOut` does.
+**The finished pane's box, `useReenter`, is outside the twenty-nine and keeps the same
+contract.** It spends, and takes no `running`: the engine routes `compose` by state, and at
+rest that is a re-entry. It holds its draft per trak, for `useSendChat`'s reason.
 
 **Every word the client draws names the role the Orchestrator, never the composer** — a
 label, a tab, a placeholder, a refusal. Code, the wire and the log keep *composer*, so the
@@ -666,9 +659,14 @@ word is chosen where it is drawn and nowhere upstream.
 `sessionId`.** Every composer turn on a trak resumes one session, so a session id names the
 composer and not which of its rows; keyed by it, every reconsult and rework is drawn under the
 first compose row. A turn or failure with no return after it belongs to `PlanDto.composing`.
-**What the composer conversation adds is drawn on the Orchestrator tab only** — a waiting mid-step
-plan, its rework, a hand-off row. The step's own tab stays the step page, and its chat bar
-still sends to the running step.
+**The composer is read and answered on its own position's step tab**, like any step: its
+prose reply at its conversation gate draws there, and the chat bar there reaches it. Every
+step's chat bar sends `chat` to the gate on screen; the client sends `compose` only from
+the "What next?" box at rest.
+
+**A trak opens on its Step tab, at its active position** — the step running, or the one
+waiting at its gate — on desk and phone, and again whenever the page loads another trak
+(`useOpeningLevel`). No other surface is a trak's first screen.
 
 **`useSetMode`, `useSetHold` and `useSkipChecks` take no `running` either, and for a
 third reason: the route takes no drive at all.** `POST /mode`, `POST /hold` and `POST
@@ -1056,24 +1054,9 @@ outside its children opens the browser. A panel item a link should reach is a ca
 page does not stop. An open page loads a new address only when its run key changes, so a
 press that deep-links moves the key.
 
-**Chrome a surface makes redundant slides out rather than unmounting.** The position rail
-is withheld on the Orchestrator tab, which already draws every position as a card. Collapsing rather
-than unmounting is what the person asked for — it leaves rather than vanishes — and it owes
-three things:
-
-| owes                                                                                                                                                    | because                                                                                                                         |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `aria-hidden` and `inert` by hand, and kept on                                                                                                          | a collapsed thing is still in the focus order, still in the accessibility tree and still hit-testable                           |
-| a render test that asks whether it is _collapsed_, never whether it is _there_ — a role query is that test, because happy-dom honours the `inert` above | happy-dom loads no stylesheet, so it is present to every tier-2 query on every surface                                          |
-| a width per surface on the content beside it, not one width for both                                                                                    | one width leaves the strip's 48px dead behind it, and a control at that edge — a send, an Approve, a scrollbar — is unreachable |
-
-**Two things that travel together share one duration and transition different properties.**
-`Rail` exports `SLIDE` so the strip and the pane cannot move at different speeds. The strip
-moves by `transform` because it is the pane's _sibling_ and contains nothing of the pane's;
-the pane moves by `margin-left` because it is the overlay's ancestor and the rule above
-forbids it a transform. **Neither may change width during the move** — the surface change
-swaps the content on the frame the move starts, so each is laid out at its final width from
-its first frame and the `Drawer`'s `overflow-hidden` clips whichever edge is out.
+**The desk rail is on every surface, in flow, and nothing around it `transform`s.** The hover
+card `TrakRail` draws for a mark is `fixed`, as `Lightbox` and `ChangeSheet` are, and a
+transformed ancestor would contain it. `Rail` carries the rule.
 
 **Every engine rule not contradicted above still applies — when this file is silent, defer
 to `house-style`** rather than re-deriving.

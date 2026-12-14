@@ -441,9 +441,9 @@ export const ProposalDto = Schema.Struct({
   type: Schema.tag("proposal"),
   title: Schema.String,
   /**
-   * What this run of the composer did, in a few words — its own card's line on the
-   * Compose tab, where `title` names the whole work and repeats on every re-cut. See
-   * `ChildDto.label`.
+   * What this run of the composer did, in a few words — the short title its position's
+   * hover card in the rail shows, where `title` names the whole work and repeats on every
+   * re-cut. See `ChildDto.label`.
    */
   label: Schema.optional(Schema.String),
   /**

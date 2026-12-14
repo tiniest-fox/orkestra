@@ -4,8 +4,7 @@
  *
  * **The box stands open above the row wherever the state takes more work** — `doors`, from
  * `changesOffered`. What is typed there, with whatever was ticked on the pull-request half,
- * goes to the Orchestrator: the same word the bar on its thread sends, which the engine
- * turns into a re-entry at rest. There is no door to press first, so nothing on this
+ * goes to the Orchestrator as a `compose`, which the engine turns into a re-entry at rest. There is no door to press first, so nothing on this
  * surface asks a person to choose who reads it.
  *
  * **The row holds one press, the ending, at its right edge**, in one cell `endingCell`

@@ -55,12 +55,12 @@ Every z-index in `client/src` sits on one of four rungs, or is the one named exe
 the foot of this section. There are no named tokens for them on purpose: prose here, plain
 numbers at the sites, and the sites carry their own reasons.
 
-| rung | what sits there                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 10   | raised inside its own surface — a row's control over the full-row click overlay (`Row`), a card's pinned header over the body scrolling under it (`trak-detail/cards/CardShell`), a panel over the thing it hangs off (`OverflowMenu`, `trak-detail/finished/acts/FinishedActs`, the breakdown the chat bar's context line opens, with the line's press over the spend row, in `trak-detail/tokens/ContextLine`), the rail over the pane it slides beside (`Rail`), a working strip over a card's corner (`trak-detail/pull-request/PullRequestPane`), the login field over the strip that drops out from behind it (whose `z-0` is the ground a raised sibling starts hidden behind, not a rung) |
-| 20   | a band the content passes under — the list's bar (`AppBar`), the dock (`traks-list/Dock`), every screen's header (`ScreenHeader`) and the piece band (`trak-detail/PieceBand`), the finished pane's press band over the card scrolling under it (`trak-detail/finished/acts/FinishedFoot`)                                                                                                                                                                                                                                                                                                                                                                                                        |
-| 30   | the drawer (`Drawer`), over the bands and everything on them, and the desktop git strip beside it (`traks-list/git/GitStrip`) — the drawer stops at its top edge, and it comes after the drawer in the tree so its card, its notice and its menu open over the drawer's foot — and the desk's Files panel (`files/FilesPanel`), after both                                                                                                                                                                                                                                                                                                                                                        |
-| 40   | over the whole window — the picture, the sheets (`Lightbox`, `trak-detail/changes/ChangeSheet`, `trak-detail/chat-bar/RecomposeSheet`, `Sheet`, `ConfirmSheet`), the ⌘K palette (`palette/Palette`) and a file on a phone (`files/PhoneFile`)                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| rung | what sits there                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 10   | raised inside its own surface — a row's control over the full-row click overlay (`Row`), a card's pinned header over the body scrolling under it (`trak-detail/cards/CardShell`), a panel over the thing it hangs off (`OverflowMenu`, `trak-detail/finished/acts/FinishedActs`, the breakdown the chat bar's context line opens, with the line's press over the spend row, in `trak-detail/tokens/ContextLine`), a working strip over a card's corner (`trak-detail/pull-request/PullRequestPane`), the login field over the strip that drops out from behind it (whose `z-0` is the ground a raised sibling starts hidden behind, not a rung) |
+| 20   | a band the content passes under — the list's bar (`AppBar`), the dock (`traks-list/Dock`), every screen's header (`ScreenHeader`) and the piece band (`trak-detail/PieceBand`), the finished pane's press band over the card scrolling under it (`trak-detail/finished/acts/FinishedFoot`), and the desk's position rail, so the hover card hanging off a mark clears the pane's pinned card headers beside it (`trak-detail/family/map/TrakRail`)                                                                                                                                                                                              |
+| 30   | the drawer (`Drawer`), over the bands and everything on them, and the desktop git strip beside it (`traks-list/git/GitStrip`) — the drawer stops at its top edge, and it comes after the drawer in the tree so its card, its notice and its menu open over the drawer's foot — and the desk's Files panel (`files/FilesPanel`), after both                                                                                                                                                                                                                                                                                                      |
+| 40   | over the whole window — the picture, the sheets (`Lightbox`, `trak-detail/changes/ChangeSheet`, `trak-detail/chat-bar/RecomposeSheet`, `Sheet`, `ConfirmSheet`), the ⌘K palette (`palette/Palette`) and a file on a phone (`files/PhoneFile`)                                                                                                                                                                                                                                                                                                                                                                                                   |
 
 **Rank the band, never the panel.** A popover or overlay stays in the tree of whatever
 opened it — no portal and no overlay root, because dismissal reads DOM containment
@@ -630,9 +630,9 @@ of them.
 ```
 
 A band of flush segments with a rule above and below, exactly one of them lit. `StepBar` is
-the navigator the app has at desk width: a `TabBar` holding the Orchestrator tab, then a
-wide segment for the position, then the trak's other surfaces. Below the phone breakpoint the trak page
-draws `trak-detail/SurfaceBar` instead — the same `TabBar` holding four equal tabs, each
+the navigator the app has at desk width: a `TabBar` holding a wide segment for the
+position, then the trak's other surfaces. Below the phone breakpoint the trak page
+draws `trak-detail/SurfaceBar` instead — the same `TabBar` holding three equal tabs, each
 `grow`, with the strip and the directive block under its Step tab doing the wide
 segment's job.
 
@@ -669,9 +669,7 @@ segment's job.
 ## Rail
 
 ```tsx
-<Rail open={level !== "compose"}>
-  {bands.length > 0 && <TrakRail bands={bands} at={spot?.key} onPick={go} />}
-</Rail>
+<Rail>{/* TrakRail draws its own, with its hover card beside it */}</Rail>
 <Rail />
 ```
 
@@ -684,17 +682,12 @@ cannot see — the same slot split as `StepBar`'s `mark`, and for the same reaso
 - **Two drawers have to agree about it** — the detail page fills it, the cold-open frame
   draws it empty. Same argument as `StepBar`'s `disabled`: the pane must not jump sideways when a plan
   arrives.
-- **Handed `open`, it is out of flow and slides** — `-48px` off the left edge over `SLIDE`,
-  which the pane beside it shares so the two travel together. The strip moves by
-  `transform`; the pane moves by `margin-left` and never by `transform`, because
-  `Lightbox` and `ChangeSheet` are `fixed` inside it and a transformed ancestor would
-  contain them. The detail page withholds it
-  on the orchestrator's thread, where every position is already drawn as a card, and the
-  thread's pane takes the 48px back: it is the drawer's full width, where Step, Trak and
-  Changes are the width beside the strip. Neither pane changes width while the two move. It stays mounted, so
-  `aria-hidden` and `inert` go on by hand while it is out; and happy-dom loads no stylesheet, so
-  a render test asks whether the rail is _collapsed_, never whether it is there. Without
-  `open` it is the strip in flow the cold-open frame draws.
+- **It is in flow on every surface** of the detail page's desk layout. Nothing around it
+  `transform`s: `Lightbox` and `ChangeSheet` are `fixed` inside the pane beside it, and a
+  transformed ancestor would contain them.
+- **Its `mask-image` clips everything inside it, `fixed` boxes included.** A card hanging
+  off a mark is drawn beside the strip, never in it — `TrakRail` draws its own `Rail` for
+  that reason.
 - **It fades at the foot rather than clipping.** A re-composed plan is longer than the rail
   is tall, and the mark that falls off the bottom is the _ending_ — the one a reader most
   wants. The fade is a `mask-image` on the container, because a gradient inside a scroll box

@@ -664,6 +664,10 @@ prose reply at its conversation gate draws there, and the chat bar there reaches
 step's chat bar sends `chat` to the gate on screen; the client sends `compose` only from
 the "What next?" box at rest.
 
+**A trak opens on its Step tab, at its active position** — the step running, or the one
+waiting at its gate — on desk and phone, and again whenever the page loads another trak
+(`useOpeningLevel`). No other surface is a trak's first screen.
+
 **`useSetMode`, `useSetHold` and `useSkipChecks` take no `running` either, and for a
 third reason: the route takes no drive at all.** `POST /mode`, `POST /hold` and `POST
 /skip-checks` append one event each and the next gate — or the next check run — reads it,

@@ -24,8 +24,12 @@ export type PreparingPhase = Data.TaggedEnum<{
 }>
 export const PreparingPhase = Data.taggedEnum<PreparingPhase>()
 
-/** A runner's verb whose stages a `StageTime` may name — see `Sandboxes.create`. */
-export type TimedVerb = "create" | "status" | "transfer"
+/**
+ * A runner's verb whose stages a `StageTime` may name. `create`, `status` and `transfer`
+ * are the ones the engine reports from their answers — see `Sandboxes.create`. `exec` is a
+ * command run in a sandbox, whose stages only the caller that ran it can time and report.
+ */
+export type TimedVerb = "create" | "status" | "transfer" | "exec"
 
 /**
  * One stage of a trak's preparation that ended, and how long it took in milliseconds.

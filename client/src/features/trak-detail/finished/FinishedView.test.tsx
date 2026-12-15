@@ -687,6 +687,28 @@ describe("a merge that did not go in", () => {
     expect(shown.indexOf("the merge was refused")).toBeLessThan(shown.indexOf("1 commit"))
   })
 
+  it("leads a landing GitHub refused with GitHub's line, not git's merge account", () => {
+    const denied = "remote: Permission to acme/widgets.git denied to dana-k."
+    const error = `land in the project's sandbox: merging trak/a into main on origin exited 3: ${denied}`
+    drawRefused(
+      {},
+      {
+        _tag: "Failed",
+        kind: "merge",
+        error,
+        github: { write: "push", ref: "main", tool: "git", lines: [denied] },
+      },
+    )
+
+    expect(screen.getByText("GitHub refused the push of main")).toBeDefined()
+    expect(screen.queryByText(/git would not merge this branch/)).toBeNull()
+    const fix =
+      "Get write access to this repository on GitHub, or sign in to GitHub, then merge again."
+    const shown = document.body.textContent
+    expect(shown.indexOf(denied)).toBeLessThan(shown.indexOf(fix))
+    expect(shown.lastIndexOf(error)).toBeGreaterThan(shown.indexOf(fix))
+  })
+
   it("plates a child's dirty refusal with its files once, and not again in the band", () => {
     const commit = vi.fn<() => void>()
     drawRefused({

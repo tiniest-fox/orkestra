@@ -50,7 +50,7 @@ import { Sandboxes } from "../vcs/ports/sandboxes.js"
 import type { Attachment } from "../workflow/domain/attachment.js"
 import { render, type TemplateName } from "../prompts/index.js"
 import { Prompts } from "../prompts/ports/prompts.js"
-import { BranchName, MergeInto } from "../vcs/index.js"
+import { BranchName, type GitHubRefused, githubRefused, MergeInto } from "../vcs/index.js"
 import { Forge } from "../vcs/ports/forge.js"
 import { Vcs } from "../vcs/ports/vcs.js"
 import { Events } from "../workflow/domain/event.js"
@@ -1424,6 +1424,10 @@ const startGoalRoute = Router.post(
   }),
 )
 
+/** A goal's branch refused, with GitHub's refusal where a write to GitHub is what failed. */
+const refusedBranch = (reason: string, github?: GitHubRefused) =>
+  GoalBranchRefusedDto.make({ reason, ...(github === undefined ? {} : { github }) })
+
 /**
  * The goal branch on `origin`, made where it is not there yet — before a goal naming one
  * is started, so no trak is ever cut from a branch that does not exist. Cut from `from`,
@@ -1442,21 +1446,10 @@ const goalBranchMade = (branch: string | undefined, from?: string) =>
         Effect.as(undefined),
         Effect.catchTag("GitFailed", (e) =>
           Effect.succeed(
-            GoalBranchRefusedDto.make({
-              reason: `the goal branch \`${branch}\` could not be made: ${e.reason}`,
-            }),
+            refusedBranch(`the goal branch \`${branch}\` could not be made: ${e.reason}`, e.github),
           ),
         ),
       )
-
-/**
- * Confirm done on a goal with a goal branch: the engine's checkout of it pushed, where a
- * push after a merge failed, then one pull request from it into the default branch opened
- * or updated, under the goal's title and its finished state. Nothing is merged — that is
- * a person's. The refusal where any of it fails, so the goal stays at its done gate and
- * the next Confirm tries again.
- */
-const refusedBranch = (reason: string) => GoalBranchRefusedDto.make({ reason })
 
 /**
  * Confirm done on a sub-goal with a branch: the engine's checkout of that branch pushed,
@@ -1490,6 +1483,7 @@ const subgoalMerged = (goal: Goal) =>
     if (Either.isLeft(merged)) {
       return refusedBranch(
         `\`${branch}\` could not be merged into \`${into}\`: ${merged.left.reason}`,
+        merged.left.github,
       )
     }
     return merged.right._tag === "Merged"
@@ -1497,6 +1491,13 @@ const subgoalMerged = (goal: Goal) =>
       : SubgoalConflictedDto.make({ into, paths: [...merged.right.paths] })
   })
 
+/**
+ * Confirm done on a goal with a goal branch: the engine's checkout of it pushed, where a
+ * push after a merge failed, then one pull request from it into the default branch opened
+ * or updated, under the goal's title and its finished state. Nothing is merged — that is
+ * a person's. The refusal where any of it fails, so the goal stays at its done gate and
+ * the next Confirm tries again.
+ */
 const goalPullOpened = (goal: Goal) =>
   Effect.gen(function* () {
     const spec = goal.spec
@@ -1507,7 +1508,10 @@ const goalPullOpened = (goal: Goal) =>
       Effect.zipRight(vcs.pushGoal(goal.id, branch), vcs.defaultBranch()),
     )
     if (Either.isLeft(sent))
-      return refusedBranch(`\`${branch}\` could not be pushed: ${sent.left.reason}`)
+      return refusedBranch(
+        `\`${branch}\` could not be pushed: ${sent.left.reason}`,
+        sent.left.github,
+      )
     const base = sent.right
     if (base === undefined) {
       return refusedBranch("`origin` names no default branch to open the goal's pull request into")
@@ -1517,6 +1521,7 @@ const goalPullOpened = (goal: Goal) =>
       ? undefined
       : refusedBranch(
           `the pull request from \`${branch}\` into \`${base}\` could not be opened: ${opened.why}`,
+          githubRefused("open", branch, opened.why),
         )
   })
 

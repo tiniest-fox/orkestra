@@ -4239,7 +4239,9 @@ const MergeWork = Effect.fn("MergeWork")(function* (trak: Trak) {
     // is covered by the same catch — git declining to answer about the destination
     // is a fact about that tree too.
   }).pipe(
-    Effect.catchTag("GitFailed", (e) => Effect.succeed(Events.mergeFailed(`${e.op}: ${e.reason}`))),
+    Effect.catchTag("GitFailed", (e) =>
+      Effect.succeed(Events.mergeFailed(`${e.op}: ${e.reason}`, e.github)),
+    ),
   )
 })
 

@@ -1,5 +1,6 @@
 import { Data } from "effect"
 import type { RunnerFailure } from "../../agent/types/runner-failure.js"
+import type { GitHubRefused } from "./github-refused.js"
 
 /**
  * A git command that did not exit zero, or could not be spawned at all.
@@ -24,6 +25,8 @@ export class GitFailed extends Data.TaggedError("GitFailed")<{
    * putting them back — `refs/orkestra/carried/<trak>` in the project.
    */
   readonly carried?: string
+  /** GitHub's refusal, where this was a write to GitHub and GitHub said why. */
+  readonly github?: GitHubRefused
 }> {
   /** That `op: reason` line, as the `Error` message — `GitCliLayer` can fail a boot with
    * this, and `serve.ts` reports one by rendering the `Cause`. */

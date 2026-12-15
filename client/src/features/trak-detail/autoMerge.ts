@@ -36,8 +36,12 @@ const stoppedText = (sentBack: number, stopped: StopCauseDto): string => {
       return `stopped after ${String(sentBack)} sends — ${causeText(stopped)}`
     case "Blocked":
       return "stopped — its checks pass, and GitHub still holds the merge (a required review or rule)"
+    // GitHub's own lines first where gh said any, with its exit after them, so nothing of
+    // `why` is lost but the order.
     case "Refused":
-      return `stopped — GitHub refused the merge: ${stopped.why}`
+      return stopped.github === undefined
+        ? `stopped — GitHub refused the merge: ${stopped.why}`
+        : `stopped — GitHub refused the merge: ${stopped.github.lines.join(" ")} (${stopped.github.tool}${stopped.github.exit === undefined ? "" : ` exited ${String(stopped.github.exit)}`})`
   }
 }
 

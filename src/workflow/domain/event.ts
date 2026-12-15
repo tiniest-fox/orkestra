@@ -12,6 +12,7 @@ import { Usage } from "../../agent/types/usage.js"
 import {
   BranchName,
   CommitSha,
+  GitHubRefused,
   MERGE_METHOD,
   type MergeMethod,
   type StageTime,
@@ -636,6 +637,8 @@ const WorktreeFailed = Schema.TaggedStruct("WorktreeFailed", {
    * in a checkout made again, before the work that needed it.
    */
   setup: Schema.optional(Schema.String),
+  /** GitHub's refusal, where a write to GitHub is what failed — see `GitFailed.github`. */
+  github: Schema.optional(GitHubRefused),
 })
 /**
  * Git declined to merge this trak's branch into its destination — a dirty tree
@@ -649,6 +652,8 @@ const WorktreeFailed = Schema.TaggedStruct("WorktreeFailed", {
 const MergeFailed = Schema.TaggedStruct("MergeFailed", {
   ...recorded,
   reason: Schema.String,
+  /** GitHub's refusal, where it was the landing's push GitHub refused. */
+  github: Schema.optional(GitHubRefused),
 })
 /**
  * The engine refused to start the step at `step`: its agent writes, and the branch —
@@ -1725,6 +1730,8 @@ export type Ended = Omit<FailedBeside, "runner"> & { readonly place?: Place | un
 
 const placeOf = (place: Place | undefined) => (place === undefined ? {} : { place })
 
+const githubOf = (github: GitHubRefused | undefined) => (github === undefined ? {} : { github })
+
 /**
  * `beside`'s fields that hold something, and no key for one that does not — each is an
  * exact optional on the events and the state, where a key holding `undefined` is a
@@ -1989,9 +1996,13 @@ export const Events = {
   worktreeReady: (worktree: Worktree, place?: Place): Event =>
     WorktreeReady.make({ worktree, ...placeOf(place) }),
   // `place` where a script failed — the teardown, or setup run in a checkout made again.
+  // `github` where `beside` is a `GitFailed` from a write to GitHub.
   worktreeFailed: (
     reason: string,
-    beside?: FailedBeside & { readonly place?: Place | undefined },
+    beside?: FailedBeside & {
+      readonly place?: Place | undefined
+      readonly github?: GitHubRefused | undefined
+    },
     setup?: string,
   ): Event =>
     WorktreeFailed.make({
@@ -1999,6 +2010,7 @@ export const Events = {
       ...besideOf(beside),
       ...placeOf(beside?.place),
       ...(setup === undefined ? {} : { setup }),
+      ...githubOf(beside?.github),
     }),
   setupStarted: (place?: Place): Event => SetupStarted.make(placeOf(place)),
   setupPassed: (): Event => SetupPassed.make({}),
@@ -2032,7 +2044,8 @@ export const Events = {
       ...(turn?.step === undefined ? {} : { step: turn.step }),
       ...(turn?.usage === undefined ? {} : { usage: turn.usage }),
     }),
-  mergeFailed: (reason: string): Event => MergeFailed.make({ reason }),
+  mergeFailed: (reason: string, github?: GitHubRefused): Event =>
+    MergeFailed.make({ reason, ...githubOf(github) }),
   stepRefused: (step: number, reason: string): Event => StepRefused.make({ step, reason }),
   // `into` is an exact optional, so it is spread rather than assigned — the same
   // hand-building `workCommitted` does, and for the same reason: a detached host

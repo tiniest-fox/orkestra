@@ -16,6 +16,29 @@ const SAID = [
 const REFUSED: TrakStateDto = { _tag: "Failed", kind: "merge", error: SAID }
 
 describe("mergeRefusal", () => {
+  it("leads a landing GitHub refused with GitHub's lines, and asks for the merge again", () => {
+    const denied = "remote: Permission to acme/widgets.git denied to dana-k."
+    const error = `land in the project's sandbox: merging trak/a into main on origin exited 3: ${denied}`
+    const plate = mergeRefusal(
+      {
+        _tag: "Failed",
+        kind: "merge",
+        error,
+        github: { write: "push", ref: "main", tool: "git", lines: [denied] },
+      },
+      [],
+      undefined,
+    )
+    expect(plate).toMatchObject({
+      head: "GitHub refused the push of main",
+      github: {
+        lines: [denied],
+        fix: "Get write access to this repository on GitHub, or sign in to GitHub, then merge again.",
+        full: error,
+      },
+    })
+  })
+
   it("draws nothing on an ordinary finished trak", () => {
     expect(mergeRefusal(FINISHED, [], "blank-white-booby")).toBeUndefined()
     expect(mergeRefusal(FINISHED, [], undefined)).toBeUndefined()

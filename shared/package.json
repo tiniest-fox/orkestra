@@ -23,6 +23,10 @@
       "types": "./src/variables.ts",
       "default": "./src/variables.ts"
     },
+    "./github": {
+      "types": "./src/github.ts",
+      "default": "./src/github.ts"
+    },
     "./dto/*": {
       "types": "./src/dto/*.ts",
       "default": "./src/dto/*.ts"

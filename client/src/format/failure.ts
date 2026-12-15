@@ -45,11 +45,18 @@
  * failed, a `model:` naming no provider, a CLI that exited before answering — differ only
  * in that text. A classified kind's sentence says what to do, so its text stays off.
  *
+ * **A write GitHub refused leads with GitHub**, on a checkout, archive or merge failure: the
+ * head names the write and what it was to, GitHub's own lines follow, and the line is the
+ * fix — get write access or sign in, then retry. A refused push at trak start or at a commit
+ * is a `worktree` failure, and its kind's words blamed the checkout; here they do not. The
+ * full original text is drawn faded under the fix line.
+ *
  * It lives in `format/` because the chip is read by the list row and the detail header
  * alike, which is the same second use that moved `trakLabel` here.
  */
 
 import type { TrakStateDto } from "../api/types"
+import { type GitHubWords, githubWords, refusedHead } from "./github"
 
 type Failed = Extract<TrakStateDto, { readonly _tag: "Failed" }>
 
@@ -71,6 +78,8 @@ export interface NoticeWords {
   readonly setup?: string
   /** The provider's own failure text, where nothing classified it — drawn only on a press. */
   readonly unnamed?: string
+  /** GitHub's lines and the original text, where GitHub refused a write — drawn in place of the line. */
+  readonly github?: GitHubWords
   /**
    * The plate takes the waiting tone rather than the error one: the turn's CLI could not
    * run, and picking another model is an ordinary fix. Absent on every other stoppage.
@@ -272,15 +281,15 @@ const kindWords = (state: Failed): Omit<FailureWords, "press"> => {
         line: "git would not merge this branch into its destination. The work is intact on its branch; what is in the way is in the tree it was merging into, and git names it below.",
         says: "Runs the merge again.",
       }
-    // The one failure whose fix is a file in this repository rather than a retry, so
-    // the line points at it and the press says only what it would cost. What the
-    // script printed is on its own event and drawn above this — naming it twice would
-    // be the notice and the card saying the same thing.
+    // An effect that could not act — the shipped one GitHub refused as often as one this
+    // project wrote — so the line names neither: what fixes it is in what the effect
+    // printed, on its own event and drawn above this, and naming it twice would be the
+    // notice and the card saying the same thing.
     case "project":
       return {
-        chip: "a script failed",
-        head: "this project's own script could not do it",
-        line: "A script under this project's `.orkestra/checks/` was asked to act on the work and could not. The agent did not cause it and cannot fix it — what the script printed is above, and it names what to put right.",
+        chip: "an effect failed",
+        head: "an effect could not do it",
+        line: "An effect this step declares was asked to act outside the checkout and could not. The agent did not cause it and cannot fix it — what the effect printed is above.",
         says: "Runs this step's effects again.",
       }
     case "engine":
@@ -294,6 +303,28 @@ const kindWords = (state: Failed): Omit<FailureWords, "press"> => {
 }
 
 type RunnerFailure = NonNullable<Failed["runner"]>
+
+type GitHubFailed = NonNullable<Failed["github"]>
+
+/**
+ * A write GitHub refused, in place of the kind's head and line. The press costs what the
+ * kind's does, except a checkout's: what it runs again is the push GitHub refused.
+ */
+const githubFailedWords = (
+  github: GitHubFailed,
+  state: Failed,
+  says: string,
+): Pick<FailureWords, "chip" | "head" | "line" | "says" | "github"> => {
+  // A refused landing's press is the finishing card's own Merge, not a restart.
+  const words = githubWords(github, state.error, state.kind === "merge" ? "merge again" : "retry")
+  return {
+    chip: "GitHub refused",
+    head: refusedHead(github),
+    line: words.fix,
+    says: state.kind === "worktree" ? "Tries the push again." : says,
+    github: words,
+  }
+}
 
 /** What a runner's failure says, in place of the kind's words — the chip kept where the kind's says it. */
 const runnerWords = (
@@ -374,6 +405,8 @@ export const failureWords = (state: Failed, cli?: string): FailureWords => {
   }
   if (state.runner !== undefined)
     return { ...words, ...runnerWords(state.runner, words.chip), press: "Restart" }
+  if (state.github !== undefined)
+    return { ...words, ...githubFailedWords(state.github, state, words.says), press: "Restart" }
   return { ...words, ...unnamedText(state), press: "Restart" }
 }
 

@@ -8,6 +8,7 @@ import * as fs from "node:fs"
 import * as path from "node:path"
 import { Effect } from "effect"
 import { afterEach, describe, expect, it } from "vitest"
+import { GH_SIGNED_OUT, githubSaidAfterExit } from "@orkestra/shared/github"
 import { SHIPPED_AGENTS } from "../../src/app/packaged.js"
 import { addOrigin, git, type Origin } from "../support/git.js"
 import { testRepo } from "../support/vcs-fixture.js"
@@ -18,8 +19,9 @@ const SCRIPT = path.join(SHIPPED_AGENTS, "checks", "open-pr.sh")
  * A `gh` over a fake forge: `pulls` holds the branch's pull requests as
  * `<number> <state> <url>` lines — what the script's `--jq` asks gh to print — and
  * `pr create` appends an open one. Each call's arguments are logged one per line.
+ * `refused` is a `pr create` that prints its lines on stderr and exits with its code.
  */
-const stubGh = (dir: string, pulls: string): string => {
+const stubGh = (dir: string, pulls: string, refused?: Refused): string => {
   const bin = path.join(dir, "bin")
   fs.mkdirSync(bin)
   const forge = path.join(dir, "pulls")
@@ -30,6 +32,14 @@ const stubGh = (dir: string, pulls: string): string => {
       "#!/bin/bash",
       `printf '%s\\n' "$*" >> "${path.join(dir, "gh.log")}"`,
       `if [ "$1 $2" = "pr list" ]; then cat "${forge}"; fi`,
+      ...(refused === undefined
+        ? []
+        : [
+            `if [ "$1 $2" = "pr create" ]; then`,
+            ...refused.lines.map((line) => `  echo '${line}' >&2`),
+            `  exit ${String(refused.exit)}`,
+            "fi",
+          ]),
       `if [ "$1 $2" = "pr create" ]; then`,
       `  n=$(( $(grep -c . "${forge}") + 1 ))`,
       `  printf '%s OPEN https://example.com/pr/%s\\n' "$n" "$n" >> "${forge}"`,
@@ -47,6 +57,19 @@ afterEach(() => {
   for (const o of origins.splice(0)) o.remove()
 })
 
+interface Refused {
+  readonly exit: number
+  readonly lines: readonly string[]
+}
+
+/** What a run is given beyond the forge: gh refusing `pr create`, or the environment changed. */
+interface Given {
+  readonly refused?: Refused
+  readonly env?: Record<string, string>
+  /** A `pre-receive` hook on origin: its body, which refuses the push where it exits non-zero. */
+  readonly preReceive?: string
+}
+
 interface Run {
   readonly calls: readonly string[]
   readonly status: number
@@ -57,11 +80,19 @@ interface Run {
  * Run the script `runs` times on a trak branch with a filed pull-request document,
  * over a forge holding `pulls`; `gh`'s calls so far and the script's result, per run.
  */
-const openPr = (target: string | undefined, pulls = "", runs = 1) =>
+const openPr = (target: string | undefined, pulls = "", runs = 1, given: Given = {}) =>
   Effect.runPromise(
     Effect.scoped(
       Effect.map(testRepo, (repo): Run[] => {
-        origins.push(addOrigin(repo))
+        const remote = addOrigin(repo)
+        origins.push(remote)
+        if (given.preReceive !== undefined) {
+          const hooks = path.join(remote.origin, "hooks")
+          fs.mkdirSync(hooks, { recursive: true })
+          fs.writeFileSync(path.join(hooks, "pre-receive"), `#!/bin/bash\n${given.preReceive}\n`, {
+            mode: 0o755,
+          })
+        }
         git(repo, "checkout", "--quiet", "-b", "trak/t1")
         const trak = path.join(repo, ".orkestra", ".trak")
         fs.mkdirSync(trak, { recursive: true })
@@ -69,7 +100,7 @@ const openPr = (target: string | undefined, pulls = "", runs = 1) =>
           path.join(trak, "6-pull-request.md"),
           "## Title\n\nShip it\n\n## Body\n\nWhy.\n",
         )
-        const bin = stubGh(path.dirname(trak), pulls)
+        const bin = stubGh(path.dirname(trak), pulls, given.refused)
         // Run from a copy beside the stub, so `bash` is handed no path outside the
         // directories the test made; the copy is the shipped script's bytes.
         const script = path.join(bin, "open-pr.sh")
@@ -86,6 +117,7 @@ const openPr = (target: string | undefined, pulls = "", runs = 1) =>
               ...env,
               PATH: `${bin}:${env["PATH"] ?? ""}`,
               ...(target === undefined ? {} : { ORKESTRA_TARGET_BRANCH: target }),
+              ...given.env,
             },
           })
           return {
@@ -147,5 +179,36 @@ describe("open-pr.sh", () => {
     expect(run?.stdout).toContain("closed without merging")
     expect(run?.stdout.toLowerCase()).not.toContain("reopen")
     expect(run?.calls.some((c) => /^pr (create|edit)/.test(c))).toBe(false)
+  })
+
+  it("names gh's exit code ahead of gh's own lines, so a signed-out gh reads as exit 4", async () => {
+    const lines = [
+      "To get started with GitHub CLI, please run:  gh auth login",
+      "Alternatively, populate the GH_TOKEN environment variable with a GitHub API authentication token.",
+    ]
+    const [run] = await openPr(undefined, "", 1, { refused: { exit: GH_SIGNED_OUT, lines } })
+    expect(run?.status).toBe(1)
+    expect(run?.stdout).toContain("Could not open a pull request for trak/t1.")
+    expect(githubSaidAfterExit(run?.stdout ?? "")).toEqual({
+      tool: "gh",
+      exit: GH_SIGNED_OUT,
+      lines,
+    })
+  })
+
+  it("names the push it could not make ahead of git's lines, so origin's refusal is read", async () => {
+    const denied = "Permission to acme/widgets.git denied to dana-k."
+    const [run] = await openPr(undefined, "", 1, { preReceive: `echo '${denied}' >&2; exit 1` })
+    expect(run?.status).toBe(1)
+    expect(run?.stdout).toContain("Could not push trak/t1, so nothing was sent.")
+    expect(githubSaidAfterExit(run?.stdout ?? "")?.lines).toContain(`remote: ${denied}`)
+  })
+
+  it("names no write where it is not in a repository, so git's fatal: is not GitHub's", async () => {
+    const [run] = await openPr(undefined, "", 1, { env: { GIT_DIR: "/nonexistent" } })
+    expect(run?.status).toBe(1)
+    expect(run?.stdout).toContain("Not on a branch")
+    expect(run?.stdout).toContain("fatal:")
+    expect(githubSaidAfterExit(run?.stdout ?? "")).toBeUndefined()
   })
 })

@@ -36,6 +36,9 @@
  * **And so is a failed setup**: what the script printed is the error a person fixes, so it
  * is behind the same press a runner's output is.
  *
+ * **And so is a write GitHub refused**: GitHub's own lines lead under the head, the fix
+ * line follows, and the full original text is drawn faded under it — `GitHubRefusal`.
+ *
  * **And so is a remake that left the uncommitted changes behind**: the ref holding them is
  * drawn whole under the line, selectable in one press and wrapping at any width.
  *
@@ -59,6 +62,7 @@ import { type ReactNode, useState } from "react"
 import { ChevronDown, ChevronRight, CircleSlash, TriangleAlert } from "lucide-react"
 import AnsiText from "../../../components/AnsiText"
 import Button from "../../../components/Button"
+import GitHubRefusal from "../../../components/GitHubRefusal"
 import type { NoticeWords, RunnerWords } from "../../../format/failure"
 import { Shell } from "../turns/output/FailedNotice"
 import EffectSkip from "./EffectSkip"
@@ -128,7 +132,11 @@ const TrakFailure = ({
     head={words.head}
     tone={words.warn === true ? "waiting" : "bad"}
   >
-    <p className="text-base leading-5 text-fg-muted">{words.line}</p>
+    {words.github === undefined ? (
+      <p className="text-base leading-5 text-fg-muted">{words.line}</p>
+    ) : (
+      <GitHubRefusal words={words.github} />
+    )}
     {words.runner !== undefined && <RunnerDetail runner={words.runner} />}
     {words.setup !== undefined && (
       <div className="flex min-w-0 flex-col items-start gap-1">

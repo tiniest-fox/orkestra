@@ -18,7 +18,7 @@ import {
   TurnInFlightDto,
   WorktreeDto,
 } from "./log.js"
-import { RunModeDto } from "./common.js"
+import { GitHubRefusedDto, RunModeDto } from "./common.js"
 import { TranscriptEntryDto, WaitingMessageDto } from "./transcript.js"
 
 // ============================================================================
@@ -167,6 +167,12 @@ export const FailedStateDto = Schema.TaggedStruct("Failed", {
    * Absent on every other failure, and on one written before the field existed.
    */
   setup: Schema.optional(Schema.String),
+  /**
+   * GitHub's refusal, where a write to GitHub is what failed — the push of the trak's
+   * branch, the deletion of it at the archive, or the push of a landing — so the notice
+   * leads with GitHub's lines rather than with the kind's words. Absent on every other.
+   */
+  github: Schema.optional(GitHubRefusedDto),
   /**
    * `true` where a failed effect stopped the trak — the one failure a person may skip
    * past rather than retry. Off `failedFrom`, as `archiving` is. Absent on every other.

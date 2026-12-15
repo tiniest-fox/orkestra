@@ -51,7 +51,8 @@ import {
   GoalTurnStoppedDto,
   GoalWatchingStateDto,
 } from "@orkestra/shared/dto/goals"
-import { AutoMergeDto } from "@orkestra/shared/dto/log"
+import { AutoMergeDto, type StopCauseDto } from "@orkestra/shared/dto/log"
+import { credentialsStripped, githubSaidAfterExit } from "@orkestra/shared/github"
 import {
   type FileContentDto,
   FileBinaryDto,
@@ -353,6 +354,7 @@ import {
   type FileChange,
   ForgeAnswer,
   ForgeListing,
+  githubRefused,
   HostHead,
   SyncRefusal,
   type Worktree,
@@ -574,6 +576,7 @@ export const toStateDto = (state: TrakState, failedFrom?: TrakState): TrakStateD
         ...(state.runnersOnly === undefined ? {} : { runnersOnly: state.runnersOnly }),
         ...(state.carried === undefined ? {} : { carried: state.carried }),
         ...(state.setup === undefined ? {} : { setup: state.setup }),
+        ...(state.github === undefined ? {} : { github: state.github }),
         ...(state.kind === "project" && failedFrom?._tag === "Effecting"
           ? { effecting: true as const }
           : {}),
@@ -1011,6 +1014,23 @@ const toUsageDto = (usage: Usage): UsageDto =>
     ...(usage.context === undefined ? {} : { context: { ...usage.context } }),
     ...(usage.contextWindow === undefined ? {} : { contextWindow: usage.contextWindow }),
   })
+
+/**
+ * A failed effect, with any credential in a URL taken out of what it printed, and GitHub's
+ * lines picked out only where the script named the write that failed — see
+ * `githubSaidAfterExit`. The shipped `open-pr` names its push and its gh calls.
+ */
+const toEffectFailedDto = (
+  event: Extract<Event, { _tag: "EffectFailed" }>,
+): typeof EffectFailedDto.Type => {
+  const github = githubSaidAfterExit(event.output)
+  return EffectFailedDto.make({
+    step: event.step,
+    name: event.name,
+    output: credentialsStripped(event.output),
+    ...(github === undefined ? {} : { github }),
+  })
+}
 
 /** The runner verb that failed, as an exact optional: absent rather than undefined. */
 const toRunnerField = (runner: RunnerFailure | undefined): { runner?: RunnerFailure } =>
@@ -1480,7 +1500,7 @@ const eventBody = (event: Event, was: TrakState | undefined): EventDto => {
         ...(event.skipped === undefined ? {} : { skipped: event.skipped }),
       })
     case "EffectFailed":
-      return EffectFailedDto.make({ step: event.step, name: event.name, output: event.output })
+      return toEffectFailedDto(event)
     case "ConditionsMet":
     case "ConditionsUnmet":
       return toConditionDto(event)
@@ -2287,13 +2307,26 @@ const toMergeVerdictDto = (v: MergeVerdict): MergeVerdictDto =>
     Blocked: ({ holds }) => MergeBlockedDto.make({ holds }),
   })
 
-/** How far the engine has got merging the trak on its own, and where it may stop. */
-const toAutoMergeDto = (a: AutoMerge): AutoMergeDto =>
+/**
+ * How far the engine has got merging the trak on its own, and where it may stop — with
+ * GitHub's lines picked out of a refusal's `why`, which is gh's own text, so the details
+ * line leads with them.
+ */
+const toAutoMergeDto = (a: AutoMerge, branch: string | undefined): AutoMergeDto =>
   AutoMergeDto.make({
     sentBack: a.sentBack,
     limit: AUTO_MERGE_SENDS,
-    ...(a.stopped === undefined ? {} : { stopped: a.stopped }),
+    ...(a.stopped === undefined ? {} : { stopped: toStopCauseDto(a.stopped, branch) }),
   })
+
+const toStopCauseDto = (
+  stopped: NonNullable<AutoMerge["stopped"]>,
+  branch: string | undefined,
+): StopCauseDto => {
+  if (stopped._tag !== "Refused") return stopped
+  const github = githubRefused("merge", branch ?? "", stopped.why)
+  return github === undefined ? stopped : { ...stopped, github }
+}
 
 /** A mid-step plan as the wire carries it: its outcome a word, and why beside a withdrawal. */
 const toMidStepPlanDto = (plan: MidStepPlan): MidStepPlanDto => {
@@ -2365,7 +2398,9 @@ const toProjectionDto = (trak: Trak, lib: Library): TrakProjectionDto => ({
   ...(trak.landed === undefined ? {} : { landed: LandedDto.make({ sha: trak.landed.sha }) }),
   ...(trak.handedOffFrom === undefined ? {} : { handedOffFrom: trak.handedOffFrom }),
   ...(trak.goal === undefined ? {} : { goal: trak.goal }),
-  ...(trak.autoMerge === undefined ? {} : { autoMerge: toAutoMergeDto(trak.autoMerge) }),
+  ...(trak.autoMerge === undefined
+    ? {}
+    : { autoMerge: toAutoMergeDto(trak.autoMerge, trak.worktree?.branch) }),
   ...(trak.mergeMethod === undefined ? {} : { mergeMethod: trak.mergeMethod }),
   // Spread rather than assigned, for `toSummaryDto`'s reason: `undefined` is not a
   // legal value of an exact optional.

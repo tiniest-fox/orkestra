@@ -6903,6 +6903,71 @@ describe("a note and the composer's conversation beside a running step", () => {
   })
 })
 
+describe("a note on the running step when a mid-step plan stops it", () => {
+  const stopped = Events.midStepProposed(
+    "p1",
+    1,
+    proposal(2),
+    { fate: "stop", instruction: "redo it with the queue" },
+    sid2,
+  )
+  const approvedStop: readonly Event[] = [
+    ...runningOne,
+    Events.noteChanged(1, "on the running step"),
+    asked,
+    stopped,
+    Events.composerConversed(sid2, ["c1"], undefined),
+    Events.midStepApproved("p1", 1, { sessionId: sid }),
+  ]
+
+  it("moves to the rerun entry, because the stopped step is committed with no gate", () => {
+    const applied = replayHistory(id, approvedStop)
+    expect(applied.state).toEqual(TrakState.Committing({ step: 1 }))
+    // The compose entry joins at 2 and the rerun of the stopped step stands at 3.
+    expect(applied.plan?.steps[3]).toEqual({ agent: "a0", instruction: "redo it with the queue" })
+    expect([...applied.notes]).toEqual([[3, "on the running step"]])
+    expect(slotAt(applied, 2).spentNotes).toEqual([])
+  })
+
+  it("waits at the rerun's gate, on manual, as a note at any gate that stands for the person", () => {
+    const atGate = replayHistory(id, [
+      ...approvedStop,
+      ...keptStep(1),
+      mayStart(3),
+      ...filed(3, artifact("v1")),
+    ])
+    expect(atGate.state).toEqual(TrakState.AwaitingHuman({ step: 3, kind: "approval" }))
+    expect(atGate.notes.get(3)).toBe("on the running step")
+    expect(atGate.reconsult).toBeUndefined()
+  })
+
+  it("stays on the running step where the plan lets it run on", () => {
+    const ranOn = replayHistory(id, [
+      ...runningOne,
+      Events.noteChanged(1, "on the running step"),
+      asked,
+      proposedBeside,
+      Events.composerConversed(sid2, ["c1"], undefined),
+      Events.midStepApproved("p1", 1),
+    ])
+    expect([...ranOn.notes]).toEqual([[1, "on the running step"]])
+  })
+})
+
+describe("a note while a kept hand-off is owed to the conversation", () => {
+  it("is refused after the running step until the composer is told", () => {
+    const kept = replayHistory(id, [
+      ...runningOne,
+      Events.handOffProposed("h1", "fix the flaky test on main"),
+      Events.handOffKept("h1"),
+      Events.noteChanged(3, "left while the hand-off is owed"),
+    ])
+    expect(noteableAt(kept, 3)).toBe(false)
+    expect(noteableAt(kept, 1)).toBe(true)
+    expect(kept.notes.size).toBe(0)
+  })
+})
+
 describe("a note at a gate that takes Skip", () => {
   it("is dropped by Skip, and the composer is not asked", () => {
     const skipped = replayHistory(id, [

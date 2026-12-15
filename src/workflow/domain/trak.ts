@@ -1608,8 +1608,9 @@ const standingAt = (state: TrakState): number | undefined =>
  * turn of it is owed or running (`owesConversation`) or the plan it proposed waits
  * (`waitingPlan`): applying that plan spends every note after the running step —
  * `midStepApplied` — and a note left once the turn's prompt was built is one it never
- * read. The running step's own note stays open, because a mid-step plan keeps that step
- * and its gate. Taking a note back is never asked here, and never refused.
+ * read. The running step's own note stays open: a mid-step plan that lets the step run on
+ * keeps its gate, and one that stops it moves the note to the step's rerun entry —
+ * `notesBeside` in `replay.ts`. Taking a note back is never asked here, and never refused.
  */
 export const noteableAt = (t: Trak, step: number): boolean => {
   const entry = t.plan?.steps[step]

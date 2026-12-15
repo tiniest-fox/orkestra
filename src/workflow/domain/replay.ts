@@ -898,6 +898,40 @@ const midStepProposed = (
 }
 
 /**
+ * Where each pending note goes as a mid-step plan lands — `kept` on the trak, or
+ * `replaced`, spent onto the plan's compose entry.
+ *
+ * **Every note after the running step is replaced**: those are the entries this plan
+ * replaces, and `composer-converse.md` showed each to the turn that proposed it —
+ * `noteableAt` refuses any left after that turn was owed.
+ *
+ * **The running step's own follows the fate.** Under `continue` and `interrupt` the step
+ * runs on to its own gate, so its note stays where it is. Under `stop` the step is
+ * committed with no gate at all — `keepStep` — and runs again as the rerun entry the plan
+ * puts after its compose entry, so the note moves there, to the gate of the step the
+ * person left it on. Where there is no rerun, because the stopped entry was a spawn, it
+ * is spent with the rest: no gate is left for it to wait at.
+ */
+const notesBeside = (
+  notes: ReadonlyMap<number, string>,
+  plan: MidStepPlan,
+  reruns: boolean,
+): {
+  readonly kept: ReadonlyMap<number, string>
+  readonly replaced: readonly (readonly [number, string])[]
+} => {
+  const stopped = plan.running.fate === "stop"
+  const own = notes.get(plan.step)
+  const before = [...notes].filter(([i]) => i < plan.step || (i === plan.step && !stopped))
+  const moved: readonly (readonly [number, string])[] =
+    stopped && reruns && own !== undefined ? [[plan.step + 2, own]] : []
+  const replaced = [...notes].filter(
+    ([i]) => i > plan.step || (i === plan.step && stopped && !reruns),
+  )
+  return { kept: new Map([...before, ...moved]), replaced }
+}
+
+/**
  * A mid-step plan laid over the trak's plan: everything up to the running step kept, then
  * a compose entry for the conversation's run, then what it proposed — the plan any
  * proposal lands as, joined after the running step rather than at the first unrun entry.
@@ -922,14 +956,11 @@ const midStepApplied = (t: Trak, plan: MidStepPlan, at: number | undefined): Tra
       ? [{ agent: entry.agent, instruction: plan.running.instruction }]
       : []
   const join = plan.step + 1
-  // The entries after the running step are the ones this plan replaces, so a note left
-  // on one is spent here — `composer-converse.md` showed it to the turn that proposed
-  // this. The running step's own stays: its gate is still to come.
-  const replaced = [...t.notes].filter(([i]) => i > plan.step)
+  const { kept, replaced } = notesBeside(t.notes, plan, rerun.length > 0)
   const landed = withSlot(
     {
       ...t,
-      notes: new Map([...t.notes].filter(([i]) => i <= plan.step)),
+      notes: kept,
       plan: revise([...steps.slice(0, join), compose, ...rerun], plan.proposal),
       planAt: at,
       midStep: t.midStep.map((p) =>

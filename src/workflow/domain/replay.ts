@@ -72,7 +72,9 @@ import {
   slotAt,
   switchModelAt,
   Mark,
+  noteableAt,
   type Slot,
+  type SpentNote,
   type Trak,
   type TrakId,
   type TrakState,
@@ -96,11 +98,36 @@ import type { MidStepPlan, Withdrawal } from "./outputs/mid-step.js"
  * A plan is needed to hold one, and a trak asked before it has any is not a gap: the
  * first compose of a trak writes its own entry when it lands, carrying whatever asked.
  */
-const asked = (t: Trak, why: ReconsultWhy): Trak => ({
-  ...t,
-  reconsult: { why },
-  plan: t.plan === undefined ? undefined : withAsk(t.plan, firstUnrun(t), why),
-})
+const asked = (t: Trak, why: ReconsultWhy): Trak =>
+  notesFollow(t, {
+    ...t,
+    reconsult: { why },
+    plan: t.plan === undefined ? undefined : withAsk(t.plan, firstUnrun(t), why),
+  })
+
+/**
+ * `after`, with every pending note moved to where the entry it was left on now stands.
+ *
+ * **An ask is inserted, and taking one back removes it**, so the entries after the join
+ * change position while staying the same entries — and `Trak.notes` is keyed by
+ * position. The entry objects survive `withAsk`, `withoutAsk` and `withStep` untouched,
+ * so each note is found again by the entry itself rather than by arithmetic on what each
+ * of the three did. A note whose entry is gone is kept where it was: only a compose run
+ * replaces entries, and it spends every note as it lands.
+ */
+const notesFollow = (before: Trak, after: Trak): Trak => {
+  if (before.notes.size === 0 || before.plan === after.plan) return after
+  const was: readonly Step[] = before.plan?.steps ?? []
+  const now: readonly Step[] = after.plan?.steps ?? []
+  const notes = new Map(
+    [...before.notes].map(([i, note]) => {
+      const entry = was[i]
+      const moved = entry === undefined ? -1 : now.indexOf(entry)
+      return [moved < 0 ? i : moved, note] as const
+    }),
+  )
+  return { ...after, notes }
+}
 
 /**
  * The composer is owed nothing now, and an ask nothing ran closes with it.
@@ -113,11 +140,12 @@ const asked = (t: Trak, why: ReconsultWhy): Trak => ({
  * the case the second half exists for, and `spliced` for why the second way is not
  * optional.
  */
-const answered = (t: Trak): Trak => ({
-  ...t,
-  reconsult: undefined,
-  plan: t.plan === undefined ? undefined : withoutAsk(t.plan, firstUnrun(t)),
-})
+const answered = (t: Trak): Trak =>
+  notesFollow(t, {
+    ...t,
+    reconsult: undefined,
+    plan: t.plan === undefined ? undefined : withoutAsk(t.plan, firstUnrun(t)),
+  })
 
 /**
  * A named agent is owed a turn, and the plan says where: the entry stands at the join,
@@ -149,13 +177,13 @@ const answered = (t: Trak): Trak => ({
 const spliced = (t: Trak, agent: string, what: string): Trak => {
   const at = firstUnrun(t)
   const clear = answered(t)
-  return {
+  return notesFollow(clear, {
     ...clear,
     plan:
       clear.plan === undefined
         ? planOf(openingPlan(agent, what))
         : withStep(clear.plan, at, conversationWith(agent, what)),
-  }
+  })
 }
 
 /**
@@ -375,26 +403,27 @@ const modelSwitched = (t: Trak, step: number, model: string): Trak => {
   return withSlot({ ...t, plan: { ...t.plan, steps } }, step, { session: undefined })
 }
 
+/** The events a person changes a setting with — `settingChanged` records each. */
+const SETTINGS = [
+  "ModeChanged",
+  "HoldChanged",
+  "NoteChanged",
+  "SkipChecksChanged",
+  "AutoMergeChanged",
+  "MergeMethodPicked",
+  "OwnerChanged",
+  "ShareChanged",
+] as const
+
+type Setting = Extract<Event, { _tag: (typeof SETTINGS)[number] }>
+
+const isSetting = (e: Event): e is Setting => SETTINGS.some((tag) => tag === e._tag)
+
 /**
  * A person changing how the trak is run — the mode, a one-shot, auto-merge or its method —
  * who owns it, or who it is shared with.
  */
-const settingChanged = (
-  t: Trak,
-  e: Extract<
-    Event,
-    {
-      _tag:
-        | "ModeChanged"
-        | "HoldChanged"
-        | "SkipChecksChanged"
-        | "AutoMergeChanged"
-        | "MergeMethodPicked"
-        | "OwnerChanged"
-        | "ShareChanged"
-    }
-  >,
-): Trak => {
+const settingChanged = (t: Trak, e: Setting): Trak => {
   switch (e._tag) {
     // A hold on `manual` promises nothing the mode does not, so setting the mode
     // there takes the hold with it — the person's own rule: coming back to `smart`
@@ -407,6 +436,17 @@ const settingChanged = (
     // the gap would otherwise leave a hold nobody can see until the mode moves back.
     case "HoldChanged":
       return { ...t, holding: t.mode !== "manual" && e.holding }
+
+    // Held to `noteableAt` here rather than by the route alone, for the hold's reason:
+    // the route reads the trak outside the log permit, and a note landing on a composer
+    // already running would be spent by a turn that never read it. Taking one back is
+    // never refused.
+    case "NoteChanged": {
+      const notes = new Map(t.notes)
+      if (e.note === undefined) notes.delete(e.step)
+      else if (noteableAt(t, e.step)) notes.set(e.step, e.note)
+      return { ...t, notes }
+    }
 
     // No clamp, unlike the hold: every mode runs its checks, so the switch means the
     // same thing on each.
@@ -496,6 +536,8 @@ const recordFacts = (t: Trak, e: Exclude<Event, SetupEvent>): Trak => {
   if (e._tag === "ServerRequested") return onServerRequested(t, e)
   if (isConversation(e)) return conversationFacts(t, e)
   if (isUnitEvent(e)) return unitFacts(t, e)
+  // A person changing how the trak is run, or whose it is — see `settingChanged`.
+  if (isSetting(e)) return settingChanged(t, e)
   switch (e._tag) {
     case "TrakCreated":
       return born(t, e)
@@ -558,7 +600,7 @@ const recordFacts = (t: Trak, e: Exclude<Event, SetupEvent>): Trak => {
     // `decide` reads which entry comes first. The tail starts at `firstUnrun` — the
     // entry after the compose run that proposed it.
     case "HumanActed":
-      return pressFacts(t, e)
+      return pressFacts(noteDropped(t, e), e)
 
     case "WorktreeReady":
       return { ...t, worktree: e.worktree }
@@ -594,8 +636,9 @@ const recordFacts = (t: Trak, e: Exclude<Event, SetupEvent>): Trak => {
     case "ChildRefiled":
       return recordRefiled(t, e)
 
+    // A spawn has no gate, so its note fires at the join.
     case "ChildrenJoined":
-      return joinChildren(t, e.step)
+      return noteFired(joinChildren(t, e.step), e.step)
 
     // A merge made here under a `merged` or `deployed` wait is that wait passing, so
     // the sha lands as a forge's would; under none it rides `Closing` — see `Trak.landed`.
@@ -723,16 +766,6 @@ const recordFacts = (t: Trak, e: Exclude<Event, SetupEvent>): Trak => {
         ? { ...t, composerSession: e.sessionId }
         : withSlot(t, e.step, { session: e.sessionId })
     }
-
-    // A person changing how the trak is run, or whose it is — see `settingChanged`.
-    case "ModeChanged":
-    case "HoldChanged":
-    case "SkipChecksChanged":
-    case "AutoMergeChanged":
-    case "MergeMethodPicked":
-    case "OwnerChanged":
-    case "ShareChanged":
-      return settingChanged(t, e)
 
     // `unheard`'s, which runs over every event after this.
     case "MessageWaiting":
@@ -865,6 +898,42 @@ const midStepProposed = (
 }
 
 /**
+ * Where each pending note goes as a mid-step plan lands — `kept` on the trak, or
+ * `replaced`, spent onto the plan's compose entry.
+ *
+ * **Every note after the running step is replaced**: those are the entries this plan
+ * replaces, and `composer-converse.md` showed each to the turn that proposed it —
+ * `noteableAt` refuses any left after that turn was owed.
+ *
+ * **The running step's own follows the fate.** Under `continue` and `interrupt` the step
+ * runs on to its own gate, so its note stays where it is. Under `stop` the step runs again
+ * as the rerun entry the plan puts after its compose entry, so the note moves there, to
+ * the gate of the step the person left it on. A stop that lands while the turn works
+ * commits the step with no gate at all — `keepStep` — and one that lands once the turn
+ * has ended still reaches the step's own gate, but the rerun follows from it, so the note
+ * waits for the rerun in both. Where there is no rerun, because the stopped entry was a
+ * spawn, it is spent with the rest: no gate is left for it to wait at.
+ */
+const notesBeside = (
+  notes: ReadonlyMap<number, string>,
+  plan: MidStepPlan,
+  reruns: boolean,
+): {
+  readonly kept: ReadonlyMap<number, string>
+  readonly replaced: readonly (readonly [number, string])[]
+} => {
+  const stopped = plan.running.fate === "stop"
+  const own = notes.get(plan.step)
+  const before = [...notes].filter(([i]) => i < plan.step || (i === plan.step && !stopped))
+  const moved: readonly (readonly [number, string])[] =
+    stopped && reruns && own !== undefined ? [[plan.step + 2, own]] : []
+  const replaced = [...notes].filter(
+    ([i]) => i > plan.step || (i === plan.step && stopped && !reruns),
+  )
+  return { kept: new Map([...before, ...moved]), replaced }
+}
+
+/**
  * A mid-step plan laid over the trak's plan: everything up to the running step kept, then
  * a compose entry for the conversation's run, then what it proposed — the plan any
  * proposal lands as, joined after the running step rather than at the first unrun entry.
@@ -889,9 +958,11 @@ const midStepApplied = (t: Trak, plan: MidStepPlan, at: number | undefined): Tra
       ? [{ agent: entry.agent, instruction: plan.running.instruction }]
       : []
   const join = plan.step + 1
+  const { kept, replaced } = notesBeside(t.notes, plan, rerun.length > 0)
   const landed = withSlot(
     {
       ...t,
+      notes: kept,
       plan: revise([...steps.slice(0, join), compose, ...rerun], plan.proposal),
       planAt: at,
       midStep: t.midStep.map((p) =>
@@ -905,6 +976,7 @@ const midStepApplied = (t: Trak, plan: MidStepPlan, at: number | undefined): Tra
       ...(plan.proposal.ambiguity === undefined ? {} : { ambiguity: plan.proposal.ambiguity }),
       handOffs: [],
       goal: undefined,
+      spentNotes: spentAt(t, replaced),
     },
   )
   const told =
@@ -968,7 +1040,9 @@ const leftStep = (t: Trak): Trak => {
 const reworks = (why: ReconsultWhy | undefined, id: string): boolean => {
   if (why === undefined) return false
   if (why._tag === "Reworked") return why.plan === id
-  return why._tag === "Replanned" || why._tag === "Recomposed" ? reworks(why.displaced, id) : false
+  return why._tag === "Replanned" || why._tag === "Recomposed" || why._tag === "Noted"
+    ? reworks(why.displaced, id)
+    : false
 }
 
 /**
@@ -1528,6 +1602,50 @@ const joinChildren = (t: Trak, i: number): Trak => {
 }
 
 /**
+ * The note left on `step` fired: taken off `Trak.notes` and made the composer's ask,
+ * carrying whatever ask stood — the step's own `Raised`, or what a spawn's children handed
+ * up — inside it, so both reach the composer on one turn. Nothing where no note is left.
+ */
+const noteFired = (t: Trak, step: number): Trak => {
+  const note = t.notes.get(step)
+  if (note === undefined) return t
+  const notes = new Map(t.notes)
+  notes.delete(step)
+  const standing = t.reconsult?.why
+  return asked(
+    { ...t, notes },
+    { _tag: "Noted", step, note, ...(standing === undefined ? {} : { displaced: standing }) },
+  )
+}
+
+/**
+ * A person's press at the gate of the step a note is left on, accepting that step: Approve
+ * or Skip drops the note — the person stood at the gate and chose not to recompose — and
+ * Recompose carries it as its reason, prefilled on the sheet, so the composer does not read
+ * it twice. Any other press, and a press anywhere else, leaves it.
+ */
+const noteDropped = (t: Trak, e: Extract<Event, { readonly _tag: "HumanActed" }>): Trak => {
+  const a = e.action._tag
+  if (t.state._tag !== "AwaitingHuman" || t.state.step !== e.step || !t.notes.has(e.step)) return t
+  if (a !== "Approve" && a !== "Skip" && a !== "Replan") return t
+  const notes = new Map(t.notes)
+  notes.delete(e.step)
+  return { ...t, notes }
+}
+
+/** Every note pending, as the compose run about to re-cut the plan spends them. */
+const notesShown = (t: Trak): readonly SpentNote[] => spentAt(t, [...t.notes])
+
+/** Notes by position, in plan order, each named by the entry it was left on. */
+const spentAt = (t: Trak, notes: readonly (readonly [number, string])[]): readonly SpentNote[] =>
+  [...notes]
+    .sort(([a], [b]) => a - b)
+    .map(([i, note]) => {
+      const entry = t.plan?.steps[i]
+      return { at: entry === undefined ? `step ${i}` : artifactKey(entry, i), note }
+    })
+
+/**
  * One position's slot, changed — everything else it holds is kept.
  *
  * The only writer. `slotAt` supplies the base, so a position nothing has
@@ -1592,8 +1710,9 @@ const landCompose = (
     // withdrawn what the last one said. A plan proposes no goal, so it withdraws one.
     handOffs: revised.handOff ?? [],
     goal: undefined,
+    spentNotes: notesShown(t),
   })
-  return bumpIteration(landed, head.length - 1)
+  return bumpIteration({ ...landed, notes: new Map() }, head.length - 1)
 }
 
 /**
@@ -1614,8 +1733,9 @@ const landFinish = (t: Trak, before: Trak, session: SessionId, answer: Finished)
     session,
     handOffs: answer.handOff ?? [],
     goal: answer.goal,
+    spentNotes: notesShown(t),
   })
-  return bumpIteration(landed, head.length - 1)
+  return bumpIteration({ ...landed, notes: new Map() }, head.length - 1)
 }
 
 /**
@@ -1718,12 +1838,16 @@ export const applyEvent = (
   // pending (`warrantFor` refuses), and nothing brings the trak back to a gate on a
   // step it has accepted. The order is settled anyway, so the rule survives that moving.
   const marked = taken === undefined ? absorbed.marks : new Map(absorbed.marks).set(...taken)
-  const moved: Trak = {
+  // A note on the step whose gate the mode just took fires — see `Trak.notes`. Never at a
+  // gate that stood for a person: `taken` is only ever a gate nobody read.
+  const settled: Trak = {
     ...absorbed,
     state: decision.next,
     failedFrom,
     holding,
   }
+  const moved =
+    e._tag === "ChecksPassed" && taken !== undefined ? noteFired(settled, taken[0]) : settled
   return {
     trak: {
       ...reworkSettled(leftStep(moved), e),

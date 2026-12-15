@@ -21,3 +21,4 @@
 {{> attached}}
 
 {{> handed-up}}
+{{> notes-left}}

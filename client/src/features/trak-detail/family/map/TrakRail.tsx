@@ -13,6 +13,11 @@
  * `data-spot` rather than a handler on each mark, so a spawn's tiles — which `RailSpawn`
  * draws — get the same card without a prop threaded through it.
  *
+ * **A press on a mark that takes a note for the composer pins its card open** with the note
+ * field in it, beside the position the press also picks — the running step or a later
+ * top-level step, as the engine's `noteable` says, or one already holding a note. A spawn
+ * has no plate of its own here, so its note is left from the phone's directive row.
+ *
  * **It is labelled *Positions*.** The phone's strip holds the same items under the same
  * names, and a list with no name of its own reads as nothing in particular.
  *
@@ -26,6 +31,8 @@ import type { FocusEvent, KeyboardEvent, ReactNode, SyntheticEvent } from "react
 import { useLayoutEffect, useRef, useState } from "react"
 import { type Band, type Spot, walk } from "../family"
 import Rail from "../../../../components/Rail"
+import type { Noting } from "../../useNote"
+import NoteField from "./NoteField"
 import RailCard from "./RailCard"
 import RailMark from "./RailMark"
 import RailSpawn from "./RailSpawn"
@@ -50,15 +57,91 @@ const shownFor = (bands: readonly Band[], target: EventTarget): Shown | undefine
   return { spot, left: box.right + GAP, top: box.top + box.height / 2 }
 }
 
+/** Is the spot a top-level plan entry with a plate of its own — a step, never a spawn's piece? */
+const notedSpot = (bands: readonly Band[], key: string): boolean =>
+  bands.some((b) => b.columns.length === 0 && b.spot.key === key && b.spot.row.kind === "step")
+
+/**
+ * One top-level position's plate, on the line that runs down the rail. The line sits behind
+ * the plate, so the mark paints over it, which is the reason nothing here is measured
+ * against a row's height. It is trimmed at the ends of a run: a slot next to a spawn is an
+ * end of the line even mid-plan.
+ */
+const RailStop = ({
+  bands,
+  i,
+  current,
+  onPick,
+  noted,
+}: {
+  readonly bands: readonly Band[]
+  readonly i: number
+  readonly current: boolean
+  readonly onPick: (key: string) => void
+  /** A note for the composer waits on this position. */
+  readonly noted: boolean
+}): ReactNode => {
+  const band = bands[i]
+  if (band === undefined) return undefined
+  return (
+    <li className="relative flex items-center justify-center py-1">
+      <span
+        aria-hidden
+        className="pointer-events-none absolute left-1/2 w-px bg-guide"
+        style={{
+          top: i === 0 || bands[i - 1]?.columns.length !== 0 ? "50%" : 0,
+          bottom: i === bands.length - 1 || bands[i + 1]?.columns.length !== 0 ? "50%" : 0,
+        }}
+      />
+      <RailMark spot={band.spot} current={current} onPick={onPick} noted={noted} />
+    </li>
+  )
+}
+
+/**
+ * The card beside the rail: the pinned one holding a note's field, else the hover card.
+ * Outside the strip, not only outside the list: `Rail`'s `mask-image` fades its foot by
+ * masking everything it holds, `fixed` descendants included, so a card inside it is cut to
+ * the strip's 48px. `fixed`, so its place in the row moves nothing.
+ */
+const RailCards = ({
+  pinned,
+  shown,
+  noting,
+  onUnpin,
+}: {
+  readonly pinned: Shown | undefined
+  readonly shown: Shown | undefined
+  readonly noting: Noting | undefined
+  readonly onUnpin: () => void
+}): ReactNode =>
+  pinned !== undefined && noting !== undefined ? (
+    <RailCard row={pinned.spot.row} left={pinned.left} top={pinned.top} onClose={onUnpin}>
+      <NoteField
+        key={pinned.spot.key}
+        at={pinned.spot.row.at}
+        name={pinned.spot.row.title}
+        noting={noting}
+        phone={false}
+        onDone={onUnpin}
+      />
+    </RailCard>
+  ) : shown === undefined ? undefined : (
+    <RailCard row={shown.spot.row} left={shown.left} top={shown.top} />
+  )
+
 const TrakRail = ({
   bands,
   at: picked,
   onPick,
+  noting,
 }: {
   readonly bands: readonly Band[]
   /** The picked spot's key — `family.ts`'s, so a spawn's piece can be the current one. */
   readonly at: string | undefined
   readonly onPick: (key: string) => void
+  /** Notes for the composer, where the viewer may leave one. */
+  readonly noting?: Noting
 }): ReactNode => {
   /**
    * Keep the live position on screen.
@@ -84,8 +167,20 @@ const TrakRail = ({
   }, [picked])
 
   const [shown, setShown] = useState<Shown | undefined>(undefined)
+  const [pinned, setPinned] = useState<Shown | undefined>(undefined)
   const show = (event: SyntheticEvent): void => {
     setShown(shownFor(bands, event.target))
+  }
+  // A press pins the card of a position that takes a note, and a second press on it, or one
+  // on any other mark, lets it go.
+  const pin = (event: SyntheticEvent): void => {
+    const hit = shownFor(bands, event.target)
+    const takes =
+      hit !== undefined &&
+      noting !== undefined &&
+      notedSpot(bands, hit.spot.key) &&
+      (noting.offered(hit.spot.row.at) || noting.noteAt(hit.spot.row.at) !== undefined)
+    setPinned(takes && pinned?.spot.key !== hit.spot.key ? hit : undefined)
   }
   const hide = (): void => {
     setShown(undefined)
@@ -102,6 +197,7 @@ const TrakRail = ({
           aria-label="Positions"
           className="flex flex-col items-center"
           onMouseOver={show}
+          onClick={pin}
           onFocus={show}
           onMouseLeave={hide}
           // Focus moving from one mark to the next lands as the next one's `focus`; only focus
@@ -122,21 +218,14 @@ const TrakRail = ({
         >
           {bands.map((band, i) =>
             band.columns.length === 0 ? (
-              <li key={band.spot.key} className="relative flex items-center justify-center py-1">
-                {/* Behind the plate, so the mark paints over it, which is the
-              reason nothing here is measured against a row's height. Trimmed at the ends
-              of a run: a slot next to a spawn is an end of the line even mid-plan. */}
-                <span
-                  aria-hidden
-                  className="pointer-events-none absolute left-1/2 w-px bg-guide"
-                  style={{
-                    top: i === 0 || bands[i - 1]?.columns.length !== 0 ? "50%" : 0,
-                    bottom:
-                      i === bands.length - 1 || bands[i + 1]?.columns.length !== 0 ? "50%" : 0,
-                  }}
-                />
-                <RailMark spot={band.spot} current={band.spot.key === picked} onPick={onPick} />
-              </li>
+              <RailStop
+                key={band.spot.key}
+                bands={bands}
+                i={i}
+                current={band.spot.key === picked}
+                onPick={onPick}
+                noted={noting?.noteAt(band.spot.row.at) !== undefined}
+              />
             ) : (
               <RailSpawn
                 key={band.spot.key}
@@ -151,7 +240,14 @@ const TrakRail = ({
       {/* Outside the strip, not only outside the list: `Rail`'s `mask-image` fades its foot
           by masking everything it holds, `fixed` descendants included, so a card inside it
           is cut to the strip's 48px. `fixed`, so its place in the row moves nothing. */}
-      {shown !== undefined && <RailCard row={shown.spot.row} left={shown.left} top={shown.top} />}
+      <RailCards
+        pinned={pinned}
+        shown={shown}
+        noting={noting}
+        onUnpin={() => {
+          setPinned(undefined)
+        }}
+      />
     </div>
   )
 }

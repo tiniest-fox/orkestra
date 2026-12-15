@@ -27,6 +27,9 @@
  * wins on source order. `components/README` carries whether a two-target group becomes a
  * primitive; until it does, this is the one place it is drawn.
  *
+ * **A note the person left on this step turns the weld around** — `NotedWeld`: Recompose
+ * first and filled, wearing the note's disc, and Approve quiet, saying it drops the note.
+ *
  * It is placed by `DrawerPane` into the card holding whatever is being approved, which is
  * where a gate's presses go.
  */
@@ -36,6 +39,7 @@ import { Check, Plus, Route } from "lucide-react"
 import Button from "../../../../components/Button"
 import type { Approval } from "../../useApprove"
 import type { Recomposing } from "../../chat-bar/useRecompose"
+import NotedWeld from "./NotedWeld"
 
 /** The refusal the last press earned, beside the presses rather than over the document. */
 const Said = ({ said }: { readonly said: string | undefined }): ReactNode =>
@@ -58,7 +62,9 @@ const GatePresses = ({
     {/* What is on screen is still true, and a person who reads why it did not land presses
         the same button again. */}
     <Said said={approval?.said} />
-    {approval !== undefined && recomposing !== undefined ? (
+    {approval !== undefined && recomposing?.note !== undefined ? (
+      <NotedWeld approval={approval} recomposing={recomposing} size="sm" words />
+    ) : approval !== undefined && recomposing !== undefined ? (
       <span className="flex shrink-0 [&>*:first-child]:rounded-r-none [&>*:last-child]:rounded-l-none [&>*:last-child]:border-l-0">
         <Button
           size="sm"

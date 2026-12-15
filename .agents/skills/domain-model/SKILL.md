@@ -84,7 +84,19 @@ its gates — a spawn has no gate and is passed over — spent by `applyEvent` a
 entered from its gate, or rest — a child with one pending holds at `Finished` rather than
 ending itself), never as a gate opens, and cleared by a change
 to `manual`. Both are `reparked` in `decide`: a gate re-offered, any
-other state left alone, never `unexpected`.
+other state left alone, never `unexpected`. `NoteChanged` moves nothing either: `Trak.notes`
+holds a person's note for the composer on an entry, and `applyEvent` fires it as the ask
+`Noted` where the mode takes that entry's gate, or at a spawn's join — never at a gate that
+waits for a person, where Approve or Skip drops it. `applyEvent` drops a `NoteChanged` that
+sets a note where `noteableAt` refuses one, so replay and the route refuse alike; taking a
+note back always applies. Every composer turn's prompt shows each pending note beside the
+step it was left on, and a turn that lands a plan spends them all onto its compose entry
+(`Slot.spentNotes`). A conversation turn spends only through a mid-step plan, which as it
+applies spends the notes after the running step; the running step's own stays, or under a
+`stop` fate moves to the rerun entry — spent where the stopped entry was a spawn
+(`notesBeside`). **`Trak.notes` is
+keyed by position**, so an event that inserts or removes plan entries without composing
+must carry each note to where its entry now stands, as `notesFollow` does for an ask.
 
 **`Trak.owner` and `Goal.owner` name the user the work belongs to**, set by
 `TrakCreated` and by a goal's `GoalStarted` or `GoalAsked`, and routed on by nothing in

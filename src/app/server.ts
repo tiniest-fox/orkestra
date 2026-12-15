@@ -36,6 +36,8 @@
 //                                   level shrinking and the task's stopped notification
 //   POST /api/traks/:id/mode         body ModeRequestDto → the run mode from the next gate
 //                                   on. Appends while a turn runs and kills nothing
+//   POST /api/traks/:id/note         body NoteRequestDto → leave, change or take back a note
+//                                   for the composer on one plan entry. Same door as mode
 //   POST /api/traks/:id/hold         body HoldRequestDto → hold the current step until it
 //                                   is accepted, or take that back. Same door as mode
 //   POST /api/traks/:id/auto-merge   body AutoMergeRequestDto → auto-merge on or off, at

@@ -19,7 +19,7 @@
  */
 
 import type { AgentDto, EventDto, TrakDetailDto, TrakStateDto } from "../../../api/types"
-import { mapRows, opensAt, type MapRow, type Parked } from "./rows"
+import { mapRows, opensAt, withSpentNotes, type MapRow, type Parked } from "./rows"
 import { splitTurns } from "../turns/turns"
 
 /** One position on the family map: a row, and the trak whose log and turns answer for it. */
@@ -161,14 +161,17 @@ export const familyBands = (
   /** The instant a parked ending's clock is worded against — `mapRows` says why it is passed. */
   now: number,
 ): readonly Band[] => {
-  const rows = mapRows(
-    parent.state,
-    parent.log,
-    parent.plan,
-    splitTurns(parent.transcript, parent.log),
-    parent.marks,
-    agents,
-    parkedAt(parent, now),
+  const rows = withSpentNotes(
+    mapRows(
+      parent.state,
+      parent.log,
+      parent.plan,
+      splitTurns(parent.transcript, parent.log),
+      parent.marks,
+      agents,
+      parkedAt(parent, now),
+    ),
+    parent.spentNotes,
   )
   const ids = spawned(parent.log)
   return rows.map((row) => ({

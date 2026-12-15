@@ -66,6 +66,8 @@ export const refusalSaid = (refusal: RefusalDto): string => {
       return "Nothing is running here to interrupt."
     case "OnManual":
       return "This trak is on manual, which already stands at every gate."
+    case "NotNoteable":
+      return "A note goes on the running step or a later one. While the orchestrator is replanning, a later step takes none."
     case "Archived":
       return "That trak has been archived, so there is no pull request left to merge."
     case "ChildTrak":

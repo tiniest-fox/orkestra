@@ -565,6 +565,11 @@ const whyLine = (why: ReconsultWhy): string =>
       (w) =>
         `recomposed @ ${w.step ?? "composer"} — ${w.kind}: ${w.error}${w.note === undefined ? "" : ` · ${w.note}`}${w.displaced === undefined ? "" : ` (over: ${whyLine(w.displaced)})`}`,
     ),
+    Match.tag(
+      "Noted",
+      (w) =>
+        `noted @ ${w.step} — ${w.note}${w.displaced === undefined ? "" : ` (over: ${whyLine(w.displaced)})`}`,
+    ),
     Match.exhaustive,
   )
 

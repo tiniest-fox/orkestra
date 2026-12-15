@@ -746,6 +746,7 @@ const NO_REASON = {
   isConflicted: false,
   isRecomposed: false,
   isReworked: false,
+  isNoted: false,
   reworkInterrupt: false,
   reworkStop: false,
   reworkPath: undefined,
@@ -837,6 +838,15 @@ const whyView = (
       // `into` may be absent — a detached host has no branch name — so the template
       // renders that clause on the value rather than on a second flag.
       return { ...NO_REASON, isConflicted: true, conflicts: why.paths, into: why.into }
+    case "Noted":
+      // `notedText`, not `note`, for the `Recomposed` arm's reason below.
+      return {
+        ...NO_REASON,
+        isNoted: true,
+        notedAt: at(why.step),
+        notedText: why.note,
+        ...displacedView(trak, why.displaced),
+      }
     case "Recomposed":
       return {
         ...NO_REASON,
@@ -916,7 +926,31 @@ const handUpsView = (trak: Trak, body: "full" | "message" | "framed") => ({
   handUps: trak.handUps,
   handUpsBesideIntent: body === "full",
   handUpsAfterMessage: body === "message",
+  ...notesView(trak, body),
 })
+
+/**
+ * The notes a person left on steps of the plan that are still pending — see `Trak.notes`.
+ * Spread by `handUpsView`, so every composer body that shows the hand-ups shows these
+ * too, for the same reason: the run that lands a plan spends them whichever body it was
+ * sent. `conversation` is the composer's conversation turn, which spends only through a
+ * plan proposed beside the running step.
+ */
+const notesView = (trak: Trak, body: "full" | "message" | "framed" | "conversation") => {
+  const steps = trak.plan?.steps ?? []
+  const notes = [...trak.notes]
+    .sort(([a], [b]) => a - b)
+    .map(([i, note]) => {
+      const s = steps[i]
+      return { noteAt: s === undefined ? `step ${i}` : artifactKey(s, i), noteText: note }
+    })
+  return {
+    hasNotes: notes.length > 0,
+    notes,
+    notesAfterMessage: body === "message",
+    notesInConversation: body === "conversation",
+  }
+}
 
 /**
  * The composer's prompt. Same mechanism as a step: one body per `Trigger`, one
@@ -1094,5 +1128,6 @@ export const buildConversePrompt = (templates: Templates, ctx: ConverseContext):
     ),
     canHandOff: ctx.canHandOff,
     ...talkedView(ctx.dialogue),
+    ...notesView(t, "conversation"),
   })
 }

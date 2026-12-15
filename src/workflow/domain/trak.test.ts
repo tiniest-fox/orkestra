@@ -45,6 +45,7 @@ describe("what a trak holds at a position nothing has reached", () => {
       handedOff: undefined,
       goal: undefined,
       goalOpened: undefined,
+      spentNotes: [],
     })
   })
 

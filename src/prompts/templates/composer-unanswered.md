@@ -25,4 +25,5 @@ yours to decide.
 {{/picks}}
 
 {{> handed-up}}
+{{> notes-left}}
 Now propose the pipeline.

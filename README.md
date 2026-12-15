@@ -4,7 +4,10 @@ Orkestra runs a coding agent through a pipeline it composed for the job: you
 describe a trak, a composer proposes the steps, each step is a Claude Code or Codex
 session that must return a schema-valid artifact, checks run against the repository, and a
 human approves at the gates — unless you said you would not be there, which is what a
-trak's **run mode** records and you can change as it runs. You can also skip the composer
+trak's **run mode** records and you can change as it runs. While it runs you can also
+leave the composer a note on the running or a later step: where that step's gate goes past
+without you, the composer recomposes with it, and where the gate waits for you, the note
+waits behind Recompose. You can also skip the composer
 and open a trak as a conversation with one agent you name — the plan is then that one
 entry, and the trak finishes when its artifact is approved. The work happens in the trak's own git worktree, and
 each approved or skipped step is committed onto the trak's own branch as it

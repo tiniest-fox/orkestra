@@ -1088,6 +1088,9 @@ const explain = (refusal: RefusalDto): string => {
     // The terminal has no hold verb either, for the same reason.
     case "OnManual":
       return "it is on manual, which already stands at every gate."
+    // The terminal has no note verb; written because the switch is exhaustive.
+    case "NotNoteable":
+      return "a note goes on the running step or a later top-level step, and not while the composer holds the plan."
     case "Archived":
       return "it has been archived, so there is no pull request left to merge."
     case "ChildTrak":

@@ -451,6 +451,18 @@ export type ReconsultWhy =
       // wire — so this is assignable to `ReconsultWhyDto` without a copy.
       readonly into?: string | undefined
     }
+  /**
+   * A note a person left ahead of time for the composer on the entry at `step`, firing as
+   * that entry's gate went past with nobody reading it, or as a spawn there joined.
+   * `displaced` is the ask the entry raised itself, for `Replanned`'s reason: one ask
+   * stands, and the step's own corrections live nowhere else.
+   */
+  | {
+      readonly _tag: "Noted"
+      readonly step: number
+      readonly note: string
+      readonly displaced?: ReconsultWhy | undefined
+    }
 
 /**
  * One plan entry: a compose, an agent turn, or a spawn.

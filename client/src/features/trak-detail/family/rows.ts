@@ -32,6 +32,7 @@ import type {
   ReconsultWhyDto,
   TrakStateDto,
   MarkDto,
+  SpentNoteDto,
   WaitingDto,
 } from "../../../api/types"
 import { agentGlyph } from "../../../format/glyph"
@@ -324,6 +325,10 @@ const whyText = (why: ReconsultWhyDto): string => {
       const said = why.note ?? firstLine(why.error)
       return why.displaced === undefined ? said : [said, whyText(why.displaced)].join(" · ")
     }
+    case "Noted":
+      // The person's note, left ahead of time on the step that just went by; what that
+      // step raised rides along as at `Replanned`.
+      return why.displaced === undefined ? why.note : [why.note, whyText(why.displaced)].join(" · ")
   }
 }
 
@@ -717,6 +722,28 @@ const modelOf = (entry: PlanDto["steps"][number]): Pick<MapRow, "model" | "windo
   entry.type === "agent"
     ? { model: entry.model, window: entry.contextWindow, effort: entry.effort }
     : NO_MODEL
+
+/**
+ * Each compose row with the notes its run read and spent without being asked by them —
+ * `TrakDetailDto.spentNotes` where `fired` is false — after its caption, as `Your note on
+ * 4-review: …`. The note that asked for a run is already its caption, through `whyText`;
+ * these are the ones a person left further ahead that the run answered early, and this row
+ * is the one place the trak says where they went.
+ */
+export const withSpentNotes = (
+  rows: readonly MapRow[],
+  spent: readonly SpentNoteDto[] | undefined,
+): readonly MapRow[] =>
+  spent === undefined
+    ? rows
+    : rows.map((row) => {
+        if (row.kind !== "compose" && row.kind !== "recompose") return row
+        const read = spent
+          .filter((n) => n.entry === row.at && !n.fired)
+          .map((n) => `Your note on ${n.at}: ${n.note}`)
+        if (read.length === 0) return row
+        return { ...row, caption: [row.caption, ...read].join(" · ") }
+      })
 
 export const mapRows = (
   state: TrakStateDto,

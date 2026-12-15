@@ -124,6 +124,37 @@ above is the later word, and this one still holds wherever the two do not disagr
 {{/displaced}}
 {{/hasDisplaced}}
 {{/isReplanned}}
+{{#isNoted}}
+Before the work reached `{{notedAt}}`, the person left you a note on it, to be read once
+that step was done: plan the rest again with this in mind. `{{notedAt}}` is done, nobody
+stood at it, and its work is kept on this branch. The note, in their words:
+
+{{notedText}}
+
+{{^isDisplaced}}
+{{^hasDisplaced}}
+Take it as the requirement for what the rest of the plan is. It is the only account you
+are given.
+{{/hasDisplaced}}
+{{#hasDisplaced}}
+Take it as the requirement for what the rest of the plan is. It is not the only account
+you are given: what follows was raised as `{{notedAt}}` finished, after the person wrote
+the note. **Neither cancels the other.** Their words shape the rest of the plan; what
+follows names what still holds whatever shape it takes. Reconcile them, and where they
+genuinely disagree, ask.
+{{/hasDisplaced}}
+{{/isDisplaced}}
+{{#isDisplaced}}
+This was standing when the press above landed: a note the person left earlier. The press
+above is the later word, and this one still holds wherever the two do not disagree.
+{{/isDisplaced}}
+{{#hasDisplaced}}
+
+{{#displaced}}
+{{> reconsult-why}}
+{{/displaced}}
+{{/hasDisplaced}}
+{{/isNoted}}
 {{#isReentered}}
 {{#isConflict}}
 {{#conflictInto}}

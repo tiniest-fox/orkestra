@@ -47,6 +47,7 @@ replaces it.
 {{/waiting}}
 
 {{> talked}}
+{{> notes-left}}
 ## What the person said
 
 {{#messages}}

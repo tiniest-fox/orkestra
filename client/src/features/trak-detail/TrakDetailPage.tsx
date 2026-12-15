@@ -191,6 +191,7 @@ import PieceBand from "./PieceBand"
 import DirectiveBlock from "./family/map/DirectiveBlock"
 import PositionStrip from "./family/map/PositionStrip"
 import RecomposeSheet from "./chat-bar/RecomposeSheet"
+import { gateNote, type Noting, useNote } from "./useNote"
 import RunModePicker from "./run-mode/RunModePicker"
 import GoalLink from "./GoalLink"
 import { type GoalLinkTo, useGoalLink } from "./useGoalLink"
@@ -1142,13 +1143,20 @@ const navigatorFor = (args: {
   readonly onStep: (to: string) => void
   /** The Changes tab's count — `useChangeSurfaces`. */
   readonly changed: number | undefined
+  /** Notes for the composer, where the viewer may leave one. */
+  readonly noting: Noting | undefined
 }): ReactNode =>
   args.phone ? (
     <>
       <SurfaceBar level={args.level} onLevel={args.onLevel} changed={args.changed} />
       {args.level === "step" && (
         <>
-          <PositionStrip bands={args.bands} at={args.spot?.key} onPick={args.onStep} />
+          <PositionStrip
+            bands={args.bands}
+            at={args.spot?.key}
+            onPick={args.onStep}
+            noting={args.noting}
+          />
           {/* Keyed to the position, so an instruction opened in place closes on a step. */}
           <DirectiveBlock
             key={args.spot?.key}
@@ -1158,6 +1166,7 @@ const navigatorFor = (args: {
             prev={args.prev}
             next={args.next}
             onStep={args.onStep}
+            noting={args.noting}
           />
         </>
       )}
@@ -1187,15 +1196,15 @@ const navigatorFor = (args: {
  * (`ChangeRequest`, `FinishedActs`).
  */
 const chromeFor = (
-  top: Parameters<typeof topBands>[0],
-  nav: Omit<Parameters<typeof navigatorFor>[0], "changed">,
+  { noting, ...top }: Parameters<typeof topBands>[0] & { readonly noting: Noting },
+  nav: Omit<Parameters<typeof navigatorFor>[0], "changed" | "noting">,
   changed: number | undefined,
   hidden: boolean,
 ): ReactNode => (
   // `contents`, so the bands stay the drawer's own flex rows as they were without a wrapper.
   <div className={hidden ? "hidden" : "contents"}>
     {topBands(top)}
-    {navigatorFor({ ...nav, changed })}
+    {navigatorFor({ ...nav, changed, noting: notingOf(top.viewing.viewer, noting) })}
   </div>
 )
 
@@ -1209,7 +1218,13 @@ const railFor = (
   bands: readonly Band[],
   at: string | undefined,
   onPick: (to: string) => void,
-): ReactNode => (phone ? undefined : <TrakRail bands={bands} at={at} onPick={onPick} />)
+  noting: Noting | undefined,
+): ReactNode =>
+  phone ? undefined : <TrakRail bands={bands} at={at} onPick={onPick} noting={noting} />
+
+/** The notes for the composer, for a viewer who may drive — the route refuses anyone else. */
+const notingOf = (viewer: Viewer, noting: Noting): Noting | undefined =>
+  viewer.drives ? noting : undefined
 
 /**
  * The step's diff as the change maps on its documents read it, or `undefined` until there
@@ -1447,7 +1462,8 @@ const TrakDetailPage = (): ReactNode => {
   const chat = useSendChat(at, sendBlocked(owner?.state, driving), owner?.returned ?? NONE)
   // The press that shares the chat bar's place and the two beside it — `footerFor` above.
   // None of the three takes custody; `controls.ts` decides which exist from it instead.
-  const presses = useBreakOut(at)
+  // The note waiting at the gate rides Recompose, which opens the sheet with it.
+  const [presses, noting] = [useBreakOut(at, gateNote(owner)), useNote(id, data)]
   // The per-job stop, keyed like every press; it takes no `running` — `useStopJob` says why.
   // Beside it, every view on the transcript of the trak that owns the position and the
   // press a view sends — keyed to `at` for the reason every press is. `driving` is not a
@@ -1559,7 +1575,7 @@ const TrakDetailPage = (): ReactNode => {
   const failure = engine === undefined ? failed(here, restsAt, driving, ways) : undefined
 
   const chrome = chromeFor(
-    { trak: data, here, settings, endings, openers, back: phone, side, goal, viewing },
+    { trak: data, here, settings, endings, openers, back: phone, side, goal, viewing, noting },
     { phone, bands, parent: data.id, spot, level, prev, next, onLevel: changes.move, onStep: go },
     changes.files,
     typing.typing,
@@ -1578,7 +1594,7 @@ const TrakDetailPage = (): ReactNode => {
           the chat bar's included, so `useTyping` listens on this row and a field in the
           chrome never hides the band it is in. */}
       <div ref={typing.root} className={`flex min-h-0 flex-1${phone ? "" : " bg-canvas"}`}>
-        {railFor(phone, bands, spot?.key, go)}
+        {railFor(phone, bands, spot?.key, go, notingOf(viewer, noting))}
 
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           {/* An image an agent wrote is drawn out of the checkout belonging to whichever

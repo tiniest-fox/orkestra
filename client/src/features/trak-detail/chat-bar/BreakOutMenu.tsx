@@ -20,6 +20,11 @@
  * **The trigger shows the filing's spinner.** Choosing *File it* shuts the panel, so the
  * item cannot carry `busy`; the trigger swaps to the spinner instead, one module-level
  * trigger per state so `OverflowMenu` keeps its identity across renders.
+ *
+ * **A note waiting behind Recompose wears the disc twice**: on the trigger, the only thing
+ * on screen saying it waits while the menu is shut, and after the Recompose item's label,
+ * which carries the note's first two lines. The menu stays where it is; Recompose does not
+ * leave it for the note.
  */
 
 import type { ReactNode } from "react"
@@ -29,26 +34,47 @@ import MenuItem from "../../../components/MenuItem"
 import OverflowMenu, { type TriggerProps } from "../../../components/OverflowMenu"
 import type { Filing } from "../useFile"
 import type { Recomposing } from "./useRecompose"
+import type { GateNote } from "../useNote"
+import NoteDisc from "../cards/gate/NoteDisc"
 
-const trigger = (busy: boolean) => {
+const trigger = (busy: boolean, noted: boolean) => {
   const Glyph = busy ? Loader2 : MoreHorizontal
+  const glyph = <Glyph size={18} aria-hidden className={busy ? "animate-spin" : undefined} />
   const Trigger = ({ open, toggle }: TriggerProps): ReactNode => (
     <button
       type="button"
-      aria-label="More actions"
+      aria-label={noted ? "More actions — your note waits" : "More actions"}
       aria-expanded={open}
       aria-haspopup="menu"
       onClick={toggle}
       className="-mr-4 inline-flex h-11 w-15 shrink-0 items-center justify-center pr-4 text-fg-muted transition-colors hover:text-fg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
     >
-      <Glyph size={18} aria-hidden className={busy ? "animate-spin" : undefined} />
+      {noted ? <NoteDisc>{glyph}</NoteDisc> : glyph}
     </button>
   )
   return Trigger
 }
 
-const IDLE = trigger(false)
-const BUSY = trigger(true)
+const IDLE = trigger(false, false)
+const BUSY = trigger(true, false)
+const NOTED_IDLE = trigger(false, true)
+const NOTED_BUSY = trigger(true, true)
+
+/**
+ * Recompose's item while a note waits behind it: the disc after the label, and the note
+ * under it, two lines at most — the one place on a phone the note's words are, met exactly
+ * where Recompose is chosen. The whole note is in the sheet the item opens.
+ */
+const NotedItem = ({ note }: { readonly note: GateNote }): ReactNode => (
+  <span className="flex min-w-0 flex-col gap-0.5">
+    <span className="flex items-center gap-2">
+      <Route size={13} aria-hidden />
+      Recompose
+      <NoteDisc />
+    </span>
+    <span className="line-clamp-2 pl-5 text-xs text-fg-muted">“{note.text}”</span>
+  </span>
+)
 
 /** A glyph and its words, at the size `Button` draws a glyph beside a label. */
 const Item = ({
@@ -64,6 +90,10 @@ const Item = ({
   </span>
 )
 
+/** The trigger: spinning while a filing is in flight, wearing the disc while a note waits. */
+const triggerFor = (busy: boolean, note: GateNote | undefined) =>
+  note === undefined ? (busy ? BUSY : IDLE) : busy ? NOTED_BUSY : NOTED_IDLE
+
 const BreakOutMenu = ({
   filing,
   recomposing,
@@ -75,7 +105,7 @@ const BreakOutMenu = ({
 }): ReactNode =>
   filing === undefined && recomposing === undefined ? undefined : (
     <span className="ml-1 flex">
-      <OverflowMenu up trigger={filing?.isPending === true ? BUSY : IDLE}>
+      <OverflowMenu up trigger={triggerFor(filing?.isPending === true, recomposing?.note)}>
         {(shut) => (
           <>
             {filing !== undefined && (
@@ -99,7 +129,11 @@ const BreakOutMenu = ({
                   recomposing.open()
                 }}
               >
-                <Item icon={Route}>Recompose</Item>
+                {recomposing.note === undefined ? (
+                  <Item icon={Route}>Recompose</Item>
+                ) : (
+                  <NotedItem note={recomposing.note} />
+                )}
               </MenuItem>
             )}
           </>

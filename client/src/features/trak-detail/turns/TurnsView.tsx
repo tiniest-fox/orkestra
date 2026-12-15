@@ -67,6 +67,8 @@ import TurnSection from "./TurnSection"
 import { turnSpends } from "../tokens/usage"
 import WhyRan from "./output/WhyRan"
 import ApprovedBand from "../cards/gate/ApprovedBand"
+import NoteBand from "../cards/gate/NoteBand"
+import type { GateNote } from "../useNote"
 import { faceFor, type Viewer } from "../viewer"
 
 /** `0 … n-1`, the section numbers. */
@@ -135,6 +137,14 @@ const approvedBand = (log: readonly EventDto[], row: MapRow, viewer: Viewer): Re
   )
 }
 
+/** The newest document's band: the note waiting at its gate, or once it has gone by, who approved it. */
+const bandOf = (
+  log: readonly EventDto[],
+  row: MapRow,
+  viewer: Viewer,
+  noted: GateNote | undefined,
+): ReactNode => (noted === undefined ? approvedBand(log, row, viewer) : <NoteBand note={noted} />)
+
 /**
  * The presses a section is handed, or the same five empty — see the comment at the call.
  *
@@ -170,6 +180,7 @@ const TurnsView = ({
   handOffBase,
   cancelling,
   stopJob,
+  noted,
 }: {
   /**
    * The position, as `rows.ts` computed it: its turns, its index, whether it is a step or
@@ -295,6 +306,14 @@ const TurnsView = ({
    */
   readonly cancelling: Stopping | undefined
   readonly stopJob?: StoppingJob
+  /**
+   * The note a person left on this step, where its gate is waiting for them — `gateNote`,
+   * at the live row alone, for `actions`' reason. Drawn as the newest document's band, in
+   * the slot `ApprovedBand` takes once the gate has gone by: the two never stand together,
+   * since an approval spends the note. Required, `undefined` spelled out, for the row's
+   * reason.
+   */
+  readonly noted: GateNote | undefined
 }): ReactNode => {
   const { turns, at, kind, atGate } = row
   const isStep = kind === "step"
@@ -349,13 +368,11 @@ const TurnsView = ({
    *
    * Keyed by the row's endings for a run of the composer, which has no position — the
    * same split `composerFiledIn` takes and for the same reason.
-   */
-  const endings = endingsOf(log, row)
-  /**
-   * What each turn spent and whether a person stopped it — the same list read a fourth
+   *
+   * And `spends`: what each turn spent and whether a person stopped it — the same list read a fourth
    * time, keyed exactly as `endings` is, so the stamp lands on the turn that earned it.
    */
-  const spends = turnSpends(log, row)
+  const [endings, spends] = [endingsOf(log, row), turnSpends(log, row)]
   const sections = indices(Math.max(turns.length, outputs.length, asked.length, endings.length))
   const pending = isStep ? whyRan(log, at, sections.length) : undefined
   /**
@@ -400,8 +417,9 @@ const TurnsView = ({
   // Whether a prose reply is the newest thing this position filed — the case its card has
   // no slot for the gate's answer form, so `footForm` draws one at the foot below.
   const proseNewest = isStep && outputs[pressAt]?.output.type === "message"
-  // Who approved the newest document, which rides with the presses to its section.
-  const approved = approvedBand(log, row, viewer)
+  // Who approved the newest document, which rides with the presses to its section — or,
+  // before anyone has, the note waiting behind Recompose at its gate.
+  const approved = bandOf(log, row, viewer, noted)
 
   return (
     <div className="flex min-w-0 flex-col gap-2">

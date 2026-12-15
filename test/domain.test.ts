@@ -50,6 +50,7 @@ import {
   mintedAt,
   modelAt,
   noSlot,
+  noteableAt,
   pendingWait,
   type RunMode,
   slotAt,
@@ -399,6 +400,8 @@ const everyEvent: Record<Event["_tag"], readonly Event[]> = {
     Events.shareChanged(UserId.make("gh:2"), "none"),
   ],
   HoldChanged: [Events.holdChanged(true), Events.holdChanged(false)],
+  // Left, and taken back: a note moves nothing until a gate goes past or a spawn joins.
+  NoteChanged: [Events.noteChanged(1, "recompose here"), Events.noteChanged(1, undefined)],
   SkipChecksChanged: [Events.skipChecksChanged(true), Events.skipChecksChanged(false)],
   AutoMergeChanged: [Events.autoMergeChanged(true), Events.autoMergeChanged(false)],
   // The same promise as the three above: said and heard both move nothing, from
@@ -2756,6 +2759,7 @@ const STANDING: Record<ReconsultWhy["_tag"], ReconsultWhy> = {
   Conflicted: { _tag: "Conflicted", paths: ["flag.ts"], into: "main" },
   Recomposed: { _tag: "Recomposed", kind: "provider", error: "connection closed" },
   Reworked: { _tag: "Reworked", step: 1, plan: "p1" },
+  Noted: { _tag: "Noted", step: 1, note: "recompose here" },
 }
 
 describe("a recompose that lands on an ask already standing", () => {
@@ -6640,5 +6644,379 @@ describe("who a person's chat was said to", () => {
       acted(0, Actions.chat("then plan a fix")),
     ]
     expect(saidToComposer(log, 3)).toBe(true)
+  })
+})
+
+// ============================================================================
+// A note for the composer — "when the work gets here, recompose with this"
+// ============================================================================
+
+const note = Events.noteChanged(2, "switch to the queue")
+/** Step 1 kept, step 2 filed and kept: the note on 2 has had its gate go by. */
+const throughTwo = (mode: RunMode, ...extra: readonly Event[]): readonly Event[] => [
+  Events.trakCreated("d", undefined, mode),
+  ready,
+  accept(proposal(3)),
+  note,
+  ...extra,
+  ...filed(1, artifact("v1")),
+  ...keptStep(1),
+  ...filed(2, artifact("v2")),
+  ...keptStep(2),
+]
+
+/** On manual, parked at step 2's gate with the note on it. */
+const onManualAtTwo: readonly Event[] = [
+  create,
+  ready,
+  accept(proposal(3)),
+  acted(0, Actions.approve()),
+  note,
+  ...filed(1, artifact("v1")),
+  acted(1, Actions.approve()),
+  ...keptStep(1),
+  ...filed(2, artifact("v2")),
+]
+
+describe("a note left for the composer on a later step", () => {
+  for (const mode of ["auto", "decider", "smart"] as const) {
+    it(`leaves the steps before it alone and recomposes once its gate goes past, on ${mode}`, () => {
+      const log = throughTwo(mode)
+      // The step before it runs and is kept with the note still pending.
+      const atOne = replayHistory(id, log.slice(0, 7))
+      expect(atOne.notes.get(2)).toBe("switch to the queue")
+      expect(atOne.reconsult).toBeUndefined()
+
+      const asked = replayHistory(id, log)
+      expect(asked.state).toEqual(TrakState.Composing())
+      expect(asked.reconsult?.why).toEqual({ _tag: "Noted", step: 2, note: "switch to the queue" })
+      expect(asked.notes.size).toBe(0)
+      expect(asked.plan?.steps[3]).toEqual({
+        type: "compose",
+        why: { _tag: "Noted", step: 2, note: "switch to the queue" },
+      })
+
+      // The plan the note produced follows the mode at its gate: nobody is asked.
+      const replanned = replayHistory(id, [...log, accept(proposal(1), sid2)])
+      expect(replanned.state._tag).not.toBe("AwaitingProposal")
+      expect(replanned.marks.get(3)).toBeDefined()
+    })
+  }
+
+  it("carries the step's own raise inside it, so both reach the composer on one turn", () => {
+    const raised = replayHistory(id, [
+      Events.trakCreated("d", undefined, "auto"),
+      ready,
+      accept(proposal(3)),
+      note,
+      ...filed(1, artifact("v1")),
+      ...keptStep(1),
+      ...filed(2, raising("v2", "and a migration")),
+      ...keptStep(2),
+    ])
+    expect(raised.state).toEqual(TrakState.Composing())
+    expect(raised.reconsult?.why).toEqual({
+      _tag: "Noted",
+      step: 2,
+      note: "switch to the queue",
+      displaced: { _tag: "Raised", step: 2, requirements: ["and a migration"], corrections: [] },
+    })
+  })
+})
+
+describe("a note at a gate that waits for the person", () => {
+  it("does not fire at a gate that stands for the person — on manual, a smart stop, or a hold", () => {
+    const parked = [
+      replayHistory(id, onManualAtTwo),
+      replayHistory(id, [
+        ...throughTwo("smart").slice(0, -4),
+        ...filed(2, reporting("v2", "some")),
+      ]),
+      replayHistory(id, [
+        ...throughTwo("auto").slice(0, -4),
+        Events.holdChanged(true),
+        ...filed(2, artifact("v2")),
+      ]),
+    ]
+    for (const t of parked) {
+      expect(t.state).toEqual(TrakState.AwaitingHuman({ step: 2, kind: "approval" }))
+      expect(t.notes.get(2)).toBe("switch to the queue")
+      expect(t.reconsult).toBeUndefined()
+    }
+  })
+
+  it("is dropped by Approve at that gate, and the plan runs on unchanged", () => {
+    const approved = replayHistory(id, [
+      ...onManualAtTwo,
+      acted(2, Actions.approve()),
+      ...keptStep(2),
+    ])
+    expect(approved.notes.size).toBe(0)
+    expect(approved.reconsult).toBeUndefined()
+    expect(approved.state._tag).not.toBe("Composing")
+  })
+
+  it("is spent by Recompose at that gate, whose reason carries it", () => {
+    const sent = replayHistory(id, [
+      ...onManualAtTwo,
+      acted(2, Actions.replan("From your note on 2-a1: switch to the queue")),
+    ])
+    expect(sent.notes.size).toBe(0)
+    expect(sent.reconsult?.why._tag).toBe("Replanned")
+  })
+})
+
+describe("a note and the composer turns before its step", () => {
+  it("is shown to a composer turn that runs before its step, and spent onto that entry", () => {
+    const early = replayHistory(id, [
+      Events.trakCreated("d", undefined, "auto"),
+      ready,
+      accept(proposal(3)),
+      Events.noteChanged(3, "and then a review"),
+      ...filed(1, raising("v1", "a step nobody planned")),
+      ...keptStep(1),
+    ])
+    expect(early.state).toEqual(TrakState.Composing())
+    // The raise's ask stands in the plan at 2, so the note moved with its entry.
+    expect(early.notes.get(4)).toBe("and then a review")
+
+    const spent = replayHistory(id, [
+      Events.trakCreated("d", undefined, "auto"),
+      ready,
+      accept(proposal(3)),
+      Events.noteChanged(3, "and then a review"),
+      ...filed(1, raising("v1", "a step nobody planned")),
+      ...keptStep(1),
+      accept(proposal(2), sid2),
+    ])
+    expect(spent.notes.size).toBe(0)
+    expect(slotAt(spent, 2).spentNotes).toEqual([{ at: "4-a2", note: "and then a review" }])
+  })
+
+  it("is kept on a failed step that is retried", () => {
+    const failing = replayHistory(id, [
+      Events.trakCreated("d", undefined, "auto"),
+      ready,
+      accept(proposal(3)),
+      Events.noteChanged(1, "after this one"),
+      Events.turnFailed(1, undefined, "the provider went away"),
+    ])
+    expect(failing.state._tag).toBe("Failed")
+    expect(failing.notes.get(1)).toBe("after this one")
+  })
+
+  it("goes only on the running step or a later top-level step, and never while the composer holds the plan", () => {
+    const running = replayHistory(id, [
+      Events.trakCreated("d", undefined, "auto"),
+      ready,
+      accept(proposal(3)),
+      ...filed(1, artifact("v1")),
+      ...keptStep(1),
+    ])
+    expect(noteableAt(running, 0)).toBe(false)
+    expect(noteableAt(running, 1)).toBe(false)
+    expect(noteableAt(running, 2)).toBe(true)
+    expect(noteableAt(running, 3)).toBe(true)
+    expect(noteableAt(running, 4)).toBe(false)
+
+    const composing = replayHistory(id, [
+      Events.trakCreated("d", undefined, "auto"),
+      ready,
+      Events.noteChanged(0, "too soon"),
+    ])
+    expect(composing.notes.size).toBe(0)
+    const atPlanGate = replayHistory(id, [create, ready, accept(proposal(2))])
+    expect(noteableAt(atPlanGate, 1)).toBe(false)
+  })
+})
+
+/** On manual, step 1 running with a plan of three: the conversation's ground. */
+const runningOne: readonly Event[] = [
+  create,
+  ready,
+  accept(proposal(3)),
+  acted(0, Actions.approve()),
+  mayStart(1),
+]
+const asked = Events.composerAsked("c1", "should the review come first?")
+const proposedBeside = Events.midStepProposed("p1", 1, proposal(2), { fate: "continue" }, sid2)
+
+describe("a note and the composer's conversation beside a running step", () => {
+  it("is refused after the running step while a conversation turn is owed or its plan waits", () => {
+    const owed = replayHistory(id, [...runningOne, asked])
+    expect(owed.state).toEqual(TrakState.AgentWorking({ step: 1 }))
+    expect(noteableAt(owed, 3)).toBe(false)
+    // The running step's own note stays open: a mid-step plan keeps that step and its gate.
+    expect(noteableAt(owed, 1)).toBe(true)
+
+    const waiting = replayHistory(id, [
+      ...runningOne,
+      asked,
+      proposedBeside,
+      Events.composerConversed(sid2, ["c1"], undefined),
+      Events.noteChanged(3, "left after the turn read the plan"),
+      Events.noteChanged(1, "on the running step"),
+    ])
+    expect(waiting.midStep.at(-1)?.outcome._tag).toBe("Waiting")
+    expect(noteableAt(waiting, 3)).toBe(false)
+    // Replay holds to the same rule as the route: the later note never lands.
+    expect([...waiting.notes]).toEqual([[1, "on the running step"]])
+
+    // Approving the plan spends nothing it never read, and the running step keeps its note.
+    const applied = replayHistory(id, [
+      ...runningOne,
+      asked,
+      proposedBeside,
+      Events.composerConversed(sid2, ["c1"], undefined),
+      Events.noteChanged(3, "left after the turn read the plan"),
+      Events.noteChanged(1, "on the running step"),
+      Events.midStepApproved("p1", 1),
+    ])
+    expect(applied.midStep.at(-1)?.outcome._tag).toBe("Applied")
+    expect(slotAt(applied, 2).spentNotes).toEqual([])
+    expect([...applied.notes]).toEqual([[1, "on the running step"]])
+    // And with the conversation settled, a later entry takes a note again.
+    expect(noteableAt(applied, 3)).toBe(true)
+  })
+
+  it("spends a note left before the conversation onto the plan the conversation proposed", () => {
+    const applied = replayHistory(id, [
+      ...runningOne,
+      Events.noteChanged(3, "and then a review"),
+      asked,
+      proposedBeside,
+      Events.composerConversed(sid2, ["c1"], undefined),
+      Events.midStepApproved("p1", 1),
+    ])
+    expect(applied.notes.size).toBe(0)
+    expect(slotAt(applied, 2).spentNotes).toEqual([{ at: "3-a2", note: "and then a review" }])
+  })
+
+  it("can always be taken back, whatever the composer holds", () => {
+    const back = replayHistory(id, [
+      ...runningOne,
+      Events.noteChanged(3, "and then a review"),
+      asked,
+      Events.noteChanged(3, undefined),
+    ])
+    expect(back.notes.size).toBe(0)
+  })
+})
+
+describe("a note on the running step when a mid-step plan stops it", () => {
+  const stopped = Events.midStepProposed(
+    "p1",
+    1,
+    proposal(2),
+    { fate: "stop", instruction: "redo it with the queue" },
+    sid2,
+  )
+  const approvedStop: readonly Event[] = [
+    ...runningOne,
+    Events.noteChanged(1, "on the running step"),
+    asked,
+    stopped,
+    Events.composerConversed(sid2, ["c1"], undefined),
+    Events.midStepApproved("p1", 1, { sessionId: sid }),
+  ]
+
+  it("moves to the rerun entry, because the stopped step is committed with no gate", () => {
+    const applied = replayHistory(id, approvedStop)
+    expect(applied.state).toEqual(TrakState.Committing({ step: 1 }))
+    // The compose entry joins at 2 and the rerun of the stopped step stands at 3.
+    expect(applied.plan?.steps[3]).toEqual({ agent: "a0", instruction: "redo it with the queue" })
+    expect([...applied.notes]).toEqual([[3, "on the running step"]])
+    expect(slotAt(applied, 2).spentNotes).toEqual([])
+  })
+
+  it("waits at the rerun's gate, on manual, as a note at any gate that stands for the person", () => {
+    const atGate = replayHistory(id, [
+      ...approvedStop,
+      ...keptStep(1),
+      mayStart(3),
+      ...filed(3, artifact("v1")),
+    ])
+    expect(atGate.state).toEqual(TrakState.AwaitingHuman({ step: 3, kind: "approval" }))
+    expect(atGate.notes.get(3)).toBe("on the running step")
+    expect(atGate.reconsult).toBeUndefined()
+  })
+
+  it("stays on the running step where the plan lets it run on", () => {
+    const ranOn = replayHistory(id, [
+      ...runningOne,
+      Events.noteChanged(1, "on the running step"),
+      asked,
+      proposedBeside,
+      Events.composerConversed(sid2, ["c1"], undefined),
+      Events.midStepApproved("p1", 1),
+    ])
+    expect([...ranOn.notes]).toEqual([[1, "on the running step"]])
+  })
+})
+
+describe("a note while a kept hand-off is owed to the conversation", () => {
+  it("is refused after the running step until the composer is told", () => {
+    const kept = replayHistory(id, [
+      ...runningOne,
+      Events.handOffProposed("h1", "fix the flaky test on main"),
+      Events.handOffKept("h1"),
+      Events.noteChanged(3, "left while the hand-off is owed"),
+    ])
+    expect(noteableAt(kept, 3)).toBe(false)
+    expect(noteableAt(kept, 1)).toBe(true)
+    expect(kept.notes.size).toBe(0)
+  })
+})
+
+describe("a note at a gate that takes Skip", () => {
+  it("is dropped by Skip, and the composer is not asked", () => {
+    const skipped = replayHistory(id, [
+      create,
+      ready,
+      accept(proposal(2)),
+      acted(1, Actions.approve()),
+      Events.noteChanged(1, "recompose after this"),
+      returned(1, askPlainly("which subcommands?")),
+      acted(1, Actions.skip()),
+    ])
+    expect(skipped.state).toEqual(TrakState.Committing({ step: 1 }))
+    expect(skipped.notes.size).toBe(0)
+    expect(skipped.reconsult).toBeUndefined()
+  })
+})
+
+describe("a note left on a spawn", () => {
+  it("fires at the join, beside what the children handed up", () => {
+    const joined = replayHistory(id, [
+      ...upToSpawn,
+      Events.noteChanged(2, "after the lenses, cut scope"),
+      Events.childrenSpawned(2, [kidA, kidB]),
+      landed(0, kidA, [], "the cache belongs to no piece"),
+      landed(1, kidB, []),
+      Events.childrenJoined(2, []),
+    ])
+    expect(joined.notes.size).toBe(0)
+    expect(joined.reconsult?.why).toEqual({
+      _tag: "Noted",
+      step: 2,
+      note: "after the lenses, cut scope",
+      displaced: {
+        _tag: "Raised",
+        step: 2,
+        requirements: ["the cache belongs to no piece"],
+        corrections: [],
+      },
+    })
+    const composing = replayHistory(id, [
+      ...upToSpawn,
+      Events.noteChanged(2, "after the lenses, cut scope"),
+      Events.childrenSpawned(2, [kidA, kidB]),
+      landed(0, kidA, []),
+      landed(1, kidB, []),
+      Events.childrenJoined(2, []),
+      committed,
+      effectsRan(2),
+    ])
+    expect(composing.state).toEqual(TrakState.Composing())
   })
 })

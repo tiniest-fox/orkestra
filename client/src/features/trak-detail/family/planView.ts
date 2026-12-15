@@ -253,6 +253,8 @@ const failedAt = (log: readonly EventDto[], step: number): boolean => {
       case "MidStepProposed":
       case "MidStepApproved":
       case "ModelSwitched":
+      // A note left for the composer is a setting beside the step.
+      case "NoteChanged":
       case "Restarted":
       case "StepRefused":
       case "StopRequested":

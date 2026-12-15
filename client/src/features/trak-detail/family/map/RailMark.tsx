@@ -7,6 +7,7 @@
  */
 
 import type { ReactNode } from "react"
+import { StickyNote } from "lucide-react"
 import { toneInk } from "../../../../format/tone"
 import ContinuesMark from "./ContinuesMark"
 import { type Corner, cornerClass, type CornerKind, corners } from "./corners"
@@ -19,7 +20,7 @@ import StepMark from "./StepMark"
  * rail draws no gate mark and no hand-up — it is orientation rather than the account — and
  * the count is its alone, where the map says it in words.
  */
-const DRAWN: readonly CornerKind[] = ["count", "badge", "continues"]
+const DRAWN: readonly CornerKind[] = ["count", "note", "badge", "continues"]
 
 /** The count's own offsets: a wider pill than the discs, so it sits half a step further out. */
 const countClass: Record<Corner, string> = { right: "-right-1.5", left: "-left-1.5" }
@@ -44,15 +45,36 @@ const RailBadge = ({
   </span>
 )
 
+/**
+ * A person's note for the composer waiting on this position: the corner disc in
+ * `source-human` — who did this, rather than a tone, which is a status — on the canvas, as
+ * `RailBadge` is. `aria-hidden` for its reason; the press's name says it instead.
+ */
+const NoteBadge = ({ corner }: { readonly corner: Corner }): ReactNode => (
+  <span
+    aria-hidden
+    className={`absolute -top-1 flex size-3.5 items-center justify-center rounded-pill bg-canvas text-source-human ring-1 ring-border ${cornerClass[corner]}`}
+  >
+    <StickyNote size={9} strokeWidth={2.75} />
+  </span>
+)
+
 const RailMark = ({
   spot,
   current,
   onPick,
   reach = false,
+  noted = false,
 }: {
   readonly spot: Spot
   readonly current: boolean
   readonly onPick: (key: string) => void
+  /**
+   * A note for the composer waits on this position: the corner disc, and a `source-human`
+   * ring round the plate where the accent's is not already drawn — the current position's
+   * ring wins, and its corner disc still says it.
+   */
+  readonly noted?: boolean
   /**
    * Grow the press past the plate without growing the plate — the phone strip's, where a
    * thumb aims. An empty `::before` 10px above and below and 4px either side makes the
@@ -62,7 +84,7 @@ const RailMark = ({
    */
   readonly reach?: boolean
 }): ReactNode => {
-  const at = corners(spot.row, DRAWN)
+  const at = corners(spot.row, DRAWN, noted)
   return (
     <button
       type="button"
@@ -70,7 +92,7 @@ const RailMark = ({
       // The square says how it is going in colour and in motion and in nothing else, so
       // the press is the only place those words exist — and `positionName` is why a row
       // with no `StepStatus` is not named as one that has not started.
-      aria-label={positionName(spot.row)}
+      aria-label={noted ? `${positionName(spot.row)}, a note waits here` : positionName(spot.row)}
       aria-current={current ? "step" : undefined}
       // What the desk rail reads to find the position a hovered or focused press is for.
       data-spot={spot.key}
@@ -85,7 +107,9 @@ const RailMark = ({
       // `relative` is load-bearing and not decoration: the desk rail's guide line is an
       // `absolute` sibling, and positioned elements paint over static ones — so without it
       // the line draws across the plate rather than behind it.
-      className={`relative flex rounded-control ${current ? "ring-1 ring-accent" : ""} ${
+      className={`relative flex rounded-control ${
+        current ? "ring-1 ring-accent" : noted ? "ring-1 ring-source-human" : ""
+      } ${
         reach ? "before:absolute before:-inset-x-1 before:-inset-y-2.5 before:content-['']" : ""
       }`}
     >
@@ -104,6 +128,7 @@ const RailMark = ({
           {spot.row.outstanding}
         </span>
       )}
+      {at.get("note") !== undefined && <NoteBadge corner={at.get("note") ?? "right"} />}
       {spot.row.badge !== undefined && at.get("badge") !== undefined && (
         <RailBadge {...spot.row.badge} corner={at.get("badge") ?? "right"} />
       )}

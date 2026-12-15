@@ -46,7 +46,7 @@ import {
   makeWorkCommitted,
 } from "../../../fixtures"
 import { glyphFor } from "../../../format/glyph"
-import { mapRows, opensAt } from "./rows"
+import { mapRows, opensAt, withSpentNotes } from "./rows"
 import { oneSessionLog, oneSessionPlan, oneSessionTranscript, toolsOf } from "./oneSession.fixtures"
 import { splitTurns } from "../turns/turns"
 
@@ -1182,5 +1182,32 @@ describe("mapRows, with every composer turn on one session", () => {
       "done",
       "gate",
     ])
+  })
+})
+
+/** A note the composer answered: the one that asked for a run is its caption; the rest ride after it. */
+describe("a note the composer answered, on its compose row", () => {
+  const noted = plan(
+    { type: "compose" },
+    step("plan"),
+    { type: "compose", why: { _tag: "Noted", step: 1, note: "split the parser out first" } },
+    step("work"),
+  )
+  const drawn = rowsOf(working(3), [composed("s-plan"), returned(1, "s-1")], noted, [])
+
+  it("captions the run a note fired with the note", () => {
+    expect(drawn[2]?.caption).toBe("split the parser out first")
+  })
+
+  it("adds each note the run spent without being fired by it, and leaves the fired one alone", () => {
+    const spent = withSpentNotes(drawn, [
+      { entry: 2, at: "1-plan", note: "split the parser out first", fired: true },
+      { entry: 2, at: "4-work", note: "keep the old flag", fired: false },
+    ])
+    expect(spent[2]?.caption).toBe(
+      "split the parser out first · Your note on 4-work: keep the old flag",
+    )
+    expect(spent[1]).toBe(drawn[1])
+    expect(withSpentNotes(drawn, undefined)).toBe(drawn)
   })
 })

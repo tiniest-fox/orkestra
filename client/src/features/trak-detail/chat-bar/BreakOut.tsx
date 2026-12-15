@@ -44,6 +44,8 @@ import Reveal from "./Reveal"
 import type { Approval } from "../useApprove"
 import type { Filing } from "../useFile"
 import type { Recomposing } from "./useRecompose"
+import NotedWeld from "../cards/gate/NotedWeld"
+import NotedRecompose from "./NotedRecompose"
 
 const BreakOut = ({
   approving,
@@ -63,7 +65,11 @@ const BreakOut = ({
   /** `usePhone`'s answer: the filing pair is one menu below the breakpoint. */
   readonly phone: boolean
 }): ReactNode =>
-  approving !== undefined ? (
+  // A note waiting behind Recompose turns the weld around — `NotedWeld` — glyphs at every
+  // width, as the plain weld below is.
+  approving !== undefined && recomposing?.note !== undefined ? (
+    <NotedWeld approval={approving} recomposing={recomposing} size="lg" words={false} />
+  ) : approving !== undefined ? (
     // Approve nearest the box, Recompose at the edge — the card's order carried over, and
     // the weld its plate. `[&>*:last-child]:border-l-0` drops the seam's doubled border,
     // as `GatePresses` does.
@@ -101,18 +107,24 @@ const BreakOut = ({
           onClick={filing?.file}
         />
       </Reveal>
-      <Reveal shown={recomposing !== undefined}>
-        <Button
-          variant="quiet"
-          size="lg"
-          icon={Route}
-          aria-label="Recompose"
-          // The sheet is the press that spends, so this one is live while something else
-          // drives: it opens a field, and the send inside it is what the custody guard is on.
-          disabled={recomposing === undefined || recomposing.asking}
-          onClick={recomposing?.open}
-        />
-      </Reveal>
+      {/* A note waiting behind Recompose — `NotedRecompose` — draws it outside the `Reveal`,
+          which would clip the disc and the note's card. */}
+      {recomposing?.note !== undefined ? (
+        <NotedRecompose recomposing={recomposing} note={recomposing.note} />
+      ) : (
+        <Reveal shown={recomposing !== undefined}>
+          <Button
+            variant="quiet"
+            size="lg"
+            icon={Route}
+            aria-label="Recompose"
+            // The sheet is the press that spends, so this one is live while something else
+            // drives: it opens a field, and the send inside it is what the custody guard is on.
+            disabled={recomposing === undefined || recomposing.asking}
+            onClick={recomposing?.open}
+          />
+        </Reveal>
+      )}
     </>
   )
 

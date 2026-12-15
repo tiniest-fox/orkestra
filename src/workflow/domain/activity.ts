@@ -55,6 +55,7 @@ const touchedBy = (e: Event): boolean =>
   e._tag === "ChecksCancelled" ||
   e._tag === "ModeChanged" ||
   e._tag === "HoldChanged" ||
+  e._tag === "NoteChanged" ||
   e._tag === "SkipChecksChanged" ||
   e._tag === "AutoMergeChanged" ||
   e._tag === "MergeMethodPicked" ||

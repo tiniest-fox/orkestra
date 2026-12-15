@@ -871,6 +871,24 @@ export interface Trak {
    */
   readonly holding: boolean
   /**
+   * Notes a person left for the composer, by the position each was left on — the running
+   * step or a later top-level step, never a compose entry: `noteableAt`. Each means *when
+   * the work gets here, recompose with this*.
+   *
+   * **Spent three ways, and never orphaned.** The entry's gate going past with nobody
+   * reading it — or, on a spawn, its children joining — fires the note: it leaves here
+   * and becomes the composer's ask, `Noted`. Any composer turn that lands a plan before
+   * then has been shown every note pending and spends them all onto its own entry's
+   * `Slot.spentNotes`, so a note on an entry the new plan replaced is never left
+   * pointing at something else. And a person accepting the entry at a gate that stood
+   * for them — Approve, Skip, or Recompose, which carries the note as its reason — drops
+   * it: a gate that waits for a person never fires a note.
+   *
+   * Not cleared by the mode, unlike `holding`, and kept by a failed step that is retried.
+   * Not a mechanism field: a person wrote it, and a surface has to show it pending.
+   */
+  readonly notes: ReadonlyMap<number, string>
+  /**
    * The person asked for the next check run not to happen: whichever `RunChecks` is
    * issued next runs nothing, and the step is accepted exactly as a pass would accept
    * it — on `auto`, with nobody reading it.
@@ -1428,6 +1446,18 @@ export interface Slot {
   readonly goal: string | undefined
   /** The goal that proposal opened as, once it started. Written by `GoalOpened`. */
   readonly goalOpened: GoalId | undefined
+  /**
+   * The notes a compose run at this position was shown and spent — see `Trak.notes` —
+   * each with the key of the entry it was left on, read before the run re-cut the plan.
+   * Empty on every other position. A note that fired is not here: it is the entry's `why`.
+   */
+  readonly spentNotes: readonly SpentNote[]
+}
+
+/** A note a compose run spent: what the person wrote, and the entry they left it on. */
+export interface SpentNote {
+  readonly at: string
+  readonly note: string
 }
 
 /**
@@ -1487,6 +1517,7 @@ export const noSlot: Slot = {
   handedOff: undefined,
   goal: undefined,
   goalOpened: undefined,
+  spentNotes: [],
 }
 
 /**
@@ -1541,6 +1572,57 @@ export const firstUnrun = (t: Trak): number => {
   let i = 0
   while (i < steps.length && ran(t, i, steps[i])) i += 1
   return i
+}
+
+/**
+ * The step a trak in `state` stands at — running it, checking it, standing at one of its
+ * gates, or waiting on its children — and `undefined` anywhere else, the moments between
+ * one step's acceptance and the next step's entry included.
+ */
+const STANDING: ReadonlySet<TrakState["_tag"]> = new Set<TrakState["_tag"]>([
+  "AgentWorking",
+  "Stopping",
+  "CheckRunning",
+  "ConditionRunning",
+  "AwaitingHuman",
+  "Spawning",
+  "AwaitingChildren",
+  "Joining",
+])
+const standingAt = (state: TrakState): number | undefined =>
+  STANDING.has(state._tag) && "step" in state ? state.step : undefined
+
+/**
+ * May a person leave a note for the composer on the entry at `step` now — see
+ * `Trak.notes`?
+ *
+ * The running step or a later top-level step: an agent step or a spawn, never a compose
+ * entry and never a piece of a spawn, which is not an entry of this plan. **Not while the
+ * composer holds the plan** — composing it, at one of its gates, or stopping its turn —
+ * because the entries on screen then are the ones that turn is about to replace, and a
+ * note keyed to one would wake on whatever the new plan put at its position. Nor at rest
+ * or on the way there, where no gate is left to reach. A failed trak answers for the
+ * position it failed at, which a retry runs again.
+ *
+ * **The composer's conversation holds the entries after the running step too**, while a
+ * turn of it is owed or running (`owesConversation`) or the plan it proposed waits
+ * (`waitingPlan`): applying that plan spends every note after the running step —
+ * `midStepApplied` — and a note left once the turn's prompt was built is one it never
+ * read. The running step's own note stays open: a mid-step plan that lets the step run on
+ * keeps its gate, and one that stops it moves the note to the step's rerun entry —
+ * `notesBeside` in `replay.ts`. Taking a note back is never asked here, and never refused.
+ */
+export const noteableAt = (t: Trak, step: number): boolean => {
+  const entry = t.plan?.steps[step]
+  if (entry === undefined || isCompose(entry)) return false
+  const at = t.state._tag === "Failed" ? t.failedFrom : t.state
+  if (at === undefined || atRest(t.state) || archived(t.state) || at._tag === "Merging")
+    return false
+  if (at._tag === "Composing" || atComposerGate(at)) return false
+  if (at._tag === "Stopping" && at.step === undefined) return false
+  if (step === standingAt(at)) return true
+  if (owesConversation(t) || waitingPlan(t) !== undefined) return false
+  return step >= firstUnrun(t)
 }
 
 /**
@@ -2064,6 +2146,7 @@ export const emptyTrak = (id: TrakId): Trak => ({
   parent: undefined,
   mode: "manual",
   holding: false,
+  notes: new Map(),
   skippingChecks: false,
   autoMerge: undefined,
   mergeMethod: undefined,

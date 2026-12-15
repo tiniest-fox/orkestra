@@ -13,6 +13,7 @@ The work has moved on since you last planned it. Read what was filed before you 
 
 {{> intent}}
 {{> handed-up}}
+{{> notes-left}}
 {{> talked}}
 {{> reconsult}}
 {{! A person's re-entry, which they wait to read — see composer.md's `talks`. }}

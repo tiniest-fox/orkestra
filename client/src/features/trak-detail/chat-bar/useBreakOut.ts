@@ -18,6 +18,7 @@
 import { type Filing, useFile } from "../useFile"
 import { type Recomposing, useRecompose } from "./useRecompose"
 import { type Stopping, useStop } from "../useStop"
+import type { GateNote } from "../useNote"
 
 export interface BreakOutPresses {
   readonly stopping: Stopping
@@ -25,8 +26,9 @@ export interface BreakOutPresses {
   readonly recomposing: Recomposing
 }
 
-export const useBreakOut = (id: string): BreakOutPresses => ({
+/** `note` is the one waiting behind Recompose at this gate — `gateNote`. */
+export const useBreakOut = (id: string, note?: GateNote): BreakOutPresses => ({
   stopping: useStop(id),
   filing: useFile(id),
-  recomposing: useRecompose(id),
+  recomposing: useRecompose(id, note),
 })

@@ -14,3 +14,4 @@
 Carry on from where you left off.
 
 {{> handed-up}}
+{{> notes-left}}

@@ -69,7 +69,8 @@ const ArtifactCard = ({
   readonly atGate: MarkDto | undefined
   /**
    * Who approved this document and when, where the root was shared — `ApprovedBand`, built
-   * by `TurnsView`. Required, `undefined` spelled out, for `atGate`'s reason.
+   * by `TurnsView` — or, before anyone has, the note waiting behind Recompose at its gate,
+   * `NoteBand`. Required, `undefined` spelled out, for `atGate`'s reason.
    */
   readonly approved: ReactNode
   /**

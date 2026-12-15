@@ -95,6 +95,9 @@ export const TEMPLATE_NAMES = [
   // that lands spends `Trak.handUps` whichever body it was sent, so each has to show
   // them. Nothing on most turns.
   "handed-up",
+  // Beside `handed-up`, in every composer body and the conversation's, for its reason: a
+  // composer run that lands a plan spends every pending `Trak.notes`. Nothing on most turns.
+  "notes-left",
   // The composer's: what people said to the steps since it last answered, and what the
   // steps said back. Included by the bodies that follow steps running; nothing on most.
   "talked",

@@ -99,6 +99,19 @@ export const HoldRequestDto = Schema.Struct({ holding: Schema.Boolean })
 export type HoldRequestDto = Schema.Schema.Type<typeof HoldRequestDto>
 
 /**
+ * Leave a note for the composer on the entry at `step`, change it, or take it back with
+ * `note` absent — `POST /api/traks/:id/note`. The running step or a later top-level step
+ * only; refused `409 NotNoteable` elsewhere, while the composer holds the plan, and at
+ * rest. Offered on every mode: it fires as the entry's gate goes past unread or its spawn
+ * joins, and waits behind Recompose at a gate that stands for the person.
+ */
+export const NoteRequestDto = Schema.Struct({
+  step: Schema.Int,
+  note: Schema.optional(Schema.NonEmptyTrimmedString),
+})
+export type NoteRequestDto = Schema.Schema.Type<typeof NoteRequestDto>
+
+/**
  * Keep the next check run from happening — `POST /api/traks/:id/skip-checks`. `true` is
  * the press; `false` takes a pending one back. `HoldRequestDto`'s door and its `409
  * AtRest`, with no `OnManual`: every mode runs its checks.

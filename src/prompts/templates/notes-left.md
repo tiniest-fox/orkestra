@@ -5,11 +5,11 @@
     reason: a body that left it out would spend notes nobody read. A note that fired
     is not here — it is the reason the turn was asked, in reconsult-why.md.
 
-    Renders as nothing on most turns. Three closing sentences, one per kind of body, for
-    handed-up.md's reasons: `notesBesideIntent` is the full prompt and the reconsulted
-    resume, `notesAfterMessage` the chat body, whose bareness this restates in words, and
-    `notesInConversation` a conversation turn, which spends a note only through a plan it
-    proposes beside the running step. The rest are framed resumes. }}
+    Renders as nothing on most turns. Two flags pick the closing, for handed-up.md's
+    reasons: `notesInConversation` is a conversation turn, which spends a note only
+    through a plan it proposes beside the running step, and every other body takes the
+    closing for a turn whose next plan spends them all; `notesAfterMessage` adds a
+    sentence to the chat body, whose bareness it restates in words. }}
 {{#hasNotes}}
 ## Notes the person left ahead
 

@@ -1,7 +1,6 @@
 // GitHub's own lines in what git or gh printed when a write to GitHub failed — picked out by
-// git's line markers and gh's exit code, never by what the words say. One copy, here, where
-// the engine, which records them on a failure, and the client, which finds them in a refusal's
-// text, both reach it.
+// git's line markers and gh's exit code, never by what the words say. The engine records them
+// on a failure, and the client reads them off the wire rather than finding them in text.
 //
 // **No phrase is matched.** *Permission to … denied*, *could not read Username* and gh's
 // GraphQL sentences change with a release of either tool, and a heuristic over them breaks

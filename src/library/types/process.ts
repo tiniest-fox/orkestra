@@ -54,6 +54,12 @@ export interface HostedProcess {
 export const urlVariable = (name: string): string =>
   `HOSTED_${name.toUpperCase().replaceAll("-", "_")}_URL`
 
+/**
+ * The variable a `page: true` process finds the address the host serves its page at in,
+ * so a server that checks the `Host` it is asked for can allow that name.
+ */
+export const PUBLIC_URL_VARIABLE = "HOSTED_PUBLIC_URL"
+
 /** A declaration in a trak's checkout that cannot be used, and why — reported, never fatal. */
 export interface UnreadableProcess {
   /** The filename without `.sh`, or `processes` where the directory itself would not read. */

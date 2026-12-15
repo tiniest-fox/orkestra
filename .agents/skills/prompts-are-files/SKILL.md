@@ -331,9 +331,11 @@ A hosted process is the same file kind with the opposite contract: it is expecte
 to exit. Its filename is kebab, because `processes:` names it and it becomes
 `HOSTED_<NAME>_URL`. The script serves on `$PORT`, which the engine picks; it runs in
 the trak's checkout with `env.sh` laid over it, and lives until a press, a turn's
-`stop_process`, the trak's archive or the engine's exit. It is given no
-`HOSTED_*_URL` and no credentials: a script that has to find another process names it
-under `needs:` and reads the registry below.
+`stop_process`, the trak's archive or the engine's exit. It is given no credentials. It
+is given `HOSTED_<NAME>_URL` for each running process it names under `needs:`, at the
+address that process answered on where both run, and — behind a page domain, for `page:
+true` — `HOSTED_PUBLIC_URL`, the address the host serves its page at. Nothing else of
+another process: one it does not need is in the registry below.
 
 **A declaration is read from the checkout it runs in.** At a trak, a script under that
 checkout's `.orkestra/processes/` is listed, started and resolved under `needs:` at that

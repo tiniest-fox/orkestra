@@ -23,6 +23,7 @@ import { GhForgeLayer } from "../vcs/adapters/forge-gh.js"
 import { OriginForgeLayer } from "../vcs/adapters/forge-origin.js"
 import { GitCliLayer } from "../vcs/adapters/git-cli.js"
 import { ShellChecksLayer } from "../workflow/adapters/checks-shell.js"
+import type { PageDomain } from "../workflow/adapters/processes-shell.js"
 import type { HostTraks } from "../vcs/ports/host-traks.js"
 import { NoSandboxesLayer } from "../workflow/adapters/sandboxes-none.js"
 import { ShellEnvironmentLayer } from "../workflow/adapters/environment-shell.js"
@@ -346,8 +347,16 @@ export type ProviderOver = <E, R>(
  * a host may provide its own for an engine it starts.
  */
 export interface EngineSeams {
-  /** The project's id on the host that started this engine, which a sandboxed trak's handoff line names. */
+  /**
+   * The project's id on the host that started this engine, which a sandboxed trak's handoff
+   * line names and a page's label ends in.
+   */
   readonly hostProject: string | undefined
+  /**
+   * Where the host serves each process's page, under `hostProject`. Where either is left
+   * out, no process is handed `HOSTED_PUBLIC_URL`.
+   */
+  readonly pageDomain: PageDomain | undefined
   /**
    * The project's runner and backup files, read beside each library — `Runners`. None is no
    * runner and no backup file.
@@ -381,6 +390,7 @@ export interface EngineSeams {
  */
 export const PUBLIC_SEAMS: EngineSeams = {
   hostProject: undefined,
+  pageDomain: undefined,
   runners: undefined,
   machine: localMachine,
   provider: (cli) => cli,
@@ -458,7 +468,11 @@ export const engineLayers = (cwd: string, options: EngineOptions = {}) => {
   // The daemon's long-running processes. Its scope is this layer set's, which is the
   // engine's: they outlive every drive, and die with the engine.
   // A trak's run in its sandbox is reached through a tunnel the sandboxes hold open.
-  const hosted = hostedProcessesLayer(cwd, hosting).pipe(
+  const pages =
+    seams.pageDomain === undefined || seams.hostProject === undefined
+      ? undefined
+      : { ...seams.pageDomain, project: seams.hostProject }
+  const hosted = hostedProcessesLayer(cwd, hosting, pages).pipe(
     Layer.provide(Layer.mergeAll(proc, environment, lib, sandboxes)),
   )
 

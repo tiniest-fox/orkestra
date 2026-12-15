@@ -68,6 +68,7 @@ import {
   Stream,
 } from "effect"
 import { type Exited, Process, type ProcessShape, type Spawned } from "../../agent/ports/process.js"
+import { pageLabel } from "@orkestra/shared/page-host"
 import { type Place, Places } from "../../agent/types/place.js"
 import { SpawnStage } from "../../agent/types/spawn-stage.js"
 import {
@@ -78,6 +79,7 @@ import {
 import {
   type CheckoutProcesses,
   type HostedProcess,
+  PUBLIC_URL_VARIABLE,
   urlVariable,
 } from "../../library/types/process.js"
 import type { Lib } from "../../library/ports/library.js"
@@ -111,11 +113,28 @@ const LIMITS: PreparingLimits = {
   Launching: Duration.minutes(2),
 }
 
+/**
+ * Where the host serves a `page: true` process: `<scheme>://<label>.<domain>`, the label
+ * `pageLabel` builds. The scheme is the host's page's own, which the browser copies.
+ */
+export interface PageDomain {
+  /** Bare, as the host's `orkestra-page-domain` `<meta>` carries it. */
+  readonly domain: string
+  readonly scheme: "http" | "https"
+}
+
+/** A page domain and the project id the host resolves a label against. */
+export interface PagesAt extends PageDomain {
+  readonly project: string
+}
+
 export interface HostingConfig {
   /** The pid record's path. Absent keeps none, and `reap` has nothing to read. */
   readonly record: string | undefined
   /** Over `LIMITS`, stage by stage — a test's way to see one pass. */
   readonly limits?: Partial<PreparingLimits>
+  /** Where the host serves pages. Absent, no process is handed `HOSTED_PUBLIC_URL`. */
+  readonly pages?: PagesAt | undefined
 }
 
 /**
@@ -251,6 +270,11 @@ interface Held {
   readonly preparing?: Fiber.RuntimeFiber<void>
   /** Where the run's script runs, from its spawn — see `HostedRun.place`. */
   readonly place?: Place
+  /**
+   * Where a process in the same place reaches a `Running` run: the loopback that answered
+   * inside its sandbox, which may not be the one the tunnel answered on here (`state.url`).
+   */
+  readonly inside?: string
 }
 
 /** A trak id is never empty, so `""` is the project's and can be no trak's. */
@@ -764,6 +788,12 @@ const probe = (port: number, readySeconds: number): Effect.Effect<string | undef
     }
   })
 
+/** Where a run answered: here, and inside the place it runs. */
+interface Reached {
+  readonly url: string
+  readonly inside: string
+}
+
 /**
  * `probe` for a run in a sandbox: the process answering there, then the tunnel answering
  * here — the address everything on this machine dials. A run with no tunnel is decided by
@@ -776,7 +806,7 @@ const probeSandboxed = (
   port: number,
   readySeconds: number,
   tunneled: boolean,
-): Effect.Effect<string | undefined> =>
+): Effect.Effect<Reached | undefined> =>
   Effect.gen(function* () {
     const spawned = yield* sv.proc.spawn({
       command: "bash",
@@ -792,10 +822,11 @@ const probeSandboxed = (
     const printed = yield* Stream.runCollect(spawned.lines)
     const exited = yield* spawned.exited
     if (exited.code !== 0) return undefined
-    if (tunneled) return yield* probe(port, readySeconds)
     const answered = [...printed].map((line) => line.trim()).findLast((line) => line !== "")
-    const loopback = LOOPBACKS.find((l) => l.host === answered) ?? LOOPBACKS[0]
-    return loopback.url(port)
+    const inside = (LOOPBACKS.find((l) => l.host === answered) ?? LOOPBACKS[0]).url(port)
+    if (!tunneled) return { url: inside, inside }
+    const url = yield* probe(port, readySeconds)
+    return url === undefined ? undefined : { url, inside }
   }).pipe(
     Effect.scoped,
     Effect.orElseSucceed(() => undefined),
@@ -810,11 +841,20 @@ const readied = (sv: Supervisor, at: At): Effect.Effect<void> =>
   )
 
 /** It came up: running from now, and exited when the process ends on its own. */
-const cameUp = (sv: Supervisor, launched: Launched, url: string) =>
+const cameUp = (sv: Supervisor, launched: Launched, reached: Reached) =>
   Effect.gen(function* () {
     // What it printed coming up is on the log before anybody is told it is up.
     yield* launched.flush
     const now = yield* Clock.currentTimeMillis
+    // Before it is `Running`, so a dependent that reads it running finds the address too.
+    const key = keyOf(launched.trak, launched.decl.name)
+    yield* Ref.update(sv.held, (map) => {
+      const entry = Option.getOrUndefined(HashMap.get(map, key))
+      return entry?.run === launched.run
+        ? HashMap.set(map, key, { ...entry, inside: reached.inside })
+        : map
+    })
+    const { url } = reached
     yield* settle(sv, launched, ["Starting"], (s) =>
       s._tag === "Starting"
         ? HostedState.Running({ port: s.port, startedAt: s.startedAt, readyAt: now, url })
@@ -883,16 +923,18 @@ const cameDown = (sv: Supervisor, launched: Launched, reason: string) =>
 const lifecycle = (sv: Supervisor, launched: Launched): Effect.Effect<void> =>
   Effect.gen(function* () {
     const { port, decl, sandboxed } = launched
-    const asked =
+    const asked: Effect.Effect<Reached | undefined> =
       sandboxed === undefined
-        ? probe(port, decl.readySeconds)
+        ? Effect.map(probe(port, decl.readySeconds), (url) =>
+            url === undefined ? undefined : { url, inside: url },
+          )
         : probeSandboxed(sv, sandboxed, port, decl.readySeconds, decl.fixedPort === undefined)
     const first = yield* Effect.raceFirst(
       Effect.map(Deferred.await(launched.exit), (exit) => ({ _tag: "Exited" as const, exit })),
-      Effect.map(asked, (url) => ({ _tag: "Probed" as const, url })),
+      Effect.map(asked, (reached) => ({ _tag: "Probed" as const, reached })),
     )
-    if (first._tag === "Probed" && first.url !== undefined) {
-      yield* cameUp(sv, launched, first.url)
+    if (first._tag === "Probed" && first.reached !== undefined) {
+      yield* cameUp(sv, launched, first.reached)
     } else {
       const exited =
         first._tag === "Exited" && first.exit?.code !== undefined
@@ -972,8 +1014,38 @@ const sandboxedAt = (
             ),
   })
 
+/** The address the host serves `decl`'s page at, or `undefined` where it serves none. */
+const publicUrlOf = (
+  pages: PagesAt | undefined,
+  trak: Home,
+  decl: HostedProcess,
+): string | undefined => {
+  if (pages === undefined || !decl.page) return undefined
+  const label = pageLabel(decl.name, trak, pages.project)
+  return label === undefined ? undefined : `${pages.scheme}://${label}.${pages.domain}`
+}
+
 /**
- * Spawn the script in the run's scope, with the project's environment and the port. In a
+ * The addresses a run is handed beside `$PORT`: each process it needs, as `turnEnv` names
+ * it, where that process answered in the place the two share — they run in the same one —
+ * and the page's own public address. The page's wins over a needed process named `public`,
+ * whose variable is spelled the same.
+ */
+const addressesOf = (sv: Supervisor, trak: Home, decl: HostedProcess) =>
+  Effect.gen(function* () {
+    const env: Record<string, string> = {}
+    for (const name of yield* neededProcesses(sv, decl)) {
+      const entry = yield* entryOf(sv, trak, name)
+      if (entry?.state._tag === "Running") env[urlVariable(name)] = entry.inside ?? entry.state.url
+    }
+    const page = publicUrlOf(sv.config.pages, trak, decl)
+    if (page !== undefined) env[PUBLIC_URL_VARIABLE] = page
+    return env
+  })
+
+/**
+ * Spawn the script in the run's scope, with the project's environment, the addresses of
+ * what it needs and of its page, and the port. In a
  * sandbox the port is also brought to this machine's loopback, by a tunnel held in the
  * same scope, so it ends when the run does and the same number answers on both sides —
  * except a fixed port, which a second trak or a local server may hold here already.
@@ -983,21 +1055,27 @@ const spawnIn = (
   sv: Supervisor,
   sandboxed: Sandboxed | undefined,
   scope: Scope.Scope,
-  spawning: { readonly cwd: string; readonly decl: HostedProcess; readonly port: number },
+  spawning: {
+    readonly trak: Home
+    readonly cwd: string
+    readonly decl: HostedProcess
+    readonly port: number
+  },
   onStage: (stage: SpawnStage) => Effect.Effect<void>,
 ) =>
   Effect.gen(function* () {
-    const { cwd, decl, port } = spawning
+    const { trak, cwd, decl, port } = spawning
     // In the project's sandbox the env script is sourced there too: captured here, it would
     // hand the engine's whole environment to the sandbox as the run's explicit variables.
     const inProject = sandboxed?.inProject === true ? { inProject: true as const } : {}
     const captured = yield* sv.environment.capture(cwd, onStage, inProject)
+    const addresses = yield* addressesOf(sv, trak, decl)
     const spawned = yield* sv.proc
       .spawn({
         command: "bash",
         args: ["-c", RUN_SCRIPT, decl.path],
         cwd,
-        env: { ...captured, PORT: String(port) },
+        env: { ...captured, ...addresses, PORT: String(port) },
         stdin: undefined,
         holdStdin: false,
         // A server left running is not work: an open page must not keep a sandbox billing.
@@ -1142,7 +1220,7 @@ const prepare = (
         )
       const started = yield* Effect.either(
         Effect.raceFirst(
-          spawnIn(sv, sandboxed, scope, { cwd, decl, port }, onStage),
+          spawnIn(sv, sandboxed, scope, { trak: at.trak, cwd, decl, port }, onStage),
           watchdog(limits, last),
         ),
       )

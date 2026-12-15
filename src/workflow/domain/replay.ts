@@ -906,11 +906,13 @@ const midStepProposed = (
  * `noteableAt` refuses any left after that turn was owed.
  *
  * **The running step's own follows the fate.** Under `continue` and `interrupt` the step
- * runs on to its own gate, so its note stays where it is. Under `stop` the step is
- * committed with no gate at all — `keepStep` — and runs again as the rerun entry the plan
- * puts after its compose entry, so the note moves there, to the gate of the step the
- * person left it on. Where there is no rerun, because the stopped entry was a spawn, it
- * is spent with the rest: no gate is left for it to wait at.
+ * runs on to its own gate, so its note stays where it is. Under `stop` the step runs again
+ * as the rerun entry the plan puts after its compose entry, so the note moves there, to
+ * the gate of the step the person left it on. A stop that lands while the turn works
+ * commits the step with no gate at all — `keepStep` — and one that lands once the turn
+ * has ended still reaches the step's own gate, but the rerun follows from it, so the note
+ * waits for the rerun in both. Where there is no rerun, because the stopped entry was a
+ * spawn, it is spent with the rest: no gate is left for it to wait at.
  */
 const notesBeside = (
   notes: ReadonlyMap<number, string>,

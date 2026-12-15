@@ -353,8 +353,8 @@ export interface EngineSeams {
    */
   readonly hostProject: string | undefined
   /**
-   * Where the host serves each process's page, under `hostProject`; none where left out or
-   * where `hostProject` is, and no process is handed `HOSTED_PUBLIC_URL`.
+   * Where the host serves each process's page, under `hostProject`. Where either is left
+   * out, no process is handed `HOSTED_PUBLIC_URL`.
    */
   readonly pageDomain: PageDomain | undefined
   /**

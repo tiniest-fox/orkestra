@@ -191,7 +191,6 @@ import PieceBand from "./PieceBand"
 import DirectiveBlock from "./family/map/DirectiveBlock"
 import PositionStrip from "./family/map/PositionStrip"
 import RecomposeSheet from "./chat-bar/RecomposeSheet"
-import NoteWaiting from "./chat-bar/NoteWaiting"
 import { gateNote, type Noting, useNote } from "./useNote"
 import RunModePicker from "./run-mode/RunModePicker"
 import GoalLink from "./GoalLink"
@@ -1223,24 +1222,6 @@ const railFor = (
 ): ReactNode =>
   phone ? undefined : <TrakRail bands={bands} at={at} onPick={onPick} noting={noting} />
 
-/**
- * The recompose's two surfaces: the note waiting behind it at the gate on screen, in the band
- * above the chat bar, for a viewer who may drive — the only one who may press Recompose or
- * Approve — and the sheet, `fixed` over everything, so its place in the tree moves nothing.
- */
-const recomposeFor = (
-  trak: TrakDetailDto,
-  presses: BreakOutPresses,
-  at: { readonly viewer: Viewer; readonly spot: Spot | undefined; readonly level: Level },
-): ReactNode => (
-  <>
-    {at.level === "step" && at.spot?.row.status === "gate" && at.viewer.drives && (
-      <NoteWaiting recomposing={presses.recomposing} />
-    )}
-    {sheetFor(trak, presses.recomposing)}
-  </>
-)
-
 /** The notes for the composer, for a viewer who may drive — the route refuses anyone else. */
 const notingOf = (viewer: Viewer, noting: Noting): Noting | undefined =>
   viewer.drives ? noting : undefined
@@ -1654,8 +1635,8 @@ const TrakDetailPage = (): ReactNode => {
               moves away from it rather than two things to talk to. It closes rather than
               disappearing whenever it is *here* and there is nothing to say — a shut bar
               with the reason in it, which is not the same as no bar. */}
-          {recomposeFor(here, presses, { viewer, spot, level })}
           {footerBand(viewer, here, level === "step") ?? chatBar}
+          {sheetFor(here, presses.recomposing)}
           {endings.sheet}
           {shareSheetFor(viewing, phone)}
         </div>

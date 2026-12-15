@@ -39,6 +39,7 @@ import type { PlanGate } from "./cards/plan/ProposalCard"
 import type { Stopping } from "./useStop"
 import type { StoppingJob } from "./useStopJob"
 import TurnsView from "./turns/TurnsView"
+import { gateNote } from "./useNote"
 import WaitingMessages from "./turns/output/WaitingMessages"
 import Reattaching from "./turns/output/Reattaching"
 import PreparingLine from "./turns/output/PreparingLine"
@@ -122,6 +123,22 @@ const Waiting = ({
       <WaitingMessages messages={messages} faces={(m) => faceFor(viewer, m)} />
     </div>
   )
+
+/**
+ * The gate's slots and the note waiting at it, at the live gate row alone — every other row
+ * gets none of them. `StepPane`'s comment at the call carries why.
+ */
+const liveGate = (
+  spot: Spot,
+  slots: {
+    readonly actions: ReactNode
+    readonly answering: Answering | undefined
+    readonly planning: PlanGate | undefined
+  },
+) =>
+  spot.row.status === "gate"
+    ? { ...slots, noted: gateNote(spot.trak) }
+    : { actions: undefined, answering: undefined, planning: undefined, noted: undefined }
 
 const StepPane = ({
   spot,
@@ -284,9 +301,8 @@ const StepPane = ({
         // the two.** The slots are a press on offer now, which belongs to the live row
         // alone; `row.atGate` is why the row is already behind, so it belongs to the row
         // wherever the reader is standing. `rows.ts` has settled it.
-        actions={spot.row.status === "gate" ? actions : undefined}
-        answering={spot.row.status === "gate" ? answering : undefined}
-        planning={spot.row.status === "gate" ? planning : undefined}
+        // The note waiting at this gate rides with them, for the same reason.
+        {...liveGate(spot, { actions, answering, planning })}
         cancelling={cancelling}
         stopJob={stopJob}
       />

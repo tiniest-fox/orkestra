@@ -17,7 +17,10 @@
 # only record that it did. `EffectsRan` keeps this output where a passing check's
 # is thrown away, and the drawer draws it with the time it ran — which is why
 # every exit path below says what happened in a line a person can read, and why
-# the tools' own chatter is captured and shown only when it is the explanation.
+# the tools' own chatter is captured and shown only when it is the explanation. A gh
+# failure names its exit code on the line before gh's own output, `gh pr create exited 4:`,
+# so the engine can tell gh's documented *authentication required* apart without reading
+# what gh said.
 #
 # **Nothing is passed in** but one optional variable. Everything else it reads is in
 # the directory it runs in: the branch, and `.orkestra/.trak/`, which `RunEffects`
@@ -137,8 +140,11 @@ fi
 # the merged one would send this body nowhere anyone reads.
 found=$(gh pr list --head "$branch" --state all --limit 100 \
   --json number,state,url --jq '.[] | "\(.number) \(.state) \(.url)"' 2>&1)
-if [ $? -ne 0 ]; then
-  fail "Could not ask whether $branch already has a pull request, so nothing was sent." "$found"
+code=$?
+if [ $code -ne 0 ]; then
+  fail "Could not ask whether $branch already has a pull request, so nothing was sent." \
+    "gh pr list exited $code:
+$found"
 fi
 
 newest=$(printf '%s\n' "$found" | grep -v '^$' | sort -n -k1,1 | tail -1)
@@ -167,14 +173,18 @@ fi
 
 if [ "$state" = "OPEN" ]; then
   out=$(gh pr edit "$url" ${base[@]+"${base[@]}"} --title "$title" --body-file "$body_file" 2>&1)
-  if [ $? -ne 0 ]; then
-    fail "Could not update the pull request at $url." "$out"
+  code=$?
+  if [ $code -ne 0 ]; then
+    fail "Could not update the pull request at $url." "gh pr edit exited $code:
+$out"
   fi
   printf 'Updated %s\n' "$url"
 else
   out=$(gh pr create --head "$branch" ${base[@]+"${base[@]}"} --title "$title" --body-file "$body_file" 2>&1)
-  if [ $? -ne 0 ]; then
-    fail "Could not open a pull request for $branch." "$out"
+  code=$?
+  if [ $code -ne 0 ]; then
+    fail "Could not open a pull request for $branch." "gh pr create exited $code:
+$out"
   fi
   # gh prints the URL it created; anything else it said is progress noise.
   url=$(printf '%s' "$out" | grep -o 'https://[^[:space:]]*' | tail -1)

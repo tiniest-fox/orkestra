@@ -8,7 +8,13 @@ import type { SessionId } from "../../agent/types/session.js"
 import { agentNamed } from "../../library/logic/resolve.js"
 import { engineCondition, WAIT_UNTIL } from "../../library/types/check.js"
 import type { Library } from "../../library/types/library.js"
-import type { BranchName, CommitSha, MergeMethod, Worktree } from "../../vcs/index.js"
+import type {
+  BranchName,
+  CommitSha,
+  GitHubRefused,
+  MergeMethod,
+  Worktree,
+} from "../../vcs/index.js"
 import type { Ambiguity } from "./outputs/ambiguity.js"
 import type { Document } from "./outputs/artifact.js"
 import type { HandOffProposal, MidStepPlan } from "./outputs/mid-step.js"
@@ -707,6 +713,10 @@ export type TrakState = Data.TaggedEnum<{
    * `setup` is what the project's setup script printed, where setup is what failed — in
    * the background beside the work, or again in a checkout made again — so the notice says
    * so, rather than that the checkout could not be made, and can show what it printed.
+   *
+   * `github` is GitHub's refusal, where a write to GitHub is what failed — the push of the
+   * trak's branch, its deletion at the archive, or a landing's push — off the event, so
+   * the notice leads with GitHub's lines rather than blaming the checkout.
    */
   Failed: {
     readonly error: string
@@ -717,6 +727,7 @@ export type TrakState = Data.TaggedEnum<{
     readonly runnersOnly?: string
     readonly carried?: string
     readonly setup?: string
+    readonly github?: GitHubRefused
   }
 }>
 export const TrakState = Data.taggedEnum<TrakState>()

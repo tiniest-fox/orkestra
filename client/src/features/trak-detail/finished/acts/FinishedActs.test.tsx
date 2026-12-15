@@ -697,6 +697,30 @@ describe("the pull request's merge, confirmed", () => {
       false,
     )
   })
+
+  it("leads a merge GitHub refused with GitHub's own line, then the fix, then gh's whole text", () => {
+    const line =
+      "GraphQL: dana-k does not have the correct permissions to execute `MergePullRequest` (mergePullRequest)"
+    const why = `gh exited 1: ${line}`
+    const github = {
+      head: "GitHub refused the merge of #41",
+      lines: [line],
+      fix: "Get write access to this repository on GitHub, or sign in to GitHub, then merge again.",
+      full: why,
+    }
+    const said = `The pull request was not merged: ${why}.`
+    draw({
+      cell: "mergePull",
+      pull: PULL,
+      pullMerging: { ...PULL_MERGING, said, github },
+      picked: [],
+    })
+    const shown = screen.getByRole("alert").textContent
+    expect(shown.startsWith(github.head)).toBe(true)
+    expect(shown.indexOf(line)).toBeLessThan(shown.indexOf(github.fix))
+    expect(shown.lastIndexOf(why)).toBeGreaterThan(shown.indexOf(github.fix))
+    expect(screen.getByRole("button", { name: "Show all of it" })).toBeDefined()
+  })
 })
 
 /** Auto-merge on offer at `value`, recording each position asked for. */

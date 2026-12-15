@@ -3,7 +3,7 @@
 
 import { Schema } from "effect"
 import { AttachmentDto } from "./attachments.js"
-import { RunModeDto } from "./common.js"
+import { GitHubRefusedDto, GitHubSaidDto, RunModeDto } from "./common.js"
 
 // ============================================================================
 // Output unions — type-discriminated, matching the engine's agent boundary
@@ -631,7 +631,11 @@ export const StopCauseDto = Schema.Union(
   ConflictCauseDto,
   ChecksCauseDto,
   Schema.TaggedStruct("Blocked", {}),
-  Schema.TaggedStruct("Refused", { why: Schema.String }),
+  Schema.TaggedStruct("Refused", {
+    why: Schema.String,
+    /** GitHub's lines in `why`, where gh said any. */
+    github: Schema.optional(GitHubRefusedDto),
+  }),
 )
 export type StopCauseDto = Schema.Schema.Type<typeof StopCauseDto>
 
@@ -966,6 +970,12 @@ export const EffectFailedDto = Schema.TaggedStruct("EffectFailed", {
   step: Schema.Number,
   name: Schema.String,
   output: Schema.String,
+  /**
+   * GitHub's lines in `output`, where the script printed git's marked lines or a `gh …
+   * exited <n>:` line — the shipped `open-pr` does both. What it was writing, and to what,
+   * is in the script's own first line, which the engine does not read.
+   */
+  github: Schema.optional(GitHubSaidDto),
   ...recorded,
 })
 /**

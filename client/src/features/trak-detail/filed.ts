@@ -18,6 +18,7 @@ import type {
   AttachmentDto,
   ComposerOutputDto,
   EventDto,
+  GitHubSaidDto,
   PlaceDto,
   ServerRequestDto,
   StepOutputDto,
@@ -644,6 +645,8 @@ export interface RanEffect {
   readonly output: string
   /** It exited non-zero, which is what stopped the trak. */
   readonly failed: boolean
+  /** GitHub's lines in what it printed, where it failed talking to GitHub. */
+  readonly github?: GitHubSaidDto
 }
 
 /**
@@ -683,7 +686,11 @@ export const effectsAt = (
   )
   // `findLast` does not narrow the union, so each tag is re-checked rather than asserted.
   if (last?._tag === "EffectFailed") {
-    return { effects: [{ name: last.name, output: last.output, failed: true }], at: last.at }
+    const github = last.github === undefined ? {} : { github: last.github }
+    return {
+      effects: [{ name: last.name, output: last.output, failed: true, ...github }],
+      at: last.at,
+    }
   }
   if (last?._tag === "EffectsRan" && last.skipped !== undefined) {
     return { effects: [], skipped: last.skipped, at: last.at }

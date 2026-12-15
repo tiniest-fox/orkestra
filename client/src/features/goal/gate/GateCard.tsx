@@ -39,6 +39,7 @@ import type { GoalAct } from "../useGoalAct"
 import ActionCard from "./ActionCard"
 import SubgoalProposedRow from "../SubgoalProposedRow"
 import { answeringOf, type CardAsk, type DoneMerge, type GateAsk } from "./gate"
+import GitHubRefusal from "../../../components/GitHubRefusal"
 import GatePresses from "./GatePresses"
 
 const ICON: Record<CardAsk["_tag"], LucideIcon> = {
@@ -62,6 +63,14 @@ const head = (ask: CardAsk): string => {
       return "Proposed done"
   }
 }
+
+/** GitHub's refusal of the last press, in the body where its lines have room to wrap. */
+const Refused = ({ act }: { readonly act: GoalAct }): ReactNode =>
+  act.github === undefined ? undefined : (
+    <div role="alert" className="mt-3">
+      <GitHubRefusal words={act.github} head={act.github.head} />
+    </div>
+  )
 
 /** What a folded card says on its header line. */
 const summary = (ask: CardAsk): string => {
@@ -252,6 +261,7 @@ const GateCard = ({
           }
         />
       ) : undefined}
+      {live && <Refused act={act} />}
     </CardShell>
   )
 }

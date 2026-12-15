@@ -2,6 +2,7 @@
 // `common.ts` says how the slices fit together.
 
 import { Schema } from "effect"
+import { GitHubRefusedDto } from "./common.js"
 
 // ============================================================================
 // The project checkout's git — the bar's branch, counts, fetch, pull, reconcile and push
@@ -54,7 +55,13 @@ export const HostGitDto = Schema.Struct({
    * refusal is never here: it is the `409` answer to the press that earned it.
    */
   failure: Schema.optional(
-    Schema.Struct({ action: GitActionDto, message: Schema.String, at: Schema.Number }),
+    Schema.Struct({
+      action: GitActionDto,
+      message: Schema.String,
+      at: Schema.Number,
+      /** GitHub's refusal, where a push GitHub refused is what failed. */
+      github: Schema.optional(GitHubRefusedDto),
+    }),
   ),
   /**
    * The newest fast-forward the automatic fetch made: the upstream it came from, how many

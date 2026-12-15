@@ -73,6 +73,7 @@ import { useState } from "react"
 import { Archive, GitMerge, MessageSquarePlus } from "lucide-react"
 import Button from "../../../../components/Button"
 import ConfirmSheet from "../../../../components/ConfirmSheet"
+import GitHubRefusal from "../../../../components/GitHubRefusal"
 import Confirmation from "../../../../components/Confirmation"
 import MenuItem from "../../../../components/MenuItem"
 import OverflowMenu from "../../../../components/OverflowMenu"
@@ -135,7 +136,7 @@ const BlockedLine = ({ pull }: { readonly pull: PullMerge | undefined }): ReactN
 
 /**
  * What stands above the row while the forge merge is on offer, top to bottom: a refused
- * press or pick, GitHub's reason it will not merge, then auto-merge — a refused switch, where
+ * press or pick — a press GitHub refused as GitHub's own lines under its head — GitHub's reason it will not merge, then auto-merge — a refused switch, where
  * it stands, muted for sends spent and the waiting tone for a stop, and the method it will
  * merge by. On a phone the switch and the merge press follow, each on its own line, because
  * the row's cell holds only the `⋯`.
@@ -159,7 +160,13 @@ const PullMergeAbove = ({
   const on = autoMerging(autoMerge?.value)
   return (
     <>
-      <Refused said={said} files={[]} />
+      {merging.github === undefined ? (
+        <Refused said={said} files={[]} />
+      ) : (
+        <div role="alert">
+          <GitHubRefusal words={merging.github} head={merging.github.head} />
+        </div>
+      )}
       <Refused said={methodPick.said} files={[]} />
       <BlockedLine pull={pull} />
       {autoMerge !== undefined && <Refused said={autoMerge.setting.said} files={[]} />}

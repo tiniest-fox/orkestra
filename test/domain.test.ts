@@ -3,6 +3,8 @@
 
 import { Equal, Schema } from "effect"
 import type { RunnerFailure } from "../src/agent/types/runner-failure.js"
+import { GitFailed } from "../src/vcs/types/errors.js"
+import type { GitHubRefused } from "../src/vcs/types/github-refused.js"
 import { SessionId } from "../src/agent/types/session.js"
 import { describe, expect, it } from "vitest"
 import type { StepOutput } from "../src/workflow/domain/outputs/step-output.js"
@@ -1909,6 +1911,41 @@ describe("a runner verb that failed", () => {
     const turn = Events.turnFailed(1, undefined, "exec", undefined, undefined, { runner })
     expect(decide(working, turn).next).toEqual(
       TrakState.Failed({ error: "exec", kind: "provider", apiKind: undefined, runner }),
+    )
+  })
+})
+
+describe("a write GitHub refused", () => {
+  const github: GitHubRefused = {
+    write: "push",
+    ref: "trak/t1",
+    tool: "git",
+    lines: ["remote: Permission to acme/widgets.git denied to dana-k."],
+  }
+
+  it("keeps it on the event the runtime writes from the git failure", () => {
+    const git = new GitFailed({ op: "push trak branch to origin", reason: "exited 128", github })
+    expect(Events.worktreeFailed(`${git.op}: ${git.reason}`, git)).toMatchObject({
+      _tag: "WorktreeFailed",
+      github,
+    })
+    expect(Events.worktreeFailed("no space left")).not.toHaveProperty("github")
+  })
+
+  it("carries GitHub's refusal onto the state, at a checkout, an archive and a landing", () => {
+    const preparing: Trak = { ...emptyTrak(id), state: TrakState.Preparing() }
+    expect(decide(preparing, Events.worktreeFailed("push", { github })).next).toEqual(
+      TrakState.Failed({ error: "push", kind: "worktree", apiKind: undefined, github }),
+    )
+    const closing: Trak = { ...emptyTrak(id), state: TrakState.Closing({ merged: undefined }) }
+    const deleted = { ...github, write: "delete" as const }
+    expect(decide(closing, Events.worktreeFailed("delete", { github: deleted })).next).toEqual(
+      TrakState.Failed({ error: "delete", kind: "archive", apiKind: undefined, github: deleted }),
+    )
+    const merging: Trak = { ...emptyTrak(id), plan: proposal(2), state: TrakState.Merging() }
+    const landed = { ...github, ref: "main" }
+    expect(decide(merging, Events.mergeFailed("land", landed)).next).toEqual(
+      TrakState.Failed({ error: "land", kind: "merge", apiKind: undefined, github: landed }),
     )
   })
 })

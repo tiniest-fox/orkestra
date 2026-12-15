@@ -40,6 +40,7 @@ import {
   updateAfterMerge,
 } from "../vcs/index.js"
 import type { GitFailed } from "../vcs/types/errors.js"
+import type { GitHubRefused } from "../vcs/types/github-refused.js"
 import { Vcs, type VcsShape } from "../vcs/ports/vcs.js"
 
 /** How old the last fetch may be before a status read starts another. */
@@ -53,6 +54,8 @@ export interface GitFailure {
   readonly message: string
   /** When it failed, epoch milliseconds. */
   readonly at: number
+  /** GitHub's refusal, where a push GitHub refused is what failed. */
+  readonly github?: GitHubRefused
 }
 
 /** The newest fast-forward the automatic fetch made: onto what, how far, and when. */
@@ -145,7 +148,11 @@ interface Memory {
 /** The memory after `action` came back: a failure replaces any; a success clears its own. */
 const settled = (memory: Memory, action: GitAction, outcome: Outcome, at: number): Memory => {
   if (Either.isLeft(outcome)) {
-    return { ...memory, failure: { action, message: outcome.left.message, at } }
+    const { message, github } = outcome.left
+    return {
+      ...memory,
+      failure: { action, message, at, ...(github === undefined ? {} : { github }) },
+    }
   }
   const { failure, ...rest } = memory
   return failure === undefined || failure.action !== action ? memory : rest

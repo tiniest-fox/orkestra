@@ -239,6 +239,29 @@ describe("what a press that did not land is told", () => {
   })
 })
 
+describe("a push GitHub refused", () => {
+  it("titles a push GitHub refused by what it refused, with GitHub's lines and the fix", () => {
+    const denied = "remote: Permission to acme/widgets.git denied to dana-k."
+    const message = `push: git push origin refs/heads/main:refs/heads/main exited 128: ${denied}`
+    const failure = {
+      action: "push",
+      message,
+      at: 40,
+      github: { write: "push", ref: "main", tool: "git", lines: [denied] },
+    } as const
+    expect(view({ ...up(2, 0), failure }).problem).toMatchObject({
+      title: "GitHub refused the push of main",
+      body: message,
+      word: "Failed",
+      github: {
+        lines: [denied],
+        fix: "Get write access to this repository on GitHub, or sign in to GitHub, then retry.",
+        full: message,
+      },
+    })
+  })
+})
+
 describe("the age of the last fetch", () => {
   it("counts in the strip's few characters", () => {
     expect(ago(20_000)).toBe("just now")

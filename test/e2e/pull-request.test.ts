@@ -1016,7 +1016,7 @@ describe("merging a finished trak's pull request from the band", () => {
     )
   })
 
-  it("hands the forge's own refusal back in its words", async () => {
+  it("hands the forge's own refusal back in its words, with gh's lines picked out", async () => {
     const forge = forgeMerging(
       READY,
       ForgeMerge.Refused({ why: "gh exited 1: Required status check is expected" }),
@@ -1029,6 +1029,13 @@ describe("merging a finished trak's pull request from the band", () => {
         expect(yield* refusalOf(response)).toStrictEqual({
           _tag: "PullNotMerged",
           why: "gh exited 1: Required status check is expected",
+          github: {
+            write: "merge",
+            ref: `#${String(READY.pullRequest.number)}`,
+            tool: "gh",
+            exit: 1,
+            lines: ["Required status check is expected"],
+          },
         })
       }),
     )
@@ -1070,6 +1077,22 @@ describe("merging a finished trak's pull request from the band", () => {
     await atFinished(forgeMerging(READY).layer, () =>
       Effect.gen(function* () {
         expect((yield* postMerge("no-such-trak")).status).toBe(404)
+      }),
+    )
+  })
+})
+
+describe("a merge from the band a signed-out gh refused", () => {
+  it("hands a signed-out gh's exit 4 back, for the sentence that names gh auth login", async () => {
+    const why = "gh exited 4: To get started with GitHub CLI, please run:  gh auth login"
+    const forge = forgeMerging(READY, ForgeMerge.Refused({ why }))
+    await atFinished(forge.layer, (id) =>
+      Effect.gen(function* () {
+        expect(yield* refusalOf(yield* postMerge(id))).toMatchObject({
+          _tag: "PullNotMerged",
+          why,
+          github: { tool: "gh", exit: 4 },
+        })
       }),
     )
   })

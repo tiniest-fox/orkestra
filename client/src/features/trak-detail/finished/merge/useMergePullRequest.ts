@@ -19,6 +19,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { mergePullRequest } from "../../../../api/actions"
 import { RefusedError } from "../../../../api/http"
+import { type RefusedWords, refusedWords } from "../../../../format/github"
 import { refusalSaid } from "../../../../format/refusal"
 import { queryKeys } from "../../../../queryCache"
 import { useScopedTo } from "../../../../hooks/useScopedTo"
@@ -30,7 +31,19 @@ export interface PullMerging {
   readonly disabled: boolean
   /** Why the last press did not land, in a sentence. `undefined` when none has failed. */
   readonly said: string | undefined
+  /** GitHub's refusal of the last press, where GitHub refused it — drawn in place of `said`. */
+  readonly github?: RefusedWords
 }
+
+/** GitHub's refusal on a `PullNotMerged`, where gh asked and failed. Exported for its test. */
+export const pullRefusedWords = (error: unknown): RefusedWords | undefined => {
+  if (!(error instanceof RefusedError) || error.refusal._tag !== "PullNotMerged") return undefined
+  const { github, why } = error.refusal
+  return github === undefined ? undefined : refusedWords(github, why, "merge again")
+}
+
+const githubField = (github: RefusedWords | undefined): { github?: RefusedWords } =>
+  github === undefined ? {} : { github }
 
 /** Injectable so the decisions here are reachable without React or a network. */
 export const mergePullRequestMutationOptions = (
@@ -73,5 +86,6 @@ export const useMergePullRequest = (id: string, ready: boolean): PullMerging => 
           ? refusalSaid(error.refusal)
           : // No answer the engine wrote, so the sentence does not pretend it did.
             "Could not merge the pull request.",
+    ...githubField(pullRefusedWords(error)),
   }
 }

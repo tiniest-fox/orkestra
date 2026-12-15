@@ -1280,6 +1280,46 @@ describe("a trak a failed effect stopped", () => {
   })
 })
 
+const DENIED = "remote: Permission to acme/widgets.git denied to dana-k."
+const HTTP403 =
+  "fatal: unable to access 'https://github.com/acme/widgets.git/': The requested URL returned error: 403"
+const FIX = "Get write access to this repository on GitHub, or sign in to GitHub, then retry."
+
+describe("a write GitHub refused", () => {
+  it("leads a hosted push refused at a commit with GitHub's lines, not with the checkout", async () => {
+    const error = `push trak branch to origin: git push --quiet --no-verify origin +refs/heads/trak/x:refs/heads/trak/x exited 128: ${DENIED}\n${HTTP403}\nNothing names this commit until origin holds it.`
+    server.use(
+      emptyList,
+      answers(
+        makeDetail({
+          id: ID,
+          state: {
+            _tag: "Failed",
+            error,
+            kind: "worktree",
+            github: { write: "push", ref: "trak/x", tool: "git", lines: [DENIED, HTTP403] },
+          },
+          plan: undefined,
+          log: [makeTrakCreated()],
+          transcript: [],
+        }),
+      ),
+    )
+    renderDetail()
+
+    expect(await screen.findByText("GitHub refused the push of trak/x")).toBeDefined()
+    expect(screen.queryByText("the checkout could not be prepared")).toBeNull()
+    expect(screen.getByText("Tries the push again.")).toBeDefined()
+    const shown = document.body.textContent
+    // GitHub's lines first, then the fix, then the whole of what git printed.
+    expect(shown.indexOf(DENIED)).toBeLessThan(shown.indexOf(HTTP403))
+    expect(shown.indexOf(HTTP403)).toBeLessThan(shown.indexOf(FIX))
+    expect(shown.indexOf(FIX)).toBeLessThan(shown.indexOf("Nothing names this commit"))
+    fireEvent.click(screen.getByRole("button", { name: "Show all of it" }))
+    expect(screen.getByRole("button", { name: "Show less" })).toBeDefined()
+  })
+})
+
 describe("a failure a runner verb caused", () => {
   it("leads a checkout the sandbox provider's limit refused with the runner's sentence", async () => {
     const printed =

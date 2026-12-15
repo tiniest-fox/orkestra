@@ -20,7 +20,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { createServer } from "node:http"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Effect, type Layer, type Scope } from "effect"
+import { Effect, Either, type Layer, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
 import { forkRefFor, IGNORE_HEADER, IGNORED_PATHS } from "../../src/vcs/logic/paths.js"
 import type { GitFailed } from "../../src/vcs/types/errors.js"
@@ -2260,6 +2260,36 @@ const stashOnGit = (inRepo: InRepo): void => {
 }
 
 /** A push: never forced, and publishing a branch that has no upstream. */
+/** A push `origin` refused: what it sent back is kept, by git's own markers. */
+const pushRefusedOnGit = (inRepo: InRepo): void => {
+  it("keeps the lines origin sent on a push it refused, and what was pushed", async () => {
+    await inRepo(async ({ repo, vcs, run }) => {
+      await withOrigin(repo, async (from) => {
+        mkdirSync(join(from.origin, "hooks"), { recursive: true })
+        const hook = join(from.origin, "hooks", "pre-receive")
+        writeFileSync(
+          hook,
+          "#!/bin/sh\necho 'Permission to acme/widgets.git denied to dana-k.' >&2\nexit 1\n",
+          { mode: 0o755 },
+        )
+        commitFile(repo, "mine.txt")
+
+        const pushed = await run(Effect.either(vcs.push()))
+
+        expect(pushed).toMatchObject({
+          _tag: "Left",
+          left: {
+            op: "push",
+            github: { write: "push", ref: "main", tool: "git" },
+          },
+        })
+        const lines = Either.isLeft(pushed) ? (pushed.left.github?.lines ?? []) : []
+        expect(lines[0]?.trimEnd()).toBe("remote: Permission to acme/widgets.git denied to dana-k.")
+      })
+    })
+  })
+}
+
 const pushOnGit = (inRepo: InRepo): void => {
   it("pushes the commits a branch is ahead by", async () => {
     await inRepo(async ({ repo, vcs, run }) => {
@@ -2636,6 +2666,7 @@ export const vcsGitPushContract = (c: VcsUnderTest): void => {
   const inRepo = inRepoFor(c)
   describe(`Vcs contract, git only, pushing to a remote: ${c.label}`, () => {
     pushOnGit(inRepo)
+    pushRefusedOnGit(inRepo)
     goalBranchOnGit(inRepo)
     goalCheckoutOnGit(inRepo)
   })

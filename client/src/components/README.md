@@ -428,6 +428,24 @@ real bytes of stored check failures.
 - **`format/ansi.ts` is where the mapping and the contrast measurement behind `dim` are
   stated**, so a correction to either goes there and not here.
 
+## GitHubRefusal
+
+```tsx
+<GitHubRefusal words={githubWords(said, full)} head={refusedHead(refused)} />
+```
+
+A write GitHub refused, under its surface's head: GitHub's own lines, then the fix line,
+then the full original text faded to two lines and grown in place by _Show all of it_.
+The failure notice, the Effects card, the merge-refused card, the line under Merge, the
+goal's Confirm and the Push bar all draw it.
+
+- **GitHub's lines are never reworded.** The engine picked them out by git's markers or as
+  gh's stderr; `format/github` writes the head and the fix, and nothing else.
+- **`head` only where the surface has none of its own** — under Merge and in the goal's
+  card. A plate with a head puts `refusedHead` there instead.
+- **The faded text repeats what is above it** — the command echo, or GitHub's lines. That
+  is the cost of showing the original unchanged, which the person accepted.
+
 ## ToolCall
 
 ```tsx
@@ -760,6 +778,7 @@ rest is not written; each reads tokens that now exist, so they can be taken in a
 | ✅ `Markdown`                                                     | `whitespace-pre-wrap` on every string an agent wrote — messages, sections                                                                  |
 | ✅ `Figure`                                                       | the frame each figure drew for itself — every block of markdown that is not prose                                                          |
 | ✅ `AnsiText`                                                     | the raw `<pre>` on every string a process wrote — a check output, a turn reason                                                            |
+| ✅ `GitHubRefusal`                                                | a write GitHub refused — GitHub's lines first, the fix, then the original text faded                                                       |
 | ✅ `ToolCall`                                                     | a tool call's name-and-detail line — the drawer's transcript rows                                                                          |
 | ✅ `Lightbox`                                                     | a picture or a diagram over the whole window — the first surface here to cover it                                                          |
 | ✅ `OverflowMenu` · `MenuItem`                                    | the finished position's own `⋯`, and the drawer header's ending                                                                            |

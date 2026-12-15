@@ -19,6 +19,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { actOnGoal } from "../../api/goals"
 import { RefusedError } from "../../api/http"
 import type { GoalActionDto, RefusalDto } from "../../api/types"
+import { type RefusedWords, refusedWords } from "../../format/github"
 import { refusalSaid } from "../../format/refusal"
 import { queryKeys } from "../../queryCache"
 import { type Attachments, useAttachments } from "../../hooks/useAttachments"
@@ -38,6 +39,17 @@ export interface GoalAct {
   readonly said: string | undefined
   /** Which refusal the last press earned, where a surface draws more than `said` for it. */
   readonly refused: RefusalDto["_tag"] | undefined
+  /** GitHub's refusal of the last press, where a push or a pull request GitHub refused is
+   *  what stopped it — drawn in the card's body in place of `said`. */
+  readonly github?: RefusedWords
+}
+
+/** GitHub's refusal on a `GoalBranchRefused`, where the engine found GitHub's lines in it.
+ *  Exported for its test. */
+export const goalRefusedField = (error: unknown): { github?: RefusedWords } => {
+  if (!(error instanceof RefusedError) || error.refusal._tag !== "GoalBranchRefused") return {}
+  const { github } = error.refusal
+  return github === undefined ? {} : { github: refusedWords(github, refusalSaid(error.refusal)) }
 }
 
 /** One press: the action, and the upload ids a `Chat` carries — none for the rest. */
@@ -98,6 +110,7 @@ export const useGoalAct = (id: string, running: boolean): GoalAct => {
           ? refusalSaid(error.refusal)
           : "Could not send that.",
     refused: error instanceof RefusedError ? error.refusal._tag : undefined,
+    ...goalRefusedField(error),
     attached,
   }
 }

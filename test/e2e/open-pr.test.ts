@@ -8,6 +8,7 @@ import * as fs from "node:fs"
 import * as path from "node:path"
 import { Effect } from "effect"
 import { afterEach, describe, expect, it } from "vitest"
+import { GH_SIGNED_OUT, githubSaid } from "@orkestra/shared/github"
 import { SHIPPED_AGENTS } from "../../src/app/packaged.js"
 import { addOrigin, git, type Origin } from "../support/git.js"
 import { testRepo } from "../support/vcs-fixture.js"
@@ -18,8 +19,9 @@ const SCRIPT = path.join(SHIPPED_AGENTS, "checks", "open-pr.sh")
  * A `gh` over a fake forge: `pulls` holds the branch's pull requests as
  * `<number> <state> <url>` lines — what the script's `--jq` asks gh to print — and
  * `pr create` appends an open one. Each call's arguments are logged one per line.
+ * `refused` is a `pr create` that prints its lines on stderr and exits with its code.
  */
-const stubGh = (dir: string, pulls: string): string => {
+const stubGh = (dir: string, pulls: string, refused?: Refused): string => {
   const bin = path.join(dir, "bin")
   fs.mkdirSync(bin)
   const forge = path.join(dir, "pulls")
@@ -30,6 +32,14 @@ const stubGh = (dir: string, pulls: string): string => {
       "#!/bin/bash",
       `printf '%s\\n' "$*" >> "${path.join(dir, "gh.log")}"`,
       `if [ "$1 $2" = "pr list" ]; then cat "${forge}"; fi`,
+      ...(refused === undefined
+        ? []
+        : [
+            `if [ "$1 $2" = "pr create" ]; then`,
+            ...refused.lines.map((line) => `  echo '${line}' >&2`),
+            `  exit ${String(refused.exit)}`,
+            "fi",
+          ]),
       `if [ "$1 $2" = "pr create" ]; then`,
       `  n=$(( $(grep -c . "${forge}") + 1 ))`,
       `  printf '%s OPEN https://example.com/pr/%s\\n' "$n" "$n" >> "${forge}"`,
@@ -47,6 +57,11 @@ afterEach(() => {
   for (const o of origins.splice(0)) o.remove()
 })
 
+interface Refused {
+  readonly exit: number
+  readonly lines: readonly string[]
+}
+
 interface Run {
   readonly calls: readonly string[]
   readonly status: number
@@ -57,7 +72,7 @@ interface Run {
  * Run the script `runs` times on a trak branch with a filed pull-request document,
  * over a forge holding `pulls`; `gh`'s calls so far and the script's result, per run.
  */
-const openPr = (target: string | undefined, pulls = "", runs = 1) =>
+const openPr = (target: string | undefined, pulls = "", runs = 1, refused?: Refused) =>
   Effect.runPromise(
     Effect.scoped(
       Effect.map(testRepo, (repo): Run[] => {
@@ -69,7 +84,7 @@ const openPr = (target: string | undefined, pulls = "", runs = 1) =>
           path.join(trak, "6-pull-request.md"),
           "## Title\n\nShip it\n\n## Body\n\nWhy.\n",
         )
-        const bin = stubGh(path.dirname(trak), pulls)
+        const bin = stubGh(path.dirname(trak), pulls, refused)
         // Run from a copy beside the stub, so `bash` is handed no path outside the
         // directories the test made; the copy is the shipped script's bytes.
         const script = path.join(bin, "open-pr.sh")
@@ -147,5 +162,16 @@ describe("open-pr.sh", () => {
     expect(run?.stdout).toContain("closed without merging")
     expect(run?.stdout.toLowerCase()).not.toContain("reopen")
     expect(run?.calls.some((c) => /^pr (create|edit)/.test(c))).toBe(false)
+  })
+
+  it("names gh's exit code ahead of gh's own lines, so a signed-out gh reads as exit 4", async () => {
+    const lines = [
+      "To get started with GitHub CLI, please run:  gh auth login",
+      "Alternatively, populate the GH_TOKEN environment variable with a GitHub API authentication token.",
+    ]
+    const [run] = await openPr(undefined, "", 1, { exit: GH_SIGNED_OUT, lines })
+    expect(run?.status).toBe(1)
+    expect(run?.stdout).toContain("Could not open a pull request for trak/t1.")
+    expect(githubSaid(run?.stdout ?? "")).toEqual({ tool: "gh", exit: GH_SIGNED_OUT, lines })
   })
 })

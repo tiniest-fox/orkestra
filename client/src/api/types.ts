@@ -37,7 +37,12 @@ export type {
   ChangesDto,
   FileChangeDto,
 } from "@orkestra/shared/dto/changes"
-export type { RefusalDto, RunModeDto } from "@orkestra/shared/dto/common"
+export type {
+  GitHubRefusedDto,
+  GitHubSaidDto,
+  RefusalDto,
+  RunModeDto,
+} from "@orkestra/shared/dto/common"
 export type {
   ReportDto,
   ReportLeftOutReasonDto,

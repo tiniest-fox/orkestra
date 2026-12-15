@@ -66,6 +66,12 @@ reserved: `merged` and `deployed`, which the engine answers itself, and `wait_un
 Orkestra ships one script, `open-pr`, which the shipped `pull-request` agent names as an
 effect. A project script called `open-pr.sh` replaces it.
 
+Where an effect fails, the screen leads with GitHub's own lines in what it printed: every
+line git marks `remote:`, `ERROR:` or `fatal:`, or everything after a line reading `gh …
+exited <n>:`. Exit 4 there is gh's *authentication required*, and the screen says to run
+`gh auth login`. The effect's first line heads the failure, so make it the sentence that
+says what it was doing. `open-pr` prints both.
+
 ## What the script is given
 
 A script runs in the trak's worktree, with the environment the engine runs in, laid over by

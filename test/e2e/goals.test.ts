@@ -1620,6 +1620,33 @@ describe("a goal with a goal branch", () => {
   })
 })
 
+describe("a goal's pull request gh refused at Confirm", () => {
+  it("hands back gh's lines where gh refused the goal's pull request at Confirm", async () => {
+    const lines = ["To get started with GitHub CLI, please run:  gh auth login"]
+    const forge = forgeOpening(ForgeOpen.Refused({ why: `gh exited 4: ${lines.join("\n")}` }))
+    await onGit.runFlow(
+      [],
+      (_id, _agents, _checks, repoDir) =>
+        Effect.gen(function* () {
+          const around = mergedOnOrigin(repoDir)
+          const id = GoalId.make("ship-1")
+          yield* doneGoal(id)
+
+          const refused = yield* post(`/${id}/act`, { _tag: "Confirm" })
+          expect(refused.status).toBe(409)
+          expect(yield* jsonOf(refused)).toMatchObject({
+            _tag: "GoalBranchRefused",
+            github: { write: "open", ref: GOAL_BRANCH, tool: "gh", exit: 4, lines },
+          })
+          rmSync(around, { recursive: true, force: true })
+        }),
+      undefined,
+      undefined,
+      forge.layer,
+    )
+  })
+})
+
 const SAID = "Also keep the old flag working."
 const said = (id: GoalId) => post(`/${id}/act`, { _tag: "Chat", message: SAID })
 const waitingOf = (id: GoalId) =>

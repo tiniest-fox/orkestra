@@ -30,6 +30,24 @@ describe("a stop no send could fix", () => {
       autoMergeLine({ sentBack: 1, limit: 3, stopped: { _tag: "Refused", why: "not mergeable" } }),
     ).toBe("stopped — GitHub refused the merge: not mergeable; merge or archive it yourself")
   })
+
+  it("leads a refusal gh spoke in with gh's own lines, and its exit after them", () => {
+    const line = "GraphQL: dana-k does not have the correct permissions"
+    const stopped = {
+      _tag: "Refused" as const,
+      why: `gh exited 1: ${line}`,
+      github: {
+        write: "merge" as const,
+        ref: "trak/x",
+        tool: "gh" as const,
+        exit: 1,
+        lines: [line],
+      },
+    }
+    expect(autoMergeLine({ sentBack: 0, limit: 3, stopped })).toBe(
+      `stopped — GitHub refused the merge: ${line} (gh exited 1); merge or archive it yourself`,
+    )
+  })
 })
 
 describe("sentBackText", () => {

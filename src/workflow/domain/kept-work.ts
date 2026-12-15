@@ -58,6 +58,7 @@ const RAN_IN_CHECKOUT: Readonly<Record<Event["_tag"], boolean>> = {
   FilingAsked: false,
   ModeChanged: false,
   HoldChanged: false,
+  NoteChanged: false,
   SkipChecksChanged: false,
   AutoMergeChanged: false,
   MergeMethodPicked: false,

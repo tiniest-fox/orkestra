@@ -31,6 +31,11 @@
  * Nothing here reads a `_tag` — `workAwaitsApproval` answers that at the page and the
  * sheet is told.
  *
+ * **A note the person left on this step waits behind the press.** Where the page hands one
+ * in, opening the sheet on an empty draft fills the draft with the note, and `from` names
+ * the step it was left on so the sheet can say so. A draft already typed is never
+ * overwritten.
+ *
  * **Both keys, for `useApprove`'s reason** — a replan moves the trak into `Composing`,
  * which changes the detail on this screen and the row in the list behind it.
  */
@@ -42,12 +47,17 @@ import { RefusedError } from "../../../api/http"
 import { refusalSaid } from "../../../format/refusal"
 import { queryKeys } from "../../../queryCache"
 import { useScopedTo } from "../../../hooks/useScopedTo"
+import type { GateNote } from "../useNote"
 
 export interface Recomposing {
   /** Whether the sheet is open — the press was taken and the reason is being typed. */
   readonly asking: boolean
-  /** Open the sheet. */
+  /** Open the sheet, filling an empty draft with the gate's note where one waits. */
   readonly open: () => void
+  /** The note waiting behind the press at this gate, or `undefined` where none waits. */
+  readonly note: GateNote | undefined
+  /** The step the open sheet's draft came from, `2-review`, or `undefined` where it did not. */
+  readonly from: string | undefined
   /** Shut the sheet without sending. The draft is kept. */
   readonly cancel: () => void
   /** What is in the sheet's field, for the trak this hook is keyed to. */
@@ -79,10 +89,11 @@ export const recomposeMutationOptions = (
     ]),
 })
 
-export const useRecompose = (id: string): Recomposing => {
+export const useRecompose = (id: string, note?: GateNote): Recomposing => {
   const cache = useQueryClient()
   const [drafts, setDrafts] = useState<Readonly<Record<string, string>>>({})
   const [asking, setAsking] = useState(false)
+  const [from, setFrom] = useState<string | undefined>(undefined)
   const draft = drafts[id] ?? ""
   const options = recomposeMutationOptions(id, cache)
   const mutation = useMutation({
@@ -93,6 +104,7 @@ export const useRecompose = (id: string): Recomposing => {
     onSuccess: async () => {
       await options.onSuccess()
       setAsking(false)
+      setFrom(undefined)
       setDrafts((held) => ({ ...held, [id]: "" }))
     },
   })
@@ -101,6 +113,7 @@ export const useRecompose = (id: string): Recomposing => {
   useScopedTo(id, () => {
     mutation.reset()
     setAsking(false)
+    setFrom(undefined)
   })
   const disabled = mutation.isPending
   const error = mutation.error ?? undefined
@@ -108,8 +121,14 @@ export const useRecompose = (id: string): Recomposing => {
   return {
     asking,
     open: () => {
+      if (note !== undefined && draft.trim() === "") {
+        setDrafts((held) => ({ ...held, [id]: note.text }))
+        setFrom(note.at)
+      }
       setAsking(true)
     },
+    note,
+    from,
     cancel: () => {
       setAsking(false)
     },

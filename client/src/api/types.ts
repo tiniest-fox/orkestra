@@ -142,6 +142,7 @@ export type {
   HandoffDto,
   HandOffProposalDto,
   MarkDto,
+  SpentNoteDto,
   MidStepPlanDto,
   AccessLevelDto,
   PersonDto,

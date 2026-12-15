@@ -8,7 +8,12 @@ import { dirname, join } from "node:path"
 import { describe, expect, it } from "vitest"
 import { type Agent, FIGURES, type OutputSection, type Skill } from "../../library/types/agent.js"
 import { TEMPLATE_NAMES, type Templates } from "../../prompts/index.js"
-import { buildComposerPrompt, buildStepPrompt, buildSystemPrompt } from "./prompt.js"
+import {
+  buildComposerPrompt,
+  buildConversePrompt,
+  buildStepPrompt,
+  buildSystemPrompt,
+} from "./prompt.js"
 import { artifact as makeArtifact } from "./outputs/artifact.js"
 import { SessionId } from "../../agent/types/session.js"
 import { noSlot } from "./trak.js"
@@ -835,6 +840,77 @@ describe("what landed children handed up since", () => {
   })
 })
 
+describe("notes a person left ahead for the composer", () => {
+  const noted = { ...midway, notes: new Map([[2, "switch to the queue"]]) }
+  const triggers = [
+    Triggers.initial(),
+    Triggers.reconsulted(),
+    Triggers.message("why does review come last?"),
+    Triggers.answers(["yes"]),
+    Triggers.unanswered([{}]),
+    Triggers.interrupted(),
+    Triggers.unread(),
+  ]
+  const of = (t: typeof midway, trigger: (typeof triggers)[number]): string =>
+    buildComposerPrompt(templates, { ...ctxFor("- build: does work"), trak: t, trigger })
+
+  it("are shown on every composer body, each with the step it was left on", () => {
+    for (const trigger of triggers) {
+      const p = of(noted, trigger)
+      expect([trigger._tag, p.includes("## Notes the person left ahead")]).toEqual([
+        trigger._tag,
+        true,
+      ])
+      expect(p).toContain("- On `2-build`: switch to the queue")
+      expect(p).toContain("the next plan you file spends")
+    }
+  })
+
+  it("are absent where none is pending", () => {
+    for (const trigger of triggers) expect(of(midway, trigger)).not.toContain("Notes the person")
+  })
+
+  it("tell a conversation turn which notes a plan beside the running step spends", () => {
+    const p = buildConversePrompt(templates, {
+      trak: noted,
+      agentIndex: "- build: does work",
+      composition: "Keep it lean.",
+      fresh: false,
+      running: 2,
+      canHandOff: true,
+    })
+    expect(p).toContain("- On `2-build`: switch to the queue")
+    expect(p).toContain("A note on the running step stays")
+  })
+
+  it("names a note that fired as the reason, with what its step raised inside it", () => {
+    const p = buildComposerPrompt(templates, {
+      ...ctxFor("- build: does work"),
+      trak: {
+        ...midway,
+        reconsult: {
+          why: {
+            _tag: "Noted",
+            step: 1,
+            note: "switch to the queue",
+            displaced: {
+              _tag: "Raised",
+              step: 1,
+              requirements: ["and a migration"],
+              corrections: [],
+            },
+          },
+        },
+      },
+      trigger: Triggers.reconsulted(),
+    })
+    expect(p).toContain("Before the work reached `1-breakdown`, the person left you a note")
+    expect(p).toContain("switch to the queue")
+    expect(p).toContain("raised as `1-breakdown` finished")
+    expect(p).toContain("- and a migration")
+  })
+})
+
 describe("buildComposerPrompt", () => {
   const p = buildComposerPrompt(templates, ctxFor("- build: does work"))
 
@@ -1253,6 +1329,11 @@ const DISPLACED: Record<Reconsult["why"]["_tag"], readonly [Reconsult["why"], st
     { _tag: "Reworked", step: 1, plan: "p1" },
     "sent your plan back to you to rework",
     "the plan it names is still owed its",
+  ],
+  Noted: [
+    { _tag: "Noted", step: 1, note: "switch to the queue" },
+    "switch to the queue",
+    "a note the person left earlier",
   ],
 }
 

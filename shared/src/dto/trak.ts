@@ -730,6 +730,23 @@ export type UnattendedDto = Schema.Schema.Type<typeof UnattendedDto>
  */
 export const HeldMarkDto = Schema.TaggedStruct("Held", { at: Schema.Number })
 export const MarkDto = Schema.Union(UnattendedDto, HeldMarkDto)
+
+/** A note a person left for the composer on the plan entry at `step`, still pending. */
+export const PendingNoteDto = Schema.Struct({ step: Schema.Number, note: Schema.String })
+export type PendingNoteDto = Schema.Schema.Type<typeof PendingNoteDto>
+
+/**
+ * A note the compose entry at `entry` answered: what the person wrote, and the key of the
+ * entry they left it on — `4-review` — read before that run re-cut the plan. `fired` is
+ * the note that asked for the run, as against one it was shown and spent.
+ */
+export const SpentNoteDto = Schema.Struct({
+  entry: Schema.Number,
+  at: Schema.String,
+  note: Schema.String,
+  fired: Schema.Boolean,
+})
+export type SpentNoteDto = Schema.Schema.Type<typeof SpentNoteDto>
 export type MarkDto = Schema.Schema.Type<typeof MarkDto>
 
 /**
@@ -990,6 +1007,24 @@ export const TrakProjectionDto = Schema.Struct({
    * `manual` — the engine clears it when the mode is set there.
    */
   holding: Schema.Boolean,
+  /**
+   * Notes a person left for the composer that have not fired or been spent, by the plan
+   * entry each was left on. Absent where there are none. Unlike `holding`, a change of
+   * mode leaves them.
+   */
+  notes: Schema.optional(Schema.Array(PendingNoteDto)),
+  /**
+   * The plan entries a note may be left on now — the running step and the later top-level
+   * steps, none while the composer holds the plan. The engine's `noteableAt`, sent rather
+   * than re-derived, so a surface offers the field exactly where the route takes it.
+   * Absent where there are none.
+   */
+  noteable: Schema.optional(Schema.Array(Schema.Number)),
+  /**
+   * The notes each compose entry answered, by that entry: the one that fired it, and every
+   * other note pending that its run spent. Absent where none was.
+   */
+  spentNotes: Schema.optional(Schema.Array(SpentNoteDto)),
   /**
    * A press on *Skip checks* is pending: the next check run on this trak does not
    * happen, and the step is accepted as a pass would accept it. Goes back to `false` as

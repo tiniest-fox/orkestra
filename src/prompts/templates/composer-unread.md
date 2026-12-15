@@ -9,5 +9,6 @@
 Nobody is going to reply — this trak runs without anyone at its gates.
 
 {{> handed-up}}
+{{> notes-left}}
 Settle what you were about to ask with your own judgment, and file now: a plan, or
 finished where nothing is left to do.

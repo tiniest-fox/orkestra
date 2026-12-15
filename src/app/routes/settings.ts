@@ -1,5 +1,5 @@
-// How a trak is run from its next gate on — mode, hold, skip-checks, auto-merge and the
-// merge method. Each appends through `appendSetting`, spends nothing and interrupts nothing.
+// How a trak is run from its next gate on — mode, hold, a note for the composer,
+// skip-checks, auto-merge and the merge method. Each appends through `appendSetting`, spends nothing and interrupts nothing.
 
 import { Effect } from "effect"
 import * as Router from "@effect/platform/HttpRouter"
@@ -8,6 +8,7 @@ import * as ServerRequest from "@effect/platform/HttpServerRequest"
 import {
   HoldRequestDto,
   ModeRequestDto,
+  NoteRequestDto,
   SkipChecksRequestDto,
   AutoMergeRequestDto,
   MergeMethodRequestDto,
@@ -15,11 +16,12 @@ import {
 import {
   AtRestDto,
   OnManualDto,
+  NotNoteableDto,
   ArchivedDto,
   ChildTrakDto,
   GoalForbidsAutoMergeDto,
 } from "@orkestra/shared/dto/common"
-import { archived, atRest, type TrakId } from "../../workflow/domain/trak.js"
+import { archived, atRest, noteableAt, type TrakId } from "../../workflow/domain/trak.js"
 import { Events } from "../../workflow/domain/event.js"
 import { replayHistory } from "../../workflow/domain/replay.js"
 import { GoalStore } from "../../workflow/ports/goal-store.js"
@@ -28,6 +30,7 @@ import { replayGoal } from "../../workflow/domain/goal.js"
 import { appendSetting } from "../drive.js"
 import { pathId, refuse } from "./common.js"
 import { needs } from "../people.js"
+import { pressedBy } from "../guard.js"
 
 /**
  * The trak a change of setting applies to, or the refusal.
@@ -90,6 +93,36 @@ const holdRoute = Router.post(
     if ("refusal" in found) return found.refusal
     if (found.trak.mode === "manual") return yield* refuse(409, OnManualDto.make({}))
     return yield* appendSetting(id, Events.holdChanged(request.holding))
+  }),
+)
+
+/**
+ * Leave a note for the composer on one entry, change it, or take it back. `holdRoute`'s
+ * door, and offered on every mode: unlike a hold a note promises something on `manual`
+ * too, at a spawn's join, and waits behind Recompose at any gate that stands.
+ *
+ * Refused where the entry cannot carry one — `noteableAt` — which replay asks again, so a
+ * note racing the composer is dropped there rather than spent unread. Taking one back is
+ * refused only where there is none to take.
+ *
+ * 404 unknown id · 409 at rest · 409 not noteable.
+ */
+const noteRoute = Router.post(
+  "/api/traks/:id/note",
+  Effect.gen(function* () {
+    const id = yield* pathId
+    const below = yield* needs({ trak: id }, "drive")
+    if (below !== undefined) return below
+    const request = yield* ServerRequest.schemaBodyJson(NoteRequestDto)
+    const found = yield* settable(id)
+    if ("refusal" in found) return found.refusal
+    const allowed =
+      request.note === undefined
+        ? found.trak.notes.has(request.step)
+        : noteableAt(found.trak, request.step)
+    if (!allowed) return yield* refuse(409, NotNoteableDto.make({}))
+    const by = yield* pressedBy
+    return yield* appendSetting(id, Events.noteChanged(request.step, request.note, by))
   }),
 )
 
@@ -178,6 +211,7 @@ const mergeMethodRoute = Router.post(
 export const settingRoutes = Router.empty.pipe(
   modeRoute,
   holdRoute,
+  noteRoute,
   skipChecksRoute,
   autoMergeRoute,
   mergeMethodRoute,

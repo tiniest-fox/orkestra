@@ -21,6 +21,7 @@
 import type { ReactNode } from "react"
 import { useLayoutEffect, useRef } from "react"
 import type { Band } from "../family"
+import type { Noting } from "../../useNote"
 import RailMark from "./RailMark"
 import StripSpawn from "./StripSpawn"
 
@@ -28,11 +29,14 @@ const PositionStrip = ({
   bands,
   at,
   onPick,
+  noting,
 }: {
   readonly bands: readonly Band[]
   /** The picked spot's key — `family.ts`'s, so a spawn's piece can be the current one. */
   readonly at: string | undefined
   readonly onPick: (key: string) => void
+  /** Notes for the composer, for the badge on a position one waits on. */
+  readonly noting?: Noting
 }): ReactNode => {
   // Brings the current mark to the middle, and follows a pick made elsewhere — an arrow,
   // a map row. Its own node and nothing else, which is what lets a view carry an effect;
@@ -62,7 +66,13 @@ const PositionStrip = ({
               a spawn, which is what says its pieces ran at once. */}
           {i > 0 && <span aria-hidden className="h-px w-2 shrink-0 bg-guide" />}
           {band.columns.length === 0 ? (
-            <RailMark spot={band.spot} current={band.spot.key === at} onPick={onPick} reach />
+            <RailMark
+              spot={band.spot}
+              current={band.spot.key === at}
+              onPick={onPick}
+              reach
+              noted={noting?.noteAt(band.spot.row.at) !== undefined}
+            />
           ) : (
             <StripSpawn columns={band.columns} at={at} onPick={onPick} />
           )}

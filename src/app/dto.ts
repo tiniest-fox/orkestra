@@ -170,6 +170,7 @@ import {
   FilingAskedDto,
   ModeChangedDto,
   HoldChangedDto,
+  NoteChangedDto,
   MessageDeliveredDto,
   MessageWaitingDto,
   ComposerAskedDto,
@@ -297,6 +298,7 @@ import {
   type TrakSummaryDto,
   HeldMarkDto,
   type MarkDto,
+  type SpentNoteDto,
   UnattendedModeDto,
   UnattendedUneventfulDto,
   UnattendedResolvingDto,
@@ -405,6 +407,8 @@ import {
   type TrakId,
   type TrakState,
   timeWaitOf,
+  noteableAt,
+  slotAt,
   waitingAt,
 } from "../workflow/domain/trak.js"
 import { statesBefore } from "../workflow/domain/replay.js"
@@ -444,7 +448,9 @@ import {
   type Plan,
   type Proposal,
   type ProposedStep,
+  type ReconsultWhy,
   type Step,
+  artifactKey,
 } from "../workflow/domain/outputs/proposal.js"
 import type { Question } from "../workflow/domain/outputs/question.js"
 import type { StepOutput } from "../workflow/domain/outputs/step-output.js"
@@ -1286,6 +1292,11 @@ const toSettingDto = (event: SettingEvent): EventDto => {
       return ModeChangedDto.make({ mode: event.mode })
     case "HoldChanged":
       return HoldChangedDto.make({ holding: event.holding })
+    case "NoteChanged":
+      return NoteChangedDto.make({
+        step: event.step,
+        ...(event.note === undefined ? {} : { note: event.note }),
+      })
     case "SkipChecksChanged":
       return SkipChecksChangedDto.make({ skipping: event.skipping })
     case "AutoMergeChanged":
@@ -1321,6 +1332,7 @@ type SettingEvent = Extract<Event, { readonly _tag: (typeof SETTINGS)[number] }>
 const SETTINGS = [
   "ModeChanged",
   "HoldChanged",
+  "NoteChanged",
   "SkipChecksChanged",
   "AutoMergeChanged",
   "MergeMethodPicked",
@@ -2333,6 +2345,11 @@ const toProjectionDto = (trak: Trak, lib: Library): TrakProjectionDto => ({
   // nothing to map and no second vocabulary that could disagree with this one.
   mode: trak.mode,
   holding: trak.holding,
+  ...(trak.notes.size === 0
+    ? {}
+    : { notes: [...trak.notes].map(([step, note]) => ({ step, note })) }),
+  ...notesSpentField(trak),
+  ...noteableField(trak),
   skippingChecks: trak.skippingChecks,
   messages: trak.messages.map(waitingDto),
   ...(trak.composerMessages.length === 0
@@ -2357,6 +2374,47 @@ const toProjectionDto = (trak: Trak, lib: Library): TrakProjectionDto => ({
   decisions: toRecordedDtos(trak.decisions),
   marks: [...trak.marks].map(([at, m]) => toMarkDto(at, m)),
 })
+
+/**
+ * The notes each compose entry answered — see `SpentNoteDto` — or no key where none did.
+ * The fired one is read off the entry's reason, through every ask it displaced, and the
+ * rest off the entry's slot, where the run that landed spent them.
+ */
+const notesSpentField = (trak: Trak): { readonly spentNotes?: readonly SpentNoteDto[] } => {
+  const steps = trak.plan?.steps ?? []
+  const spent = steps.flatMap((s, entry) => {
+    if (!isCompose(s)) return []
+    const fired = firedNotes(s.why).map((n) => {
+      const on = steps[n.step]
+      const at = on === undefined ? `step ${n.step}` : artifactKey(on, n.step)
+      return { entry, at, note: n.note, fired: true }
+    })
+    const shown = slotAt(trak, entry).spentNotes.map((n) => ({
+      entry,
+      at: n.at,
+      note: n.note,
+      fired: false,
+    }))
+    return fired.concat(shown)
+  })
+  return spent.length === 0 ? {} : { spentNotes: spent }
+}
+
+/** The entries a note may be left on now, or no key where there are none. */
+const noteableField = (trak: Trak): { readonly noteable?: readonly number[] } => {
+  const at = (trak.plan?.steps ?? []).flatMap((_, i) => (noteableAt(trak, i) ? [i] : []))
+  return at.length === 0 ? {} : { noteable: at }
+}
+
+/** The note a reason carries, at whatever depth a person's press folded it. */
+const firedNotes = (
+  why: ReconsultWhy | undefined,
+): readonly { readonly step: number; readonly note: string }[] => {
+  if (why === undefined) return []
+  if (why._tag === "Noted")
+    return [{ step: why.step, note: why.note }, ...firedNotes(why.displaced)]
+  return why._tag === "Replanned" || why._tag === "Recomposed" ? firedNotes(why.displaced) : []
+}
 
 /**
  * Who is driving, as given — `since` is `startedAt` under the name a surface wants,

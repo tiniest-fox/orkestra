@@ -164,6 +164,11 @@ export const NothingToStopDto = Schema.TaggedStruct("NothingToStop", {})
  * show it.
  */
 export const OnManualDto = Schema.TaggedStruct("OnManual", {})
+/**
+ * A note for the composer asked for on an entry that cannot carry one: not the running
+ * step or a later top-level step, or the composer holds the plan, or the trak is at rest.
+ */
+export const NotNoteableDto = Schema.TaggedStruct("NotNoteable", {})
 /** It has been archived, or is being archived, so there is no pull request left to merge. */
 export const ArchivedDto = Schema.TaggedStruct("Archived", {})
 /** A child lands in its parent's checkout and has no pull request of its own to merge. */
@@ -261,6 +266,7 @@ export const RefusalDto = Schema.Union(
   ModelRefusedDto,
   NothingToStopDto,
   OnManualDto,
+  NotNoteableDto,
   ArchivedDto,
   ChildTrakDto,
   GoalForbidsAutoMergeDto,

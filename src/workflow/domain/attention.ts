@@ -230,7 +230,7 @@ const answersRecompose = (t: Trak, i: number): boolean => {
 const recomposedIn = (why: ReconsultWhy | undefined): boolean => {
   if (why === undefined) return false
   if (why._tag === "Recomposed") return true
-  return why._tag === "Replanned" && recomposedIn(why.displaced)
+  return (why._tag === "Replanned" || why._tag === "Noted") && recomposedIn(why.displaced)
 }
 
 /**
@@ -272,7 +272,9 @@ type Raised = Extract<ReconsultWhy, { readonly _tag: "Raised" }>
 const raisedIn = (why: ReconsultWhy | undefined): Raised | undefined => {
   if (why === undefined) return undefined
   if (why._tag === "Raised") return why
-  return why._tag === "Replanned" || why._tag === "Recomposed" ? raisedIn(why.displaced) : undefined
+  return why._tag === "Replanned" || why._tag === "Recomposed" || why._tag === "Noted"
+    ? raisedIn(why.displaced)
+    : undefined
 }
 
 /**

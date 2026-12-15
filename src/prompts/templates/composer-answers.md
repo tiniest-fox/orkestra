@@ -21,4 +21,5 @@
 {{/hasNote}}
 
 {{> handed-up}}
+{{> notes-left}}
 Now propose the pipeline.

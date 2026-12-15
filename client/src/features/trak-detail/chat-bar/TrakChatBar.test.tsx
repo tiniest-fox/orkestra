@@ -252,6 +252,8 @@ describe("the break-out presses on a phone", () => {
   const recomposing = {
     asking: false,
     open,
+    note: undefined,
+    from: undefined,
     cancel: () => undefined,
     draft: "",
     write: () => undefined,

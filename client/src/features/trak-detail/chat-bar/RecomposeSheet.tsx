@@ -32,11 +32,16 @@
  * **Enter in the field is a newline.** The reason is a paragraph, and the press below is
  * the send — the one place on this screen where the chat bar's Enter rule does not apply.
  *
+ * **Where the draft came from a note, a line above the field says so** — `From your note on
+ * 2-review` — so a person reads the words as their own from earlier rather than the
+ * composer's.
+ *
  * `said` is the refusal the send earned, drawn where the send is: the sheet outlives a
  * refused press, because the way through one is to read it and try again.
  */
 
 import type { KeyboardEvent, ReactNode } from "react"
+import { StickyNote } from "lucide-react"
 import Button from "../../../components/Button"
 import Field from "../../../components/Field"
 import type { Recomposing } from "./useRecompose"
@@ -66,6 +71,12 @@ const RecomposeSheet = ({
           ? "This step’s work is committed first, then the orchestrator replans everything after it with what you say."
           : "Nothing has been filed here, but the files this step edited are committed first all the same. The orchestrator replans from this step with what you say."}
       </p>
+      {recomposing.from === undefined ? undefined : (
+        <span className="flex items-center gap-1.5 text-sm text-source-human">
+          <StickyNote size={14} strokeWidth={2.5} aria-hidden className="shrink-0" />
+          From your note on {recomposing.from}
+        </span>
+      )}
       <Field
         id="recompose-reason"
         label="What should happen instead?"

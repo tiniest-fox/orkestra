@@ -335,6 +335,8 @@ export type StepDto = Schema.Schema.Type<typeof StepDto>
  * asked. `Recomposed` — a person sending a failed turn back rather than retrying it —
  * carries the failure, the person's `note`, and the ask a failed composer turn was
  * answering as `displaced`; `step` is absent where the composer's own turn failed.
+ * `Noted` is a note a person left ahead of time on the entry at `step`, fired as its gate
+ * went past unread or its spawn joined, carrying the ask that entry raised as `displaced`.
  * The type is written out because the schema refers to itself: `Schema.suspend`
  * needs the answer before it can be derived.
  */
@@ -372,6 +374,12 @@ export type ReconsultWhyDto =
       readonly note?: string | undefined
       readonly displaced?: ReconsultWhyDto | undefined
     }
+  | {
+      readonly _tag: "Noted"
+      readonly step: number
+      readonly note: string
+      readonly displaced?: ReconsultWhyDto | undefined
+    }
 export const ReconsultWhyDto: Schema.Schema<ReconsultWhyDto> = Schema.Union(
   Schema.TaggedStruct("Raised", {
     step: Schema.Number,
@@ -401,6 +409,13 @@ export const ReconsultWhyDto: Schema.Schema<ReconsultWhyDto> = Schema.Union(
     kind: Schema.Literal("agent", "provider"),
     error: Schema.String,
     note: Schema.optional(Schema.String),
+    displaced: Schema.optional(
+      Schema.suspend((): Schema.Schema<ReconsultWhyDto> => ReconsultWhyDto),
+    ),
+  }),
+  Schema.TaggedStruct("Noted", {
+    step: Schema.Number,
+    note: Schema.String,
     displaced: Schema.optional(
       Schema.suspend((): Schema.Schema<ReconsultWhyDto> => ReconsultWhyDto),
     ),
@@ -1288,6 +1303,15 @@ export const HoldChangedDto = Schema.TaggedStruct("HoldChanged", {
   ...recorded,
 })
 /**
+ * A person left a note for the composer on the entry at `step`, or changed it, or took it
+ * back — `note` absent. It fires as that entry's gate goes past unread or its spawn joins.
+ */
+export const NoteChangedDto = Schema.TaggedStruct("NoteChanged", {
+  step: Schema.Number,
+  note: Schema.optional(Schema.String),
+  ...recorded,
+})
+/**
  * A person asked for the next check run not to happen (`skipping: true`), or took that
  * back. One-shot — the engine spends it as the `ChecksPassed` that names what it skipped
  * lands, and writes no event for that. Offered on every mode.
@@ -1599,6 +1623,7 @@ export const EventDto = Schema.Union(
   FilingAskedDto,
   ModeChangedDto,
   HoldChangedDto,
+  NoteChangedDto,
   SkipChecksChangedDto,
   AutoMergeChangedDto,
   MergeMethodPickedDto,

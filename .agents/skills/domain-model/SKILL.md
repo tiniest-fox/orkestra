@@ -84,7 +84,10 @@ its gates — a spawn has no gate and is passed over — spent by `applyEvent` a
 entered from its gate, or rest — a child with one pending holds at `Finished` rather than
 ending itself), never as a gate opens, and cleared by a change
 to `manual`. Both are `reparked` in `decide`: a gate re-offered, any
-other state left alone, never `unexpected`.
+other state left alone, never `unexpected`. `NoteChanged` moves nothing either: `Trak.notes`
+holds a person's note for the composer on an entry, and `applyEvent` fires it as the ask
+`Noted` where the mode takes that entry's gate, or at a spawn's join — never at a gate that
+waits for a person, where Approve or Skip drops it.
 
 **`Trak.owner` and `Goal.owner` name the user the work belongs to**, set by
 `TrakCreated` and by a goal's `GoalStarted` or `GoalAsked`, and routed on by nothing in

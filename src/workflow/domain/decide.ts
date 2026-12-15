@@ -690,6 +690,7 @@ type Inert = Extract<
     readonly _tag:
       | "ModeChanged"
       | "HoldChanged"
+      | "NoteChanged"
       | "SkipChecksChanged"
       | "AutoMergeChanged"
       | "MergeMethodPicked"
@@ -719,6 +720,7 @@ type Inert = Extract<
 const movesNothing = (e: Event): e is Inert =>
   e._tag === "ModeChanged" ||
   e._tag === "HoldChanged" ||
+  e._tag === "NoteChanged" ||
   e._tag === "SkipChecksChanged" ||
   e._tag === "AutoMergeChanged" ||
   e._tag === "MergeMethodPicked" ||
@@ -1461,7 +1463,8 @@ const onWorkMerged = (t: Trak, e: Extract<Event, { _tag: "WorkMerged" }>): Decis
  * boundary, splice again, and — where that next position is a spawn — drop the
  * children and spawn them again, forever.
  *
- * `Raised` is a step that filed and sent the plan back with it. `Reworked` is a plan that
+ * `Raised` is a step that filed and sent the plan back with it. `Noted` is a person's note
+ * on the step, fired as its gate went past or its spawn joined — see `Trak.notes`. `Reworked` is a plan that
  * waited beside the step, sent back by the approval of the step's document. `Replanned` reaches a
  * commit at every gate — `onHumanAction` keeps the work first, as every forward move
  * past a step does, and the composer runs here after it. The other two feeders, the
@@ -1474,7 +1477,10 @@ const onWorkMerged = (t: Trak, e: Extract<Event, { _tag: "WorkMerged" }>): Decis
 const reconsultHere = (t: Trak, step: number): boolean => {
   const why = t.reconsult?.why
   return (
-    (why?._tag === "Raised" || why?._tag === "Replanned" || why?._tag === "Reworked") &&
+    (why?._tag === "Raised" ||
+      why?._tag === "Replanned" ||
+      why?._tag === "Reworked" ||
+      why?._tag === "Noted") &&
     why.step === step
   )
 }

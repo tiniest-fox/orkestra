@@ -72,6 +72,7 @@ const spent = (over: Partial<Slot>): Slot => ({
   handedOff: undefined,
   goal: undefined,
   goalOpened: undefined,
+  spentNotes: [],
   ...over,
 })
 

@@ -1153,6 +1153,22 @@ const HoldChanged = Schema.TaggedStruct("HoldChanged", {
 })
 
 /**
+ * A person left a note for the composer on the entry at `step`, changed it, or took it
+ * back — `note` absent. The note means *when the work gets here, recompose with this*:
+ * it fires as that entry's gate goes past with nobody reading it, or as a spawn there
+ * joins, and any composer turn that runs before then reads it and spends it. See
+ * `Trak.notes`. Moves nothing, for `ModeChanged`'s reason, and unlike a hold a change of
+ * mode leaves it alone.
+ */
+const NoteChanged = Schema.TaggedStruct("NoteChanged", {
+  ...recorded,
+  step: Schema.Int,
+  note: Schema.optional(Schema.String),
+  /** The host user who pressed — `HumanActed.by`'s. */
+  by: Schema.optional(UserId),
+})
+
+/**
  * A person asked for the next check run on this trak not to happen, or took that back.
  *
  * `HoldChanged`'s shape and the opposite promise: a hold adds a stop, this removes the
@@ -1573,6 +1589,7 @@ export const Event = Schema.Union(
   FilingAsked,
   ModeChanged,
   HoldChanged,
+  NoteChanged,
   SkipChecksChanged,
   AutoMergeChanged,
   MergeMethodPicked,
@@ -2113,6 +2130,12 @@ export const Events = {
     }),
   modeChanged: (mode: RunMode): Event => ModeChanged.make({ mode }),
   holdChanged: (holding: boolean): Event => HoldChanged.make({ holding }),
+  noteChanged: (step: number, note: string | undefined, by?: UserId): Event =>
+    NoteChanged.make({
+      step,
+      ...(note === undefined ? {} : { note }),
+      ...(by === undefined ? {} : { by }),
+    }),
   skipChecksChanged: (skipping: boolean): Event => SkipChecksChanged.make({ skipping }),
   autoMergeChanged: (on: boolean): Event => AutoMergeChanged.make({ on }),
   mergeMethodPicked: (method: MergeMethod): Event => MergeMethodPicked.make({ method }),

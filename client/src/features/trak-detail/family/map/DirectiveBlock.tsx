@@ -16,18 +16,25 @@
  * says it again. **It names only the current position**: another piece running is the
  * strip's to show, in its tiles, and so is a count of background jobs, in its corner numeral.
  *
+ * **The press also opens the note for the composer**, under the name and instruction, on
+ * a position of the trak's own plan that takes one — the running step or a later top-level
+ * step, as the engine's `noteable` says, or one already holding a note. A glyph at the
+ * line's end says a note waits here while it is shut.
+ *
  * The page keys this row to the position, so stepping closes what a press opened.
  */
 
 import type { ReactNode } from "react"
 import { useState } from "react"
-import { ChevronLeft, ChevronRight } from "lucide-react"
+import { ChevronLeft, ChevronRight, StickyNote } from "lucide-react"
 import Button from "../../../../components/Button"
 import PlacePill from "../../../../components/PlacePill"
 import { toneInk } from "../../../../format/tone"
 import type { Band, Spot } from "../family"
 import { placeOfTurn } from "../../turns/turns"
+import type { Noting } from "../../useNote"
 import { headOf } from "./directive"
+import NoteField from "./NoteField"
 
 /** One of the pair, disabled at the end of the plan it points past. */
 const Arrow = ({
@@ -58,6 +65,7 @@ const DirectiveBlock = ({
   prev,
   next,
   onStep,
+  noting,
 }: {
   readonly bands: readonly Band[]
   /** The trak the page is of, by id — what tells its own rows from its pieces'. */
@@ -67,10 +75,19 @@ const DirectiveBlock = ({
   readonly prev: string | undefined
   readonly next: string | undefined
   readonly onStep: (to: string) => void
+  /** Notes for the composer, where the viewer may leave one. */
+  readonly noting?: Noting
 }): ReactNode => {
   const [open, setOpen] = useState(false)
   if (spot === undefined) return undefined
   const { row } = spot
+  const own = spot.trak.id === parent && row.kind === "step"
+  const pending = own ? noting?.noteAt(row.at) : undefined
+  // The notes, where this position takes one — the running or a later step of the trak's own plan.
+  const takes =
+    own && noting !== undefined && (noting.offered(row.at) || pending !== undefined)
+      ? noting
+      : undefined
   const Mark = row.mark
   const name = headOf(spot, bands, parent)
   const told = row.caption !== ""
@@ -99,6 +116,14 @@ const DirectiveBlock = ({
           >
             {told ? row.caption : name}
           </span>
+          {pending !== undefined && (
+            <StickyNote
+              size={12}
+              strokeWidth={2.5}
+              aria-label="A note waits here"
+              className="shrink-0 text-source-human"
+            />
+          )}
         </button>
         {/* The cloud alone, with no id: the line has no room for one, and the detail is a
             tap away. The press is 44px and the row's height, so it sits between the line
@@ -110,6 +135,19 @@ const DirectiveBlock = ({
         <div className="flex flex-col gap-1 pb-2 text-sm">
           <span className="font-medium text-fg">{name}</span>
           {told && <span className="text-fg-muted">{row.caption}</span>}
+          {takes !== undefined && (
+            <div className="mt-2 border-t border-border pt-3">
+              <NoteField
+                at={row.at}
+                name={name}
+                noting={takes}
+                phone
+                onDone={() => {
+                  setOpen(false)
+                }}
+              />
+            </div>
+          )}
         </div>
       )}
     </section>

@@ -462,6 +462,21 @@ export const setHold = async (id: string, holding: boolean): Promise<void> => {
 }
 
 /**
+ * `POST /api/traks/:id/note`. **Spends nothing and interrupts nothing**, for `setMode`'s
+ * reason. Leaves a note for the composer on the plan entry at `step`, or replaces it;
+ * `note` absent takes it back. The engine fires it as that entry's gate goes past unread,
+ * or as a spawn there joins. `409 NotNoteable` where the entry cannot carry one now, and
+ * `409 AtRest` as `setMode`'s.
+ */
+export const setNote = async (
+  id: string,
+  step: number,
+  note: string | undefined,
+): Promise<void> => {
+  await post(`${trakPath(id)}/note`, note === undefined ? { step } : { step, note })
+}
+
+/**
  * `POST /api/traks/:id/skip-checks`. **Spends nothing and interrupts nothing**, for
  * `setMode`'s reason. `true` asks for the trak's next check run not to happen — the step
  * is then accepted as a pass would accept it — a one-shot the engine spends as that run is

@@ -4593,6 +4593,58 @@ describe("ending the check a trak has in flight", () => {
   })
 })
 
+describe("a note for the composer, left part-way through", () => {
+  it("lands on the running step while its turn runs, and is taken back, without touching the drive", async () => {
+    await runFlow([composer("plan"), stepHangs(1, "plan")], (id) =>
+      Effect.gen(function* () {
+        yield* create(id, "d")
+        expect((yield* post(id, "act", { action: "approve" })).status).toBe(202)
+        yield* logged(id, hasHumanActed)
+
+        expect((yield* post(id, "note", { step: 1, note: "then cut scope" })).status).toBe(204)
+        expect((yield* logTags(id)).at(-1)).toBe("NoteChanged")
+        const left = yield* detailOf(yield* get(`/${id}`))
+        expect([left.notes, left.state._tag]).toStrictEqual([
+          [{ step: 1, note: "then cut scope" }],
+          "AgentWorking",
+        ])
+
+        expect((yield* post(id, "note", { step: 1 })).status).toBe(204)
+        expect((yield* detailOf(yield* get(`/${id}`))).notes).toBeUndefined()
+        const drives = yield* Drives
+        expect(yield* drives.driving(id)).toBe(true)
+      }),
+    )
+  })
+
+  it("refuses a compose entry, a note that is not there to take back, and a trak at rest, appending nothing", async () => {
+    await runFlow([composer("plan"), step(1, "plan", reply.artifact("v1"))], (id) =>
+      Effect.gen(function* () {
+        const store = yield* Store
+        yield* create(id, "d")
+        yield* act(id, 0, human.approve())
+        const before = yield* store.events(id)
+        for (const body of [
+          { step: 0, note: "on the composer" },
+          { step: 1 },
+          { step: 9, note: "x" },
+        ]) {
+          const response = yield* post(id, "note", body)
+          expect([response.status, response.statusText]).toStrictEqual([409, "NotNoteable"])
+          expect((yield* store.events(id)).length).toBe(before.length)
+        }
+        yield* act(id, 1, human.approve())
+        yield* drove(id, "close", {})
+        const closed = yield* store.events(id)
+        const response = yield* post(id, "note", { step: 1, note: "too late" })
+        expect([response.status, response.statusText]).toStrictEqual([409, "AtRest"])
+        expect((yield* store.events(id)).length).toBe(closed.length)
+        expect((yield* post("nobody", "note", { step: 1, note: "x" })).status).toBe(404)
+      }),
+    )
+  })
+})
+
 describe("skipping the next step's checks, part-way through", () => {
   it("lands while a turn is running, on every mode, without touching the drive", async () => {
     // `midTurnLog` is a `manual` trak, which is exactly where a hold is refused and this

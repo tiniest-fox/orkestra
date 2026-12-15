@@ -94,6 +94,7 @@ the plan this piece already has. The pieces are reconciled when they come back.
 
 {{/hasSiblings}}
 {{> handed-up}}
+{{> notes-left}}
 {{> talked}}
 {{> reconsult}}
 ## Available agents

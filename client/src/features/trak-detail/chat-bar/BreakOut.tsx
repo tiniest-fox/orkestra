@@ -45,6 +45,7 @@ import type { Approval } from "../useApprove"
 import type { Filing } from "../useFile"
 import type { Recomposing } from "./useRecompose"
 import NotedWeld from "../cards/gate/NotedWeld"
+import NotedRecompose from "./NotedRecompose"
 
 const BreakOut = ({
   approving,
@@ -106,18 +107,24 @@ const BreakOut = ({
           onClick={filing?.file}
         />
       </Reveal>
-      <Reveal shown={recomposing !== undefined}>
-        <Button
-          variant="quiet"
-          size="lg"
-          icon={Route}
-          aria-label="Recompose"
-          // The sheet is the press that spends, so this one is live while something else
-          // drives: it opens a field, and the send inside it is what the custody guard is on.
-          disabled={recomposing === undefined || recomposing.asking}
-          onClick={recomposing?.open}
-        />
-      </Reveal>
+      {/* A note waiting behind Recompose — `NotedRecompose` — draws it outside the `Reveal`,
+          which would clip the disc and the note's card. */}
+      {recomposing?.note !== undefined ? (
+        <NotedRecompose recomposing={recomposing} note={recomposing.note} />
+      ) : (
+        <Reveal shown={recomposing !== undefined}>
+          <Button
+            variant="quiet"
+            size="lg"
+            icon={Route}
+            aria-label="Recompose"
+            // The sheet is the press that spends, so this one is live while something else
+            // drives: it opens a field, and the send inside it is what the custody guard is on.
+            disabled={recomposing === undefined || recomposing.asking}
+            onClick={recomposing?.open}
+          />
+        </Reveal>
+      )}
     </>
   )
 

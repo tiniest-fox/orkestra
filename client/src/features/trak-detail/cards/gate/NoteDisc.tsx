@@ -7,21 +7,32 @@
  * what changes.
  *
  * `children` is the press; the wrapper is `relative` so the disc can stand off its corner.
+ * With no `children` the disc stands inline, after a label — the phone menu's Recompose
+ * item, where there is no press edge for it to sit on.
  */
 
 import type { ReactNode } from "react"
 import { StickyNote } from "lucide-react"
 
-const NoteDisc = ({ children }: { readonly children: ReactNode }): ReactNode => (
-  <span className="relative flex">
-    {children}
-    <span
-      aria-hidden
-      className="pointer-events-none absolute -top-1.5 -left-1.5 z-10 flex size-4 items-center justify-center rounded-pill bg-surface ring-1 ring-border"
-    >
-      <StickyNote size={10} strokeWidth={2.5} className="text-source-human" />
-    </span>
+const Disc = ({ corner }: { readonly corner: boolean }): ReactNode => (
+  <span
+    aria-hidden
+    className={`pointer-events-none z-10 flex size-4 shrink-0 items-center justify-center rounded-pill bg-surface ring-1 ring-border ${
+      corner ? "absolute -top-1.5 -left-1.5" : "relative"
+    }`}
+  >
+    <StickyNote size={10} strokeWidth={2.5} className="text-source-human" />
   </span>
 )
+
+const NoteDisc = ({ children }: { readonly children?: ReactNode }): ReactNode =>
+  children === undefined ? (
+    <Disc corner={false} />
+  ) : (
+    <span className="relative flex">
+      {children}
+      <Disc corner />
+    </span>
+  )
 
 export default NoteDisc

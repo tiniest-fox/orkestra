@@ -74,3 +74,46 @@ describe("NoteBand", () => {
     expect(screen.getByText("Recompose runs with it. Approve drops it.")).toBeDefined()
   })
 })
+
+const filing = () => ({
+  file: vi.fn<() => void>(),
+  isPending: false,
+  disabled: false,
+  said: undefined,
+})
+
+describe("the presses beside the bar at a gate with nothing filed, while a note waits", () => {
+  it("draws no words of the note at rest, and shows them on hover without stealing the press", () => {
+    const r = recomposing(true)
+    render(<BreakOut approving={undefined} filing={filing()} recomposing={r} phone={false} />)
+    expect(names()).toEqual(["File it", "Recompose — your note waits"])
+    expect(screen.queryByRole("tooltip")).toBeNull()
+
+    const press = screen.getByRole("button", { name: "Recompose — your note waits" })
+    fireEvent.mouseEnter(press.parentElement?.parentElement ?? press)
+    expect(screen.getByRole("tooltip").textContent).toContain("split the parser out first")
+    expect(screen.getByText("Recompose runs with it.")).toBeDefined()
+
+    fireEvent.click(press)
+    expect(r.open).toHaveBeenCalledOnce()
+    expect(screen.queryByRole("tooltip")).toBeNull()
+  })
+
+  it("keeps the phone's menu, and carries the note on its Recompose item", () => {
+    const r = recomposing(true)
+    render(<BreakOut approving={undefined} filing={filing()} recomposing={r} phone />)
+    expect(screen.queryByText("“split the parser out first”")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "More actions — your note waits" }))
+    const item = screen.getByRole("menuitem", { name: /Recompose/ })
+    expect(item.textContent).toContain("split the parser out first")
+    fireEvent.click(item)
+    expect(r.open).toHaveBeenCalledOnce()
+  })
+
+  it("leaves both as they were where no note waits", () => {
+    render(
+      <BreakOut approving={undefined} filing={filing()} recomposing={recomposing(false)} phone />,
+    )
+    expect(screen.getByRole("button", { name: "More actions" })).toBeDefined()
+  })
+})

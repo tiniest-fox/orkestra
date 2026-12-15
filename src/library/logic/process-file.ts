@@ -43,7 +43,7 @@ const REJECTED: Record<string, string> = {
     "a hosted process is meant to keep running, so there is no time it is allowed to take. `ready_seconds:` is how long it may take to start answering on `$PORT`.",
   asked_every_seconds:
     "that is how often a condition is asked. A hosted process is started once and runs until it is stopped.",
-  port: "the engine picks the port and hands it over as `$PORT`, so two checkouts never fight over one. Pass `$PORT` to the tool in the script, or — where the repository's own config expects one port — declare it as `fixed_port:`, which runs only under a runner.",
+  port: "the engine picks the port and hands it over as `$PORT`, so two checkouts never fight over one. Pass `$PORT` to the tool in the script, or — where the repository's own config expects one port — declare it as `fixed_port:`, which runs only under a runner. The script also finds each process it `needs:` at `$HOSTED_<NAME>_URL`, and, where the engine serves pages behind a domain, a `page: true` process finds its own public address at `$HOSTED_PUBLIC_URL`.",
 }
 
 export const parseProcess = (

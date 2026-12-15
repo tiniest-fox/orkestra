@@ -14,7 +14,7 @@ import { homedir } from "node:os"
 import { join } from "node:path"
 import { Duration, Effect, Either, Layer, Ref } from "effect"
 import { orkestraDir } from "../library/adapters/library-fs.js"
-import { ShellHostedProcessesLayer } from "../workflow/adapters/processes-shell.js"
+import { type PagesAt, ShellHostedProcessesLayer } from "../workflow/adapters/processes-shell.js"
 import { ShellUnitsLayer } from "../workflow/adapters/units-shell.js"
 import { McpServer } from "../agent/types/session.js"
 import type { GoalId, TrakId } from "../workflow/domain/trak.js"
@@ -237,14 +237,14 @@ const TOOL_CALL_CEILING = 24 * 60 * 60
 /**
  * The supervisor, with its record under `.database/` beside `daemon.json` — and, where an
  * HTTP engine is listening, the shim the tool servers run on, written before the first
- * session could need it.
+ * session could need it. `pages` is where the host serves each process's page, if anywhere.
  */
-export const hostedProcessesLayer = (cwd: string, hosting: Hosting | undefined) =>
+export const hostedProcessesLayer = (cwd: string, hosting: Hosting | undefined, pages?: PagesAt) =>
   Layer.unwrapEffect(
     Effect.gen(function* () {
       const database = join(yield* orkestraDir(cwd), ".database")
       if (hosting !== undefined) yield* writeShim(yield* binOf(cwd))
-      return ShellHostedProcessesLayer({ record: join(database, "processes.json") })
+      return ShellHostedProcessesLayer({ record: join(database, "processes.json"), pages })
     }),
   )
 

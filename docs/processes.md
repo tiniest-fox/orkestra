@@ -58,6 +58,15 @@ it by that name under `processes:`. A name is unique across processes, jobs and 
   under `warm: true`, or when a trigger of it runs.
 - **It tells each turn where a running process is**, in the variable
   `HOSTED_<NAME>_URL`: the process `dev-server` is `HOSTED_DEV_SERVER_URL`.
+- **It tells a process where each process it `needs:` is running**, in the same
+  `HOSTED_<NAME>_URL`, set when the script starts. Under a runner it is the address the
+  needed process answered on inside the sandbox, where both run.
+- **It tells a `page: true` process the public address of its page**, in
+  `HOSTED_PUBLIC_URL`, where the engine is hosted behind a page domain — a server that
+  checks the `Host` header, such as Rails in development, can allow that hostname. The
+  variable is unset for a process without a page, on an engine with no page domain, and
+  where the hostname would be longer than DNS allows. It takes precedence over the
+  address of a needed process named `public`.
 - **It never restarts a process on its own.** A process that exits stays down until
   something starts it again. A turn can use `process_status`, `restart_process`,
   `stop_process` and `process_logs`.

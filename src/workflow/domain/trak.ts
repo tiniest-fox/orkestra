@@ -1603,6 +1603,13 @@ const standingAt = (state: TrakState): number | undefined =>
  * note keyed to one would wake on whatever the new plan put at its position. Nor at rest
  * or on the way there, where no gate is left to reach. A failed trak answers for the
  * position it failed at, which a retry runs again.
+ *
+ * **The composer's conversation holds the entries after the running step too**, while a
+ * turn of it is owed or running (`owesConversation`) or the plan it proposed waits
+ * (`waitingPlan`): applying that plan spends every note after the running step —
+ * `midStepApplied` — and a note left once the turn's prompt was built is one it never
+ * read. The running step's own note stays open, because a mid-step plan keeps that step
+ * and its gate. Taking a note back is never asked here, and never refused.
  */
 export const noteableAt = (t: Trak, step: number): boolean => {
   const entry = t.plan?.steps[step]
@@ -1612,7 +1619,9 @@ export const noteableAt = (t: Trak, step: number): boolean => {
     return false
   if (at._tag === "Composing" || atComposerGate(at)) return false
   if (at._tag === "Stopping" && at.step === undefined) return false
-  return step === standingAt(at) || step >= firstUnrun(t)
+  if (step === standingAt(at)) return true
+  if (owesConversation(t) || waitingPlan(t) !== undefined) return false
+  return step >= firstUnrun(t)
 }
 
 /**

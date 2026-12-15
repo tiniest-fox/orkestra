@@ -6830,6 +6830,96 @@ describe("a note and the composer turns before its step", () => {
   })
 })
 
+/** On manual, step 1 running with a plan of three: the conversation's ground. */
+const runningOne: readonly Event[] = [
+  create,
+  ready,
+  accept(proposal(3)),
+  acted(0, Actions.approve()),
+  mayStart(1),
+]
+const asked = Events.composerAsked("c1", "should the review come first?")
+const proposedBeside = Events.midStepProposed("p1", 1, proposal(2), { fate: "continue" }, sid2)
+
+describe("a note and the composer's conversation beside a running step", () => {
+  it("is refused after the running step while a conversation turn is owed or its plan waits", () => {
+    const owed = replayHistory(id, [...runningOne, asked])
+    expect(owed.state).toEqual(TrakState.AgentWorking({ step: 1 }))
+    expect(noteableAt(owed, 3)).toBe(false)
+    // The running step's own note stays open: a mid-step plan keeps that step and its gate.
+    expect(noteableAt(owed, 1)).toBe(true)
+
+    const waiting = replayHistory(id, [
+      ...runningOne,
+      asked,
+      proposedBeside,
+      Events.composerConversed(sid2, ["c1"], undefined),
+      Events.noteChanged(3, "left after the turn read the plan"),
+      Events.noteChanged(1, "on the running step"),
+    ])
+    expect(waiting.midStep.at(-1)?.outcome._tag).toBe("Waiting")
+    expect(noteableAt(waiting, 3)).toBe(false)
+    // Replay holds to the same rule as the route: the later note never lands.
+    expect([...waiting.notes]).toEqual([[1, "on the running step"]])
+
+    // Approving the plan spends nothing it never read, and the running step keeps its note.
+    const applied = replayHistory(id, [
+      ...runningOne,
+      asked,
+      proposedBeside,
+      Events.composerConversed(sid2, ["c1"], undefined),
+      Events.noteChanged(3, "left after the turn read the plan"),
+      Events.noteChanged(1, "on the running step"),
+      Events.midStepApproved("p1", 1),
+    ])
+    expect(applied.midStep.at(-1)?.outcome._tag).toBe("Applied")
+    expect(slotAt(applied, 2).spentNotes).toEqual([])
+    expect([...applied.notes]).toEqual([[1, "on the running step"]])
+    // And with the conversation settled, a later entry takes a note again.
+    expect(noteableAt(applied, 3)).toBe(true)
+  })
+
+  it("spends a note left before the conversation onto the plan the conversation proposed", () => {
+    const applied = replayHistory(id, [
+      ...runningOne,
+      Events.noteChanged(3, "and then a review"),
+      asked,
+      proposedBeside,
+      Events.composerConversed(sid2, ["c1"], undefined),
+      Events.midStepApproved("p1", 1),
+    ])
+    expect(applied.notes.size).toBe(0)
+    expect(slotAt(applied, 2).spentNotes).toEqual([{ at: "3-a2", note: "and then a review" }])
+  })
+
+  it("can always be taken back, whatever the composer holds", () => {
+    const back = replayHistory(id, [
+      ...runningOne,
+      Events.noteChanged(3, "and then a review"),
+      asked,
+      Events.noteChanged(3, undefined),
+    ])
+    expect(back.notes.size).toBe(0)
+  })
+})
+
+describe("a note at a gate that takes Skip", () => {
+  it("is dropped by Skip, and the composer is not asked", () => {
+    const skipped = replayHistory(id, [
+      create,
+      ready,
+      accept(proposal(2)),
+      acted(1, Actions.approve()),
+      Events.noteChanged(1, "recompose after this"),
+      returned(1, askPlainly("which subcommands?")),
+      acted(1, Actions.skip()),
+    ])
+    expect(skipped.state).toEqual(TrakState.Committing({ step: 1 }))
+    expect(skipped.notes.size).toBe(0)
+    expect(skipped.reconsult).toBeUndefined()
+  })
+})
+
 describe("a note left on a spawn", () => {
   it("fires at the join, beside what the children handed up", () => {
     const joined = replayHistory(id, [

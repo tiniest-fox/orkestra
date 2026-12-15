@@ -35,26 +35,36 @@ export const credentialsStripped = (text: string): string =>
  */
 const GH_EXITED = /\bgh(?: [^\n]*?)? exited (\d+):[ \t]*/
 
+/** `git push exited 128:` or `gh pr create exited 4:` — a write naming itself as it failed. */
+const TOOL_EXITED = /\b(git|gh)(?: [^\n]*?)? exited (\d+):[ \t]*/
+
 /** A line with what precedes git's stderr on it — `git push … exited 128: ` — taken off. */
 const afterExit = (line: string): string => line.replace(/^.*? exited \d+: /, "")
 
-const ghSaid = (text: string): GitHubSaid | undefined => {
-  const found = GH_EXITED.exec(text)
-  if (found === null) return undefined
-  const lines = text
-    .slice(found.index + found[0].length)
+const nonBlank = (text: string): string[] =>
+  text
     .split("\n")
     .map((line) => line.trimEnd())
     .filter((line) => line.trim() !== "")
-  return lines.length === 0 ? undefined : { tool: "gh", exit: Number(found[1]), lines }
+
+const ghLines = (after: string, exit: string): GitHubSaid | undefined => {
+  const lines = nonBlank(after)
+  return lines.length === 0 ? undefined : { tool: "gh", exit: Number(exit), lines }
 }
 
-const gitSaid = (text: string): GitHubSaid | undefined => {
+const gitLines = (text: string): GitHubSaid | undefined => {
   const lines = text
     .split("\n")
     .map((line) => afterExit(line).trimEnd())
     .filter((line) => GIT_MARKERS.some((marker) => line.startsWith(marker)))
   return lines.length === 0 ? undefined : { tool: "git", lines }
+}
+
+const ghSaid = (text: string): GitHubSaid | undefined => {
+  const found = GH_EXITED.exec(text)
+  return found === null
+    ? undefined
+    : ghLines(text.slice(found.index + found[0].length), found[1] ?? "")
 }
 
 /**
@@ -64,5 +74,20 @@ const gitSaid = (text: string): GitHubSaid | undefined => {
  */
 export const githubSaid = (text: string): GitHubSaid | undefined => {
   const clean = credentialsStripped(text)
-  return ghSaid(clean) ?? gitSaid(clean)
+  return ghSaid(clean) ?? gitLines(clean)
+}
+
+/**
+ * GitHub's lines in what a script printed, read only below a line where the script named the
+ * write that failed — `git push exited 128:` or `gh pr create exited 4:`. An effect's output is
+ * any script's, and a `fatal:` or `ERROR:` there is as likely a build's or a local git
+ * command's as GitHub's: without that line nothing is read as a refusal. Below a `git` line
+ * only the lines git marked are kept; below a `gh` line, everything.
+ */
+export const githubSaidAfterExit = (text: string): GitHubSaid | undefined => {
+  const clean = credentialsStripped(text)
+  const found = TOOL_EXITED.exec(clean)
+  if (found === null) return undefined
+  const after = clean.slice(found.index + found[0].length)
+  return found[1] === "gh" ? ghLines(after, found[2] ?? "") : gitLines(after)
 }

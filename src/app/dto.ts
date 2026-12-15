@@ -52,7 +52,7 @@ import {
   GoalWatchingStateDto,
 } from "@orkestra/shared/dto/goals"
 import { AutoMergeDto, type StopCauseDto } from "@orkestra/shared/dto/log"
-import { credentialsStripped, githubSaid } from "@orkestra/shared/github"
+import { credentialsStripped, githubSaidAfterExit } from "@orkestra/shared/github"
 import {
   type FileContentDto,
   FileBinaryDto,
@@ -1010,13 +1010,14 @@ const toUsageDto = (usage: Usage): UsageDto =>
   })
 
 /**
- * A failed effect, with GitHub's lines picked out of what it printed and any credential in a
- * URL taken out of it — the shipped `open-pr` echoes git's and gh's own output.
+ * A failed effect, with any credential in a URL taken out of what it printed, and GitHub's
+ * lines picked out only where the script named the write that failed — see
+ * `githubSaidAfterExit`. The shipped `open-pr` names its push and its gh calls.
  */
 const toEffectFailedDto = (
   event: Extract<Event, { _tag: "EffectFailed" }>,
 ): typeof EffectFailedDto.Type => {
-  const github = githubSaid(event.output)
+  const github = githubSaidAfterExit(event.output)
   return EffectFailedDto.make({
     step: event.step,
     name: event.name,

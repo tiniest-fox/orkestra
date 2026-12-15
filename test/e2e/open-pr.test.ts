@@ -8,7 +8,7 @@ import * as fs from "node:fs"
 import * as path from "node:path"
 import { Effect } from "effect"
 import { afterEach, describe, expect, it } from "vitest"
-import { GH_SIGNED_OUT, githubSaid } from "@orkestra/shared/github"
+import { GH_SIGNED_OUT, githubSaidAfterExit } from "@orkestra/shared/github"
 import { SHIPPED_AGENTS } from "../../src/app/packaged.js"
 import { addOrigin, git, type Origin } from "../support/git.js"
 import { testRepo } from "../support/vcs-fixture.js"
@@ -62,6 +62,14 @@ interface Refused {
   readonly lines: readonly string[]
 }
 
+/** What a run is given beyond the forge: gh refusing `pr create`, or the environment changed. */
+interface Given {
+  readonly refused?: Refused
+  readonly env?: Record<string, string>
+  /** A `pre-receive` hook on origin: its body, which refuses the push where it exits non-zero. */
+  readonly preReceive?: string
+}
+
 interface Run {
   readonly calls: readonly string[]
   readonly status: number
@@ -72,11 +80,19 @@ interface Run {
  * Run the script `runs` times on a trak branch with a filed pull-request document,
  * over a forge holding `pulls`; `gh`'s calls so far and the script's result, per run.
  */
-const openPr = (target: string | undefined, pulls = "", runs = 1, refused?: Refused) =>
+const openPr = (target: string | undefined, pulls = "", runs = 1, given: Given = {}) =>
   Effect.runPromise(
     Effect.scoped(
       Effect.map(testRepo, (repo): Run[] => {
-        origins.push(addOrigin(repo))
+        const remote = addOrigin(repo)
+        origins.push(remote)
+        if (given.preReceive !== undefined) {
+          const hooks = path.join(remote.origin, "hooks")
+          fs.mkdirSync(hooks, { recursive: true })
+          fs.writeFileSync(path.join(hooks, "pre-receive"), `#!/bin/bash\n${given.preReceive}\n`, {
+            mode: 0o755,
+          })
+        }
         git(repo, "checkout", "--quiet", "-b", "trak/t1")
         const trak = path.join(repo, ".orkestra", ".trak")
         fs.mkdirSync(trak, { recursive: true })
@@ -84,7 +100,7 @@ const openPr = (target: string | undefined, pulls = "", runs = 1, refused?: Refu
           path.join(trak, "6-pull-request.md"),
           "## Title\n\nShip it\n\n## Body\n\nWhy.\n",
         )
-        const bin = stubGh(path.dirname(trak), pulls, refused)
+        const bin = stubGh(path.dirname(trak), pulls, given.refused)
         // Run from a copy beside the stub, so `bash` is handed no path outside the
         // directories the test made; the copy is the shipped script's bytes.
         const script = path.join(bin, "open-pr.sh")
@@ -101,6 +117,7 @@ const openPr = (target: string | undefined, pulls = "", runs = 1, refused?: Refu
               ...env,
               PATH: `${bin}:${env["PATH"] ?? ""}`,
               ...(target === undefined ? {} : { ORKESTRA_TARGET_BRANCH: target }),
+              ...given.env,
             },
           })
           return {
@@ -169,9 +186,29 @@ describe("open-pr.sh", () => {
       "To get started with GitHub CLI, please run:  gh auth login",
       "Alternatively, populate the GH_TOKEN environment variable with a GitHub API authentication token.",
     ]
-    const [run] = await openPr(undefined, "", 1, { exit: GH_SIGNED_OUT, lines })
+    const [run] = await openPr(undefined, "", 1, { refused: { exit: GH_SIGNED_OUT, lines } })
     expect(run?.status).toBe(1)
     expect(run?.stdout).toContain("Could not open a pull request for trak/t1.")
-    expect(githubSaid(run?.stdout ?? "")).toEqual({ tool: "gh", exit: GH_SIGNED_OUT, lines })
+    expect(githubSaidAfterExit(run?.stdout ?? "")).toEqual({
+      tool: "gh",
+      exit: GH_SIGNED_OUT,
+      lines,
+    })
+  })
+
+  it("names the push it could not make ahead of git's lines, so origin's refusal is read", async () => {
+    const denied = "Permission to acme/widgets.git denied to dana-k."
+    const [run] = await openPr(undefined, "", 1, { preReceive: `echo '${denied}' >&2; exit 1` })
+    expect(run?.status).toBe(1)
+    expect(run?.stdout).toContain("Could not push trak/t1, so nothing was sent.")
+    expect(githubSaidAfterExit(run?.stdout ?? "")?.lines).toContain(`remote: ${denied}`)
+  })
+
+  it("names no write where it is not in a repository, so git's fatal: is not GitHub's", async () => {
+    const [run] = await openPr(undefined, "", 1, { env: { GIT_DIR: "/nonexistent" } })
+    expect(run?.status).toBe(1)
+    expect(run?.stdout).toContain("Not on a branch")
+    expect(run?.stdout).toContain("fatal:")
+    expect(githubSaidAfterExit(run?.stdout ?? "")).toBeUndefined()
   })
 })

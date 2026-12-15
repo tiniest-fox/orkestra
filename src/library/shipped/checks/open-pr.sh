@@ -17,10 +17,12 @@
 # only record that it did. `EffectsRan` keeps this output where a passing check's
 # is thrown away, and the drawer draws it with the time it ran — which is why
 # every exit path below says what happened in a line a person can read, and why
-# the tools' own chatter is captured and shown only when it is the explanation. A gh
-# failure names its exit code on the line before gh's own output, `gh pr create exited 4:`,
-# so the engine can tell gh's documented *authentication required* apart without reading
-# what gh said.
+# the tools' own chatter is captured and shown only when it is the explanation. A failed
+# write to GitHub names itself and its exit code on the line before the tool's own output —
+# `git push exited 128:`, `gh pr create exited 4:` — which is the only place the engine looks
+# for GitHub's lines, and how it tells gh's documented *authentication required* apart
+# without reading what gh said. A local failure, such as `git rev-parse`, prints no such
+# line, so its `fatal:` is never drawn as GitHub refusing.
 #
 # **Nothing is passed in** but one optional variable. Everything else it reads is in
 # the directory it runs in: the branch, and `.orkestra/.trak/`, which `RunEffects`
@@ -118,8 +120,10 @@ fi
 # Captured and shown only if it fails: a successful push writes a page of remote
 # progress to stderr, and that would be read ahead of the URL every time.
 push=$(git push --set-upstream origin "$branch" 2>&1)
-if [ $? -ne 0 ]; then
-  fail "Could not push $branch, so nothing was sent." "$push"
+code=$?
+if [ $code -ne 0 ]; then
+  fail "Could not push $branch, so nothing was sent." "git push exited $code:
+$push"
 fi
 
 # ----------------------------------------------------------------------------

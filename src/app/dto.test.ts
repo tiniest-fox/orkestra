@@ -558,17 +558,25 @@ describe("a write GitHub refused, on the wire", () => {
     })
   })
 
-  it("picks GitHub's lines out of a failed effect, and the token out of what it printed", () => {
-    const output = `Could not push trak/t1, so nothing was sent.\n\n${denied}\nfatal: unable to access 'https://dana-k:ghp_x@github.com/acme/widgets.git/': 403`
+  it("picks GitHub's lines out of a failed effect below the write it named, and the token out of what it printed", () => {
+    const output = `Could not push trak/t1, so nothing was sent.\ngit push exited 128:\n${denied}\nfatal: unable to access 'https://dana-k:ghp_x@github.com/acme/widgets.git/': 403`
     expect(toEventDto(Events.effectFailed(2, "open-pr", output))).toMatchObject({
       _tag: "EffectFailed",
-      output: `Could not push trak/t1, so nothing was sent.\n\n${denied}\nfatal: unable to access 'https://github.com/acme/widgets.git/': 403`,
+      output: `Could not push trak/t1, so nothing was sent.\ngit push exited 128:\n${denied}\nfatal: unable to access 'https://github.com/acme/widgets.git/': 403`,
       github: {
         tool: "git",
         lines: [denied, "fatal: unable to access 'https://github.com/acme/widgets.git/': 403"],
       },
     })
     expect(toEventDto(Events.effectFailed(2, "deploy", "exited 1"))).not.toHaveProperty("github")
+  })
+
+  it.each([
+    ["a build's ERROR:", "Could not deploy.\nERROR: build failed"],
+    ["a local git command's fatal:", "Not on a branch.\nfatal: not a git repository"],
+    ["remote: lines from a fetch", "Could not sync.\nremote: Enumerating objects: 5"],
+  ])("reads no GitHub refusal into %s with no write named above it", (_said, output) => {
+    expect(toEventDto(Events.effectFailed(2, "deploy", output))).not.toHaveProperty("github")
   })
 
   it("picks gh's lines out of the refusal auto-merge stopped on", () => {

@@ -6,11 +6,11 @@ person's copy, which replaces the team's script of the same name.
 A check file is a shell script with a header the engine reads. An agent names it under
 one of three lists, and the list decides what the exit code means:
 
-| Listed under | Runs | `exit 0` | Non-zero |
-|---|---|---|---|
-| `checks:` | in the worktree, after each artifact, before a person sees it | the work passes | the work is wrong: the step goes back to the agent with the output |
-| `effects:` | once the step's work is on the branch and a person approved it | it was done | it could not be done: the trak stops as failed, for a person to retry |
-| `conditions:` | before a step of the agent starts, and again on an interval | the step runs | `1` is *not yet*, and the trak rests until the next ask; anything else gives up |
+| Listed under  | Runs                                                           | `exit 0`        | Non-zero                                                                        |
+| ------------- | -------------------------------------------------------------- | --------------- | ------------------------------------------------------------------------------- |
+| `checks:`     | in the worktree, after each artifact, before a person sees it  | the work passes | the work is wrong: the step goes back to the agent with the output              |
+| `effects:`    | once the step's work is on the branch and a person approved it | it was done     | it could not be done: the trak stops as failed, for a person to retry           |
+| `conditions:` | before a step of the agent starts, and again on an interval    | the step runs   | `1` is _not yet_, and the trak rests until the next ask; anything else gives up |
 
 ## A minimal example
 
@@ -29,29 +29,29 @@ exec npm test
 The header is a YAML block written as comments: a `# ---` line after the shebang, each
 field behind `# `, and a closing `# ---`. The script follows it and must not be empty.
 
-| Key | Type | Default | What it does |
-|---|---|---|---|
-| `description:` | string | **required** | What the script judges or does. A step's prompt tells the agent which checks will judge it and quotes this, and the app shows it when a check fails |
-| `timeout_seconds:` | positive number | `60` | Wall-clock limit. A check that runs out of time has failed |
-| `asked_every_seconds:` | number, at least `60` | none | How often a condition is asked again while a trak waits on it. **Required** on a script named under `conditions:`, and refused on one named only under `checks:` or `effects:` |
-| `exclusive:` | boolean | `false` | Runs one at a time across every trak on this engine, queued behind any other exclusive check. For a check that already uses every core. A run in a trak's own sandbox never queues |
-| `cache:` | boolean | `true` | Whether a pass may be reused. A check that passed on exactly these files, this script and this platform is not run again. Set `false` for a check whose answer depends on the network, the clock or a tool's version. Read only under `checks:` |
-| `ignores_linguist_generated:` | boolean | `false` | Leaves the files `.gitattributes` marks `linguist-generated` out of the tree a pass is kept against, so a change to only those reuses the pass. A promise the engine cannot check: the script must not read those files |
-| `units:` | string | none | A label for the units this check proves, such as test files, so a run skips the ones already proven on this tree. Refused on a script named under `conditions:` or `effects:` |
-| `cache_across:` | `platform` or `os` | `platform` | How much of the machine a kept pass is tied to: `platform` is the OS and the architecture, `os` the OS alone |
-| `reaches:` | `local` or `external` | none | Read only on `worktrees/setup.sh` and `worktrees/teardown.sh` — see [worktrees.md](worktrees.md). Refused here |
+| Key                           | Type                  | Default      | What it does                                                                                                                                                                                                                                    |
+| ----------------------------- | --------------------- | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `description:`                | string                | **required** | What the script judges or does. A step's prompt tells the agent which checks will judge it and quotes this, and the app shows it when a check fails                                                                                             |
+| `timeout_seconds:`            | positive number       | `60`         | Wall-clock limit. A check that runs out of time has failed                                                                                                                                                                                      |
+| `asked_every_seconds:`        | number, at least `60` | none         | How often a condition is asked again while a trak waits on it. **Required** on a script named under `conditions:`, and refused on one named only under `checks:` or `effects:`                                                                  |
+| `exclusive:`                  | boolean               | `false`      | Runs one at a time across every trak on this engine, queued behind any other exclusive check. For a check that already uses every core. A run in a trak's own sandbox never queues                                                              |
+| `cache:`                      | boolean               | `true`       | Whether a pass may be reused. A check that passed on exactly these files, this script and this platform is not run again. Set `false` for a check whose answer depends on the network, the clock or a tool's version. Read only under `checks:` |
+| `ignores_linguist_generated:` | boolean               | `false`      | Leaves the files `.gitattributes` marks `linguist-generated` out of the tree a pass is kept against, so a change to only those reuses the pass. A promise the engine cannot check: the script must not read those files                         |
+| `units:`                      | string                | none         | A label for the units this check proves, such as test files, so a run skips the ones already proven on this tree. Refused on a script named under `conditions:` or `effects:`                                                                   |
+| `cache_across:`               | `platform` or `os`    | `platform`   | How much of the machine a kept pass is tied to: `platform` is the OS and the architecture, `os` the OS alone                                                                                                                                    |
+| `reaches:`                    | `local` or `external` | none         | Read only on `worktrees/setup.sh` and `worktrees/teardown.sh` — see [worktrees.md](worktrees.md). Refused here                                                                                                                                  |
 
 [check-caching.md](check-caching.md) says how `cache:`, `ignores_linguist_generated:`,
 `units:` and `cache_across:` decide what is skipped, and how to write a script with `units:`.
 
 **An unknown key fails the load.** These fail with a message saying why:
 
-| Key | Why |
-|---|---|
-| `model:` | a check is a script, not an agent turn |
-| `disallowed_tools:` | a check runs whatever it likes; restrict an agent with `permission:` |
-| `expect_failure:` | `exit 0` always means pass; invert the result inside the script |
-| `fingerprint:` | the engine keeps no record of what a test read; a test runner that skips on one takes its own settings |
+| Key                 | Why                                                                                                    |
+| ------------------- | ------------------------------------------------------------------------------------------------------ |
+| `model:`            | a check is a script, not an agent turn                                                                 |
+| `disallowed_tools:` | a check runs whatever it likes; restrict an agent with `permission:`                                   |
+| `expect_failure:`   | `exit 0` always means pass; invert the result inside the script                                        |
+| `fingerprint:`      | the engine keeps no record of what a test read; a test runner that skips on one takes its own settings |
 
 ## Names
 
@@ -66,23 +66,25 @@ reserved: `merged` and `deployed`, which the engine answers itself, and `wait_un
 Orkestra ships one script, `open-pr`, which the shipped `pull-request` agent names as an
 effect. A project script called `open-pr.sh` replaces it.
 
-Where an effect fails, the screen leads with GitHub's own lines in what it printed: every
-line git marks `remote:`, `ERROR:` or `fatal:`, or everything after a line reading `gh …
-exited <n>:`. Exit 4 there is gh's *authentication required*, and the screen says to run
-`gh auth login`. The effect's first line heads the failure, so make it the sentence that
-says what it was doing. `open-pr` prints both.
+Where an effect fails after a write to GitHub, the screen can lead with GitHub's own lines.
+An effect opts in by printing a line that names the write and its exit code, `git push exited
+<n>:` or `gh <command> exited <n>:`, just above the tool's own output. Below a `git` line the
+screen takes every line git marks `remote:`, `ERROR:` or `fatal:`; below a `gh` line, all of
+it, and exit 4 there is gh's _authentication required_, for which the screen says to run `gh
+auth login`. Output without such a line is shown as it was printed. The effect's first line
+heads the failure, so make it the sentence that says what it was doing. `open-pr` does both.
 
 ## What the script is given
 
 A script runs in the trak's worktree, with the environment the engine runs in, laid over by
 whatever `worktrees/env.sh` exports. The engine adds:
 
-| Variable | What it holds |
-|---|---|
-| `ORKESTRA_BASE_COMMIT` | the commit the trak's checkout was cut from |
-| `ORKESTRA_PASSED_TREE` | the tree this check last passed on in this checkout, where it has passed |
+| Variable                                      | What it holds                                                                                 |
+| --------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `ORKESTRA_BASE_COMMIT`                        | the commit the trak's checkout was cut from                                                   |
+| `ORKESTRA_PASSED_TREE`                        | the tree this check last passed on in this checkout, where it has passed                      |
 | `ORKESTRA_UNITS_OUT`, `ORKESTRA_UNITS_PROVEN` | the two unit files, on a check with `units:` — see [check-caching.md](check-caching.md#units) |
-| `ORKESTRA_TARGET_BRANCH` | for an effect, the branch a pull request goes into, where the trak's goal has a goal branch |
+| `ORKESTRA_TARGET_BRANCH`                      | for an effect, the branch a pull request goes into, where the trak's goal has a goal branch   |
 
 An agent can run any check that has `cache: true` during its own turn, through the
 `run_check` tool the engine gives it. A pass recorded that way is reused when the step
@@ -124,12 +126,12 @@ seconds. `reaches:` is refused.
 
 ### When it runs
 
-`deployed` is `merged` first. Until the trak's branch has gone in, `deployed` answers *not
-yet* without running the script, and a pull request closed unmerged gives up. Once the branch
+`deployed` is `merged` first. Until the trak's branch has gone in, `deployed` answers _not
+yet_ without running the script, and a pull request closed unmerged gives up. Once the branch
 is in, the engine runs the script:
 
 - **as the step that waits on it is about to start**, and again on the interval while the
-  trak rests on *not yet*. The engine looks for due waits every ten seconds, so an ask may
+  trak rests on _not yet_. The engine looks for due waits every ten seconds, so an ask may
   land up to ten seconds late. An engine restart asks a wait whose interval has passed at
   once.
 - **while a merged trak's page is open in the app**, to show the deploy's status. One run
@@ -137,20 +139,20 @@ is in, the engine runs the script:
 
 ### What it is given
 
-| | |
-|---|---|
-| `$1` | the merge commit: the merged pull request's merge commit, or the tip a merge made from the engine left. It is the only argument, and no other script takes one |
-| working directory | the project root, never a trak's checkout: the merged commit is on no trak's branch, and a merged trak may have no checkout left |
-| environment | the engine's, laid over by what `worktrees/env.sh` exports when run in the project root — see [worktrees.md](worktrees.md) |
+|                   |                                                                                                                                                                |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `$1`              | the merge commit: the merged pull request's merge commit, or the tip a merge made from the engine left. It is the only argument, and no other script takes one |
+| working directory | the project root, never a trak's checkout: the merged commit is on no trak's branch, and a merged trak may have no checkout left                               |
+| environment       | the engine's, laid over by what `worktrees/env.sh` exports when run in the project root — see [worktrees.md](worktrees.md)                                     |
 
 ### What its exit means
 
-| Exit | Answer | What the engine does |
-|---|---|---|
-| `0` | live | the waiting step starts |
-| `1` | not yet | the trak rests, and the script is asked again on the interval |
-| no exit: timed out, or could not start | not yet | the same as `1`. An outage is not an answer |
-| anything else | gives up | the trak stays where it is, the engine stops asking, and a push says the wait is over. Nothing is failed |
+| Exit                                   | Answer   | What the engine does                                                                                     |
+| -------------------------------------- | -------- | -------------------------------------------------------------------------------------------------------- |
+| `0`                                    | live     | the waiting step starts                                                                                  |
+| `1`                                    | not yet  | the trak rests, and the script is asked again on the interval                                            |
+| no exit: timed out, or could not start | not yet  | the same as `1`. An outage is not an answer                                                              |
+| anything else                          | gives up | the trak stays where it is, the engine stops asking, and a push says the wait is over. Nothing is failed |
 
 A person can skip the wait from the app, which starts the step with `deployed` unmet.
 

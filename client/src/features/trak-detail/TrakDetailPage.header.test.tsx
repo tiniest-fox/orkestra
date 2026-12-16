@@ -409,17 +409,16 @@ const autoMerges = (sent: unknown[]) =>
   })
 
 describe("auto-merge, from the run-mode panel", () => {
-  it("offers no mode once the trak has no next gate — only auto-merge, at Finished", async () => {
+  it("keeps the mode at Finished, where a step sent back reads it, with auto-merge under it", async () => {
     server.use(emptyList, answers(finished({ mode: "auto" })), previews({ into: "main" }))
     renderDetail()
 
     await loaded()
-    expect(screen.queryByRole("button", { name: /^Run mode/ })).toBeNull()
-    fireEvent.click(screen.getByRole("button", { name: "Auto-merge: off" }))
-    expect(screen.queryByRole("menuitemradio")).toBeNull()
-    expect(screen.getAllByRole("menuitemcheckbox").map((r) => r.textContent)).toEqual([
+    fireEvent.click(screen.getByRole("button", { name: "Run mode: Auto" }))
+    expect(screen.getAllByRole("menuitemradio")).toHaveLength(4)
+    expect(screen.getByRole("menuitemcheckbox", { name: /^Auto-merge/ }).textContent).toBe(
       "Auto-mergeonce its checks pass",
-    ])
+    )
   })
 
   it("is gone altogether once the trak is archived", async () => {
@@ -469,14 +468,17 @@ describe("auto-merge, from the run-mode panel", () => {
     const sent: unknown[] = []
     server.use(
       emptyList,
-      answers(finished({ autoMerge: { sentBack: 0, limit: 3, stopped: { _tag: "Blocked" } } })),
-      previews({ into: "main" }),
+      answers(
+        detail({
+          mode: "smart",
+          autoMerge: { sentBack: 0, limit: 3, stopped: { _tag: "Blocked" } },
+        }),
+      ),
       autoMerges(sent),
     )
     renderDetail()
 
-    await loaded()
-    fireEvent.click(screen.getByRole("button", { name: "Auto-merge: off" }))
+    fireEvent.click(await screen.findByRole("button", { name: "Run mode: Smart" }))
     const row = screen.getByRole("menuitemcheckbox", { name: /^Auto-merge/ })
     expect([row.getAttribute("aria-checked"), row.textContent]).toEqual([
       "false",

@@ -1336,9 +1336,10 @@ export const skipFailedEffect = (
  * a log this is already on, and replay agrees with it.
  *
  * `decide` never `unexpected`s these events, which is what lets this skip the parked
- * check every other action makes. At rest there is no next gate, so a mode, a hold or a
- * skip means nothing there and their routes refuse it; auto-merge's is taken at
- * `Finished`, where the forge sweep reads it, and `decide` settles the trak where it is.
+ * check every other action makes. At an ending there is no next gate, so a mode, a hold
+ * or a skip means nothing there and their routes refuse it. At `Finished` each is taken —
+ * a step sent back or chatted into reads them, and the forge sweep reads auto-merge — and
+ * `decide` settles the trak where it is.
  *
  * `record` rather than `advance`: this fiber is a request's and holds no drive key, so
  * it must not be the one that runs a parked trak's waiting chat.

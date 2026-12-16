@@ -599,18 +599,16 @@ const handoffFor = (phone: boolean, trak: TrakDetailDto): ReactNode =>
  * **Built for each band's own trak.** The header's is the page's trak's at every position,
  * and standing on a spawn's piece `PieceBand` carries a second one for the piece, so two
  * are on screen and each sits in the row that names its trak. `modeSettable` is the state's
- * answer to whether there is a next gate for it to decide; custody is not asked, because
- * these presses are the ones meant to land while a turn runs. Auto-merge widens it to
- * `Finished` on the page's own trak — a piece has no pull request of its own, so its picker
- * never carries it — where the picker holds that one switch.
+ * answer to whether a gate is still ahead for it to decide — `Finished` included, since a
+ * trak sent back runs a new step; custody is not asked, because these presses are the ones
+ * meant to land while a turn runs. Auto-merge is on the page's own trak only — a piece has
+ * no pull request of its own.
  */
 const pickerFor = (trak: TrakDetailDto, settings: PickerSettings, piece: boolean): ReactNode => {
   const merges = !piece && autoMergeSettable(trak.state)
-  const modes = modeSettable(trak.state)
-  return modes || merges ? (
+  return modeSettable(trak.state) ? (
     <RunModePicker
       mode={trak.mode}
-      modes={modes}
       holding={trak.holding}
       holdable={holdOffered(trak.state)}
       skipping={trak.skippingChecks}
@@ -1054,7 +1052,9 @@ const footerBand = (viewer: Viewer, here: TrakDetailDto, atStep: boolean): React
   if (!atStep) return false
   if (!viewer.chats)
     return <ChatWithheld why="watch" owner={viewer.owner} drivers={viewer.drivers} />
-  if (!viewer.drives && !modeSettable(here.state))
+  // At rest is the endings and `Finished`, where the mode is still settable but a chat
+  // re-enters the trak.
+  if (!viewer.drives && (here.state._tag === "Finished" || !modeSettable(here.state)))
     return <ChatWithheld why="rest" owner={viewer.owner} drivers={viewer.drivers} />
   return undefined
 }

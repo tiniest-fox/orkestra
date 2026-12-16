@@ -46,8 +46,7 @@
  * already there: while on, a filled plate with the merge mark and *merge* after the mode
  * name. Stopped, the switch is off, the phrase says *stopped*, and a line under the row
  * gives the cause and what to do. It is offered on a trak that is not a piece, wherever it
- * is not archived — `Finished` included, where no mode is offered, so the readout names
- * auto-merge instead and the panel holds that one row.
+ * is not archived, `Finished` included.
  *
  * **A refusal reads beside the readout**, the shape `GatePresses` uses: what is on screen
  * is still true, and the same press is what a person reaches for again. Whichever of the
@@ -210,8 +209,7 @@ const AutoMergeRow = ({ autoMerge, onPress }: MergeRow): ReactNode => {
  * The panel's recessed floor and what stands on it. The foot is the rows' own ground
  * moved: it runs to the panel's bottom corners and takes its radius, so the one-shots stop
  * being the last items in a list and become the floor. The negative margins undo the
- * panel's `p-1`; the 6px above is the air between. With no mode rows above it — at
- * `Finished` — it is the whole panel, and takes every corner.
+ * panel's `p-1`; the 6px above is the air between.
  */
 const Foot = ({
   hold,
@@ -219,7 +217,6 @@ const Foot = ({
   merge,
   mode,
   nextChecks,
-  alone,
 }: {
   /** The hold's row, or nothing where the hold is not offered. */
   readonly hold: { readonly holding: boolean; readonly onPress: () => void } | undefined
@@ -229,13 +226,9 @@ const Foot = ({
   readonly merge: MergeRow | undefined
   readonly mode: RunModeDto
   readonly nextChecks: readonly string[]
-  /** No mode rows above: the foot is the panel. */
-  readonly alone: boolean
 }): ReactNode =>
   hold === undefined && skip === undefined && merge === undefined ? undefined : (
-    <span
-      className={`-mx-1 -mb-1 flex flex-col bg-surface-2 px-1 pb-1 ${alone ? "-mt-1 rounded-surface pt-1" : "mt-1.5 rounded-b-surface"}`}
-    >
+    <span className="-mx-1 -mb-1 mt-1.5 flex flex-col rounded-b-surface bg-surface-2 px-1 pb-1">
       {hold === undefined ? undefined : (
         <SwitchRow
           on={hold.holding}
@@ -266,45 +259,16 @@ const Foot = ({
   )
 
 /**
- * The readout at `Finished`, where no mode is offered and auto-merge is the panel's one
- * row: its mark, and the word with its state beside it — the state in the accent while on.
- *
- * **Below the breakpoint the words go, as the plates' do**, because the header's title is
- * the only thing in that row that can give way, and *Auto-merge on* cut it to two letters at
- * 390px. Off is the bare mark; on adds the filled plate, square and mark-only there. The
- * person chose that over keeping *on* and *off* as words, knowing off is told from on only by
- * the fill. The label still says it in words.
- */
-const MergeFace = ({ on }: { readonly on: boolean }): ReactNode => (
-  <>
-    <span className="whitespace-nowrap max-sm:hidden">
-      Auto-merge <span className={on ? "text-accent" : "text-fg-subtle"}>{on ? "on" : "off"}</span>
-    </span>
-    {on && (
-      <span className="flex sm:hidden">
-        <Pending mark={<MergeMark size={13} />} word="merge" />
-      </span>
-    )}
-  </>
-)
-
-/**
  * The readout: the mode's mark and name with a plate for each thing pending or standing
- * beside it — or, where no mode is offered, auto-merge's mark and state alone. The label
- * says the same in words, since everything inside the trigger is `aria-hidden`.
+ * beside it. The label says the same in words, since everything inside the trigger is
+ * `aria-hidden`.
  */
 const readoutOf = (
-  mode: RunModeDto | undefined,
+  mode: RunModeDto,
   holding: boolean,
   armed: boolean,
   merging: boolean,
 ): { readonly label: string; readonly icon: LucideIcon; readonly face: ReactNode } => {
-  if (mode === undefined)
-    return {
-      label: `Auto-merge: ${merging ? "on" : "off"}`,
-      icon: GitMerge,
-      face: <MergeFace on={merging} />,
-    }
   const { name, mark } = MODE_WORDS[mode]
   return {
     label: `Run mode: ${name}${holding ? ", holding this step" : ""}${
@@ -324,7 +288,6 @@ const readoutOf = (
 
 const RunModePicker = ({
   mode,
-  modes,
   holding,
   holdable,
   skipping,
@@ -334,9 +297,6 @@ const RunModePicker = ({
   settings,
 }: {
   readonly mode: RunModeDto
-  /** Whether the trak has a next gate for a mode to decide — `modeSettable`. Without one,
-   *  only auto-merge is offered, and the readout reads it out instead of the mode. */
-  readonly modes: boolean
   readonly holding: boolean
   /** Whether the state has a step a hold can hold — `holdOffered`. */
   readonly holdable: boolean
@@ -353,9 +313,9 @@ const RunModePicker = ({
   const { setting, hold, skip } = settings
   // On `manual` every gate is stood at, so the one-shot promises nothing new — not on the
   // readout, not in the panel. At a spawn there is no step to hold, for the same
-  // structural answer. The skip has no such clamp. Neither is offered where no mode is.
-  const offered = modes && mode !== "manual" && holdable
-  const armed = modes && skipping && skippable
+  // structural answer. The skip has no such clamp.
+  const offered = mode !== "manual" && holdable
+  const armed = skipping && skippable
   const merging = autoMerge !== false && autoMerging(autoMerge)
   const said = hold.said ?? skip.said ?? setting.said ?? settings.autoMerge.said
   return (
@@ -370,25 +330,23 @@ const RunModePicker = ({
           {said}
         </span>
       )}
-      <OverflowMenu {...readoutOf(modes ? mode : undefined, holding && offered, armed, merging)}>
+      <OverflowMenu {...readoutOf(mode, holding && offered, armed, merging)}>
         {(shut) => (
           <>
-            {modes &&
-              MODES.map((m) => (
-                <ModeRow
-                  key={m}
-                  mode={m}
-                  chosen={m === mode}
-                  onPick={() => {
-                    setting.set(m)
-                    shut()
-                  }}
-                />
-              ))}
+            {MODES.map((m) => (
+              <ModeRow
+                key={m}
+                mode={m}
+                chosen={m === mode}
+                onPick={() => {
+                  setting.set(m)
+                  shut()
+                }}
+              />
+            ))}
             <Foot
               mode={mode}
               nextChecks={nextChecks}
-              alone={!modes}
               hold={
                 offered
                   ? {
@@ -401,7 +359,7 @@ const RunModePicker = ({
                   : undefined
               }
               skip={
-                modes && skippable
+                skippable
                   ? {
                       skipping,
                       onPress: () => {

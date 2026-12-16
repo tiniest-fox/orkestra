@@ -1336,15 +1336,15 @@ export const openersOffered = (state: TrakStateDto): boolean => {
 }
 
 /**
- * Whether the run mode and the one-shot hold are on offer — the trak still has a next
+ * Whether the run mode and the one-shot hold are on offer — the trak can still reach a
  * gate for either to decide.
  *
- * **The engine's `atRest`, the other way up.** `modeRoute` and `holdRoute` refuse the four
- * at-rest states `409 AtRest` and take every other, `Failed` among them: a failed trak
- * picked back up runs on to a gate, and the mode read there is whatever was set. So the
- * control is drawn wherever the trak is not over — wherever there is a next gate, and not
- * at all once finished. Whether the hold is *offered* inside it is a fact about `mode`
- * rather than about the state, and the picker composes it.
+ * **The engine's `holdsCheckout`, not its `atRest`.** `modeRoute` and `holdRoute` refuse the
+ * three endings `409 AtRest` and take every other, `Failed` and `Finished` among them: a
+ * failed trak picked back up runs on to a gate, and a finished one sent back or chatted into
+ * runs a new step, and the mode read there is whatever was set. So the control is drawn
+ * wherever the trak still has its checkout. Whether the hold is *offered* inside it is a fact
+ * about `mode` rather than about the state, and the picker composes it.
  *
  * **Not narrowed by custody.** These are the two presses meant to land while a turn is
  * running — the route takes no drive and kills nothing — so `running` is not asked here
@@ -1373,9 +1373,9 @@ export const modeSettable = (state: TrakStateDto): boolean => {
     case "Merging":
     case "Closing":
     case "Failed":
+    case "Finished":
       return true
 
-    case "Finished":
     case "Closed":
     case "Merged":
     case "Abandoned":
@@ -1387,8 +1387,9 @@ export const modeSettable = (state: TrakStateDto): boolean => {
  * Whether auto-merge can be turned on or off — the engine's `archived`, the other way up.
  * `autoMergeRoute` refuses the three endings and the two archives on the way to them and
  * takes every other state, `Finished` among them: deciding to merge on green after reading
- * the result is what the switch is for. So the picker is drawn at `Finished` too, holding
- * this one row. A child has no pull request of its own; the caller withholds it there.
+ * the result is what the switch is for. So the picker carries it at `Finished` too, beside
+ * the finished pane's own press. A child has no pull request of its own; the caller
+ * withholds it there.
  *
  * Not narrowed by custody, for `modeSettable`'s reason.
  */

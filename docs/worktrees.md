@@ -26,7 +26,8 @@ exec npm ci
 
 **When it runs:** once in each new worktree, in the worktree, in the background beside the
 trak's first turn. A command an agent runs in the checkout waits for setup to end. Warm
-[units](jobs.md) start beside it. Setup runs with `ORKESTRA_UNIT` set, so a
+[units](jobs.md) start beside it, except one that names `setup` under
+[`needs:`](jobs.md#waiting-for-setupsh), which starts once it passes. Setup runs with `ORKESTRA_UNIT` set, so a
 [trigger](jobs.md#the-shim-directory) it calls runs the real command at once. A failure
 stops the trak with the script's output, and leaves the worktree in place to look at. A
 retry runs it again.

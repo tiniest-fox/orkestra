@@ -35,13 +35,14 @@ The same comment block a [check](checks.md#the-header) uses: a `# ---` line afte
 shebang, each field behind `# `, and a closing `# ---`. The script follows it and must not
 be empty.
 
-| Key                | Type                  | Default      | What it does                                                                                                                                                                                |
-| ------------------ | --------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `description:`     | string                | **required** | What the job prepares                                                                                                                                                                       |
-| `triggers:`        | list of command names | `[]`         | The commands that wait for this job. Each is a name a shell runs, with no path: letters, digits, `.`, `_`, `+` and `-`. Two units naming the same trigger fail the load                     |
-| `warm:`            | boolean               | `true`       | Whether the job starts as soon as the checkout is made. `false` starts it on the first call of a trigger. A job with no triggers and `warm: false` runs only where another unit `needs:` it |
-| `needs:`           | list of unit names    | `[]`         | Jobs, processes or tools that must be ready first. Starting this job starts them; a trigger of this job waits for them too. A name no file declares, or a cycle, fails the load             |
-| `timeout_seconds:` | positive number       | `1800`       | Wall-clock limit. A job past it is killed and has failed                                                                                                                                    |
+| Key                | Type                  | Default      | What it does                                                                                                                                                                                                                                   |
+| ------------------ | --------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `description:`     | string                | **required** | What the job prepares                                                                                                                                                                                                                          |
+| `triggers:`        | list of command names | `[]`         | The commands that wait for this job. Each is a name a shell runs, with no path: letters, digits, `.`, `_`, `+` and `-`. Two units naming the same trigger fail the load                                                                        |
+| `warm:`            | boolean               | `true`       | Whether the job starts as soon as the checkout is made. `false` starts it on the first call of a trigger. A job with no triggers and `warm: false` runs only where another unit `needs:` it                                                    |
+| `priority:`        | boolean               | `false`      | Whether the job, with the units it `needs:`, queues ahead of the other units that start as the checkout is made. See [What the engine does with it](#what-the-engine-does-with-it)                                                             |
+| `needs:`           | list of unit names    | `[]`         | Jobs, processes or tools that must be ready first, or `setup` — see [Waiting for setup.sh](#waiting-for-setupsh). Starting this job starts them; a trigger of this job waits for them too. A name no file declares, or a cycle, fails the load |
+| `timeout_seconds:` | positive number       | `1800`       | Wall-clock limit. A job past it is killed and has failed                                                                                                                                                                                       |
 
 **An unknown key fails the load.** These fail with a message saying why:
 
@@ -54,7 +55,8 @@ be empty.
 ## Names
 
 The filename, without `.sh`, is the job's name, in lowercase kebab case. Another unit's
-`needs:` names it by that name. A name is unique across jobs, processes and tools.
+`needs:` names it by that name. A name is unique across jobs, processes and tools, and
+none of them may be `setup`, which `needs:` reserves.
 
 ## What the engine does with it
 
@@ -65,9 +67,16 @@ The filename, without `.sh`, is the job's name, in lowercase kebab case. Another
   trigger.
 - **It runs at most two units at a time in one checkout**, jobs, processes and tool
   installs together, in the order they were queued. Warm units queue as the checkout is
-  made, each after the units it needs.
+  made, each after the units it needs: jobs, then processes, then tools, each kind in name
+  order.
+- **A `priority: true` unit queues first** as the checkout is made, with the units it
+  needs, so it takes one of the first free slots ahead of every other warm unit. It does
+  not stop a unit that has already started, and the limit of two stays. Several priority
+  units keep the order above among themselves. On a lazy unit the key changes nothing
+  while an engine listens for a shim.
 - **A unit somebody is waiting for goes to the head of the queue**, with its needs, so it
-  takes the next free slot ahead of warm units that have not started.
+  takes the next free slot ahead of warm units that have not started, priority units
+  included.
 - **With no engine listening for a shim**, every unit, lazy ones too, queues as the
   checkout is made, and a trigger waits for its unit as usual.
 - **The trak's log records each run** as `UnitStarted`, then `UnitPassed` or
@@ -107,6 +116,26 @@ Once the job has passed, its directories come before the rest of `PATH` in two p
 
 The directories of a job that failed are never used. A job that runs again starts from an
 empty file, and a checkout made again has none, so nothing an earlier run named is left.
+
+## Waiting for setup.sh
+
+A unit starts beside [`setup.sh`](worktrees.md#setupsh), not after it. A job, process or
+tool that reads something setup writes — a `.env.test`, an installed dependency — names
+`setup` under `needs:` and starts only once setup has passed in the checkout:
+
+```bash
+# needs: [setup]
+```
+
+- **Setup failed:** the unit does not run, and fails. A trigger of it exits 1 and prints
+  that the unit waits for `setup.sh`, which failed, then setup's output. A unit that needs
+  it fails the same way.
+- **A retry of setup passes:** every unit setup's failure failed is queued again at once,
+  warm or not, with no trigger called.
+- **No `setup.sh`, or one with `reaches: external` that a new sandbox does not run
+  again:** `setup` counts as passed.
+
+A unit that needs a unit which needs `setup` waits for setup through it.
 
 ## The shim directory
 

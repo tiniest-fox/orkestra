@@ -19,7 +19,7 @@ import { ShellUnitsLayer, type UnitsOptions } from "../../src/workflow/adapters/
 import type { Event } from "../../src/workflow/domain/event.js"
 import { TrakId } from "../../src/workflow/domain/trak.js"
 import { HostedProcesses } from "../../src/workflow/ports/hosted-processes.js"
-import { Units } from "../../src/workflow/ports/units.js"
+import { type SetupStanding, Units } from "../../src/workflow/ports/units.js"
 import { inheritedEnvironment } from "./scripted-environment.js"
 
 /** A directory of the test's own. */
@@ -64,6 +64,7 @@ export const job = (
       description: `the ${name} job`,
       triggers: over.triggers ?? [],
       warm: over.warm ?? false,
+      priority: over.priority ?? false,
       needs: over.needs ?? [],
       timeoutSeconds: 60,
       path,
@@ -86,7 +87,16 @@ export const tool = (dir: string, name: string): [string, SandboxTool] => {
   )
   return [
     name,
-    { name, description: "d", version: "1.0", triggers: [name], warm: false, needs: [], path },
+    {
+      name,
+      description: "d",
+      version: "1.0",
+      triggers: [name],
+      warm: false,
+      priority: false,
+      needs: [],
+      path,
+    },
   ]
 }
 
@@ -268,15 +278,16 @@ export const withUnits = <A, E>(
   )
 }
 
-/** Prepare `checkout`'s units, keeping what they report. */
+/** Prepare `checkout`'s units, keeping what they report; setup passed unless `setup` says. */
 export const prepared = (
   checkout: string,
   src: UnitSources,
   trak = TRAK,
   passed: ReadonlySet<string> = new Set(),
+  setup: SetupStanding = { at: "passed" },
 ) =>
   Effect.gen(function* () {
     const { events, report } = yield* reports
-    yield* (yield* Units).prepare({ trak, cwd: checkout, sources: src, passed, report })
+    yield* (yield* Units).prepare({ trak, cwd: checkout, sources: src, passed, setup, report })
     return events
   })

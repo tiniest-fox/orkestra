@@ -2,13 +2,15 @@
 // setup and the log records how each ended, every turn is handed the shim directory, every
 // check `BASH_ENV`, and a trak whose checkout is in a sandbox holds the engine's port open
 // there for its checks, as a turn holds it for itself — so a shim in the sandbox can ask.
+// A unit that `needs: [setup]` waits for the setup script, is failed by its failure, and
+// runs once a retry of setup passes.
 //
 // The units run on the real adapter over real shells; the agent and the checks are
 // scripted. The sandbox is the engine's own answer that the trak's turns reach it from one
 // (`TurnTools.reached`), counted where the port is opened.
 
 import { join } from "node:path"
-import { Effect, Layer, Ref } from "effect"
+import { Deferred, Effect, Fiber, Layer, Ref } from "effect"
 import { describe, expect, it } from "vitest"
 import { McpServer } from "../../src/agent/types/session.js"
 import type { Check } from "../../src/library/types/check.js"
@@ -18,11 +20,16 @@ import { composer, composerRuns, runFlowWithAgentLog, step, stepRuns } from "../
 import { worktreeOf } from "../support/git.js"
 import { workDeclaring } from "../support/library.js"
 import { act, create, human, logged, logTags } from "../support/scenario.js"
+import { Events } from "../../src/workflow/domain/event.js"
+import { replayHistory } from "../../src/workflow/domain/replay.js"
+import type { TrakId } from "../../src/workflow/domain/trak.js"
+import { Store } from "../../src/workflow/ports/store.js"
+import { advance } from "../../src/workflow/runtime.js"
 import { reply } from "../support/scripted-agent.js"
-import { type ChecksLog, pass } from "../support/scripted-checks.js"
+import { type ChecksLog, fail, heldBack, pass } from "../support/scripted-checks.js"
 import { inheritedEnvironment } from "../support/scripted-environment.js"
 import { mount } from "../support/http.js"
-import { job, scratch, statusOf, unitsOverShells } from "../support/units.js"
+import { bash, job, scratch, shimmed, statusOf, unitsOverShells, until } from "../support/units.js"
 import { unitRoutes } from "../../src/app/routes/units.js"
 
 const verify: Check = {
@@ -38,9 +45,18 @@ const verify: Check = {
   path: "/nowhere/verify.sh",
 }
 
-/** The fixture fleet with `work` declaring `verify`, and the project declaring `jobs`. */
-const declaring = (jobs: Library["jobs"]): Library =>
-  workDeclaring(["verify"], { checks: new Map([["verify", verify]]), jobs })
+const setup: Check = { ...verify, name: "setup", path: "/nowhere/setup.sh" }
+
+/**
+ * The fixture fleet with `work` declaring `verify`, and the project declaring `jobs` —
+ * and the setup script, where `withSetup`.
+ */
+const declaring = (jobs: Library["jobs"], withSetup = false): Library =>
+  workDeclaring(["verify"], {
+    checks: new Map([["verify", verify]]),
+    jobs,
+    ...(withSetup ? { setup } : {}),
+  })
 
 /**
  * The environment every flow gets, the units on real shells with nobody listening, and —
@@ -110,6 +126,30 @@ const throughChecks = (lib: Library) =>
     return yield* Ref.get(opened)
   })
 
+/** The trak's checkout, once `WorktreeReady` is on its log. */
+const checkoutOf = (id: TrakId) =>
+  Effect.gen(function* () {
+    yield* logged(id, has("WorktreeReady"))
+    return replayHistory(id, yield* (yield* Store).events(id)).worktree?.path ?? ""
+  })
+
+/** The units the log says passed, in order. */
+const passedOnLog = (id: TrakId) =>
+  Effect.map(
+    Effect.flatMap(Store, (store) => store.events(id)),
+    (events) => events.flatMap((e) => (e._tag === "UnitPassed" ? [e.unit] : [])),
+  )
+
+/** `bundle` needs nothing and `env-file` needs setup, both warm; `env-file` is `fakeenv`. */
+const besideSetup = (dir: string) =>
+  declaring(
+    new Map([
+      job(dir, "bundle", { warm: true }),
+      job(dir, "env-file", { warm: true, needs: ["setup"], triggers: ["fakeenv"] }),
+    ]),
+    true,
+  )
+
 describe("a checkout's units in the engine", () => {
   it("queues the warm ones as the checkout is made, logs how each ended, and hands every turn and check the shims, and a later turn what the job installed", async () => {
     const dir = scratch("units-")
@@ -178,5 +218,77 @@ describe("a checkout's units in the engine", () => {
       undefined,
       withUnits(undefined, true),
     )
+  })
+})
+
+/** Whether the log holds `UnitPassed` twice. */
+const twoPassed = (tags: readonly string[]): boolean =>
+  tags.filter((t) => t === "UnitPassed").length === 2
+
+/** Setup held until `release`: `bundle` runs beside it, and `env-file` only after it. */
+const waitsBesideSetup = (release: Deferred.Deferred<void>) => (id: TrakId) =>
+  Effect.gen(function* () {
+    const created = yield* Effect.fork(create(id, "Add a --json flag"))
+    const checkout = yield* checkoutOf(id)
+    yield* until(() => statusOf(checkout, "bundle") === "passed")
+    expect(statusOf(checkout, "env-file")).toBe("queued")
+    expect(yield* passedOnLog(id)).toEqual(["bundle"])
+    yield* Deferred.succeed(release, undefined)
+    yield* Fiber.join(created)
+    yield* logged(id, twoPassed)
+    const tags = yield* logTags(id)
+    expect(tags.indexOf("SetupPassed")).toBeLessThan(tags.lastIndexOf("UnitStarted"))
+    return yield* passedOnLog(id)
+  })
+
+/** Setup fails, a shim of `env-file` is called, then the trak is retried and setup passes. */
+const failedThenRetried = (id: TrakId) =>
+  Effect.gen(function* () {
+    const failed = yield* create(id, "Add a --json flag")
+    expect(failed.state._tag).toBe("Failed")
+    const checkout = yield* checkoutOf(id)
+    yield* until(() => statusOf(checkout, "env-file") === "failed")
+    const ran = yield* bash(checkout, "fakeenv", shimmed(checkout))
+    expect(ran.code).toBe(1)
+    expect(ran.stderr).toContain(
+      "env-file failed, so fakeenv did not run:\nenv-file waits for setup.sh, which failed:\nno lockfile",
+    )
+    yield* until(() => statusOf(checkout, "bundle") === "passed")
+    expect(yield* passedOnLog(id)).toEqual(["bundle"])
+    // No trigger is called after this: the retry's pass alone runs `env-file`.
+    yield* advance(id, Events.restarted(undefined))
+    yield* logged(id, twoPassed)
+    expect(statusOf(checkout, "env-file")).toBe("passed")
+    return yield* passedOnLog(id)
+  })
+
+describe("a unit that needs setup, in the engine", () => {
+  it("starts once setup passes, while a warm unit without the need starts beside it", async () => {
+    const release = Effect.runSync(Deferred.make<void>())
+    let passed: readonly string[] = []
+    await runFlowWithAgentLog(
+      [composer("work")],
+      (id) => Effect.map(waitsBesideSetup(release)(id), (p) => void (passed = p)),
+      besideSetup(scratch("units-")),
+      { setup: [heldBack(Deferred.await(release), pass)] },
+      undefined,
+      undefined,
+      withUnits(undefined, true),
+    )
+    expect(passed).toEqual(["bundle", "env-file"])
+  })
+
+  it("never runs where setup fails, says why in its shim, and runs once a retry of setup passes", async () => {
+    let passed: readonly string[] = []
+    await runFlowWithAgentLog(
+      [composer("work")],
+      (id) => Effect.map(failedThenRetried(id), (p) => void (passed = p)),
+      besideSetup(scratch("units-")),
+      { setup: [fail("no lockfile"), pass] },
+      undefined,
+      undefined,
+      withUnits(undefined, true),
+    )
+    expect(passed).toEqual(["bundle", "env-file"])
   })
 })

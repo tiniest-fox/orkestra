@@ -1,6 +1,7 @@
 // A checkout's units over real shells: the shims the adapter writes, what a command that
 // calls a trigger waits for and prints, the order units start in with more queued than can
-// run, a unit failing, no engine listening, and a tool installed once per machine.
+// run — `priority: true` among them — a unit failing, no engine listening, a unit that waits for
+// setup, and a tool installed once per machine.
 //
 // The adapter is the real one, on the node `Process` and the real check runner; a loopback
 // server stands in for the engine's unit route, which the shims reach with `curl`.
@@ -107,6 +108,59 @@ const jumpsTheQueue = (dir: string, checkout: string) =>
     expect(statusOf(checkout, "w4")).toBe("queued")
     for (const n of ["w2", "w3", "w4"]) release(dir, n)
     return order(dir).slice(0, 4)
+  })
+
+/** Two warm jobs that sort first, and a `priority: true` one that sorts last. */
+const priorityFirst = (dir: string, checkout: string) =>
+  Effect.gen(function* () {
+    const warm = ["a1", "a2"].map((n) => job(dir, n, { warm: true, gated: true }))
+    const ruby = job(dir, "z-ruby", { warm: true, priority: true, gated: true })
+    yield* prepared(checkout, sources({ jobs: new Map([...warm, ruby]) }))
+    yield* until(() => order(dir).length === 2)
+    expect(statusOf(checkout, "a2")).toBe("queued")
+    const started = [...order(dir)].sort()
+    for (const n of ["a1", "a2", "z-ruby"]) release(dir, n)
+    yield* until(() => statusOf(checkout, "a2") === "passed")
+    return started
+  })
+
+/** A `priority: true` job that needs a lazy one, behind which two warm jobs sort first. */
+const priorityNeeds = (dir: string, checkout: string) =>
+  Effect.gen(function* () {
+    const warm = ["a1", "a2"].map((n) => job(dir, n, { warm: true, gated: true }))
+    const gems = job(dir, "gems", { gated: true })
+    const ruby = job(dir, "z-ruby", { warm: true, priority: true, needs: ["gems"] })
+    yield* prepared(checkout, sources({ jobs: new Map([...warm, gems, ruby]) }))
+    yield* until(() => order(dir).length === 2)
+    // `gems` took a slot; `z-ruby` waits on it, so `a1` took the other.
+    expect([...order(dir)].sort()).toEqual(["a1", "gems"])
+    expect([statusOf(checkout, "z-ruby"), statusOf(checkout, "a2")]).toEqual(["queued", "queued"])
+    release(dir, "gems")
+    yield* until(() => statusOf(checkout, "z-ruby") === "passed")
+    // `z-ruby` took the slot `gems` freed, ahead of `a2`.
+    expect(statusOf(checkout, "a2")).toBe("running")
+    for (const n of ["a1", "a2"]) release(dir, n)
+    return order(dir).slice(2)
+  })
+
+/** Three `priority: true` jobs, one still queued as a command calls a lazy job. */
+const requestAheadOfPriority = (dir: string, checkout: string) =>
+  Effect.gen(function* () {
+    const first = ["p1", "p2", "p3"].map((n) =>
+      job(dir, n, { warm: true, priority: true, gated: true }),
+    )
+    const db = job(dir, "db", { triggers: ["fakepsql"] })
+    yield* prepared(checkout, sources({ jobs: new Map([...first, db]) }))
+    yield* until(() => order(dir).length === 2)
+    expect([statusOf(checkout, "p3"), statusOf(checkout, "db")]).toEqual(["queued", "lazy"])
+    const waiting = yield* Effect.fork(bash(checkout, "fakepsql; true", shimmed(checkout)))
+    yield* until(() => statusOf(checkout, "db") === "queued")
+    release(dir, "p1")
+    yield* until(() => statusOf(checkout, "db") === "passed")
+    yield* waiting.await
+    yield* until(() => order(dir).length === 4)
+    for (const n of ["p2", "p3"]) release(dir, n)
+    return order(dir).slice(2, 4)
   })
 
 const failing = (dir: string, checkout: string) =>
@@ -272,6 +326,86 @@ const remadeQuiet = (dir: string, checkout: string) =>
     )
   })
 
+/**
+ * `setup.sh` run as the engine runs it beside the work: in the checkout, recording `setup`
+ * in the order once it ends, and its ending told to the units. Held on `go-setup` where
+ * `gated`; exits `code` after printing `said`.
+ */
+const setupScript = (dir: string, checkout: string, gated: boolean, code = 0, said = "") =>
+  Effect.gen(function* () {
+    const path = executable(
+      join(dir, "setup.sh"),
+      [
+        "#!/bin/bash",
+        gated ? `while [ ! -e ${dir}/go-setup ]; do sleep 0.05; done` : "",
+        `echo setup >> ${dir}/order`,
+        said === "" ? "" : `echo '${said}'`,
+        `exit ${String(code)}`,
+        "",
+      ].join("\n"),
+    )
+    const units = yield* Units
+    yield* units.setupMoved(TRAK, { at: "running" })
+    const ran = yield* bash(checkout, path, {})
+    yield* units.setupMoved(
+      TRAK,
+      ran.code === 0 ? { at: "passed" } : { at: "failed", output: ran.stdout },
+    )
+  })
+
+/** `env-file` needs setup and `tests` needs `env-file`; `bundle` needs neither. All warm. */
+const behindSetup = (dir: string) =>
+  sources({
+    jobs: new Map([
+      job(dir, "bundle", { warm: true }),
+      job(dir, "env-file", { warm: true, needs: ["setup"], triggers: ["fakeenv"] }),
+      job(dir, "tests", { warm: true, needs: ["env-file"], triggers: ["faketest"] }),
+    ]),
+  })
+
+const waitsForSetup = (dir: string, checkout: string) =>
+  Effect.gen(function* () {
+    yield* prepared(checkout, behindSetup(dir), TRAK, new Set(), { at: "running" })
+    const setup = yield* Effect.fork(setupScript(dir, checkout, true))
+    yield* until(() => statusOf(checkout, "bundle") === "passed")
+    expect([statusOf(checkout, "env-file"), statusOf(checkout, "tests")]).toEqual([
+      "queued",
+      "queued",
+    ])
+    release(dir, "setup")
+    yield* Fiber.join(setup)
+    yield* until(() => statusOf(checkout, "tests") === "passed")
+    return order(dir)
+  })
+
+const setupFails = (dir: string, checkout: string) =>
+  Effect.gen(function* () {
+    const events = yield* prepared(checkout, behindSetup(dir), TRAK, new Set(), {
+      at: "running",
+    })
+    // The order is the test's: `bundle` runs beside setup either way.
+    yield* until(() => statusOf(checkout, "bundle") === "passed")
+    yield* setupScript(dir, checkout, false, 1, "no lockfile")
+    const env = yield* bash(checkout, "fakeenv", shimmed(checkout))
+    const tests = yield* bash(checkout, "faketest", shimmed(checkout))
+    // A request queues each again, and the failed setup fails it again before it starts.
+    return { env, tests, order: order(dir), told: yield* told(events) }
+  })
+
+const setupRetried = (dir: string, checkout: string) =>
+  Effect.gen(function* () {
+    const events = yield* prepared(checkout, behindSetup(dir), TRAK, new Set(), {
+      at: "running",
+    })
+    // The order is the test's: `bundle` runs beside setup either way.
+    yield* until(() => statusOf(checkout, "bundle") === "passed")
+    yield* setupScript(dir, checkout, false, 1, "no lockfile")
+    yield* until(() => statusOf(checkout, "tests") === "failed")
+    yield* setupScript(dir, checkout, false)
+    yield* until(() => statusOf(checkout, "tests") === "passed")
+    return { order: order(dir), told: yield* told(events) }
+  })
+
 /** `rclone <word>` in the `i`th checkout, its shims first on PATH. */
 const rclone = (checkouts: readonly string[], i: number, word: string) =>
   bash(checkouts[i] ?? "", `rclone ${word}`, shimmed(checkouts[i] ?? ""))
@@ -316,6 +450,28 @@ describe("a checkout's units", () => {
       jumpsTheQueue(scratch("units-"), scratch("checkout-")),
     )
     expect(started).toEqual(["w1", "w2", "db", "w3"])
+  })
+
+  it("starts a `priority: true` unit in one of the first two slots, though its name sorts last", async () => {
+    const started = await withUnits(true, () =>
+      priorityFirst(scratch("units-"), scratch("checkout-")),
+    )
+    expect(started).toEqual(["a1", "z-ruby"])
+  })
+
+  it("starts a priority unit's needs ahead of other warm units, and the unit as they pass", async () => {
+    const after = await withUnits(true, () =>
+      priorityNeeds(scratch("units-"), scratch("checkout-")),
+    )
+    expect(after).toEqual(["z-ruby", "a2"])
+  })
+
+  it("starts a unit a command waits for ahead of priority units still queued", async () => {
+    // `db` took the slot `p1` freed, ahead of `p3`.
+    const next = await withUnits(true, () =>
+      requestAheadOfPriority(scratch("units-"), scratch("checkout-")),
+    )
+    expect(next).toEqual(["db", "p3"])
   })
 
   it("fails the waiting command with the unit's output, and reports `UnitFailed`", async () => {
@@ -391,6 +547,40 @@ describe("a job that names what it installed", () => {
     expect(after.first).toEqual([join(checkout, ".orkestra", ".shims")])
     expect(after.ran.stdout).toBe("the image's fakeruby ran x\n")
     expect(after.check.printed).toBe("the image's fakeruby ran check\n")
+  })
+})
+
+describe("a unit that needs setup", () => {
+  it("starts only once setup.sh passes, while a warm unit without the need starts beside it", async () => {
+    const started = await withUnits(true, () =>
+      waitsForSetup(scratch("units-"), scratch("checkout-")),
+    )
+    expect(started).toEqual(["bundle", "setup", "env-file", "tests"])
+  })
+
+  it("never runs where setup.sh failed, and its shim says why, as does the shim of what needs it", async () => {
+    const after = await withUnits(true, () => setupFails(scratch("units-"), scratch("checkout-")))
+    expect(after.env.code).toBe(1)
+    expect(after.env.stderr).toContain(
+      "env-file failed, so fakeenv did not run:\nenv-file waits for setup.sh, which failed:\nno lockfile",
+    )
+    expect(after.tests.code).toBe(1)
+    expect(after.tests.stderr).toContain(
+      "tests failed, so faketest did not run:\ntests needs env-file, which failed:\nenv-file waits for setup.sh, which failed:\nno lockfile",
+    )
+    expect(after.order).toEqual(["bundle", "setup"])
+    expect(after.told).toEqual(["UnitStarted bundle", "UnitPassed bundle"])
+  })
+
+  it("runs once a failed setup.sh is retried and passes, with no trigger called", async () => {
+    const after = await withUnits(true, () => setupRetried(scratch("units-"), scratch("checkout-")))
+    expect(after.order).toEqual(["bundle", "setup", "setup", "env-file", "tests"])
+    expect(after.told.slice(-4)).toEqual([
+      "UnitStarted env-file",
+      "UnitPassed env-file",
+      "UnitStarted tests",
+      "UnitPassed tests",
+    ])
   })
 })
 

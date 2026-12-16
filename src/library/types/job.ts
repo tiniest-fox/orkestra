@@ -2,6 +2,8 @@
 // such as an install or a database a test suite needs, which a command waits for only
 // when it calls one of the job's triggers. Exit 0 is ready.
 
+import type { UnitPlace } from "./unit.js"
+
 /** Used when a job's header names no `timeout_seconds`: half an hour, for a slow install. */
 export const DEFAULT_JOB_TIMEOUT_SECONDS = 1800
 
@@ -17,6 +19,8 @@ export interface Job {
   readonly needs: readonly string[]
   /** How long the script may run before it is a failure. */
   readonly timeoutSeconds: number
+  /** The one place it applies in; absent, both — see `UnitPlace`. */
+  readonly place?: UnitPlace
   /** Absolute, as the library read it. */
   readonly path: string
 }

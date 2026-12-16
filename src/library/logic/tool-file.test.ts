@@ -84,4 +84,13 @@ describe("a tool's entry", () => {
       `#!/bin/sh\nexec sh '/pkg/tool-launcher.sh' '/repo/it'\\''s/rclone.sh' 'rclone' '1.68.2' "$@"\n`,
     )
   })
+
+  it("reads `place:`, and refuses one other than `sandbox` or `host`", () => {
+    expect(parse(file("description: d\nversion: v1\nplace: sandbox"))).toMatchObject({
+      place: "sandbox",
+    })
+    expect(parse(file("description: d\nversion: v1\nplace: local"))).toContain(
+      "`place:` must be `sandbox` or `host`",
+    )
+  })
 })

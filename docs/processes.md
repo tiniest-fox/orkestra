@@ -32,6 +32,7 @@ The same comment block a [check](checks.md#the-header) uses: a `# ---` line afte
 | `needs:` | list of unit names | `[]` | Processes, [jobs](jobs.md) or [tools](tools.md) that must be ready first. Starting this one starts the processes it needs; stopping, restarting or an exit of one of them stops this one first. A job or tool it needs is readied when this process starts as a unit, through `warm:` or a trigger. A name no file declares, or a cycle, fails the load |
 | `triggers:` | list of command names | `[]` | Commands that wait for this process to be running, as a [job's triggers](jobs.md#the-header) wait for the job. Two units naming the same trigger fail the load |
 | `warm:` | boolean | `false` | Whether the process starts as soon as the checkout is made, as a warm [unit](jobs.md) |
+| `place:` | `sandbox` or `host` | both | The one place it starts as a unit — through `warm:`, a trigger or a unit that `needs:` it. A start by name runs it in either place — see [Where a unit runs](jobs.md#where-a-unit-runs) |
 | `fixed_port:` | integer, 1–65535 | none | A port the repository's own config expects, such as Postgres on `5432`. The engine passes it as `$PORT` instead of picking one, and the process runs only under a runner — see [A fixed port](#a-fixed-port). Beside `page: true` it fails the load |
 
 **An unknown key fails the load.** These fail with a message saying why:
@@ -56,6 +57,8 @@ it by that name under `processes:`. A name is unique across processes, jobs and 
   checkout, before a turn of an agent whose `processes:` lists it, when a turn calls the
   `start_process` tool, when a process that `needs:` it starts, when the checkout is made
   under `warm: true`, or when a trigger of it runs.
+- **It tells a process where it runs**, in `ORKESTRA_SANDBOX`: `1` in the trak's or the
+  project's sandbox under a runner, `0` on the engine's machine.
 - **It tells each turn where a running process is**, in the variable
   `HOSTED_<NAME>_URL`: the process `dev-server` is `HOSTED_DEV_SERVER_URL`.
 - **It tells a process where each process it `needs:` is running**, in the same

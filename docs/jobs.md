@@ -42,6 +42,7 @@ be empty.
 | `warm:` | boolean | `true` | Whether the job starts as soon as the checkout is made. `false` starts it on the first call of a trigger. A job with no triggers and `warm: false` runs only where another unit `needs:` it |
 | `needs:` | list of unit names | `[]` | Jobs, processes or tools that must be ready first. Starting this job starts them; a trigger of this job waits for them too. A name no file declares, or a cycle, fails the load |
 | `timeout_seconds:` | positive number | `1800` | Wall-clock limit. A job past it is killed and has failed |
+| `place:` | `sandbox` or `host` | both | The one place the job applies in — see [Where a unit runs](#where-a-unit-runs). Any other value fails the load |
 
 **An unknown key fails the load.** These fail with a message saying why:
 
@@ -74,7 +75,44 @@ The filename, without `.sh`, is the job's name, in lowercase kebab case. Another
   `UnitFailed` with the job's output. A failure does not stop the trak; the command that
   waited fails instead.
 - **A job runs with `ORKESTRA_UNIT` set**, so a trigger it calls runs the real command
-  rather than waiting on a unit.
+  rather than waiting on a unit, and with `ORKESTRA_SANDBOX` saying where it runs.
+
+## Where a unit runs
+
+A job's run, a tool's install and a process's run are each told where the checkout is, in
+`ORKESTRA_SANDBOX` — the same variable, with the same values, that
+[`setup.sh`](worktrees.md#where-a-script-runs-orkestra_sandbox) gets:
+
+| Value | Where the unit runs |
+|---|---|
+| `1` | In the trak's sandbox, under the project's runner |
+| `0` | On the engine's machine — with no runner, and for a trak kept on the engine's machine although the project has one |
+
+A unit that applies in only one place names it under `place:` — `sandbox` for a checkout
+under the project's runner, `host` for one on the engine's machine. Without the key a unit
+applies in both. **In the other place the engine does not run the unit**:
+
+- its status reads `passed` from the start, so a call of one of its triggers runs the real
+  command at once, and a unit that `needs:` it does not wait for it;
+- the trak's log records `UnitSkipped`, naming the unit and the place it is limited to,
+  and never `UnitStarted`;
+- the engine judges the place again each time it prepares the checkout, so a skip is never
+  carried over as a pass.
+
+`place:` limits only what the engine starts as a unit: warm, on a trigger, or for a unit
+that `needs:` it. A [process](processes.md) started by name — by a person's press, a turn's
+`start_process` or an agent's `processes:` — runs wherever the checkout is, and so do the
+processes it needs.
+
+```bash
+#!/bin/bash
+# ---
+# description: Installs the toolchain mise manages on a developer's machine.
+# place: host
+# triggers: [ruby]
+# ---
+mise install
+```
 
 ## The shim directory
 

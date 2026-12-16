@@ -11,6 +11,11 @@
 //
 // A run is forked on the runtime this layer was built with, as setup's is, so it outlives
 // the drive that asked for it.
+//
+// **A unit is told where it runs** — `ORKESTRA_SANDBOX`, as setup is — and a unit whose
+// `place:` names the other place is not run at all: its status reads passed, so its shims
+// pass straight through, and the log says `UnitSkipped`. Both follow the checkout's place
+// as `Sandboxes.placeOf` answers it when the checkout is prepared.
 
 import { join } from "node:path"
 import { Effect, FiberMap, Layer, Option, Ref, Stream } from "effect"
@@ -18,12 +23,13 @@ import { Process, type ProcessShape } from "../../agent/ports/process.js"
 import type { Check } from "../../library/types/check.js"
 import type { Job } from "../../library/types/job.js"
 import type { SandboxTool } from "../../library/types/tool.js"
-import type { UnitOf } from "../../library/types/unit.js"
+import type { UnitOf, UnitPlace } from "../../library/types/unit.js"
 import { unitsOf } from "../../library/logic/units.js"
 import { Sandboxes, type SandboxesShape } from "../../vcs/ports/sandboxes.js"
 import { Events } from "../domain/event.js"
 import type { TrakId } from "../domain/trak.js"
 import { Checks, type ChecksShape } from "../ports/checks.js"
+import { sandboxFlag } from "../ports/environment.js"
 import { HostedProcesses, type HostedProcessesShape } from "../ports/hosted-processes.js"
 import {
   SHIMS_DIR,
@@ -42,6 +48,8 @@ type Standing = "lazy" | "queued" | "running" | "passed" | "failed"
 /** One checkout this engine holds, and where each of its units stands. */
 interface Held {
   readonly checkout: UnitCheckout
+  /** Whether a runner's sandbox holds the checkout, as it stood when it was prepared. */
+  readonly sandboxed: boolean
   readonly units: ReadonlyMap<string, UnitOf>
   readonly standing: Map<string, Standing>
   /** Names waiting for a slot, the next to start first. */
@@ -265,15 +273,10 @@ const statusWritten = (ctx: Ctx, cwd: string, name: string, status: Standing, ou
     )
 
 /** The shims, `path.sh`, the engine file and every unit's status, written at once. */
-const layOut = (
-  ctx: Ctx,
-  checkout: UnitCheckout,
-  units: readonly UnitOf[],
-  standing: ReadonlyMap<string, Standing>,
-) =>
+const layOut = (ctx: Ctx, h: Held, units: readonly UnitOf[]) =>
   Effect.gen(function* () {
+    const { checkout, sandboxed, standing } = h
     const { cwd, trak, sources } = checkout
-    const sandboxed = yield* inSandbox(ctx, cwd)
     const files: [string, string, string][] = []
     for (const u of units) {
       const tool = u.kind === "tool" ? sources.tools.get(u.name) : undefined
@@ -293,9 +296,9 @@ const layOut = (
   })
 
 /** Run one unit to its end, as its kind runs. */
-const run = (ctx: Ctx, checkout: UnitCheckout, unit: UnitOf): Effect.Effect<Ran> => {
-  const { cwd, trak, sources } = checkout
-  const env = { [UNIT_VARIABLE]: unit.name }
+const run = (ctx: Ctx, h: Held, unit: UnitOf): Effect.Effect<Ran> => {
+  const { cwd, trak, sources } = h.checkout
+  const env = { ...sandboxFlag(h.sandboxed), [UNIT_VARIABLE]: unit.name }
   if (unit.kind === "process") {
     return ctx.hosted.start(trak, cwd, unit.name).pipe(
       Effect.map((r) => ({ passed: r.state._tag === "Running", output: r.log })),
@@ -317,14 +320,12 @@ const run = (ctx: Ctx, checkout: UnitCheckout, unit: UnitOf): Effect.Effect<Ran>
   }
   const tool = sources.tools.get(unit.name)
   if (tool === undefined) return Effect.succeed({ passed: false, output: "not declared" })
-  return Effect.flatMap(inSandbox(ctx, cwd), (sandboxed) =>
-    ctx.sh(
-      cwd,
-      INSTALL,
-      [sandboxed ? "" : ctx.options.toolsRoot, tool.name, tool.version, tool.path],
-      undefined,
-      env,
-    ),
+  return ctx.sh(
+    cwd,
+    INSTALL,
+    [h.sandboxed ? "" : ctx.options.toolsRoot, tool.name, tool.version, tool.path],
+    undefined,
+    env,
   )
 }
 
@@ -371,7 +372,7 @@ const runOne = (ctx: Ctx, trak: TrakId, h: Held, name: string): Effect.Effect<vo
     // record on the log would say something untrue of it the next time it went down.
     const logged = unit.kind !== "process"
     if (logged) yield* h.checkout.report(Events.unitStarted(name))
-    const ran = yield* run(ctx, h.checkout, unit)
+    const ran = yield* run(ctx, h, unit)
     yield* statusWritten(ctx, h.checkout.cwd, name, ran.passed ? "passed" : "failed", ran.output)
     if (logged) {
       yield* h.checkout.report(
@@ -426,17 +427,30 @@ const prepare =
           ...units.filter((u) => u.warm),
           ...(listening ? [] : units.filter((u) => !u.warm)),
         ]
+        const sandboxed = yield* inSandbox(ctx, checkout.cwd)
+        const here: UnitPlace = sandboxed ? "sandbox" : "host"
+        // Standing as passed, so nothing queues it, a unit that needs it starts, and its
+        // shims pass straight through — but never added to the log's passes.
+        const skipped = units.filter((u) => u.place !== undefined && u.place !== here)
         const h: Held = {
           checkout,
+          sandboxed,
           units: new Map(units.map((u) => [u.name, u])),
-          standing: new Map(units.map((u) => [u.name, passed.has(u.name) ? "passed" : "lazy"])),
+          standing: new Map(
+            units.map((u) => [
+              u.name,
+              passed.has(u.name) || skipped.includes(u) ? "passed" : "lazy",
+            ]),
+          ),
           queue: [],
           running: 0,
         }
         for (const u of startsNow) closure(h, u.name, h.queue)
         for (const n of h.queue) h.standing.set(n, "queued")
-        yield* layOut(ctx, checkout, units, h.standing)
+        yield* layOut(ctx, h, units)
         yield* Ref.update(ctx.held, (all) => new Map(all).set(checkout.trak, h))
+        const elsewhere: UnitPlace = sandboxed ? "host" : "sandbox"
+        for (const u of skipped) yield* checkout.report(Events.unitSkipped(u.name, elsewhere))
         yield* pump(ctx, checkout.trak)
       }),
     )

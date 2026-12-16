@@ -5,6 +5,8 @@
 // opposite contract: a check is judged by how it exits, and a hosted process is
 // expected never to. Exiting is what it does when something went wrong.
 
+import type { UnitPlace } from "./unit.js"
+
 /** Used when a declaration's header names no `ready_seconds`. */
 export const DEFAULT_READY_SECONDS = 30
 
@@ -42,6 +44,8 @@ export interface HostedProcess {
    * under a runner, where the trak has the sandbox to itself, and is never tunneled out.
    */
   readonly fixedPort?: number
+  /** The one place it applies in; absent, both — see `UnitPlace`. */
+  readonly place?: UnitPlace
   /** Absolute, because the supervisor spawns it. Supplied by the adapter. */
   readonly path: string
 }

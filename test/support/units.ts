@@ -13,6 +13,7 @@ import { NodeProcessLayer } from "../../src/agent/adapters/process-node.js"
 import type { UnitSources } from "../../src/library/logic/units.js"
 import type { Job } from "../../src/library/types/job.js"
 import type { SandboxTool } from "../../src/library/types/tool.js"
+import type { Sandboxes } from "../../src/vcs/ports/sandboxes.js"
 import { ShellChecksLayer } from "../../src/workflow/adapters/checks-shell.js"
 import { PubSubFeedLayer } from "../../src/workflow/adapters/feed-pubsub.js"
 import { ShellUnitsLayer, type UnitsOptions } from "../../src/workflow/adapters/units-shell.js"
@@ -66,6 +67,7 @@ export const job = (
       warm: over.warm ?? false,
       needs: over.needs ?? [],
       timeoutSeconds: 60,
+      ...(over.place === undefined ? {} : { place: over.place }),
       path,
     },
   ]
@@ -150,13 +152,20 @@ const noProcesses = Layer.succeed(HostedProcesses, {
   reap: Effect.succeed([]),
 })
 
-/** The adapter over real shells, with every port it uses. */
-export const unitsOverShells = (options: UnitsOptions) =>
+/**
+ * The adapter over real shells, with every port it uses — and `sandboxes`, where given, as
+ * the runner's that it alone asks where a checkout is, so every spawn stays on this machine.
+ */
+export const unitsOverShells = (
+  options: UnitsOptions,
+  sandboxes: Layer.Layer<Sandboxes> | Layer.Layer<never> = Layer.empty,
+) =>
   ShellUnitsLayer(options).pipe(
     Layer.provide(
       Layer.mergeAll(
         NodeProcessLayer,
         noProcesses,
+        sandboxes,
         ShellChecksLayer.pipe(
           Layer.provide(Layer.mergeAll(NodeProcessLayer, PubSubFeedLayer, inheritedEnvironment)),
         ),

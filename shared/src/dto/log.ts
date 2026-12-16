@@ -1059,6 +1059,12 @@ export const UnitStartedDto = Schema.TaggedStruct("UnitStarted", {
 })
 /** The unit `UnitStarted` began is ready. */
 export const UnitPassedDto = Schema.TaggedStruct("UnitPassed", { ...recorded, unit: Schema.String })
+/** A unit not run, because `place` — the one place it applies in — is not the checkout's. */
+export const UnitSkippedDto = Schema.TaggedStruct("UnitSkipped", {
+  ...recorded,
+  unit: Schema.String,
+  place: Schema.Literal("sandbox", "host"),
+})
 /** The unit `UnitStarted` began failed; `output` is what it printed. */
 export const UnitFailedDto = Schema.TaggedStruct("UnitFailed", {
   ...recorded,
@@ -1633,6 +1639,7 @@ export const EventDto = Schema.Union(
   SeedFailedDto,
   UnitStartedDto,
   UnitPassedDto,
+  UnitSkippedDto,
   UnitFailedDto,
   CheckoutRemadeDto,
   StageTimedDto,

@@ -2,6 +2,8 @@
 // on its first call rather than one its image carries. The script owns its download:
 // the engine reads only the header, and hands the script the directory to install into.
 
+import type { UnitPlace } from "./unit.js"
+
 export interface SandboxTool {
   /** Derived from the filename: `rclone.sh` -> `rclone`. Also the command a call names. */
   readonly name: string
@@ -17,6 +19,8 @@ export interface SandboxTool {
   readonly warm: boolean
   /** The units that have to be ready before it installs. */
   readonly needs: readonly string[]
+  /** The one place it applies in; absent, both — see `UnitPlace`. */
+  readonly place?: UnitPlace
   /** Absolute, as the library read it — the same path in a sandbox, which is sent it. */
   readonly path: string
 }

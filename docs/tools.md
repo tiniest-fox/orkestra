@@ -35,6 +35,7 @@ The same comment block a [check](checks.md#the-header) uses: a `# ---` line afte
 | `triggers:` | list of command names | the tool's name | The commands that wait for the install. Each must be a file the script installs under that name |
 | `warm:` | boolean | `false` | Whether the install starts as soon as a checkout is made, rather than on the first call |
 | `needs:` | list of unit names | `[]` | [Jobs](jobs.md), processes or tools that must be ready before the install runs. A name no file declares, or a cycle, fails the load |
+| `place:` | `sandbox` or `host` | both | The one place the tool installs in. In the other, its triggers run the command already on `PATH` — see [Where a unit runs](jobs.md#where-a-unit-runs) |
 
 **An unknown key fails the load.** These fail with a message saying why:
 
@@ -64,4 +65,5 @@ The script installs the tool into the directory it is handed as `$1`, and bash r
 - **An install counts only once the script exits 0.** A failed install leaves no mark, and
   the next call installs again into an emptied directory.
 - **The install runs with `ORKESTRA_UNIT` set**, so a command it calls never waits on a
-  unit.
+  unit, and with `ORKESTRA_SANDBOX` saying where it runs — see
+  [Where a unit runs](jobs.md#where-a-unit-runs).

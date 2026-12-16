@@ -207,6 +207,7 @@ import {
   CheckoutRemadeDto,
   StageTimedDto,
   UnitPassedDto,
+  UnitSkippedDto,
   UnitStartedDto,
   SetupFailedDto,
   SeedStartedDto,
@@ -1492,6 +1493,8 @@ const checkoutBody = (
       return UnitStartedDto.make({ unit: event.unit })
     case "UnitPassed":
       return UnitPassedDto.make({ unit: event.unit })
+    case "UnitSkipped":
+      return UnitSkippedDto.make({ unit: event.unit, place: event.place })
     case "UnitFailed":
       return UnitFailedDto.make({ unit: event.unit, output: event.output })
     case "CheckoutRemade":

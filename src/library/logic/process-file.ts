@@ -25,6 +25,7 @@ const Frontmatter = Schema.Struct({
   needs: Schema.optional(Schema.Array(Schema.String)),
   triggers: Schema.optional(Schema.Array(Schema.String)),
   warm: Schema.optional(Schema.Boolean),
+  priority: Schema.optional(Schema.Boolean),
   fixed_port: Schema.optional(Schema.Int.pipe(Schema.between(1, 65535))),
 })
 
@@ -35,6 +36,7 @@ const ALLOWED: readonly string[] = [
   "needs",
   "triggers",
   "warm",
+  "priority",
   "fixed_port",
 ]
 
@@ -64,7 +66,7 @@ export const parseProcess = (
       shown,
       Frontmatter,
       split.fields,
-      "frontmatter needs `description:`; `page:` must be true or false if present, and `ready_seconds:` a positive number, `needs:` and `triggers:` lists of names, `warm:` true or false, and `fixed_port:` a whole number from 1 to 65535.",
+      "frontmatter needs `description:`; `page:` must be true or false if present, and `ready_seconds:` a positive number, `needs:` and `triggers:` lists of names, `warm:` and `priority:` true or false, and `fixed_port:` a whole number from 1 to 65535.",
     )
     const bad = badTrigger(fields.triggers ?? [])
     if (bad !== undefined) return yield* invalid<never>(shown, bad)
@@ -90,6 +92,7 @@ export const parseProcess = (
       needs: fields.needs ?? [],
       triggers: fields.triggers ?? [],
       warm: fields.warm ?? false,
+      priority: fields.priority ?? false,
       ...(fields.fixed_port === undefined ? {} : { fixedPort: fields.fixed_port }),
       path,
     }

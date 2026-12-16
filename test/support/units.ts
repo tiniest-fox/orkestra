@@ -64,6 +64,7 @@ export const job = (
       description: `the ${name} job`,
       triggers: over.triggers ?? [],
       warm: over.warm ?? false,
+      priority: over.priority ?? false,
       needs: over.needs ?? [],
       timeoutSeconds: 60,
       path,
@@ -86,7 +87,16 @@ export const tool = (dir: string, name: string): [string, SandboxTool] => {
   )
   return [
     name,
-    { name, description: "d", version: "1.0", triggers: [name], warm: false, needs: [], path },
+    {
+      name,
+      description: "d",
+      version: "1.0",
+      triggers: [name],
+      warm: false,
+      priority: false,
+      needs: [],
+      path,
+    },
   ]
 }
 

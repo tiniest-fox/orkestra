@@ -34,6 +34,7 @@ The same comment block a [check](checks.md#the-header) uses: a `# ---` line afte
 | `version:` | string | **required** | Names the directory the install lands in, so changing it installs again. Letters, digits, `.`, `_`, `+` and `-`. Quote a version YAML would read as a number: `"1.70"`, not `1.70` |
 | `triggers:` | list of command names | the tool's name | The commands that wait for the install. Each must be a file the script installs under that name |
 | `warm:` | boolean | `false` | Whether the install starts as soon as a checkout is made, rather than on the first call |
+| `priority:` | boolean | `false` | Whether the install, with the units it `needs:`, queues ahead of the other units that start as the checkout is made, as a [job's](jobs.md#what-the-engine-does-with-it) does |
 | `needs:` | list of unit names | `[]` | [Jobs](jobs.md), processes or tools that must be ready before the install runs. A name no file declares, or a cycle, fails the load |
 
 **An unknown key fails the load.** These fail with a message saying why:

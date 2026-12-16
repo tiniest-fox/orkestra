@@ -48,6 +48,7 @@ const declare = (
     needs,
     triggers: [],
     warm: false,
+    priority: false,
     path,
   }) satisfies HostedProcess
 

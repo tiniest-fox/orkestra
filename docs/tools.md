@@ -32,7 +32,7 @@ The same comment block a [check](checks.md#the-header) uses: a `# ---` line afte
 |---|---|---|---|
 | `description:` | string | **required** | What the tool is |
 | `version:` | string | **required** | Names the directory the install lands in, so changing it installs again. Letters, digits, `.`, `_`, `+` and `-`. Quote a version YAML would read as a number: `"1.70"`, not `1.70` |
-| `triggers:` | list of command names | the tool's name | The commands that wait for the install. Each must be a file the script installs under that name |
+| `triggers:` | list of command names | the tool's name | The commands that wait for the install. Each must be a file the script installs under that name. A job or a process may list the same trigger, and a call of it waits for them too; two tools listing one trigger fail the load, since each installs its own program under that name |
 | `warm:` | boolean | `false` | Whether the install starts as soon as a checkout is made, rather than on the first call |
 | `needs:` | list of unit names | `[]` | [Jobs](jobs.md), processes or tools that must be ready before the install runs. A name no file declares, or a cycle, fails the load |
 

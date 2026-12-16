@@ -1,6 +1,7 @@
 // A checkout's units over real shells: the shims the adapter writes, what a command that
-// calls a trigger waits for and prints, the order units start in with more queued than can
-// run, a unit failing, no engine listening, and a tool installed once per machine.
+// calls a trigger waits for and prints, a trigger two units list, the order units start in
+// with more queued than can run, a unit failing, no engine listening, and a tool installed
+// once per machine.
 //
 // The adapter is the real one, on the node `Process` and the real check runner; a loopback
 // server stands in for the engine's unit route, which the shims reach with `curl`.
@@ -182,6 +183,59 @@ const remadeAcrossARestart = (dir: string, kept: boolean) =>
     return { told: yield* told(events), status: statusOf(checkout, "db") }
   })
 
+/** `databases` and `ruby-ready`, both listing `fakerake`, with `over` on each. */
+const twoForRake = (dir: string, over: Parameters<typeof job>[2] = {}) =>
+  sources({
+    jobs: new Map(
+      ["databases", "ruby-ready"].map((n) => job(dir, n, { triggers: ["fakerake"], ...over })),
+    ),
+  })
+
+/** Past this, a shim waiting since `ruby-ready` passed has printed its line at ten seconds. */
+const PAST_TEN_SECONDS = "12 seconds"
+
+const sharedTrigger = (dir: string, checkout: string, route: Ref.Ref<readonly string[]>) =>
+  Effect.gen(function* () {
+    const real = scratch("real-")
+    executable(join(real, "fakerake"), '#!/bin/sh\necho "rake ran $1"\n')
+    yield* prepared(checkout, twoForRake(dir, { gated: true }))
+    const waiting = yield* Effect.fork(
+      bash(checkout, "fakerake db:migrate", PATH_OF(checkout, real)),
+    )
+    yield* until(() => order(dir).length === 2)
+    release(dir, "ruby-ready")
+    yield* until(() => statusOf(checkout, "ruby-ready") === "passed")
+    yield* Effect.sleep(PAST_TEN_SECONDS)
+    // Still waiting on `databases`: the real command has not run.
+    expect(waiting.unsafePoll()).toBeNull()
+    release(dir, "databases")
+    const ran = yield* Fiber.join(waiting)
+    return { ran, heard: yield* Ref.get(route) }
+  })
+
+const oneFailsWhileOneRuns = (dir: string, checkout: string) =>
+  Effect.gen(function* () {
+    const broken = job(dir, "databases", {
+      triggers: ["fakerake"],
+      code: 3,
+      body: "echo could not reach the database",
+    })
+    const running = job(dir, "ruby-ready", { triggers: ["fakerake"], gated: true })
+    const events = yield* prepared(checkout, sources({ jobs: new Map([broken, running]) }))
+    const ran = yield* bash(checkout, "fakerake db:migrate", shimmed(checkout))
+    const status = statusOf(checkout, "ruby-ready")
+    release(dir, "ruby-ready")
+    yield* until(() => statusOf(checkout, "ruby-ready") === "passed")
+    return { ran, status, told: yield* told(events) }
+  })
+
+const bothFailed = (dir: string, checkout: string) =>
+  Effect.gen(function* () {
+    yield* prepared(checkout, twoForRake(dir, { code: 3, body: "echo broke" }))
+    yield* until(() => ["databases", "ruby-ready"].every((n) => statusOf(checkout, n) === "failed"))
+    return yield* bash(checkout, "fakerake db:migrate", shimmed(checkout))
+  })
+
 /** `rclone <word>` in the `i`th checkout, its shims first on PATH. */
 const rclone = (checkouts: readonly string[], i: number, word: string) =>
   bash(checkouts[i] ?? "", `rclone ${word}`, shimmed(checkouts[i] ?? ""))
@@ -238,6 +292,48 @@ describe("a checkout's units", () => {
       nobodyListening(scratch("units-"), scratch("checkout-")),
     )
     expect(said).toContain("waiting for a-lazy (0 s so far)")
+  })
+})
+
+describe("a trigger two units list", () => {
+  it("asks for both, prints a line for each still pending, and runs once both passed", async () => {
+    const route = Ref.unsafeMake<readonly string[]>([])
+    const { ran, heard } = await withUnits(true, (r) =>
+      sharedTrigger(scratch("units-"), scratch("checkout-"), r.route ?? route),
+    )
+    expect(ran).toMatchObject({ code: 0, stdout: "rake ran db:migrate\n" })
+    expect(ran.stderr).toContain("waiting for databases (0 s so far)")
+    expect(ran.stderr).toContain("waiting for ruby-ready (0 s so far)")
+    expect(ran.stderr).toContain("waiting for databases (10 s so far)")
+    // `ruby-ready` passed long before ten seconds, so it dropped out of the lines.
+    expect(ran.stderr).not.toContain("waiting for ruby-ready (10 s so far)")
+    expect([...new Set(heard)].toSorted()).toEqual([
+      "POST databases Bearer tok",
+      "POST ruby-ready Bearer tok",
+    ])
+  }, 30_000)
+
+  it("fails at the first failed unit, with its output, while the other still runs", async () => {
+    const after = await withUnits(true, () =>
+      oneFailsWhileOneRuns(scratch("units-"), scratch("checkout-")),
+    )
+    expect(after.status).toBe("running")
+    expect(after.ran.code).toBe(1)
+    expect(after.ran.stdout).toBe("")
+    expect(after.ran.stderr).toContain(
+      "databases failed, so fakerake did not run:\ncould not reach the database\n",
+    )
+    expect(after.ran.stderr).not.toContain("ruby-ready failed")
+    expect(after.told).toContain("UnitFailed databases")
+    expect(after.told).toContain("UnitPassed ruby-ready")
+  })
+
+  it("shows every unit failed by the time it looks, in the trigger's order", async () => {
+    const ran = await withUnits(false, () => bothFailed(scratch("units-"), scratch("checkout-")))
+    expect(ran.code).toBe(1)
+    expect(ran.stderr).toBe(
+      "databases failed, so fakerake did not run:\nbroke\nruby-ready failed, so fakerake did not run:\nbroke\n",
+    )
   })
 })
 

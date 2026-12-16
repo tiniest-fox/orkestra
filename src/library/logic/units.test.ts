@@ -81,15 +81,31 @@ describe("units across jobs, processes and tools", () => {
     ).toContain("also declared as a job")
   })
 
-  it("refuses a trigger two units claim, naming the owner", () => {
+  it("lets a job, a process and a tool list the same trigger", () => {
     expect(
       rules(
         sources({
-          jobs: new Map([job("gems", { triggers: ["ruby"] })]),
-          tools: new Map([tool("ruby")]),
+          jobs: new Map([job("databases", { triggers: ["rake"] })]),
+          processes: new Map([proc("redis", { triggers: ["rake"] })]),
+          tools: new Map([tool("ruby", { triggers: ["ruby", "rake"] })]),
         }),
       ),
-    ).toContain("`gems` (jobs/gems.sh) already triggers")
+    ).toBe("ok")
+  })
+
+  it("refuses a trigger two tools list, naming both files", () => {
+    expect(
+      rules(
+        sources({
+          tools: new Map([
+            tool("ruby", { triggers: ["rake"] }),
+            tool("jruby", { triggers: ["rake"] }),
+          ]),
+        }),
+      ),
+    ).toBe(
+      "tools/ruby.sh: `triggers:` names `rake`, which the tool `jruby` (tools/jruby.sh) also triggers. Each tool installs its own program under that name, and a call of `rake` can run only one of them.",
+    )
   })
 
   it("refuses a need nobody declares", () => {

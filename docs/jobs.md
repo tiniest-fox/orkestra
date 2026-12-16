@@ -38,7 +38,7 @@ be empty.
 | Key | Type | Default | What it does |
 |---|---|---|---|
 | `description:` | string | **required** | What the job prepares |
-| `triggers:` | list of command names | `[]` | The commands that wait for this job. Each is a name a shell runs, with no path: letters, digits, `.`, `_`, `+` and `-`. Two units naming the same trigger fail the load |
+| `triggers:` | list of command names | `[]` | The commands that wait for this job. Each is a name a shell runs, with no path: letters, digits, `.`, `_`, `+` and `-`. Several units may list the same trigger, and a call of it waits for all of them |
 | `warm:` | boolean | `true` | Whether the job starts as soon as the checkout is made. `false` starts it on the first call of a trigger. A job with no triggers and `warm: false` runs only where another unit `needs:` it |
 | `needs:` | list of unit names | `[]` | Jobs, processes or tools that must be ready first. Starting this job starts them; a trigger of this job waits for them too. A name no file declares, or a cycle, fails the load |
 | `timeout_seconds:` | positive number | `1800` | Wall-clock limit. A job past it is killed and has failed |
@@ -79,23 +79,26 @@ The filename, without `.sh`, is the job's name, in lowercase kebab case. Another
 ## The shim directory
 
 The engine writes one executable per trigger into `<checkout>/.orkestra/.shims/`, a
-**shim**, and puts that directory first on `PATH` for every turn in the checkout. Checks
-and effects get `BASH_ENV` naming `.orkestra/.units/path.sh`, which bash sources before
-the script runs, to the same end. The engine keeps both directories out of git.
+**shim**, which waits for every unit that lists the trigger. The engine puts that
+directory first on `PATH` for every turn in the checkout. Checks and effects get
+`BASH_ENV` naming `.orkestra/.units/path.sh`, which bash sources before the script runs,
+to the same end. The engine keeps both directories out of git.
 
 A shim is a POSIX `sh` script. When it runs, it:
 
-1. runs the real command at once when `ORKESTRA_UNIT` is set, or when the unit's status
+1. runs the real command at once when `ORKESTRA_UNIT` is set, or when every unit's status
    is `passed`;
-2. otherwise checks `.orkestra/.units/<unit>/status` once a second, and prints
-   `waiting for <unit> (<n> s so far)` on stderr every ten seconds;
-3. while that status is `lazy` or missing, asks the engine to start the unit each second,
-   through the trak's own address, with `curl` or else `wget`, so a request the engine
-   never heard is made again;
-4. on `failed`, prints the unit's output from `.orkestra/.units/<unit>/output` on stderr
-   and exits 1;
-5. on `passed`, runs the next program of the same name on `PATH` past the shim directory,
-   with the same arguments, or exits 127 when there is none.
+2. otherwise checks each unit's `.orkestra/.units/<unit>/status` once a second, and every
+   ten seconds prints `waiting for <unit> (<n> s so far)` on stderr for each unit not yet
+   `passed`;
+3. while a unit's status is `lazy` or missing, asks the engine to start that unit each
+   second, through the trak's own address, with `curl` or else `wget`, so a request the
+   engine never heard is made again;
+4. as soon as any unit is `failed`, prints the output of every unit failed by then, each
+   from `.orkestra/.units/<unit>/output` after a line naming it, on stderr, and exits 1;
+5. once every unit is `passed`, runs the program a [tool](tools.md) among them installed,
+   or else the next program of the same name on `PATH` past the shim directory, with the
+   same arguments, or exits 127 when there is none.
 
 A script started through a `#!/usr/bin/env <trigger>` shebang goes through the shim the
 same way. A Codex turn's shell rebuilds `PATH` and pushes the shim directory down, so a

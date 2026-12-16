@@ -53,7 +53,7 @@ export const cycleFrom = (
 const refused = (path: string, reason: string) => Either.left(new LoadFailed({ path, reason }))
 
 /**
- * One name space across the three kinds, one owner for each trigger, every name under
+ * One name space across the three kinds, at most one tool for each trigger, every name under
  * `needs:` declared, and no `needs:` that comes back round. `shown` is the file a person
  * would open for a unit, which a refusal names.
  */
@@ -64,7 +64,7 @@ export const unitRules = (
   const units = unitsOf(src)
   const shownOf = (u: UnitOf): string => shown(u.kind, u.name) ?? `${DIRS[u.kind]}/${u.name}.sh`
   const byName = new Map<string, UnitOf>()
-  const byTrigger = new Map<string, UnitOf>()
+  const toolOf = new Map<string, UnitOf>()
   for (const u of units) {
     const taken = byName.get(u.name)
     if (taken !== undefined) {
@@ -74,15 +74,16 @@ export const unitRules = (
       )
     }
     byName.set(u.name, u)
+    if (u.kind !== "tool") continue
     for (const t of u.triggers) {
-      const owner = byTrigger.get(t)
-      if (owner !== undefined) {
+      const other = toolOf.get(t)
+      if (other !== undefined) {
         return refused(
           shownOf(u),
-          `\`triggers:\` names \`${t}\`, which \`${owner.name}\` (${shownOf(owner)}) already triggers. A call of \`${t}\` runs one shim, which can wait for one unit — list the other under this one's \`needs:\` instead.`,
+          `\`triggers:\` names \`${t}\`, which the tool \`${other.name}\` (${shownOf(other)}) also triggers. Each tool installs its own program under that name, and a call of \`${t}\` can run only one of them.`,
         )
       }
-      byTrigger.set(t, u)
+      toolOf.set(t, u)
     }
   }
   for (const u of units) {

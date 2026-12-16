@@ -153,7 +153,8 @@ const skipChecksRoute = Router.post(
 /**
  * Turn auto-merge on or off. `appendSetting`'s door, so it spends nothing and starts no
  * drive — but not `settable`'s refusals. At `Finished`, deciding to merge on green after
- * reading the result is the point, and the forge sweep reads it next tick. On is a fresh start, which is how a stopped auto-merge is picked up again.
+ * reading the result is the point, and the forge sweep reads it next tick. On is a fresh
+ * start, which is how a stopped auto-merge is picked up again.
  *
  * Refused once the trak is archived or being archived, where there is no pull request left
  * to merge; on a child, which lands in its parent's checkout and has none; and turning it

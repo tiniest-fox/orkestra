@@ -1388,7 +1388,8 @@ export const modeSettable = (state: TrakStateDto): boolean => {
  * `autoMergeRoute` refuses the three endings and the two archives on the way to them and
  * takes every other state, `Finished` among them: deciding to merge on green after reading
  * the result is what the switch is for. So the picker carries it at `Finished` too, beside
- * the finished pane's own press. A child has no pull request of its own; the caller withholds it there.
+ * the finished pane's own press. A child has no pull request of its own; the caller
+ * withholds it there.
  *
  * Not narrowed by custody, for `modeSettable`'s reason.
  */

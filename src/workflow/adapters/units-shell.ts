@@ -42,12 +42,11 @@ import {
   type UnitCheckout,
   Units,
   type UnitsShape,
+  type UnitStanding,
 } from "../ports/units.js"
 
 /** How many units run at once in one checkout. Fixed: a key for it would be one more to learn. */
 export const UNITS_AT_ONCE = 2
-
-type Standing = "lazy" | "queued" | "running" | "passed" | "failed"
 
 /** One checkout this engine holds, and where each of its units stands. */
 interface Held {
@@ -55,7 +54,7 @@ interface Held {
   /** Whether a runner's sandbox holds the checkout, as it stood when it was prepared. */
   readonly sandboxed: boolean
   readonly units: ReadonlyMap<string, UnitOf>
-  readonly standing: Map<string, Standing>
+  readonly standing: Map<string, UnitStanding>
   /** What each failed unit printed, or why it never ran — what a unit that needs it says. */
   readonly why: Map<string, string>
   /** The failed units that setup's failure failed, directly or through a need: run again once it passes. */
@@ -303,7 +302,13 @@ const toolDir = (options: UnitsOptions, tool: SandboxTool, sandboxed: boolean): 
     ? `"$HOME/.orkestra/tools/${tool.name}/${tool.version}"`
     : quoted(join(options.toolsRoot, tool.name, tool.version))
 
-const statusWritten = (ctx: Ctx, cwd: string, name: string, status: Standing, output?: string) =>
+const statusWritten = (
+  ctx: Ctx,
+  cwd: string,
+  name: string,
+  status: UnitStanding,
+  output?: string,
+) =>
   ctx
     .sh(
       cwd,
@@ -391,7 +396,7 @@ const run = (ctx: Ctx, h: Held, unit: UnitOf): Effect.Effect<Ran> => {
 }
 
 /** Where a need of a unit in `h` stands: a unit's own standing, or setup's for `SETUP_NEED`. */
-const needStanding = (ctx: Ctx, h: Held, need: string): Standing | undefined => {
+const needStanding = (ctx: Ctx, h: Held, need: string): UnitStanding | undefined => {
   if (need !== SETUP_NEED) return h.standing.get(need)
   const setup = ctx.setups.get(h.checkout.trak)
   return setup === undefined || setup.at === "running" ? "queued" : setup.at
@@ -578,6 +583,14 @@ const request =
       }),
     )
 
+const standings =
+  (ctx: Ctx): UnitsShape["standings"] =>
+  (trak) =>
+    Effect.map(Ref.get(ctx.held), (all) => {
+      const h = all.get(trak)
+      return h === undefined ? undefined : new Map(h.standing)
+    })
+
 /**
  * Read only on this machine: in a sandbox a spawn's PATH is the sandbox's own, which
  * `PATH_FILE` reorders through `BASH_ENV`. Where the file cannot be read, the shim
@@ -668,6 +681,7 @@ export const ShellUnitsLayer = (
       return {
         prepare: prepare(ctx),
         request: request(ctx),
+        standings: standings(ctx),
         firstOnPath: firstOnPath(ctx),
         setupMoved: setupMoved(ctx),
         stop: stop(ctx),

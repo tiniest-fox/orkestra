@@ -20,6 +20,7 @@ import {
   type ShippedSource,
   type TextSource,
   type TreeSource,
+  type UnitFiles,
 } from "../logic/assemble.js"
 import { overlay } from "../logic/overlay.js"
 import { Lib } from "../ports/library.js"
@@ -208,23 +209,71 @@ export const checkoutProcessesOf = (
   project: ReadonlyMap<string, HostedProcess>,
   texts: ReadonlyMap<string, string>,
   others: ReadonlySet<string>,
-): CheckoutProcesses =>
-  checkoutProcesses(
-    project,
-    new Map(
-      [...texts]
-        .filter(([name]) => name.endsWith(".sh") && !name.includes("/"))
-        .map(([name, text]): [string, ScriptSource] => [
-          name.slice(0, -".sh".length),
-          {
-            shown: `${PROCESSES}/${name}`,
-            path: join(checkout, CHECKOUT_PROCESSES, name),
-            text,
-          },
-        ]),
-    ),
-    others,
+): CheckoutProcesses => checkoutProcesses(project, scriptsOf(checkout, PROCESSES, texts), others)
+
+/**
+ * The scripts of one of a checkout's `.orkestra/` directories from texts read elsewhere,
+ * by each file's name there: only a `*.sh` directly in it, as on disk. `checkout` is the
+ * path the scripts are run at, which a sandbox shares.
+ */
+const scriptsOf = (
+  checkout: string,
+  sub: string,
+  texts: ReadonlyMap<string, string>,
+): ReadonlyMap<string, ScriptSource> =>
+  new Map(
+    [...texts]
+      .filter(([name]) => name.endsWith(".sh") && !name.includes("/"))
+      .map(([name, text]): [string, ScriptSource] => [
+        name.slice(0, -".sh".length),
+        { shown: `${sub}/${name}`, path: join(checkout, DIR, sub, name), text },
+      ]),
   )
+
+/** The three directories a checkout declares its units in, relative to the checkout. */
+export const CHECKOUT_UNIT_DIRS = {
+  jobs: `${DIR}/${JOBS}`,
+  processes: CHECKOUT_PROCESSES,
+  tools: `${DIR}/${TOOLS}`,
+} as const
+
+/**
+ * What a checkout's own `.orkestra/jobs/`, `processes/` and `tools/` hold, read at
+ * `checkout` itself. A directory that is absent declares nothing; one that cannot be read
+ * fails, naming it.
+ */
+export const readCheckoutUnits = (checkout: string): Effect.Effect<UnitFiles, LoadFailed> =>
+  Effect.gen(function* () {
+    const root = join(checkout, DIR)
+    const one = (sub: string) =>
+      Effect.flatMap(
+        Effect.promise(() =>
+          access(join(root, sub)).then(
+            () => true,
+            () => false,
+          ),
+        ),
+        (present) =>
+          present
+            ? readScripts({ root, entries: [sub], shown: "" }, sub)
+            : Effect.succeed(new Map<string, ScriptSource>()),
+      )
+    return {
+      jobs: yield* one(JOBS),
+      processes: yield* one(PROCESSES),
+      tools: yield* one(TOOLS),
+    }
+  })
+
+/** `readCheckoutUnits` from each directory's texts read elsewhere — a checkout in a sandbox. */
+export const checkoutUnitsOf = (
+  checkout: string,
+  texts: Readonly<Record<keyof typeof CHECKOUT_UNIT_DIRS, ReadonlyMap<string, string>>>,
+): UnitFiles => ({
+  jobs: scriptsOf(checkout, JOBS, texts.jobs),
+  processes: scriptsOf(checkout, PROCESSES, texts.processes),
+  tools: scriptsOf(checkout, TOOLS, texts.tools),
+})
 
 /**
  * Reads only the files it knows and ignores every other entry — deliberately the

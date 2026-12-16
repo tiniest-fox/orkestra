@@ -5,6 +5,7 @@ import {
   assembleLibrary,
   checkoutProcesses,
   type LibrarySource,
+  readUnitFiles,
   type ScriptSource,
 } from "./assemble.js"
 
@@ -1387,5 +1388,65 @@ describe("`units:` goes with `checks:`", () => {
     })
     expect(reason).toContain("checks/open-pr.sh:")
     expect(reason).toContain("`units:` on a script named under `conditions:` or `effects:`")
+  })
+})
+
+const jobFile = (name: string, header: string): [string, ScriptSource] => [
+  name,
+  {
+    shown: `jobs/${name}.sh`,
+    path: `/tmp/${name}.sh`,
+    text: `# ---\n# description: the ${name} job\n${header}# ---\n\nexit 0\n`,
+  },
+]
+const judged = (...jobs: [string, ScriptSource][]) =>
+  readUnitFiles({
+    jobs: new Map(jobs),
+    processes: new Map(),
+    tools: new Map(),
+  }).problems.map((p) => p.message)
+
+describe("a checkout's unit files, judged together", () => {
+  it("finds nothing wrong with files that load", () => {
+    expect(
+      judged(jobFile("gems", "# triggers: [bundle]\n"), jobFile("db", "# needs: [gems]\n")),
+    ).toEqual([])
+  })
+
+  it("reports a header that does not parse, and does not call a need of it unknown", () => {
+    expect(judged(jobFile("gems", "# warm: often\n"), jobFile("db", "# needs: [gems]\n"))).toEqual([
+      expect.stringContaining("jobs/gems.sh: frontmatter needs `description:`"),
+    ])
+  })
+
+  it("reports every problem at once, each naming its file", () => {
+    expect(
+      judged(
+        jobFile("broken", "# warm: often\n"),
+        jobFile("a", "# triggers: [bundle]\n"),
+        jobFile("b", "# triggers: [bundle]\n"),
+        jobFile("lost", "# needs: [nowhere]\n"),
+        jobFile("x", "# needs: [y]\n"),
+        jobFile("y", "# needs: [x]\n"),
+      ),
+    ).toEqual([
+      expect.stringContaining("jobs/broken.sh: frontmatter needs"),
+      expect.stringContaining("jobs/b.sh: `triggers:` names `bundle`, which `a` (jobs/a.sh)"),
+      expect.stringContaining("jobs/lost.sh: unknown `needs:` entr(ies): nowhere"),
+      expect.stringContaining("jobs/x.sh: `needs:` goes round in a circle: x → y → x."),
+    ])
+  })
+
+  it("refuses the project's load on them, naming every problem", () => {
+    const reason = Either.match(
+      assembleLibrary(
+        source({
+          jobs: new Map([jobFile("lost", "# needs: [nowhere]\n"), jobFile("x", "# needs: [x]\n")]),
+        }),
+      ),
+      { onLeft: (e) => e.message, onRight: () => "loaded" },
+    )
+    expect(reason).toContain("jobs/lost.sh: unknown `needs:` entr(ies): nowhere")
+    expect(reason).toContain("\njobs/x.sh: `needs:` goes round in a circle: x → x.")
   })
 })

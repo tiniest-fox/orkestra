@@ -78,6 +78,19 @@ Declared in this checkout and not used:
 {{#unreadable}}
 - `{{shown}}` — {{reason}}
 {{/unreadable}}
+{{#noUnits}}The project declares no job, process or tool.{{/noUnits}}
+{{#units}}
+- `{{name}}` ({{kind}}) — {{#lazy}}not started{{/lazy}}{{#queued}}queued{{/queued}}{{#running}}running{{/running}}{{#passed}}ready{{/passed}}{{#failed}}failed{{/failed}}{{#warm}}; starts with the checkout{{/warm}}{{#triggers}}; triggers: {{triggers}}{{/triggers}}{{#needs}}; needs: {{needs}}{{/needs}}
+{{/units}}
+{{#noCheckout}}Refused: this trak has no checkout yet, so there are no unit files to check.{{/noCheckout}}
+{{#unitsUnreadable}}Refused: the unit files in this checkout could not be read. {{unitsUnreadable}}{{/unitsUnreadable}}
+{{#noUnitFiles}}This checkout declares no unit: `.orkestra/jobs/`, `.orkestra/processes/` and `.orkestra/tools/` hold no `*.sh`.{{/noUnitFiles}}
+{{#unitsLoad}}All {{unitsLoad}} unit file(s) in this checkout load.{{/unitsLoad}}
+{{#unitProblems.length}}The unit files in this checkout do not load. Each problem, by its file under `.orkestra/`:
+{{/unitProblems.length}}
+{{#unitProblems}}
+- `{{shown}}` — {{reason}}
+{{/unitProblems}}
 {{#log}}
 
 The end of what it printed:

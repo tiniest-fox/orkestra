@@ -128,6 +128,15 @@ const jobFile = (checkout: string, name: string, header: string) => {
   )
 }
 
+/** A tool file, which `triggers:` may name once across the tools. */
+const toolFile = (checkout: string, name: string, header: string) => {
+  mkdirSync(join(checkout, ".orkestra", "tools"), { recursive: true })
+  writeFileSync(
+    join(checkout, ".orkestra", "tools", `${name}.sh`),
+    `#!/bin/sh\n# ---\n# description: the ${name} tool\n# version: "1"\n${header}# ---\nexit 0\n`,
+  )
+}
+
 const listed: HeldBody = (id) =>
   Effect.gen(function* () {
     const status = yield* settled(id)
@@ -162,12 +171,12 @@ const PROBLEMS = [
     says: "- `jobs/gems.sh` — frontmatter needs `description:`",
   },
   {
-    problem: "a trigger with two owners",
+    problem: "a trigger that two tools list",
     files: [
       ["gems", "# triggers: [bundle]\n"],
       ["more-gems", "# triggers: [bundle]\n"],
     ],
-    says: "- `jobs/more-gems.sh` — `triggers:` names `bundle`, which `gems` (jobs/gems.sh) already triggers.",
+    says: "- `tools/more-gems.sh` — `triggers:` names `bundle`, which the tool `gems` (tools/gems.sh) also triggers.",
   },
   {
     problem: "an unknown need",
@@ -188,7 +197,8 @@ const reports =
   (p: (typeof PROBLEMS)[number]): HeldBody =>
   (id, checkout) =>
     Effect.gen(function* () {
-      for (const [name, header] of p.files) jobFile(checkout, name, header)
+      for (const [name, header] of p.files)
+        (p.problem.includes("tools") ? toolFile : jobFile)(checkout, name, header)
       const answer = yield* call(id, "check_units")
       expect(answer.isError).toBe(false)
       expect(answer.text).toContain("The unit files in this checkout do not load.")
@@ -210,8 +220,8 @@ const everyProblemAndNothingChanged: HeldBody = (id, checkout) =>
     yield* settled(id)
     const before = yield* engineView(id, checkout)
     jobFile(checkout, "gems", "# warm: often\n")
-    jobFile(checkout, "bundler", "# triggers: [bundle]\n")
-    jobFile(checkout, "more-gems", "# triggers: [bundle]\n")
+    toolFile(checkout, "bundler", "# triggers: [bundle]\n")
+    toolFile(checkout, "more-gems", "# triggers: [bundle]\n")
     jobFile(checkout, "db", "# needs: [gemz]\n")
     jobFile(checkout, "a", "# needs: [b]\n")
     jobFile(checkout, "b", "# needs: [a]\n")
@@ -220,7 +230,7 @@ const everyProblemAndNothingChanged: HeldBody = (id, checkout) =>
     expect(lines).toEqual([
       expect.stringContaining("- `jobs/gems.sh` — frontmatter needs `description:`"),
       expect.stringContaining(
-        "- `jobs/more-gems.sh` — `triggers:` names `bundle`, which `bundler`",
+        "- `tools/more-gems.sh` — `triggers:` names `bundle`, which the tool `bundler`",
       ),
       expect.stringContaining("- `jobs/db.sh` — unknown `needs:` entr(ies): gemz"),
       expect.stringContaining("- `jobs/a.sh` — `needs:` goes round in a circle: a → b → a."),
@@ -230,6 +240,7 @@ const everyProblemAndNothingChanged: HeldBody = (id, checkout) =>
     expect(after.shims).toEqual(before.shims)
     expect(after.library).toBe(before.library)
     rmSync(join(checkout, ".orkestra", "jobs"), { recursive: true })
+    rmSync(join(checkout, ".orkestra", "tools"), { recursive: true })
   })
 
 describe("a step's unit tools", () => {

@@ -1423,15 +1423,12 @@ describe("a checkout's unit files, judged together", () => {
     expect(
       judged(
         jobFile("broken", "# warm: often\n"),
-        jobFile("a", "# triggers: [bundle]\n"),
-        jobFile("b", "# triggers: [bundle]\n"),
         jobFile("lost", "# needs: [nowhere]\n"),
         jobFile("x", "# needs: [y]\n"),
         jobFile("y", "# needs: [x]\n"),
       ),
     ).toEqual([
       expect.stringContaining("jobs/broken.sh: frontmatter needs"),
-      expect.stringContaining("jobs/b.sh: `triggers:` names `bundle`, which `a` (jobs/a.sh)"),
       expect.stringContaining("jobs/lost.sh: unknown `needs:` entr(ies): nowhere"),
       expect.stringContaining("jobs/x.sh: `needs:` goes round in a circle: x → y → x."),
     ])

@@ -129,7 +129,8 @@ const inShellOf = (
   return bash(cwd, command, { ...env, PATH: [bundled, ...rest, shims].join(":") })
 }
 
-const calledThroughShebang = (spec: CliProviderSpec) =>
+/** A turn under `spec` runs `./bin/rspec`, whose shebang calls `fakeruby`, which `units` list. */
+const calledThroughShebang = (spec: CliProviderSpec, units: readonly string[] = ["ruby-ready"]) =>
   Effect.gen(function* () {
     const dir = scratch("units-")
     const checkout = scratch("checkout-")
@@ -141,7 +142,7 @@ const calledThroughShebang = (spec: CliProviderSpec) =>
     executable(join(checkout, "bin", "rspec"), "#!/usr/bin/env fakeruby\nputs 'spec'\n")
     yield* prepared(
       checkout,
-      sources({ jobs: new Map([job(dir, "ruby-ready", { triggers: ["fakeruby"] })]) }),
+      sources({ jobs: new Map(units.map((n) => job(dir, n, { triggers: ["fakeruby"] }))) }),
     )
     const cli = standIn()
     const handed = yield* spawnedFor(spec, checkout, cli)
@@ -180,6 +181,19 @@ describe("a turn's command that calls a trigger", () => {
     // Codex's `rg` shim runs Codex's bundled `rg`. Without `BASH_ENV` it would have run
     // with no wait at all.
     expect(turn.ran).toMatchObject({ code: 0, stdout: "the bundled one ran\n" })
+    expect(turn.ran.stderr).toContain("waiting for ruby-ready (0 s so far)")
+  })
+
+  it.each([
+    ["Claude", claudeSpec],
+    ["Codex", codexSpec],
+  ])("under %s, waits for both units that list the trigger, then runs", async (_, spec) => {
+    const turn = await withUnits(true, () =>
+      calledThroughShebang(spec, ["databases", "ruby-ready"]),
+    )
+    expect(turn.order.toSorted()).toEqual(["databases", "ruby-ready"])
+    expect(turn.ran.code).toBe(0)
+    expect(turn.ran.stderr).toContain("waiting for databases (0 s so far)")
     expect(turn.ran.stderr).toContain("waiting for ruby-ready (0 s so far)")
   })
 })

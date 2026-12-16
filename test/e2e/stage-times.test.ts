@@ -12,7 +12,7 @@ import { execFileSync } from "node:child_process"
 import { mkdirSync, mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Effect, Either, Layer, Ref, Schema } from "effect"
+import { Context, Deferred, Effect, Either, FiberRef, Layer, Ref, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { EventDto } from "@orkestra/shared/dto/log"
 import { NodeProcessLayer } from "../../src/agent/adapters/process-node.js"
@@ -39,8 +39,11 @@ import { Event, Events } from "../../src/workflow/domain/event.js"
 import { replayHistory } from "../../src/workflow/domain/replay.js"
 import { TrakId } from "../../src/workflow/domain/trak.js"
 import { EngineVersion } from "../../src/workflow/ports/engine-version.js"
-import { Locks } from "../../src/workflow/ports/locks.js"
-import { Store } from "../../src/workflow/ports/store.js"
+import { MemorySeedsLayer } from "../../src/workflow/adapters/seeds-memory.js"
+import { Locks, type LocksShape } from "../../src/workflow/ports/locks.js"
+import { Seeds } from "../../src/workflow/ports/seeds.js"
+import { StoreFenced } from "../../src/workflow/ports/store-errors.js"
+import { Store, type StoreShape } from "../../src/workflow/ports/store.js"
 import { testRepo } from "../support/vcs-fixture.js"
 
 const unused = Effect.die("not reached by a start")
@@ -398,5 +401,117 @@ describe("a stage a command in a sandbox reported, under verb exec", () => {
       ),
       logged: events.length,
     })
+  })
+})
+
+// Two engine copies over one store, as an external store has them: one lease for the trak,
+// whose fence grows on every take, and a store that refuses an append carrying a fence the
+// lease has moved past. An append with no fence is a press's, and the store takes it. Each
+// copy's drive hands its fence to the appends made in its fiber, as `Locks` says; the rest
+// of each copy is the engine's own — its preparations, its recorder and its seed runs.
+
+/** `inner`, refusing an append whose fence is no longer the lease's. */
+const fencedStore = (inner: StoreShape, lease: Ref.Ref<number>): StoreShape => ({
+  ...inner,
+  append: (trak, events, at) =>
+    Effect.flatMap(Ref.get(lease), (held) =>
+      at.fence !== undefined && at.fence !== held
+        ? Effect.fail(new StoreFenced({ id: trak, fence: at.fence }))
+        : inner.append(trak, events, at),
+    ),
+})
+
+/** One engine copy over `store`, whose drives take `lease` and fence their appends with it. */
+const copyOver = (store: StoreShape, lease: Ref.Ref<number>) =>
+  Effect.gen(function* () {
+    const permits = yield* Effect.provide(Locks, MemoryLocksLayer)
+    const fence = FiberRef.unsafeMake<number | undefined>(undefined)
+    const locks: LocksShape = {
+      ...permits,
+      withDrive: (trak) => (effect) =>
+        Effect.flatMap(
+          Ref.updateAndGet(lease, (n) => n + 1),
+          (taken) => Effect.locally(permits.withDrive(trak)(effect), fence, taken),
+        ),
+      fenced: (_trak, after) =>
+        Effect.map(FiberRef.get(fence), (held) =>
+          held === undefined ? { after } : { after, fence: held },
+        ),
+    }
+    return yield* Layer.build(
+      Layer.mergeAll(
+        MemoryPreparationLayer.pipe(Layer.provide(PubSubFeedLayer)),
+        MemorySeedsLayer,
+        Layer.succeed(Store, store),
+        Layer.succeed(Locks, locks),
+        Layer.succeed(EngineVersion, "test"),
+      ),
+    )
+  })
+
+/**
+ * Trak `t1`'s log after the first copy's drive starts a seed whose stage is still running,
+ * the second copy takes the trak and appends `Restarted` where `taken`, and the first copy
+ * then lets go of its seed run, as `Drives.letGo` does, which ends the stage.
+ */
+const leaseMovedLog = (taken: boolean) =>
+  Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const lease = yield* Ref.make(0)
+        const store = fencedStore(yield* Effect.provide(Store, MemoryStoreLayer), lease)
+        const first = yield* copyOver(store, lease)
+        const second = yield* copyOver(store, lease)
+        yield* store.append(id, [Events.trakCreated("Add a --json flag")], { after: 0 })
+
+        const entered = yield* Deferred.make<void>()
+        yield* Effect.gen(function* () {
+          yield* stageTimesToLog
+          const preparation = yield* Preparation
+          const seeding = Effect.scoped(
+            Effect.andThen(
+              preparation.enter("t1", PreparingPhase.Seeding()),
+              Effect.andThen(Deferred.succeed(entered, undefined), Effect.never),
+            ),
+          )
+          yield* (yield* Locks).withDrive(id)((yield* Seeds).start(id, seeding))
+          yield* Deferred.await(entered)
+        }).pipe(Effect.provide(first))
+
+        if (taken) {
+          yield* Effect.gen(function* () {
+            const locks = yield* Locks
+            yield* locks.withDrive(id)(
+              Effect.gen(function* () {
+                const log = yield* store.events(id)
+                yield* store.append(
+                  id,
+                  [Events.restarted(undefined)],
+                  yield* locks.fenced(id, log.length),
+                )
+              }),
+            )
+          }).pipe(Effect.provide(second))
+        }
+
+        yield* Effect.flatMap(Seeds, (seeds) => seeds.stop(id)).pipe(
+          Effect.provide(Context.pick(Seeds)(first)),
+        )
+        return yield* store.events(id)
+      }),
+    ),
+  )
+
+describe("a stage time from a copy that lost the trak's lease", () => {
+  it("still lands while the copy that started the seed holds the lease", async () => {
+    const events = await leaseMovedLog(false)
+    expect(stagesIn(events)).toEqual(["Seeding"])
+  })
+
+  it("is refused once another copy has taken the trak and appended Restarted", async () => {
+    const events = await leaseMovedLog(true)
+    const restarted = events.findIndex((e) => e._tag === "Restarted")
+    expect(restarted).toBeGreaterThan(0)
+    expect(stagesIn(events.slice(restarted))).toEqual([])
   })
 })

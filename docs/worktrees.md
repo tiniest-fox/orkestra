@@ -91,10 +91,11 @@ if [ "$ORKESTRA_SANDBOX" = 1 ]; then
 fi
 ```
 
-It reaches only these three scripts. A check, an effect, an agent turn or a process does
-not see it, even when `env.sh` exports it: the engine strips every `ORKESTRA_*` variable
-from what `env.sh` exports. A command that needs the value gets it from a variable of the
-project's own, which `env.sh` sets from `ORKESTRA_SANDBOX`.
+It reaches these three scripts and a checkout's [units](jobs.md#where-a-unit-runs) — its
+jobs, tool installs and processes. A check, an effect or an agent turn does not see it,
+even when `env.sh` exports it: the engine strips every `ORKESTRA_*` variable from what
+`env.sh` exports. A command that needs the value gets it from a variable of the project's
+own, which `env.sh` sets from `ORKESTRA_SANDBOX`.
 
 A sandbox's checkout also holds `origin`'s default branch at `refs/remotes/origin/<default>`,
 with `refs/remotes/origin/HEAD` pointing at it, and the trak branch's whole history, as a

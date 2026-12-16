@@ -88,7 +88,7 @@ import { otherUnits } from "../../library/logic/units.js"
 import type { CheckoutPlace } from "../../vcs/index.js"
 import { Sandboxes, type SandboxesShape } from "../../vcs/ports/sandboxes.js"
 import { TrakId } from "../domain/trak.js"
-import { Environment, type EnvironmentShape } from "../ports/environment.js"
+import { Environment, type EnvironmentShape, sandboxFlag } from "../ports/environment.js"
 import { Feed, type FeedShape, Frame } from "../ports/feed.js"
 import {
   HostedProcesses,
@@ -1045,7 +1045,7 @@ const addressesOf = (sv: Supervisor, trak: Home, decl: HostedProcess) =>
 
 /**
  * Spawn the script in the run's scope, with the project's environment, the addresses of
- * what it needs and of its page, and the port. In a
+ * what it needs and of its page, `ORKESTRA_SANDBOX` for where it runs, and the port. In a
  * sandbox the port is also brought to this machine's loopback, by a tunnel held in the
  * same scope, so it ends when the run does and the same number answers on both sides —
  * except a fixed port, which a second trak or a local server may hold here already.
@@ -1075,7 +1075,12 @@ const spawnIn = (
         command: "bash",
         args: ["-c", RUN_SCRIPT, decl.path],
         cwd,
-        env: { ...captured, ...addresses, PORT: String(port) },
+        env: {
+          ...captured,
+          ...addresses,
+          ...sandboxFlag(sandboxed !== undefined),
+          PORT: String(port),
+        },
         stdin: undefined,
         holdStdin: false,
         // A server left running is not work: an open page must not keep a sandbox billing.
@@ -1398,7 +1403,9 @@ const notUp = (name: string, state: HostedState): string =>
  * Start each process `decl` needs, through `start`, and answer why the first that is not
  * running keeps `decl` from starting — or nothing, where all of them are up. Each is
  * started at once and awaited outside `decl`'s permit, so a stop of a needed process,
- * which stops `decl` first, is never made to wait for `decl`'s start.
+ * which stops `decl` first, is never made to wait for `decl`'s start. A needed process's
+ * `place:` is not read: it limits only the engine's warm start of a unit, and `decl` cannot
+ * come up without what it needs.
  */
 const startNeeds = (
   sv: Supervisor,

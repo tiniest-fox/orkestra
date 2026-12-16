@@ -70,4 +70,15 @@ describe("a job declaration", () => {
   it("refuses a declaration that runs nothing", () => {
     expect(parse(file("description: d", ""))).toContain("has to run something")
   })
+
+  it("reads `place:`, and names no place where the header names none", () => {
+    expect(parse(file("description: d\nplace: host"))).toMatchObject({ place: "host" })
+    expect(parse(file("description: d"))).not.toHaveProperty("place")
+  })
+
+  it("refuses a `place:` other than `sandbox` or `host`", () => {
+    expect(parse(file("description: d\nplace: any"))).toContain(
+      "`place:` must be `sandbox` or `host`",
+    )
+  })
 })

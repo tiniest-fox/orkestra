@@ -542,6 +542,13 @@ const unitFacts = (t: Trak, e: UnitEvent): Trak => {
       return { ...t, units: new Map(t.units).set(e.unit, "running") }
     case "UnitPassed":
       return { ...t, units: new Map(t.units).set(e.unit, "passed") }
+    // Not a pass: the next preparation judges the unit's place again, and runs it where it
+    // applies there.
+    case "UnitSkipped": {
+      const units = new Map(t.units)
+      units.delete(e.unit)
+      return { ...t, units }
+    }
     case "UnitFailed":
       return { ...t, units: new Map(t.units).set(e.unit, "failed") }
   }

@@ -10,7 +10,7 @@ import { Either, Schema } from "effect"
 import type { LoadFailed } from "../types/errors.js"
 import { DEFAULT_READY_SECONDS, type HostedProcess } from "../types/process.js"
 import { decodeOr, invalid, splitCommentFrontmatter } from "./frontmatter.js"
-import { badTrigger } from "./unit-keys.js"
+import { badTrigger, PLACE_RULE, PlaceKey, placed } from "./unit-keys.js"
 
 /**
  * An agent file names a process by this, and it becomes part of an environment
@@ -27,6 +27,7 @@ const Frontmatter = Schema.Struct({
   warm: Schema.optional(Schema.Boolean),
   priority: Schema.optional(Schema.Boolean),
   fixed_port: Schema.optional(Schema.Int.pipe(Schema.between(1, 65535))),
+  place: PlaceKey,
 })
 
 const ALLOWED: readonly string[] = [
@@ -38,6 +39,7 @@ const ALLOWED: readonly string[] = [
   "warm",
   "priority",
   "fixed_port",
+  "place",
 ]
 
 const REJECTED: Record<string, string> = {
@@ -66,7 +68,7 @@ export const parseProcess = (
       shown,
       Frontmatter,
       split.fields,
-      "frontmatter needs `description:`; `page:` must be true or false if present, and `ready_seconds:` a positive number, `needs:` and `triggers:` lists of names, `warm:` and `priority:` true or false, and `fixed_port:` a whole number from 1 to 65535.",
+      `frontmatter needs \`description:\`; \`page:\` must be true or false if present, and \`ready_seconds:\` a positive number, \`needs:\` and \`triggers:\` lists of names, \`warm:\` and \`priority:\` true or false, \`fixed_port:\` a whole number from 1 to 65535, and ${PLACE_RULE}.`,
     )
     const bad = badTrigger(fields.triggers ?? [])
     if (bad !== undefined) return yield* invalid<never>(shown, bad)
@@ -94,6 +96,7 @@ export const parseProcess = (
       warm: fields.warm ?? false,
       priority: fields.priority ?? false,
       ...(fields.fixed_port === undefined ? {} : { fixedPort: fields.fixed_port }),
+      ...placed(fields.place),
       path,
     }
   })

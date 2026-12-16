@@ -710,6 +710,7 @@ type Inert = Extract<
       | "SeedPassed"
       | "UnitStarted"
       | "UnitPassed"
+      | "UnitSkipped"
       | "UnitFailed"
       | "CheckoutRemade"
       | "StageTimed"
@@ -742,6 +743,7 @@ const movesNothing = (e: Event): e is Inert =>
   e._tag === "SeedPassed" ||
   e._tag === "UnitStarted" ||
   e._tag === "UnitPassed" ||
+  e._tag === "UnitSkipped" ||
   e._tag === "UnitFailed" ||
   e._tag === "CheckoutRemade" ||
   e._tag === "StageTimed" ||

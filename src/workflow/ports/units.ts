@@ -80,7 +80,8 @@ export type UnitAsked = "queued" | "unknown" | "notPrepared"
  *
  * Each unit's standing is written under `<checkout>/.orkestra/.units/<name>/` — `status`,
  * and `output` once it ends — which is what a shim reads while it waits. A unit's script
- * runs with `UNIT_VARIABLE` set.
+ * runs with `UNIT_VARIABLE` set, and with `ORKESTRA_SANDBOX` saying where the checkout is.
+ * A unit whose `place:` names the other place is not run, and its status reads passed.
  */
 export interface UnitsShape {
   /**

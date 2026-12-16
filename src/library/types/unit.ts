@@ -4,6 +4,13 @@
 /** Which file kind a unit was declared in. */
 export type UnitKind = "job" | "process" | "tool"
 
+/**
+ * The one place a unit applies in, as its header's `place:` names it: `sandbox` is a checkout
+ * under the project's runner, `host` one on the engine's machine. A unit naming none applies
+ * in both. In the other place the engine runs nothing and the unit reads as passed.
+ */
+export type UnitPlace = "sandbox" | "host"
+
 /** One unit, whatever its kind: what the scheduler and the shims need of it. */
 export interface UnitOf {
   readonly name: string
@@ -13,6 +20,7 @@ export interface UnitOf {
   /** Joins the queue ahead of the others that start with the checkout. */
   readonly priority: boolean
   readonly needs: readonly string[]
+  readonly place: UnitPlace | undefined
 }
 
 /**

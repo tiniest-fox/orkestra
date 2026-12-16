@@ -454,7 +454,14 @@ seeded before `WorktreeReady` as it always was, and writes no seed event.
 **A unit's run moves nothing either.** `UnitStarted`, `UnitPassed` and `UnitFailed` — a
 job or a tool install, never a process — only set `Trak.units`, which the next
 preparation of the same checkout reads so a unit that passed is not run again. A failed
-unit fails the command that waited for it, not the trak. **`CheckoutRemade` empties
+unit fails the command that waited for it, not the trak. **`UnitSkipped` is not a pass**:
+`Units.prepare` writes it, for a unit of any kind, where the unit's `place:` names the other
+place, and it removes the unit from `Trak.units`, so the next preparation judges the place
+again. The place is `Sandboxes.placeOf`, asked once as the checkout is prepared, and it
+reaches the unit as `ORKESTRA_SANDBOX`; nothing judges it from what the checkout holds.
+**`place:` limits only `Units.prepare`'s own start of a unit**: a process started by name,
+or by `startNeeds` as another process's need, runs in either place, so neither path reads
+`place:`. **`CheckoutRemade` empties
 `Trak.units`**: `Units.prepare` writes it when the log says units passed but the checkout
 has no `.orkestra/.units/`, which no remake carries. It is written there rather than at
 the remake because a sandbox's `lost:` remake has no log to write to, and a restart can

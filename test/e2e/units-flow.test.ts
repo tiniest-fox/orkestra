@@ -232,6 +232,8 @@ const waitsBesideSetup = (release: Deferred.Deferred<void>) => (id: TrakId) =>
     const checkout = yield* checkoutOf(id)
     yield* until(() => statusOf(checkout, "bundle") === "passed")
     expect(statusOf(checkout, "env-file")).toBe("queued")
+    // The status file is written before the log records `UnitPassed`: wait for the log.
+    yield* logged(id, has("UnitPassed"))
     expect(yield* passedOnLog(id)).toEqual(["bundle"])
     yield* Deferred.succeed(release, undefined)
     yield* Fiber.join(created)

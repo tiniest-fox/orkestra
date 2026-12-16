@@ -5,7 +5,7 @@ import { LoadFailed } from "../types/errors.js"
 import type { Job } from "../types/job.js"
 import type { HostedProcess } from "../types/process.js"
 import type { SandboxTool } from "../types/tool.js"
-import type { UnitKind, UnitOf } from "../types/unit.js"
+import type { UnitKind, UnitOf, UnitPlace } from "../types/unit.js"
 
 /** The three kinds' declarations, as the library holds them. */
 export interface UnitSources {
@@ -17,7 +17,10 @@ export interface UnitSources {
 const DIRS: Record<UnitKind, string> = { job: "jobs", process: "processes", tool: "tools" }
 
 /** One kind's declarations as units, in name order. */
-const unitsOfKind = (kind: UnitKind, m: ReadonlyMap<string, Omit<UnitOf, "kind">>): UnitOf[] =>
+const unitsOfKind = (
+  kind: UnitKind,
+  m: ReadonlyMap<string, Omit<UnitOf, "kind" | "place"> & { readonly place?: UnitPlace }>,
+): UnitOf[] =>
   [...m.values()]
     .sort((a, b) => a.name.localeCompare(b.name))
     .map((u) => ({
@@ -27,6 +30,7 @@ const unitsOfKind = (kind: UnitKind, m: ReadonlyMap<string, Omit<UnitOf, "kind">
       warm: u.warm,
       priority: u.priority,
       needs: u.needs,
+      place: u.place,
     }))
 
 /** Every unit, jobs first, then processes, then tools, each kind in name order. */

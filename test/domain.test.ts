@@ -293,6 +293,7 @@ const everyEvent: Record<Event["_tag"], readonly Event[]> = {
   ],
   UnitStarted: [Events.unitStarted("db")],
   UnitPassed: [Events.unitPassed("db")],
+  UnitSkipped: [Events.unitSkipped("db", "sandbox")],
   UnitFailed: [Events.unitFailed("db", "could not connect")],
   CheckoutRemade: [Events.checkoutRemade()],
   StageTimed: [
@@ -2157,6 +2158,18 @@ describe("a checkout's units on the log", () => {
       Events.unitFailed("db", "no"),
     ])
     expect([...again.units]).toEqual([["db", "failed"]])
+  })
+
+  it("never carries a unit skipped for its place as a pass, and moves nothing", () => {
+    const before = [
+      Events.trakCreated("d"),
+      ready,
+      Events.unitStarted("db"),
+      Events.unitPassed("db"),
+    ]
+    const skipped = replayHistory(id, [...before, Events.unitSkipped("db", "sandbox")])
+    expect(skipped.units.size).toBe(0)
+    expect(skipped.state).toEqual(replayHistory(id, before).state)
   })
 })
 

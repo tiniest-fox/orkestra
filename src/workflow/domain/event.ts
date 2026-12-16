@@ -557,6 +557,17 @@ const UnitStarted = Schema.TaggedStruct("UnitStarted", { ...recorded, unit: Sche
 /** The unit `UnitStarted` began is ready. Moves nothing; the next work in the checkout skips it. */
 const UnitPassed = Schema.TaggedStruct("UnitPassed", { ...recorded, unit: Schema.String })
 /**
+ * One of the checkout's units was not run, because its header's `place:` limits it to the
+ * other place — `place` names the one it is limited to. Its status reads passed, so its
+ * shims run the real program at once. **Moves nothing**, and **is not a pass**: whether it
+ * applies is judged again from the checkout's place on every preparation.
+ */
+const UnitSkipped = Schema.TaggedStruct("UnitSkipped", {
+  ...recorded,
+  unit: Schema.String,
+  place: Schema.Literal("sandbox", "host"),
+})
+/**
  * The unit `UnitStarted` began failed, and `output` is what it printed. **Moves nothing**:
  * the command that waited for it fails with that output, and the trak goes on.
  */
@@ -1610,6 +1621,7 @@ export const Event = Schema.Union(
   SeedFailed,
   UnitStarted,
   UnitPassed,
+  UnitSkipped,
   UnitFailed,
   CheckoutRemade,
   StageTimed,
@@ -1679,12 +1691,13 @@ export const isSeedEvent = (e: Event): e is SeedEvent =>
 /** The events that say where a checkout's units stand, and that the checkout was made again. */
 export type UnitEvent = Extract<
   Event,
-  { _tag: "UnitStarted" | "UnitPassed" | "UnitFailed" | "CheckoutRemade" }
+  { _tag: "UnitStarted" | "UnitPassed" | "UnitSkipped" | "UnitFailed" | "CheckoutRemade" }
 >
 
 export const isUnitEvent = (e: Event): e is UnitEvent =>
   e._tag === "UnitStarted" ||
   e._tag === "UnitPassed" ||
+  e._tag === "UnitSkipped" ||
   e._tag === "UnitFailed" ||
   e._tag === "CheckoutRemade"
 
@@ -2055,6 +2068,8 @@ export const Events = {
   setupPassed: (): Event => SetupPassed.make({}),
   unitStarted: (unit: string): Event => UnitStarted.make({ unit }),
   unitPassed: (unit: string): Event => UnitPassed.make({ unit }),
+  unitSkipped: (unit: string, place: "sandbox" | "host"): Event =>
+    UnitSkipped.make({ unit, place }),
   unitFailed: (unit: string, output: string): Event => UnitFailed.make({ unit, output }),
   checkoutRemade: (): Event => CheckoutRemade.make({}),
   stageTimed: (time: StageTime): Event =>

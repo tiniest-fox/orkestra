@@ -43,6 +43,7 @@ be empty.
 | `priority:`        | boolean               | `false`      | Whether the job, with the units it `needs:`, queues ahead of the other units that start as the checkout is made. See [What the engine does with it](#what-the-engine-does-with-it)                                                             |
 | `needs:`           | list of unit names    | `[]`         | Jobs, processes or tools that must be ready first, or `setup` — see [Waiting for setup.sh](#waiting-for-setupsh). Starting this job starts them; a trigger of this job waits for them too. A name no file declares, or a cycle, fails the load |
 | `timeout_seconds:` | positive number       | `1800`       | Wall-clock limit. A job past it is killed and has failed                                                                                                                                                                                       |
+| `place:`           | `sandbox` or `host`   | both         | The one place the job applies in — see [Where a unit runs](#where-a-unit-runs). Any other value fails the load                                                                                                                                 |
 
 **An unknown key fails the load.** These fail with a message saying why:
 
@@ -83,7 +84,7 @@ none of them may be `setup`, which `needs:` reserves.
   `UnitFailed` with the job's output. A failure does not stop the trak; the command that
   waited fails instead.
 - **A job runs with `ORKESTRA_UNIT` set**, so a trigger it calls runs the real command
-  rather than waiting on a unit.
+  rather than waiting on a unit, and with `ORKESTRA_SANDBOX` saying where it runs.
 - **A job runs with `ORKESTRA_PATH` set**, naming a file the engine empties before each
   run — see [Naming what a job installed](#naming-what-a-job-installed).
 
@@ -116,6 +117,52 @@ Once the job has passed, its directories come before the rest of `PATH` in two p
 
 The directories of a job that failed are never used. A job that runs again starts from an
 empty file, and a checkout made again has none, so nothing an earlier run named is left.
+
+## Where a unit runs
+
+A job's run, a tool's install and a process's run are each told where the checkout is, in
+`ORKESTRA_SANDBOX` — the same variable, with the same values, that
+[`setup.sh`](worktrees.md#where-a-script-runs-orkestra_sandbox) gets:
+
+| Value | Where the unit runs                                                                                                |
+| ----- | ------------------------------------------------------------------------------------------------------------------ |
+| `1`   | In the trak's sandbox, under the project's runner                                                                  |
+| `0`   | On the engine's machine — with no runner, and for a trak kept on the engine's machine although the project has one |
+
+Read the variable rather than judging the place from the checkout: a tool missing from
+`PATH`, or a checkout that is its own clone rather than a linked git worktree, can hold in
+either place.
+
+A unit that applies in only one place names it under `place:` — `sandbox` for a checkout
+under the project's runner, `host` for one on the engine's machine. Without the key a unit
+applies in both. **In the other place the engine does not run the unit**:
+
+- its status reads `passed` from the start, so a call of one of its triggers runs the real
+  command at once, and a unit that `needs:` it does not wait for it;
+- the trak's log records `UnitSkipped`, naming the unit and the place it is limited to,
+  and never `UnitStarted`;
+- the engine judges the place again each time it prepares the checkout, so a skip is never
+  carried over as a pass.
+
+**`place:` limits only the engine's own warm start of a unit.** Because the unit reads
+`passed` from the start, a trigger runs the real command instead of starting it, and a job
+or tool that `needs:` it runs without it. A [process](processes.md) limited to the other
+place still starts there in two cases:
+
+- something names it — a person's press, a turn's `start_process` or an agent's
+  `processes:`;
+- a process that `needs:` it starts, whether by name, as a warm unit or on a trigger. The
+  process that needs it starts every process it needs, whatever their `place:`.
+
+```bash
+#!/bin/bash
+# ---
+# description: Installs the toolchain mise manages on a developer's machine.
+# place: host
+# triggers: [ruby]
+# ---
+mise install
+```
 
 ## Waiting for setup.sh
 

@@ -36,6 +36,7 @@ const RAN_IN_CHECKOUT: Readonly<Record<Event["_tag"], boolean>> = {
   // A unit writes what the repository ignores, as setup does.
   UnitStarted: false,
   UnitPassed: false,
+  UnitSkipped: false,
   UnitFailed: false,
   CheckoutRemade: false,
   StageTimed: false,

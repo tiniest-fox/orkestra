@@ -107,4 +107,11 @@ describe("a hosted process declaration", () => {
   it("refuses a declaration that starts nothing", () => {
     expect(parse(file("description: d", ""))).toContain("has to start something")
   })
+
+  it("reads `place:`, and refuses one other than `sandbox` or `host`", () => {
+    expect(parse(file("description: d\nplace: sandbox"))).toMatchObject({ place: "sandbox" })
+    expect(parse(file("description: d\nplace: any"))).toContain(
+      "`place:` must be `sandbox` or `host`",
+    )
+  })
 })

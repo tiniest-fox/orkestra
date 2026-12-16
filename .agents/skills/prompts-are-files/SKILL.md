@@ -340,6 +340,13 @@ address that process answered on where both run, and — behind a page domain, f
 true` — `HOSTED_PUBLIC_URL`, the address the host serves its page at. Nothing else of
 another process: one it does not need is in the registry below.
 
+**A job, a tool install and a process learn where they run from `ORKESTRA_SANDBOX`** —
+`1` under a runner, `0` on the engine's machine — and one that applies in only one place
+says so with `place:`. Never judge the place from what the checkout lacks or how it was
+cloned: a missing tool or a checkout that is its own clone can hold in either place.
+`place:` limits only the engine's warm start of a unit, so a process started by name, or
+as another process's need, runs in either place. `docs/jobs.md` has the rest.
+
 **A declaration is read from the checkout it runs in.** At a trak, a script under that
 checkout's `.orkestra/processes/` is listed, started and resolved under `needs:` at that
 trak alone, over the project's by name, and is read again on every call. One there that

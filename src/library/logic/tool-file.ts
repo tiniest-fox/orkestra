@@ -7,7 +7,7 @@ import { Either, Schema } from "effect"
 import type { LoadFailed } from "../types/errors.js"
 import type { SandboxTool } from "../types/tool.js"
 import { decodeOr, invalid, splitCommentFrontmatter } from "./frontmatter.js"
-import { badTrigger } from "./unit-keys.js"
+import { badTrigger, PLACE_RULE, PlaceKey, placed } from "./unit-keys.js"
 
 /** The command a call names, and a file and a directory in the sandbox. */
 const COMMAND = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
@@ -22,6 +22,7 @@ const Frontmatter = Schema.Struct({
   warm: Schema.optional(Schema.Boolean),
   priority: Schema.optional(Schema.Boolean),
   needs: Schema.optional(Schema.Array(Schema.String)),
+  place: PlaceKey,
 })
 
 const ALLOWED: readonly string[] = [
@@ -31,6 +32,7 @@ const ALLOWED: readonly string[] = [
   "warm",
   "priority",
   "needs",
+  "place",
 ]
 
 const REJECTED: Record<string, string> = {
@@ -57,7 +59,7 @@ export const parseTool = (
       shown,
       Frontmatter,
       split.fields,
-      'frontmatter needs `description:` and `version:`, and `version:` must be a string — quote a version YAML would read as a number, such as `"1.70"`; `triggers:` and `needs:` must be lists of names, and `warm:` and `priority:` true or false.',
+      `frontmatter needs \`description:\` and \`version:\`, and \`version:\` must be a string — quote a version YAML would read as a number, such as \`"1.70"\`; \`triggers:\` and \`needs:\` must be lists of names, \`warm:\` and \`priority:\` true or false, and ${PLACE_RULE}.`,
     )
     const triggers = fields.triggers ?? [name]
     const bad = badTrigger(triggers)
@@ -83,6 +85,7 @@ export const parseTool = (
       warm: fields.warm ?? false,
       priority: fields.priority ?? false,
       needs: fields.needs ?? [],
+      ...placed(fields.place),
       path,
     }
   })

@@ -9,7 +9,7 @@ import { Either, Schema } from "effect"
 import type { LoadFailed } from "../types/errors.js"
 import { DEFAULT_JOB_TIMEOUT_SECONDS, type Job } from "../types/job.js"
 import { decodeOr, invalid, splitCommentFrontmatter } from "./frontmatter.js"
-import { badTrigger } from "./unit-keys.js"
+import { badTrigger, PLACE_RULE, PlaceKey, placed } from "./unit-keys.js"
 
 /** One name across jobs, processes and tools, and a directory under `.orkestra/.units/`. */
 const KEBAB = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
@@ -21,6 +21,7 @@ const Frontmatter = Schema.Struct({
   priority: Schema.optional(Schema.Boolean),
   needs: Schema.optional(Schema.Array(Schema.String)),
   timeout_seconds: Schema.optional(Schema.Positive),
+  place: PlaceKey,
 })
 
 const ALLOWED: readonly string[] = [
@@ -30,6 +31,7 @@ const ALLOWED: readonly string[] = [
   "priority",
   "needs",
   "timeout_seconds",
+  "place",
 ]
 
 const REJECTED: Record<string, string> = {
@@ -59,7 +61,7 @@ export const parseJob = (
       shown,
       Frontmatter,
       split.fields,
-      "frontmatter needs `description:`; `triggers:` and `needs:` must be lists of names, `warm:` and `priority:` true or false, and `timeout_seconds:` a positive number.",
+      `frontmatter needs \`description:\`; \`triggers:\` and \`needs:\` must be lists of names, \`warm:\` and \`priority:\` true or false, \`timeout_seconds:\` a positive number, and ${PLACE_RULE}.`,
     )
     const triggers = fields.triggers ?? []
     const bad = badTrigger(triggers)
@@ -78,6 +80,7 @@ export const parseJob = (
       priority: fields.priority ?? false,
       needs: fields.needs ?? [],
       timeoutSeconds: fields.timeout_seconds ?? DEFAULT_JOB_TIMEOUT_SECONDS,
+      ...placed(fields.place),
       path,
     }
   })

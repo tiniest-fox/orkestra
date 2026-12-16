@@ -180,10 +180,11 @@ export const declaredServers = (
   })
 
 /**
- * What `setup.sh`, `teardown.sh` and `env.sh` are told of where they run, and nothing else
- * is: `1` in a sandbox under the project's runner, `0` on the engine's machine — never
- * unset, so a script can tell an engine older than this apart from one on this machine.
- * Part of the worktree-script contract `docs/worktrees.md` publishes.
+ * What `setup.sh`, `teardown.sh`, `env.sh` and a checkout's units — its jobs, tool installs
+ * and processes — are told of where they run, and nothing else is: `1` in a sandbox under
+ * the project's runner, `0` on the engine's machine — never unset, so a script can tell an
+ * engine older than this apart from one on this machine. Part of the contract
+ * `docs/worktrees.md` and `docs/jobs.md` publish.
  */
 export const sandboxFlag = (sandboxed: boolean): Readonly<Record<string, string>> => ({
   ORKESTRA_SANDBOX: sandboxed ? "1" : "0",

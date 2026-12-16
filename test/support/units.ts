@@ -13,6 +13,7 @@ import { NodeProcessLayer } from "../../src/agent/adapters/process-node.js"
 import type { UnitSources } from "../../src/library/logic/units.js"
 import type { Job } from "../../src/library/types/job.js"
 import type { SandboxTool } from "../../src/library/types/tool.js"
+import type { Sandboxes } from "../../src/vcs/ports/sandboxes.js"
 import { ShellChecksLayer } from "../../src/workflow/adapters/checks-shell.js"
 import { PubSubFeedLayer } from "../../src/workflow/adapters/feed-pubsub.js"
 import { ShellUnitsLayer, type UnitsOptions } from "../../src/workflow/adapters/units-shell.js"
@@ -67,6 +68,7 @@ export const job = (
       priority: over.priority ?? false,
       needs: over.needs ?? [],
       timeoutSeconds: 60,
+      ...(over.place === undefined ? {} : { place: over.place }),
       path,
     },
   ]
@@ -163,7 +165,7 @@ export const shimmed = (checkout: string): Record<string, string> => ({
   PATH: `${join(checkout, ".orkestra", ".shims")}:${process.env["PATH"] ?? ""}`,
 })
 
-/** Every process unit refused: none of these tests declares one. */
+/** Every process unit refused, for a test that declares none. */
 const noProcesses = Layer.succeed(HostedProcesses, {
   list: () => Effect.succeed([]),
   survey: () => Effect.die("not reached"),
@@ -175,13 +177,22 @@ const noProcesses = Layer.succeed(HostedProcesses, {
   reap: Effect.succeed([]),
 })
 
-/** The adapter over real shells, with every port it uses. */
-export const unitsOverShells = (options: UnitsOptions) =>
+/**
+ * The adapter over real shells, with every port it uses — and `sandboxes`, where given, as
+ * the runner's that it alone asks where a checkout is, so every spawn stays on this machine.
+ * `processes` runs a process unit, and refuses every one where not given.
+ */
+export const unitsOverShells = (
+  options: UnitsOptions,
+  sandboxes: Layer.Layer<Sandboxes> | Layer.Layer<never> = Layer.empty,
+  processes: Layer.Layer<HostedProcesses> = noProcesses,
+) =>
   ShellUnitsLayer(options).pipe(
     Layer.provide(
       Layer.mergeAll(
         NodeProcessLayer,
-        noProcesses,
+        processes,
+        sandboxes,
         ShellChecksLayer.pipe(
           Layer.provide(Layer.mergeAll(NodeProcessLayer, PubSubFeedLayer, inheritedEnvironment)),
         ),

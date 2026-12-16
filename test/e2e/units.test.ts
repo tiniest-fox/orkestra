@@ -8,7 +8,7 @@
 
 import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
-import { Effect, Fiber, Ref } from "effect"
+import { Effect, Fiber, Ref, Schedule } from "effect"
 import { describe, expect, it } from "vitest"
 import type { Event } from "../../src/workflow/domain/event.js"
 import { TrakId } from "../../src/workflow/domain/trak.js"
@@ -135,8 +135,9 @@ const priorityNeeds = (dir: string, checkout: string) =>
     expect([statusOf(checkout, "z-ruby"), statusOf(checkout, "a2")]).toEqual(["queued", "queued"])
     release(dir, "gems")
     yield* until(() => statusOf(checkout, "z-ruby") === "passed")
-    // `z-ruby` took the slot `gems` freed, ahead of `a2`.
-    expect(statusOf(checkout, "a2")).toBe("running")
+    // `z-ruby` took the slot `gems` freed, ahead of `a2`, which starts in the slot `z-ruby`
+    // frees. Waited for, not read: `z-ruby`'s status is written before the next unit starts.
+    yield* until(() => order(dir).length === 4)
     for (const n of ["a1", "a2"]) release(dir, n)
     return order(dir).slice(2)
   })
@@ -278,7 +279,12 @@ const oneFailsWhileOneRuns = (dir: string, checkout: string) =>
     const ran = yield* bash(checkout, "fakerake db:migrate", shimmed(checkout))
     const status = statusOf(checkout, "ruby-ready")
     release(dir, "ruby-ready")
-    yield* until(() => statusOf(checkout, "ruby-ready") === "passed")
+    // Each unit's status is written before its event is reported, so wait on the events.
+    const reported = ["UnitFailed databases", "UnitPassed ruby-ready"]
+    yield* Effect.repeat(told(events), {
+      until: (tags) => reported.every((t) => tags.includes(t)),
+      schedule: Schedule.spaced("50 millis"),
+    })
     return { ran, status, told: yield* told(events) }
   })
 

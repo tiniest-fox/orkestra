@@ -1422,8 +1422,8 @@ const startNeeds = (
  * running on nothing.
  */
 /**
- * The processes among what `decl` needs. A job or a tool it names is the units' to have
- * ready before this start is asked for, and is no process the supervisor knows.
+ * The processes among what `decl` needs. A job, a tool or `setup` it names is the units'
+ * to have ready before this start is asked for, and is no process the supervisor knows.
  */
 const neededProcesses = (sv: Supervisor, decl: HostedProcess) =>
   Effect.map(sv.library, (lib) => {

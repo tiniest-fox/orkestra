@@ -45,6 +45,7 @@ import EffectsCard from "./output/EffectsCard"
 import {
   approvedAt,
   askedByTurn,
+  atStep,
   composerAnswersIn,
   composerEndedIn,
   composerEnvelopesIn,
@@ -56,11 +57,12 @@ import {
   filedByTurn,
   type Filed,
   settledByTurn,
+  turnEndings,
   whyRan,
 } from "../filed"
 import QuestionsCard from "../cards/questions/QuestionsCard"
 import type { MapRow } from "../family/rows"
-import { spokenBelow } from "./turns"
+import { countedSections, type Section, spokenBelow, stepSections } from "./turns"
 import type { Stopping } from "../useStop"
 import type { StoppingJob } from "../useStopJob"
 import TurnSection from "./TurnSection"
@@ -70,9 +72,6 @@ import ApprovedBand from "../cards/gate/ApprovedBand"
 import NoteBand from "../cards/gate/NoteBand"
 import type { GateNote } from "../useNote"
 import { faceFor, type Viewer } from "../viewer"
-
-/** `0 … n-1`, the section numbers. */
-const indices = (n: number): readonly number[] => Array.from({ length: n }, (_, i) => i)
 
 /** Narrows a filed output to a question the step asked — `findLast`'s guard for the foot form. */
 const isQuestions = (o: StepOutputDto): o is Extract<StepOutputDto, { type: "questions" }> =>
@@ -110,6 +109,12 @@ const newestFiled = (
     fallback,
   )
 
+/** A list read per ending, laid out per section — `undefined` where a section has no ending. */
+const bySection = <T,>(
+  sections: readonly Section[],
+  xs: readonly T[],
+): readonly (T | undefined)[] => sections.map((s) => (s.end === undefined ? undefined : xs[s.end]))
+
 /** How each turn at a row ended — by position at a step, by its endings at a run of the composer. */
 const endingsOf = (log: readonly EventDto[], { kind, at, turns, ends }: MapRow) =>
   kind === "step" ? endedAt(log, at, turns.length) : composerEndedIn(log, ends, turns.length)
@@ -144,6 +149,76 @@ const bandOf = (
   viewer: Viewer,
   noted: GateNote | undefined,
 ): ReactNode => (noted === undefined ? approvedBand(log, row, viewer) : <NoteBand note={noted} />)
+
+/**
+ * What each section of a row draws, read off the log per ending and laid out per section.
+ *
+ * Its own function because the pairing is one decision: every list below is indexed by
+ * the same sections, and a list laid out any other way puts a card beside rows it did not
+ * come from.
+ */
+const perSection = (
+  log: readonly EventDto[],
+  row: MapRow,
+  viewer: Viewer & Pick<TrakDetailDto, "serverRequests">,
+) => {
+  const { turns, at, kind } = row
+  const isStep = kind === "step"
+  /**
+   * One entry per ending, each carrying whatever that turn filed.
+   *
+   * Longer than `turns` where the log knows about a turn the transcript does not. No
+   * document is dropped on the way to being placed, because `sections` gives every ending
+   * a section of its own, rows or none.
+   */
+  const filed = isStep ? filedByTurn(log, at, turns.length) : []
+  /** What each turn asked the owner for, placed as `outputs` is — `askedByTurn`. */
+  const askedPerEnding = isStep
+    ? askedByTurn(log, at, turns.length, viewer, row.status === "gate")
+    : []
+  /**
+   * How each turn ended, where a `TurnFailed` closed one — the fold for the two rows the
+   * provider wrote, and the line that stands in their place.
+   *
+   * **Read per turn off the log, which is what makes it survive a restart.** It was one
+   * error string handed down from the page and aimed at whichever turn was last, which
+   * only held while the trak's state was still `Failed`: a restart moved the state on, the
+   * string arrived `undefined`, and both the fold and the notice went with it. The log
+   * still knows, and knows which turn.
+   *
+   * Keyed by the row's endings for a run of the composer, which has no position — the
+   * same split `composerFiledIn` takes and for the same reason.
+   *
+   * And `spends`: what each turn spent and whether a person stopped it — the same list read a fourth
+   * time, keyed exactly as `endings` is, so the stamp lands on the turn that earned it.
+   */
+  const [endedPerEnding, spentPerEnding] = [endingsOf(log, row), turnSpends(log, row)]
+  /**
+   * Which turn, which ending and which cause each section draws. A step's are joined by
+   * the engine's stamps — `stepSections` — so a turn stopped before its CLI spawned is a
+   * section with no rows rather than the reason every later card sits one section off. A
+   * run of the composer is still paired by counting.
+   */
+  const ends = isStep ? turnEndings(log, atStep(at)) : []
+  const sections = isStep
+    ? stepSections(turns, log, ends)
+    : countedSections(Math.max(turns.length, endedPerEnding.length))
+  const outputs = bySection(sections, filed)
+  const asked = bySection(sections, askedPerEnding)
+  const endings = bySection(sections, endedPerEnding)
+  const spends = bySection(sections, spentPerEnding)
+  // The window after the last ending, unless a turn already draws its cause as a heading.
+  const pending =
+    isStep && !sections.some((s) => s.cause === ends.length)
+      ? whyRan(log, at, ends.length)
+      : undefined
+  /**
+   * How each turn's check came out, off the log — the account that outlives every restart,
+   * and the only thing that can say which document the daemon's one run judged.
+   */
+  const settled = bySection(sections, isStep ? settledByTurn(log, at, turns.length) : [])
+  return { filed, sections, outputs, asked, endings, spends, settled, pending }
+}
 
 /**
  * The presses a section is handed, or the same five empty — see the comment at the call.
@@ -346,35 +421,11 @@ const TurnsView = ({
    * Which is also why it draws below every section rather than inside one.
    */
   const sent = isStep ? effectsAt(log, at) : undefined
-  /**
-   * One entry per turn, each carrying whatever that turn filed.
-   *
-   * Longer than `turns` where the log knows about a turn the transcript does not, so no
-   * document is dropped on the way to being placed — which is why this is the thing
-   * mapped over rather than `turns` itself.
-   */
-  const outputs = isStep ? filedByTurn(log, at, turns.length) : []
-  /** What each turn asked the owner for, placed as `outputs` is — `askedByTurn`. */
-  const asked = isStep ? askedByTurn(log, at, turns.length, viewer, row.status === "gate") : []
-  /**
-   * How each turn ended, where a `TurnFailed` closed one — the fold for the two rows the
-   * provider wrote, and the line that stands in their place.
-   *
-   * **Read per turn off the log, which is what makes it survive a restart.** It was one
-   * error string handed down from the page and aimed at whichever turn was last, which
-   * only held while the trak's state was still `Failed`: a restart moved the state on, the
-   * string arrived `undefined`, and both the fold and the notice went with it. The log
-   * still knows, and knows which turn.
-   *
-   * Keyed by the row's endings for a run of the composer, which has no position — the
-   * same split `composerFiledIn` takes and for the same reason.
-   *
-   * And `spends`: what each turn spent and whether a person stopped it — the same list read a fourth
-   * time, keyed exactly as `endings` is, so the stamp lands on the turn that earned it.
-   */
-  const [endings, spends] = [endingsOf(log, row), turnSpends(log, row)]
-  const sections = indices(Math.max(turns.length, outputs.length, asked.length, endings.length))
-  const pending = isStep ? whyRan(log, at, sections.length) : undefined
+  const { filed, sections, outputs, asked, endings, spends, settled, pending } = perSection(
+    log,
+    row,
+    viewer,
+  )
   /**
    * The section a gate's press and an unresolved check belong to: the one holding the
    * newest document.
@@ -392,11 +443,6 @@ const TurnsView = ({
    */
   const pressAt = newestFiled(outputs, asked, sections.length - 1)
   /**
-   * How each turn's check came out, off the log — the account that outlives every restart,
-   * and the only thing that can say which document the daemon's one run judged.
-   */
-  const settled = isStep ? settledByTurn(log, at, sections.length) : []
-  /**
    * The daemon's run, where it is this position's. **Offered to the newest document
    * alone**, because a check in flight is over what a turn has just filed; whether a run
    * that has *ended* belongs to that document is a second question, and `runOf` answers it
@@ -409,7 +455,7 @@ const TurnsView = ({
   const live = isStep && check?.step === at && check.call === undefined ? check : undefined
   // What the cards below this log say in the agent's own words, so the log does not say it
   // again as a row. Built from everything drawn below, which is what keeps the two in step.
-  const spoken = spokenIn(outputs, composed)
+  const spoken = spokenIn(filed, composed)
   // And the JSON those same cards were filed as, which the log holds as a code block
   // above each one. Read off the log rather than found in the text: the engine reports
   // the slice it took, so what drops out here is exactly what it consumed.
@@ -424,16 +470,16 @@ const TurnsView = ({
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <ol className="flex min-w-0 flex-col gap-2">
-        {sections.map((i) => (
+        {sections.map((section, i) => (
           // A turn carries no id of its own, and its session is not one either — a
           // conversation resumed at a gate runs two turns under the same session. The
           // transcript is append-only, so the position is a real identity.
           // oxlint-disable-next-line react/no-array-index-key -- append-only transcript
           <li key={i} className="flex min-w-0 flex-col gap-2">
             <TurnSection
-              turn={turns[i]}
+              turn={section.turn === undefined ? undefined : turns[section.turn]}
               nth={i + 1}
-              why={whyRan(log, at, i)}
+              why={section.cause === undefined ? undefined : whyRan(log, at, section.cause)}
               {...{ spoken, envelopes }}
               ending={endings[i]}
               spent={spends[i]}

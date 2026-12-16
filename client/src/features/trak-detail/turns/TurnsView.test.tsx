@@ -25,8 +25,10 @@ import {
   makeReask,
   makeRestarted,
   makeSession,
+  makeReask,
   makeSpawned,
   makeStopped,
+  makeStopRequested,
   makeText,
   makeTool,
   makeUsage,
@@ -641,6 +643,135 @@ describe("TurnsView, on a position that ran more than once", () => {
     expect(asked).toBeGreaterThanOrEqual(0)
     expect(reply).toBeGreaterThan(asked)
     expect(answer).toBeGreaterThan(reply)
+  })
+})
+
+/** Epoch milliseconds for a time of day, as the engine stamps one. */
+const stamp = (hms: string): number => Date.parse(`2026-12-01T${hms}Z`)
+const chatAt = (hms: string, message: string): EventDto =>
+  makeHumanActed({ step: 3, at: stamp(hms), action: { _tag: "Chat", message } })
+const stampedTurn = (hms: string, session: string, file: string): TranscriptEntryDto[] => [
+  makeSpawned({ pid: 1, position: 3, at: stamp(hms) }),
+  makeSession({ id: session, position: 3, at: stamp(hms) + 1 }),
+  makeText({ text: `working in ${file}`, position: 3, at: stamp(hms) + 2 }),
+]
+const STOPPED_QUESTION = "Is anything left in this step, or should I file it?"
+
+/** The log through the chat that was stopped, which is where a stop as the last ending ends. */
+const stoppedLog: EventDto[] = [
+  makeAgentReturned({
+    step: 3,
+    sessionId: "5b0329ed",
+    at: stamp("17:32:05"),
+    output: { type: "message", text: "first reply" },
+  }),
+  makeAgentReturned({
+    step: 3,
+    sessionId: "95bc83e0",
+    at: stamp("17:34:05"),
+    output: { type: "message", text: "second reply" },
+  }),
+  chatAt("17:41:23", "done"),
+  makeStopRequested({ step: 3, sessionId: "78d00ded", at: stamp("17:41:26") }),
+  makeStopped({ sessionId: "78d00ded", at: stamp("17:41:28") }),
+]
+const answeredLog: EventDto[] = [
+  ...stoppedLog,
+  chatAt("17:41:37", "oh I gave it write permission"),
+  makeAgentReturned({
+    step: 3,
+    sessionId: "78d00ded",
+    at: stamp("17:42:39"),
+    output: { type: "questions", questions: [{ question: STOPPED_QUESTION, options: [] }] },
+  }),
+  makeHumanActed({
+    step: 3,
+    at: stamp("17:44:25"),
+    action: { _tag: "AnswerQuestions", answers: ["File it"] },
+  }),
+  makeAgentReturned({
+    step: 3,
+    sessionId: "d447412c",
+    at: stamp("17:45:21"),
+    output: { type: "artifact", sections: { Summary: "filed at last" } },
+  }),
+]
+
+const stoppedTranscript: TranscriptEntryDto[] = [
+  ...stampedTurn("17:30:05", "5b0329ed", "zero.ts"),
+  makeReask({ position: 3, at: stamp("17:31:16") }),
+  makeSpawned({ pid: 2, position: 3, at: stamp("17:31:18") }),
+  ...stampedTurn("17:33:16", "95bc83e0", "one.ts"),
+]
+const answeredTranscript: TranscriptEntryDto[] = [
+  ...stoppedTranscript,
+  ...stampedTurn("17:41:44", "78d00ded", "two.ts"),
+  makeText({
+    text: "Approving with write is what this needed",
+    position: 3,
+    at: stamp("17:42:17"),
+  }),
+  ...stampedTurn("17:44:31", "d447412c", "three.ts"),
+]
+
+/** Each section's text, top to bottom. */
+const sectionsDrawn = (
+  entries: readonly TranscriptEntryDto[],
+  events: readonly EventDto[],
+): string[] => {
+  const turns = stepTurns(splitTurns(entries, events), 3)
+  const { container } = render(
+    <TurnsView
+      handOffBase={undefined}
+      noted={undefined}
+      viewer={ALONE}
+      planning={undefined}
+      agents={[]}
+      row={rowOf(turns, 3, "step")}
+      log={events}
+      worktree={undefined}
+      running={false}
+      cancelling={undefined}
+    />,
+  )
+  const list = container.querySelector("ol")
+  return [...(list?.children ?? [])].map((li) => li.textContent)
+}
+
+/**
+ * A turn a person stopped before its CLI wrote `Spawned` — an ending with no transcript
+ * turn. Paired by counting, every later heading, row and card sat one section away from
+ * the others. The log and transcript are step 3 of a real trak, with every stamp kept.
+ */
+describe("TurnsView, on a turn stopped before it spawned", () => {
+  it("heads each section with its own cause and closes it with its own card", () => {
+    const sections = sectionsDrawn(answeredTranscript, answeredLog)
+
+    expect(sections).toHaveLength(5)
+    // The stopped turn: headed by the chat that started it, no rows, no card.
+    expect(sections[2]).toContain("done")
+    expect(sections[2]).not.toContain("two.ts")
+    expect(sections[2]).not.toContain(STOPPED_QUESTION)
+    // The turn the second chat started, with its own rows and the questions it filed.
+    expect(sections[3]).toContain("oh I gave it write permission")
+    expect(sections[3]).toContain("two.ts")
+    expect(sections[3]).toContain("Approving with write is what this needed")
+    expect(sections[3]).toContain(STOPPED_QUESTION)
+    expect(sections[3]).toContain("File it")
+    // The turn the answer started, with the artifact.
+    expect(sections[4]).toContain("three.ts")
+    expect(sections[4]).toContain("filed at last")
+    expect(sections[4]).not.toContain("oh I gave it write permission")
+  })
+
+  it("ends on the stopped turn's empty section where nothing ran after it", () => {
+    const sections = sectionsDrawn(stoppedTranscript, stoppedLog)
+
+    expect(sections).toHaveLength(3)
+    expect(sections[1]).toContain("one.ts")
+    expect(sections[1]).toContain("second reply")
+    expect(sections[2]).toContain("done")
+    expect(sections[2]).not.toContain("one.ts")
   })
 })
 

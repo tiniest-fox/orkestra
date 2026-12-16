@@ -13,14 +13,24 @@ import type { EventDto, ToolEntryDto, TranscriptEntryDto } from "../../../api/ty
 import {
   makeAgentReturned,
   makeComposerReturned,
+  makeHumanActed,
   makeNote,
   makeReask,
   makeSession,
   makeSpawned,
+  makeStopRequested,
   makeText,
   makeTool,
 } from "../../../fixtures"
-import { spokenBelow, splitTurns, stepTurns, withoutFailure, withoutSpoken } from "./turns"
+import { turnEndings, atStep } from "../filed"
+import {
+  spokenBelow,
+  splitTurns,
+  stepSections,
+  stepTurns,
+  withoutFailure,
+  withoutSpoken,
+} from "./turns"
 import { withoutEnvelopes } from "../../../format/transcriptRows"
 
 const plan: EventDto = makeComposerReturned({
@@ -292,5 +302,71 @@ describe("withoutFailure", () => {
       text: "ApiError(rate_limit: Credit balance is too low)",
     })
     expect(withoutFailure([older], DROPPED)).toEqual([older])
+  })
+})
+
+/** One stamped turn at position 3, opening at `at`. */
+const spawnedAt = (pid: number, at: number): TranscriptEntryDto[] => [
+  makeSpawned({ pid, position: 3, at }),
+  makeSession({ id: `s-${String(pid)}`, position: 3, at: at + 1 }),
+]
+const returnedAt = (at: number): EventDto => makeAgentReturned({ step: 3, at })
+const chatAt = (at: number, message: string): EventDto =>
+  makeHumanActed({ step: 3, at, action: { _tag: "Chat", message } })
+const stopAt = (at: number): EventDto => makeStopRequested({ step: 3, at })
+
+const sectionsOf = (transcript: readonly TranscriptEntryDto[], log: readonly EventDto[]) =>
+  stepSections(stepTurns(splitTurns(transcript, log), 3), log, turnEndings(log, atStep(3)))
+
+describe("stepSections — which turn each ending closed", () => {
+  it("gives a turn stopped before it spawned a section of its own, and keeps the rest aligned", () => {
+    const log = [returnedAt(10), chatAt(20, "done"), stopAt(21), chatAt(30, "go"), returnedAt(50)]
+    const transcript = [...spawnedAt(1, 0), ...spawnedAt(2, 40)]
+
+    expect(sectionsOf(transcript, log)).toEqual([
+      { turn: 0, end: 0, cause: 0 },
+      { turn: undefined, end: 1, cause: 1 },
+      { turn: 1, end: 2, cause: 2 },
+    ])
+  })
+
+  it("ends on the empty section where the stop before spawn is the step's last ending", () => {
+    const log = [returnedAt(10), chatAt(20, "done"), stopAt(21)]
+
+    expect(sectionsOf(spawnedAt(1, 0), log)).toEqual([
+      { turn: 0, end: 0, cause: 0 },
+      { turn: undefined, end: 1, cause: 1 },
+    ])
+  })
+
+  it("leaves a turn the log never closed without an ending, rather than taking the next one's", () => {
+    // The opposite mismatch: two turns ran before one ending. The later one filed.
+    const log = [returnedAt(30)]
+    const transcript = [...spawnedAt(1, 0), ...spawnedAt(2, 20)]
+
+    expect(sectionsOf(transcript, log)).toEqual([
+      { turn: 0, end: undefined, cause: 0 },
+      { turn: 1, end: 0, cause: undefined },
+    ])
+  })
+
+  it("puts the turn still running after the last ending, in the window still filling", () => {
+    const log = [returnedAt(10), chatAt(20, "more")]
+    const transcript = [...spawnedAt(1, 0), ...spawnedAt(2, 25)]
+
+    expect(sectionsOf(transcript, log)).toEqual([
+      { turn: 0, end: 0, cause: 0 },
+      { turn: 1, end: undefined, cause: 1 },
+    ])
+  })
+
+  it("counts where a stamp is missing, which is every file written before the engine stamped", () => {
+    const log = [makeAgentReturned({ step: 3 }), stopAt(21)]
+    const transcript = [...spawnedAt(1, 0), ...spawnedAt(2, 40)]
+
+    expect(sectionsOf(transcript, log)).toEqual([
+      { turn: 0, end: 0, cause: 0 },
+      { turn: 1, end: 1, cause: 1 },
+    ])
   })
 })

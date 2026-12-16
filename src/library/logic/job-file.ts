@@ -18,6 +18,7 @@ const Frontmatter = Schema.Struct({
   description: Schema.String,
   triggers: Schema.optional(Schema.Array(Schema.String)),
   warm: Schema.optional(Schema.Boolean),
+  priority: Schema.optional(Schema.Boolean),
   needs: Schema.optional(Schema.Array(Schema.String)),
   timeout_seconds: Schema.optional(Schema.Positive),
   place: PlaceKey,
@@ -27,6 +28,7 @@ const ALLOWED: readonly string[] = [
   "description",
   "triggers",
   "warm",
+  "priority",
   "needs",
   "timeout_seconds",
   "place",
@@ -59,7 +61,7 @@ export const parseJob = (
       shown,
       Frontmatter,
       split.fields,
-      `frontmatter needs \`description:\`; \`triggers:\` and \`needs:\` must be lists of names, \`warm:\` true or false, \`timeout_seconds:\` a positive number, and ${PLACE_RULE}.`,
+      `frontmatter needs \`description:\`; \`triggers:\` and \`needs:\` must be lists of names, \`warm:\` and \`priority:\` true or false, \`timeout_seconds:\` a positive number, and ${PLACE_RULE}.`,
     )
     const triggers = fields.triggers ?? []
     const bad = badTrigger(triggers)
@@ -75,6 +77,7 @@ export const parseJob = (
       description: fields.description.trim(),
       triggers,
       warm: fields.warm ?? true,
+      priority: fields.priority ?? false,
       needs: fields.needs ?? [],
       timeoutSeconds: fields.timeout_seconds ?? DEFAULT_JOB_TIMEOUT_SECONDS,
       ...placed(fields.place),

@@ -29,6 +29,7 @@ const unitsOfKind = (
       kind,
       triggers: u.triggers,
       warm: u.warm,
+      priority: u.priority,
       needs: u.needs,
       place: u.place,
     }))

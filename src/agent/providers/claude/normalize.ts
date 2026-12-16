@@ -641,6 +641,11 @@ const API_ERROR_PATTERNS: readonly (readonly [RegExp, ApiErrorKind])[] = [
   [/overloaded/i, "overloaded"],
   [/server error/i, "server"],
   [/invalid api key|unauthorized|authentication|oauth token/i, "auth"],
+  // What `claude` ends a turn with when the token it was handed is one it cannot use — a
+  // pasted token with a line break inside it, for one. The whole message and nothing else:
+  // a sentence that only mentions logging in is not a refused credential, and `auth` tells
+  // the host to have the person replace theirs.
+  [/^Not logged in · Please run \/login$/, "auth"],
 ]
 
 export const claudeApiErrorKind = (message: string): ApiErrorKind =>

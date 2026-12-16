@@ -101,6 +101,7 @@ const tellingTool = (dir: string, name: string, place?: UnitPlace): [string, San
       version: "1.0",
       triggers: [name],
       warm: false,
+      priority: false,
       needs: [],
       ...(place === undefined ? {} : { place }),
       path,
@@ -214,6 +215,7 @@ const declare = (name: string, place: UnitPlace): HostedProcess => ({
   needs: [],
   triggers: [],
   warm: false,
+  priority: false,
   place,
   path: `/scripts/${name}.sh`,
 })

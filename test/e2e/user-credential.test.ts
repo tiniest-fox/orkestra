@@ -5,6 +5,7 @@
 
 import { Effect, Either, Ref } from "effect"
 import { describe, expect, it } from "vitest"
+import { claudeApiErrorKind } from "../../src/agent/providers/claude/normalize.js"
 import type { SessionRequest } from "../../src/agent/types/session.js"
 import { Events } from "../../src/workflow/domain/event.js"
 import { UserId } from "../../src/workflow/domain/trak.js"
@@ -12,7 +13,7 @@ import type { TurnCredential } from "../../src/workflow/ports/environment.js"
 import { advance } from "../../src/workflow/runtime.js"
 import { composer, composerRuns, runFlowWithAgentLog, step, stepRuns } from "../support/flow.js"
 import { act, expectState, human, logTags } from "../support/scenario.js"
-import { refusesSignInOn, reply } from "../support/scripted-agent.js"
+import { refusesSignInOn, reply, type Turn } from "../support/scripted-agent.js"
 import { type HostHeard, hostCredentials } from "../support/scripted-environment.js"
 
 const OWNER = UserId.make("gh:583231")
@@ -156,6 +157,33 @@ describe("a credential the CLI refuses", () => {
     const { heard, layer } = host(handsOver)
     await runFlowWithAgentLog(
       [refusesSignInOn(/Compose a pipeline/)],
+      (id) =>
+        Effect.gen(function* () {
+          const parked = yield* owned(id, "x")
+          expectState(parked, "Failed")
+          expect((yield* Ref.get(heard)).refused).toEqual([GIVEN.given])
+        }),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      layer,
+    )
+  })
+
+  it("tells the host where Claude answers the credential with its not-logged-in sentence", async () => {
+    // The kind is the Claude classifier's reading of the sentence, not one the script
+    // asserts, so this fails if the classifier stops reading it as `auth`.
+    const notLoggedIn = "Not logged in · Please run /login"
+    const turn: Turn = {
+      label: "not logged in",
+      when: (r) => /Compose a pipeline/.test(r.prompt),
+      reply: "",
+      crash: { reason: notLoggedIn, sessionStarted: false, kind: claudeApiErrorKind(notLoggedIn) },
+    }
+    const { heard, layer } = host(handsOver)
+    await runFlowWithAgentLog(
+      [turn],
       (id) =>
         Effect.gen(function* () {
           const parked = yield* owned(id, "x")

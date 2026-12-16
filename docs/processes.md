@@ -33,6 +33,7 @@ The same comment block a [check](checks.md#the-header) uses: a `# ---` line afte
 | `triggers:` | list of command names | `[]` | Commands that wait for this process to be running, as a [job's triggers](jobs.md#the-header) wait for the job. Two units naming the same trigger fail the load |
 | `warm:` | boolean | `false` | Whether the process starts as soon as the checkout is made, as a warm [unit](jobs.md) |
 | `place:` | `sandbox` or `host` | both | The one place the engine starts it as a warm unit. A start by name, or the start of a process that `needs:` it, runs it in either place — see [Where a unit runs](jobs.md#where-a-unit-runs) |
+| `priority:` | boolean | `false` | Whether the process, with the units it `needs:`, queues ahead of the other units that start as the checkout is made, as a [job's](jobs.md#what-the-engine-does-with-it) does |
 | `fixed_port:` | integer, 1–65535 | none | A port the repository's own config expects, such as Postgres on `5432`. The engine passes it as `$PORT` instead of picking one, and the process runs only under a runner — see [A fixed port](#a-fixed-port). Beside `page: true` it fails the load |
 
 **An unknown key fails the load.** These fail with a message saying why:

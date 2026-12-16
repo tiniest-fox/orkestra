@@ -55,6 +55,7 @@ const declare = (name: string, body: string, readySeconds = 10): HostedProcess =
     needs: [],
     triggers: [],
     warm: false,
+    priority: false,
     path,
   }
 }

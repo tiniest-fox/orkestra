@@ -23,6 +23,7 @@ describe("a sandbox tool declaration", () => {
       version: "1.68.2",
       triggers: ["rclone"],
       warm: false,
+      priority: false,
       needs: [],
       path: "/repo/.orkestra/tools/rclone.sh",
     })
@@ -32,6 +33,15 @@ describe("a sandbox tool declaration", () => {
     expect(
       parse(file("description: d\nversion: v1\ntriggers: [rcl, rclone]\nwarm: true\nneeds: [net]")),
     ).toMatchObject({ triggers: ["rcl", "rclone"], warm: true, needs: ["net"] })
+  })
+
+  it("reads `priority:`, and refuses one that is not true or false, naming the file", () => {
+    expect(parse(file("description: d\nversion: v1\npriority: true"))).toMatchObject({
+      priority: true,
+    })
+    const reason = parse(file("description: d\nversion: v1\npriority: 1"))
+    expect(reason).toContain("tools/rclone.sh")
+    expect(reason).toContain("`priority:` true or false")
   })
 
   it("refuses a header with no `version:`, naming the file and the key", () => {
@@ -77,6 +87,7 @@ describe("a tool's entry", () => {
       version: "1.68.2",
       triggers: ["rclone"],
       warm: false,
+      priority: false,
       needs: [],
       path: "/repo/it's/rclone.sh",
     }

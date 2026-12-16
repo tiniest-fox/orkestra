@@ -44,8 +44,9 @@ export type UnitAsked = "queued" | "unknown" | "notPrepared"
  *
  * **At most two run at once in one checkout**, in queue order, each only once everything
  * it `needs:` is ready. Warm units join the back of the queue when the checkout is
- * prepared. A unit a shim asks for, with what it needs, goes to the front, so a command
- * waits behind nothing it did not call. Where no engine listens for a shim's request,
+ * prepared, `priority` ones and what they need ahead of the rest. A unit a shim asks for,
+ * with what it needs, goes to the front, ahead of those too, so a command waits behind
+ * nothing it did not call. Where no engine listens for a shim's request,
  * every unit joins the queue at once, warm ones first, and a shim only waits.
  *
  * Each unit's standing is written under `<checkout>/.orkestra/.units/<name>/` — `status`,

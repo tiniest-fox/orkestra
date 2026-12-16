@@ -423,7 +423,7 @@ const prepare =
         const passed = remade ? new Set<string>() : checkout.passed
         // With nobody listening for a shim's request, a lazy unit would never start.
         const listening = ctx.options.engine !== undefined
-        const startsNow = [
+        const starting = [
           ...units.filter((u) => u.warm),
           ...(listening ? [] : units.filter((u) => !u.warm)),
         ]
@@ -432,6 +432,12 @@ const prepare =
         // Standing as passed, so nothing queues it, a unit that needs it starts, and its
         // shims pass straight through — but never added to the log's passes.
         const skipped = units.filter((u) => u.place !== undefined && u.place !== here)
+        // A `priority: true` unit and its needs take the first slots; among themselves, and
+        // among the rest, units keep the order above.
+        const startsNow = [
+          ...starting.filter((u) => u.priority),
+          ...starting.filter((u) => !u.priority),
+        ]
         const h: Held = {
           checkout,
           sandboxed,

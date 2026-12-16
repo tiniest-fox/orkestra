@@ -1,4 +1,4 @@
-import { Either } from "effect"
+import { Either, Option } from "effect"
 import { describe, expect, it } from "vitest"
 import { parseJob } from "./job-file.js"
 
@@ -22,6 +22,7 @@ describe("a job declaration", () => {
       description: "The gems.",
       triggers: [],
       warm: true,
+      priority: false,
       needs: [],
       timeoutSeconds: 1800,
       path: "/repo/.orkestra/jobs/bundle.sh",
@@ -36,6 +37,20 @@ describe("a job declaration", () => {
         ),
       ),
     ).toMatchObject({ triggers: ["ruby", "rspec"], warm: false, needs: ["db"], timeoutSeconds: 60 })
+  })
+
+  it("reads `priority:`, and refuses one that is not true or false, naming the file", () => {
+    expect(parse(file("description: d\npriority: true"))).toMatchObject({ priority: true })
+    const refused = parseJob(
+      "jobs/bundle.sh",
+      "bundle",
+      "/b.sh",
+      file("description: d\npriority: 1"),
+    )
+    expect(Either.getLeft(refused).pipe(Option.map((e) => e.path))).toEqual(
+      Option.some("jobs/bundle.sh"),
+    )
+    expect(parse(file("description: d\npriority: yes"))).toContain("`priority:` true or false")
   })
 
   it("refuses `ready_seconds:`, since a job is ready when it exits 0", () => {

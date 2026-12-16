@@ -38,6 +38,7 @@ const declare = (name: string, more: Partial<HostedProcess> = {}): HostedProcess
   needs: [],
   triggers: [],
   warm: false,
+  priority: false,
   path: `/scripts/${name}.sh`,
   ...more,
 })

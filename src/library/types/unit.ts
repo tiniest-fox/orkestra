@@ -17,6 +17,8 @@ export interface UnitOf {
   readonly kind: UnitKind
   readonly triggers: readonly string[]
   readonly warm: boolean
+  /** Joins the queue ahead of the others that start with the checkout. */
+  readonly priority: boolean
   readonly needs: readonly string[]
   readonly place: UnitPlace | undefined
 }

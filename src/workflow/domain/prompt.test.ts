@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url"
 import { dirname, join } from "node:path"
 import { describe, expect, it } from "vitest"
 import { type Agent, FIGURES, type OutputSection, type Skill } from "../../library/types/agent.js"
-import { TEMPLATE_NAMES, type Templates } from "../../prompts/index.js"
+import { render, TEMPLATE_NAMES, type Templates } from "../../prompts/index.js"
 import {
   buildComposerPrompt,
   buildConversePrompt,
@@ -2166,5 +2166,31 @@ describe("a person's message — who wrote it, once the root has been shared", (
       { message: "why?", by: UserId.make("gh:9") },
     ])
     expect(buildStepPrompt(templates, { ...ctx, trigger: unnamed, speakers })).toBe("@gh:9: why?")
+  })
+})
+
+/** The note a read tool adds beside a list that left something out. */
+const note = (readsOnly: Readonly<Record<string, string>>) =>
+  render(templates, "trak/tool-result", { noTraks: true, readsOnly }).trim()
+
+describe("trak/tool-result — why a read tool read less than the whole project", () => {
+  it("names the owner whose view the caller reads", () => {
+    const text = note({ owner: "@ann" })
+    expect(text).toContain(
+      "You read only the traks and goals your owner, @ann, sees on the host, including those shared with them.",
+    )
+    expect(text).not.toContain("everyone")
+  })
+
+  it("says the caller reads only itself where the host names no owner", () => {
+    const text = note({})
+    expect(text).toContain("The host names no owner of your work, so you read only yourself.")
+    expect(text).not.toContain("No user")
+  })
+
+  it("counts each item as seen only by its owner where the host could not be asked", () => {
+    expect(note({ owner: "@ann", unasked: "the host did not answer." })).toContain(
+      "@ann, sees on the host, including those shared with them. The engine could not ask the host who its users are, so it counts each trak and goal as seen only by the user named as its owner: the host did not answer.",
+    )
   })
 })

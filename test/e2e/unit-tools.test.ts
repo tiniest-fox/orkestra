@@ -42,6 +42,7 @@ const web: HostedProcess = {
   needs: ["gems"],
   triggers: ["serve-web"],
   warm: false,
+  priority: false,
   path: executable(join(SCRIPTS, "processes", "web.sh"), "#!/bin/bash\nexec sleep 60\n"),
 }
 

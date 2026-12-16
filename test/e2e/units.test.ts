@@ -134,8 +134,9 @@ const priorityNeeds = (dir: string, checkout: string) =>
     expect([statusOf(checkout, "z-ruby"), statusOf(checkout, "a2")]).toEqual(["queued", "queued"])
     release(dir, "gems")
     yield* until(() => statusOf(checkout, "z-ruby") === "passed")
-    // `z-ruby` took the slot `gems` freed, ahead of `a2`.
-    expect(statusOf(checkout, "a2")).toBe("running")
+    // `a2` starts in the slot `z-ruby` frees, a moment after `passed` is written: wait for
+    // it in `order` rather than read its status at once.
+    yield* until(() => order(dir).length === 4)
     for (const n of ["a1", "a2"]) release(dir, n)
     return order(dir).slice(2)
   })

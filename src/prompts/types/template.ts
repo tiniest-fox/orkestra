@@ -184,6 +184,8 @@ export const TEMPLATE_NAMES = [
   "trak/tool-restart_process",
   "trak/tool-stop_process",
   "trak/tool-process_logs",
+  "trak/tool-units_status",
+  "trak/tool-check_units",
   "trak/tool-result",
   // What a call answers when an engine restart cut it: the sandbox's relay resent it to the
   // engine that came back, which runs nothing for it.

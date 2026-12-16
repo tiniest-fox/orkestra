@@ -1,9 +1,8 @@
-import { Either } from "effect"
 import { describe, expect, it } from "vitest"
 import type { Job } from "../types/job.js"
 import type { HostedProcess } from "../types/process.js"
 import type { SandboxTool } from "../types/tool.js"
-import { type UnitSources, unitRules, unitsOf } from "./units.js"
+import { type UnitSources, unitProblems, unitsOf } from "./units.js"
 
 const job = (name: string, over: Partial<Job> = {}): [string, Job] => [
   name,
@@ -56,15 +55,11 @@ const sources = (over: Partial<UnitSources>): UnitSources => ({
   ...over,
 })
 
-/** The refusal's path and reason, or `ok`. */
-const rules = (src: UnitSources): string =>
-  Either.match(
-    unitRules(src, () => undefined),
-    {
-      onLeft: (e) => `${e.path}: ${e.reason}`,
-      onRight: () => "ok",
-    },
-  )
+/** Each problem's path and reason, one a line, or `ok`. */
+const rules = (src: UnitSources, unparsed?: ReadonlySet<string>): string =>
+  unitProblems(src, () => undefined, unparsed)
+    .map((e) => e.message)
+    .join("\n") || "ok"
 
 describe("units across jobs, processes and tools", () => {
   it("lets a job need a process, and a process need a job", () => {
@@ -126,6 +121,49 @@ describe("units across jobs, processes and tools", () => {
         }),
       ),
     ).toContain("a → b → a")
+  })
+
+  it("reports a cycle once, at the first unit on it", () => {
+    const found = unitProblems(
+      sources({
+        jobs: new Map([job("a", { needs: ["b"] }), job("b", { needs: ["a"] })]),
+      }),
+      () => undefined,
+    )
+    expect(found.map((e) => e.message)).toEqual([
+      expect.stringContaining("jobs/a.sh: `needs:` goes round in a circle: a → b → a."),
+    ])
+  })
+
+  it("does not call a need unknown when its file is declared but did not parse", () => {
+    expect(
+      rules(sources({ jobs: new Map([job("a", { needs: ["broken"] })]) }), new Set(["broken"])),
+    ).toBe("ok")
+  })
+
+  it("reports every problem at once, each naming its file", () => {
+    const found = unitProblems(
+      sources({
+        jobs: new Map([
+          job("db"),
+          job("gems", { triggers: ["ruby"] }),
+          job("lost", { needs: ["nowhere"] }),
+          job("x", { needs: ["y"] }),
+          job("y", { needs: ["x"] }),
+        ]),
+        processes: new Map([proc("db")]),
+        tools: new Map([tool("ruby")]),
+      }),
+      () => undefined,
+    ).map((e) => e.message)
+    expect(found).toEqual([
+      expect.stringContaining("processes/db.sh: `db` is also declared as a job (jobs/db.sh)."),
+      expect.stringContaining(
+        "tools/ruby.sh: `triggers:` names `ruby`, which `gems` (jobs/gems.sh)",
+      ),
+      expect.stringContaining("jobs/lost.sh: unknown `needs:` entr(ies): nowhere"),
+      expect.stringContaining("jobs/x.sh: `needs:` goes round in a circle: x → y → x."),
+    ])
   })
 
   it("lists jobs, then processes, then tools, with each one's kind", () => {

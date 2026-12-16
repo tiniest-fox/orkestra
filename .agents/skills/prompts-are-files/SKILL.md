@@ -190,8 +190,9 @@ that has landed, or whose parent has, it runs read-only rather than being refuse
 one declaration `SpawnStep` reads down instead of obeying.
 
 **Every step's session is handed the `orkestra-trak` server** wherever an engine is
-listening, and three groups of tools on it are every agent's: `run_check`, wherever the
-project has a check that keeps a pass; the process tools; and the read tools —
+listening, and four groups of tools on it are every agent's: `run_check`, wherever the
+project has a check that keeps a pass; the process tools; the unit tools, `units_status`
+and `check_units`, which `src/app/unit-tools.ts` answers; and the read tools —
 `turn_status`, `list_traks`, `read_trak`, `read_artifact`, `list_goals`, `read_goal`,
 `read_transcript`, `read_events`, `engine_log` and `snapshot_logs` — which
 `src/app/read-tools.ts` answers. A goal's composer is offered every read tool but
@@ -225,7 +226,9 @@ never the CLI's session files or the machine's processes.
 **Adding an engine tool** is an entry in `ENGINE_TOOLS` and one in `ENGINE_MOVES`, both in
 `src/app/trak-tools.ts`, and its description as `trak/tool-<name>.md`, named in
 `TEMPLATE_NAMES`. A tool every session handed the server gets goes in `PROCESS_TOOLS` and
-`processCall` instead, or, where it only reads, in `READ_TOOLS` and `readMove`. A tool in
+`processCall` instead; in `UNIT_TOOLS` and `unitCall`, in `src/app/unit-tools.ts`, where it
+reads the trak's units or its checkout's unit files and changes nothing the engine has loaded
+or runs; or, where it only reads and needs no checkout, in `READ_TOOLS` and `readMove`. A tool in
 `READ_TOOLS` reaches a goal's composer too, which has no checkout and calls it in any goal
 state, unless `goalReadToolNames` leaves it out as it does `snapshot_logs`; its
 description and every result key it renders say "you", never "this trak". Its

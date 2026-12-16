@@ -314,6 +314,8 @@ describe("what the tool offers", () => {
           "restart_process",
           "stop_process",
           "process_logs",
+          "units_status",
+          "check_units",
           ...READ_TOOL_NAMES,
         ])
         expect(JSON.stringify(listed.tools[0]?.inputSchema)).toContain('"enum":["verify"]')

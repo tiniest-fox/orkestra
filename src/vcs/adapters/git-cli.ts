@@ -92,8 +92,8 @@ import {
   stagesWith,
   timed,
 } from "../ports/preparation.js"
-import { HOST_GIT, PreparingPhase, type TimedVerb } from "../types/preparing.js"
-import { Vcs, type VcsShape } from "../ports/vcs.js"
+import { HOST_GIT, PreparingPhase, SeedStage, type TimedVerb } from "../types/preparing.js"
+import { type CheckoutMark, type StartedWorktree, Vcs, type VcsShape } from "../ports/vcs.js"
 
 interface GitExit {
   readonly code: number | undefined
@@ -2470,7 +2470,8 @@ const hostCopyOf = (
  *   because a sandbox repository in the other format refuses the seed push and every
  *   fetch from `origin`. Harmless over a repository in the same format; over one in the
  *   other, git refuses, and the step fails rather than seeding a checkout nothing can
- *   push to. `--object-format` needs git 2.29 or later in the sandbox.
+ *   push to. `--object-format` needs git 2.29 or later in the sandbox. It also sets
+ *   `receive.shallowUpdate`, so the seed push lands over a shallow clone.
  * - `identity <key> <value>` — the commit identity this repository uses, where otherwise
  *   only the provider's image says who commits, and an image that says nobody refuses
  *   every commit.
@@ -2484,20 +2485,27 @@ const hostCopyOf = (
  * - `helper <key> <value>` and `push-url <ssh> <pattern>` — `GITHUB_HELPER`, and each of
  *   `GITHUB_SSH` pushed over HTTPS. Each write replaces rather than appends, so a second
  *   seed leaves one of each.
- * - `held <branch>` — prints `unheld` where the sandbox holds no such branch, and the seed
- *   push follows this exec. Never over commits made there.
- * - `checkout <branch>` — the branch checked out where `HEAD` names no commit yet, so a
- *   sandbox whose agent moved `HEAD` is left for `confirmOnItsBranch` to refuse. Skipped
- *   after `unheld`: it is the exec after the push.
- * - `trak <branch>` and `default <branch>` — what the `fetch` step fetches from `origin`:
- *   the trak branch under its own name, and the default branch into
- *   `refs/remotes/origin/<branch>` with `refs/remotes/origin/HEAD` set to it, so a sandbox
- *   holds `origin/main` as a clone would. Either may be absent.
- * - `fetch <git args…>` — last, taking the rest: the seed fetch's command, without its
- *   refspec, run once for each branch named and only after `unheld`. Never a failure: a
- *   failed trak fetch's exit and stderr follow a `fetch-failed` line, and the default
- *   branch's is skipped after one; a failed default fetch, or `origin/HEAD` refused, follow
- *   a `default-failed` line.
+ * - `held <branch>` — prints `unheld` where the sandbox holds no such branch.
+ * - `trak <branch>` — the branch `clone` writes.
+ * - `checkout <branch>` — the branch checked out once every step has run, where `HEAD`
+ *   names no commit yet, so a sandbox whose agent moved `HEAD` is left for
+ *   `confirmOnItsBranch` to refuse. After `unheld`, only where `clone` brought the branch and
+ *   no `push-follows` was given: otherwise it is the exec after the push.
+ * - `push-follows` — the seed push follows this exec, so the commit `clone` brought is
+ *   not checked out.
+ * - `mark <file> <line>` — a file written with one line once the branch is checked out, in
+ *   order, so a hook waiting on it reads the checkout as there the moment it is.
+ * - `default <branch>` — what `unshallow` fetches into `refs/remotes/origin/<branch>`, with
+ *   `refs/remotes/origin/HEAD` set to it, so a sandbox holds `origin/main` as a clone would.
+ * - `clone <commit> <git args…>` — last, taking the rest: the seed fetch's command, without
+ *   its refspec, run at depth 1 for `commit` into the trak branch, and only after `unheld`.
+ *   Prints `cloned`. A failure prints `clone-failed`, then git's exit and stderr, and checks
+ *   nothing out.
+ * - `unshallow <git args…>` — last, taking the rest: the default branch fetched with the
+ *   seed fetch's command, with `--unshallow` where the repository is shallow, which deepens
+ *   every commit the clone cut off as well; with no default branch, the unshallow alone.
+ *   Never a failure: a failed fetch, or `origin/HEAD` refused, follow an `unshallow-failed`
+ *   line.
  *
  * A step that fails prints `failed <op>` and git's own account, and exits 1. `GH_TOKEN` is a
  * credential of this exec, handed on to the fetch alone, and nothing may prompt there.
@@ -2508,6 +2516,10 @@ const SEED_SCRIPT = `nl='
 '
 unheld=
 want=
+co=
+then=
+marks=
+cloned=
 dflt=
 tok=\${GH_TOKEN-}
 unset GH_TOKEN
@@ -2560,12 +2572,21 @@ EOF
   { mkdir -p .git/info && { cat "$f" 2>/dev/null; printf '%s%s' "$gap" "$add"; } >"$f.tmp" && mv -f "$f.tmp" "$f"; } ||
     fail "copy info/exclude" "could not write $f"
 }
+marked() {
+  while IFS= read -r f && IFS= read -r l; do
+    { mkdir -p "\${f%/*}" && printf '%s\\n' "$l" >"$f.tmp" && mv -f "$f.tmp" "$f"; } ||
+      fail "mark sandbox checkout" "could not write $f"
+  done <<EOF
+$marks
+EOF
+}
 while [ $# -gt 0 ]; do
   s=$1
   shift
   case $s in
   init)
     run "start sandbox checkout" init --quiet "--object-format=$1"
+    run "start sandbox checkout" config receive.shallowUpdate true
     shift
     ;;
   identity)
@@ -2596,37 +2617,56 @@ while [ $# -gt 0 ]; do
     }
     shift
     ;;
-  checkout)
-    [ -n "$unheld" ] || ask "read sandbox head" rev-parse --verify --quiet HEAD ||
-      run "check out trak branch" checkout --quiet "$1"
-    shift
-    ;;
   trak)
     want=$1
     shift
+    ;;
+  checkout)
+    co=$1
+    shift
+    ;;
+  push-follows) then=1 ;;
+  mark)
+    marks=$marks$1$nl$2$nl
+    shift 2
     ;;
   default)
     dflt=$1
     shift
     ;;
-  fetch)
+  clone)
     [ -n "$unheld" ] || break
-    if [ -n "$want" ]; then
-      e=$(get "$@" "+refs/heads/$want:refs/heads/$want") || {
-        printf 'fetch-failed %s\\n%s\\n' "$?" "$e"
-        break
-      }
-    fi
+    c=$1
+    shift
+    e=$(get "$@" --depth=1 "+$c:refs/heads/$want") || {
+      printf 'clone-failed %s\\n%s\\n' "$?" "$e"
+      exit 0
+    }
+    cloned=1
+    echo cloned
+    break
+    ;;
+  unshallow)
+    deep=
+    [ "$(git rev-parse --is-shallow-repository 2>/dev/null)" = true ] && deep=--unshallow
     if [ -n "$dflt" ]; then
       r=refs/remotes/origin/$dflt
-      e=$(get "$@" "+refs/heads/$dflt:$r") && e=$(git symbolic-ref refs/remotes/origin/HEAD "$r" 2>&1 >/dev/null) ||
-        printf 'default-failed %s\\n%s\\n' "$?" "$e"
+      e=$(get "$@" $deep "+refs/heads/$dflt:$r") && e=$(git symbolic-ref refs/remotes/origin/HEAD "$r" 2>&1 >/dev/null) ||
+        printf 'unshallow-failed %s\\n%s\\n' "$?" "$e"
+    elif [ -n "$deep" ]; then
+      e=$(get "$@" --unshallow) || printf 'unshallow-failed %s\\n%s\\n' "$?" "$e"
     fi
-    break
+    exit 0
     ;;
   *) fail "seed sandbox" "no step named $s" ;;
   esac
 done
+[ -n "$co" ] || exit 0
+if [ -n "$unheld" ]; then
+  [ -n "$cloned" ] && [ -z "$then" ] || exit 0
+fi
+ask "read sandbox head" rev-parse --verify --quiet HEAD || run "check out trak branch" checkout --quiet "$co"
+marked
 exit 0`
 
 /** A seed fetch that failed: git's exit and its stderr. */
@@ -2635,11 +2675,12 @@ interface FetchFailed {
   readonly stderr: string
 }
 
-/** What a seed exec printed: whether the push has to follow it, and each seed fetch that failed. */
+/** What a seed exec printed: whether the sandbox lacked the branch, the clone, and each fetch that failed. */
 interface SeedSaid {
   readonly unheld: boolean
-  readonly fetchFailed: FetchFailed | undefined
-  readonly defaultFailed: FetchFailed | undefined
+  readonly cloned: boolean
+  readonly cloneFailed: FetchFailed | undefined
+  readonly unshallowFailed: FetchFailed | undefined
 }
 
 /** `SEED_SCRIPT`'s lines read back: a step's failure under its own op, and `op`'s where the exec failed with none. */
@@ -2649,8 +2690,9 @@ const seedSaidOf = (
   exited: Exited,
 ): Effect.Effect<SeedSaid, GitFailed> => {
   let unheld = false
-  let fetchFailed: FetchFailed | undefined = undefined
-  let defaultFailed: FetchFailed | undefined = undefined
+  let cloned = false
+  let cloneFailed: FetchFailed | undefined = undefined
+  let unshallowFailed: FetchFailed | undefined = undefined
   for (const [at, line] of lines.entries()) {
     const rest = lines
       .slice(at + 1)
@@ -2660,12 +2702,13 @@ const seedSaidOf = (
       return Effect.fail(new GitFailed({ op: line.slice("failed ".length), reason: rest }))
     }
     if (line === "unheld") unheld = true
-    if (line.startsWith("fetch-failed ")) {
-      fetchFailed = { code: line.slice("fetch-failed ".length), stderr: rest }
+    if (line === "cloned") cloned = true
+    if (line.startsWith("clone-failed ")) {
+      cloneFailed = { code: line.slice("clone-failed ".length), stderr: rest }
       break
     }
-    if (line.startsWith("default-failed ")) {
-      defaultFailed = { code: line.slice("default-failed ".length), stderr: rest }
+    if (line.startsWith("unshallow-failed ")) {
+      unshallowFailed = { code: line.slice("unshallow-failed ".length), stderr: rest }
       break
     }
   }
@@ -2673,7 +2716,7 @@ const seedSaidOf = (
     const said = `exited ${exited.code ?? exited.signal ?? "?"}: ${exited.stderr.trim()}`
     return Effect.fail(new GitFailed({ op, reason: said }))
   }
-  return Effect.succeed({ unheld, fetchFailed, defaultFailed })
+  return Effect.succeed({ unheld, cloned, cloneFailed, unshallowFailed })
 }
 
 /** One exec of `SEED_SCRIPT` over `steps` in the sandbox's checkout, failing under `op` where it could not run. */
@@ -2780,96 +2823,220 @@ const SEED_FETCH: readonly string[] = [
 const defaultStep = (named: Either.Either<BranchName | undefined, GitFailed>): readonly string[] =>
   Either.isRight(named) && named.right !== undefined ? ["default", named.right] : []
 
+/** The `mark` steps writing `marks`, in order. */
+const markSteps = (marks: readonly CheckoutMark[]): readonly string[] =>
+  marks.flatMap(({ file, line }) => ["mark", file, line])
+
 /**
- * Why the sandbox lacks `origin/<default>`, where it does: no default branch to fetch, one
- * this machine could not read, or a fetch that failed — each logged with `so`, what that
- * costs, and the seed goes on, because nothing the seed makes needs the branch.
+ * A seed exec's steps: `steps` up to the branch's name, and `finish`, which checks it out
+ * and writes the marks — sent alone as the exec after a seed push.
  */
-const seedFetchLogged = (
-  trakId: string,
-  named: Either.Either<BranchName | undefined, GitFailed>,
-  failed: FetchFailed | undefined,
-  so: string,
-): Effect.Effect<void> =>
-  Either.match(named, {
-    onLeft: (e) => Effect.logWarning(`seed ${trakId}: ${e.message}, so ${so}`),
-    onRight: (branch) => {
-      if (branch === undefined) {
-        return Effect.logInfo(`seed ${trakId}: origin names no default branch, so ${so}`)
-      }
-      if (failed === undefined) return Effect.void
-      return Effect.logWarning(
-        `seed ${trakId}: fetching ${branch} from origin exited ${failed.code}, so ${so}: ${failed.stderr}`,
-      )
-    },
+interface SeedSteps {
+  readonly steps: readonly string[]
+  readonly finish: readonly string[]
+}
+
+/**
+ * How a seed left the checkout: as the sandbox already held it, or made from a clone at
+ * depth 1, or from the whole branch pushed.
+ */
+type SeedMade = "held" | "cloned" | "whole"
+
+/**
+ * The newest commit of `branch` this machine knows `origin` to hold, beside the branch's
+ * tip: the tip itself where `origin` holds it, and otherwise a parent of the oldest commit
+ * `origin` lacks. `undefined` where `origin` holds none of it, as this machine's
+ * remote-tracking refs say — which is every branch where there is no `origin`.
+ */
+const originBase = (
+  proc: ProcessShape,
+  repoRoot: string,
+  branch: BranchName,
+): Effect.Effect<{ readonly base: string; readonly tip: string } | undefined, GitFailed> =>
+  Effect.gen(function* () {
+    const tip = yield* git(proc, repoRoot, "read trak branch", [
+      "rev-parse",
+      "--verify",
+      `refs/heads/${branch}^{commit}`,
+    ])
+    // `--boundary` prints each commit origin holds that a listed one sits on, after a `-`.
+    const lacked = yield* git(proc, repoRoot, "read commits origin lacks", [
+      "rev-list",
+      "--boundary",
+      tip,
+      "--not",
+      "--remotes=origin",
+    ])
+    if (lacked === "") return { base: tip, tip }
+    const boundary = lacked.split("\n").find((line) => line.startsWith("-"))
+    return boundary === undefined ? undefined : { base: boundary.slice(1), tip }
   })
 
 /**
- * The seed where `origin` is the record: `trak/<id>` and the default branch fetched from
- * `origin` inside the seed exec, where the sandbox does not hold the trak branch, then the
- * branch checked out by a second. **Nothing is pushed into the sandbox**, and nothing reads
- * this machine's copy: a trak's commits reach `origin` before the log names them, so
- * `origin` holds every one a new sandbox starts from. Where `origin` lacks the branch — a
- * new trak, its branch at its recorded base — this machine pushes it there first. A trak
- * fetch that fails fails the seed, since it is the only way the branch arrives; a default
- * fetch that fails is only logged.
+ * The seed where this machine is the record: the newest commit of `trak/<id>` that `origin`
+ * holds cloned at depth 1 in the first exec, which is all of it where `origin` holds the tip,
+ * and the commits `origin` lacks pushed from this machine after it — then a second exec
+ * checks the branch out. **The trak branch is never pushed to `origin` to seed a sandbox.**
+ * The sandbox and the forge are in data centers and the engine host may be on a home
+ * network, so the push carries only what the forge cannot. A clone that fails is logged, and
+ * the push then sends the whole branch.
+ */
+const seedHere = (
+  proc: ProcessShape,
+  repoRoot: string,
+  sandboxes: SandboxesShape,
+  trakId: string,
+  { steps, finish }: SeedSteps,
+  stages: StageRecorder,
+): Effect.Effect<SeedMade, GitFailed> =>
+  Effect.gen(function* () {
+    const path = worktreePathFor(repoRoot, trakId)
+    const branch = branchFor(trakId)
+    const held = yield* originBase(proc, repoRoot, branch)
+    const pushes = held !== undefined && held.base !== held.tip
+    const said = yield* timed(
+      stages,
+      trakId,
+      SeedStage.clone,
+      seedIn(
+        proc,
+        path,
+        "start sandbox checkout",
+        [
+          ...steps,
+          ...finish,
+          ...(pushes ? ["push-follows"] : []),
+          ...(held === undefined ? [] : ["clone", held.base, ...SEED_FETCH]),
+        ],
+        held === undefined ? [] : ["GH_TOKEN"],
+      ),
+    )
+    if (!said.unheld) return "held"
+    if (said.cloneFailed !== undefined) {
+      yield* Effect.logWarning(
+        `seed ${trakId}: fetching ${held?.base ?? branch} from origin exited ${said.cloneFailed.code}, so the seed push sends the whole branch: ${said.cloneFailed.stderr}`,
+      )
+    }
+    if (said.cloned && !pushes) return "cloned"
+    yield* timed(
+      stages,
+      trakId,
+      SeedStage.push,
+      pushToSandbox(sandboxes, repoRoot, trakId, branch, "seed sandbox"),
+    )
+    yield* timed(
+      stages,
+      trakId,
+      SeedStage.checkout,
+      seedIn(proc, path, "read sandbox head", finish),
+    )
+    return said.cloned ? "cloned" : "whole"
+  })
+
+/**
+ * The seed where `origin` is the record: `trak/<id>` cloned from `origin` at depth 1 and
+ * checked out, in one exec. **Nothing is pushed into the sandbox**, and nothing reads this
+ * machine's copy: a trak's commits reach `origin` before the log names them, so `origin`
+ * holds every one a new sandbox starts from. Where `origin` lacks the branch — a new trak,
+ * its branch at its recorded base — this machine pushes it there first. A clone that fails
+ * fails the seed, since it is the only way the branch arrives.
  */
 const seedFromOrigin = (
   proc: ProcessShape,
   repoRoot: string,
   trakId: string,
-  steps: readonly string[],
-): Effect.Effect<void, GitFailed> =>
+  { steps, finish }: SeedSteps,
+  stages: StageRecorder,
+): Effect.Effect<SeedMade, GitFailed> =>
   Effect.gen(function* () {
-    const path = worktreePathFor(repoRoot, trakId)
     const branch = branchFor(trakId)
     if (!(yield* originHolds(proc, repoRoot, branch))) {
       yield* pushTrak(proc, repoRoot, trakId, [])
     }
-    const named = yield* Effect.either(defaultBranch(proc, repoRoot))
-    const said = yield* seedIn(
-      proc,
-      path,
-      "start sandbox checkout",
-      [...steps, "trak", branch, ...defaultStep(named), "fetch", ...SEED_FETCH],
-      ["GH_TOKEN"],
+    const said = yield* timed(
+      stages,
+      trakId,
+      SeedStage.clone,
+      seedIn(
+        proc,
+        worktreePathFor(repoRoot, trakId),
+        "start sandbox checkout",
+        [...steps, ...finish, "clone", `refs/heads/${branch}`, ...SEED_FETCH],
+        ["GH_TOKEN"],
+      ),
     )
-    if (!said.unheld) return
-    if (said.fetchFailed !== undefined) {
+    if (!said.unheld) return "held"
+    if (said.cloneFailed !== undefined) {
       return yield* Effect.fail(
         new GitFailed({
           op: "fetch trak branch from origin",
-          reason: `fetching ${branch} from origin into the sandbox exited ${said.fetchFailed.code}: ${said.fetchFailed.stderr}`,
+          reason: `fetching ${branch} from origin into the sandbox exited ${said.cloneFailed.code}: ${said.cloneFailed.stderr}`,
         }),
       )
     }
-    yield* seedFetchLogged(trakId, named, said.defaultFailed, "the sandbox lacks origin/HEAD")
-    yield* seedIn(proc, path, "read sandbox head", ["checkout", branch])
+    return "cloned"
   })
 
 /**
- * The repository in the sandbox, at the checkout's path, standing on `trak/<id>` as this
- * machine holds it — or as it already stands there. One exec of `SEED_SCRIPT` where the
- * sandbox holds the branch; where it does not, that exec fetches the default branch from
- * `origin` into `origin/<default>`, so the seed push sends only what the remote lacks — the
- * sandbox and the forge are in data centers and the engine host may be on a home network —
- * and a second checks the branch out after the push. Where `origin` is the record,
- * `seedFromOrigin` instead.
+ * The half of a seed nothing waits for: the clone deepened to the branch's whole history,
+ * and `origin`'s default branch fetched into `origin/<default>` with `origin/HEAD` naming it,
+ * as a clone would hold them. Timed as `SeedStage.unshallow`, and **never a failure**: a
+ * checkout without them still logs and commits, so one that failed is logged and the trak
+ * goes on.
+ */
+const unshallowIn = (
+  proc: ProcessShape,
+  repoRoot: string,
+  trakId: string,
+  named: Either.Either<BranchName | undefined, GitFailed>,
+  stages: StageRecorder,
+): Effect.Effect<void> =>
+  Effect.gen(function* () {
+    const op = "unshallow sandbox checkout"
+    const said = yield* seedIn(
+      proc,
+      worktreePathFor(repoRoot, trakId),
+      op,
+      [...defaultStep(named), "unshallow", ...SEED_FETCH],
+      ["GH_TOKEN"],
+    )
+    if (said.unshallowFailed === undefined) return
+    return yield* Effect.fail(
+      new GitFailed({
+        op,
+        reason: `fetching from origin exited ${said.unshallowFailed.code}: ${said.unshallowFailed.stderr}`,
+      }),
+    )
+  }).pipe(
+    (work) => timed(stages, trakId, SeedStage.unshallow, work),
+    Effect.catchAll((e) =>
+      Effect.logWarning(
+        `seed ${trakId}: ${e.message}, so the sandbox's history may stop where it was cloned, and it may lack origin/HEAD`,
+      ),
+    ),
+  )
+
+/**
+ * The repository in a sandbox `create` made, at the checkout's path, standing on
+ * `trak/<id>` — or as it already stands there — with `marks` written the moment it does.
+ * Resolves then, with the unshallow that follows a new checkout's clone, which nothing waits
+ * for; with nothing where the sandbox already held the branch. `seedHere` or
+ * `seedFromOrigin`, by where the trak's commits are recorded.
  *
  * **Each step asks before it acts**, so a create cut off halfway, and every later
  * `SetupWorktree`, end at the same checkout.
  */
-const seedSandbox = (
+const seedCreated = (
   proc: ProcessShape,
   repoRoot: string,
   sandboxes: SandboxesShape,
   trakId: string,
   record: RecordedOn,
-): Effect.Effect<void, GitFailed> =>
+  marks: readonly CheckoutMark[],
+  stages: StageRecorder,
+): Effect.Effect<Effect.Effect<void>, GitFailed> =>
   Effect.gen(function* () {
-    const path = worktreePathFor(repoRoot, trakId)
     const branch = branchFor(trakId)
-    yield* sandboxes.create(trakId, path)
     const steps = [
       "init",
       yield* git(proc, repoRoot, "read object format", ["rev-parse", "--show-object-format"]),
@@ -2878,28 +3045,29 @@ const seedSandbox = (
       ...(yield* remoteSteps(proc, repoRoot)),
       "held",
       branch,
-      "checkout",
+      "trak",
       branch,
     ]
-    if (record === "origin") return yield* seedFromOrigin(proc, repoRoot, trakId, steps)
+    const finish = ["checkout", branch, ...markSteps(marks)]
+    const made =
+      record === "origin"
+        ? yield* seedFromOrigin(proc, repoRoot, trakId, { steps, finish }, stages)
+        : yield* seedHere(proc, repoRoot, sandboxes, trakId, { steps, finish }, stages)
+    if (made === "held") return Effect.void
     const named = yield* Effect.either(defaultBranch(proc, repoRoot))
-    const fetch = defaultStep(named)
-    const said = yield* seedIn(
-      proc,
-      path,
-      "start sandbox checkout",
-      fetch.length === 0 ? steps : [...steps, ...fetch, "fetch", ...SEED_FETCH],
-      fetch.length === 0 ? [] : ["GH_TOKEN"],
-    )
-    if (!said.unheld) return
-    yield* seedFetchLogged(
-      trakId,
-      named,
-      said.defaultFailed,
-      "the seed push sends the whole history and the sandbox lacks origin/HEAD",
-    )
-    yield* pushToSandbox(sandboxes, repoRoot, trakId, branch, "seed sandbox")
-    yield* seedIn(proc, path, "read sandbox head", ["checkout", branch])
+    if (Either.isLeft(named)) {
+      yield* Effect.logWarning(
+        `seed ${trakId}: ${named.left.message}, so the sandbox lacks origin/HEAD`,
+      )
+    } else if (named.right === undefined) {
+      yield* Effect.logInfo(
+        `seed ${trakId}: origin names no default branch, so the sandbox lacks origin/HEAD`,
+      )
+    }
+    // A whole branch pushed is history enough, and with no default branch there is no more to fetch.
+    return made === "cloned" || defaultStep(named).length > 0
+      ? unshallowIn(proc, repoRoot, trakId, named, stages)
+      : Effect.void
   })
 // seed: end
 
@@ -2950,29 +3118,33 @@ const reporting = (sandboxes: SandboxesShape, record: StageRecorder): SandboxesS
 })
 
 /**
- * `createWorktree` under a runner: `runner.sh create` where `worktree add` runs, then
- * the seed. This machine's branch comes first, because it is what the seed pushes — into
- * the sandbox, or to `origin` where `origin` is the record and lacks it. Without a store
- * file, where it outlived a sandbox that was lost, the new sandbox starts from its commits;
- * under one, from `origin`'s.
+ * `startWorktree` under a runner: `runner.sh create` where `worktree add` runs, then the
+ * seed. This machine's branch comes first, because it is what the seed pushes — into the
+ * sandbox, or to `origin` where `origin` is the record and lacks it. Without a store file,
+ * where it outlived a sandbox that was lost, the new sandbox starts from its commits; under
+ * one, from `origin`'s.
  *
- * **Named as the preparation it is**, from the `status` asked first: a sandbox made from
- * the tools template where the runner holds none, one started again where it is stopped,
- * then the seed once `create` answers. One already running is a checkout already seeded,
- * whose seed asks and skips, so it is named nothing.
+ * **A sandbox the runner holds none of answers once `create` does**, with the seed still
+ * owed: the caller runs it, beside the trak's first turn. One that is stopped is started
+ * again, and one already running is a checkout already seeded, and each is seeded here,
+ * since its seed asks and skips — so it is owed nothing, and only a resume is named.
  *
  * **Timed on the trak's log**: the host's git work as `HOST_GIT`, each phase by the
- * preparation, and every stage the runner reports from its verbs here.
+ * preparation, every stage the runner reports from its verbs here, and each of the seed's
+ * own as `SeedStage` names it.
  */
-const createSandboxed = (
+const startSandboxed = (
   proc: ProcessShape,
   repoRoot: string,
   held: SandboxesShape,
   trakId: string,
-  from: BranchName | undefined,
+  {
+    from,
+    marks,
+  }: { readonly from: BranchName | undefined; readonly marks: readonly CheckoutMark[] },
   { during, stages }: Preparing,
   record: RecordedOn,
-): Effect.Effect<Worktree, GitFailed> =>
+): Effect.Effect<StartedWorktree, GitFailed> =>
   Effect.gen(function* () {
     const sandboxes = reporting(held, stages)
     const base = yield* timed(
@@ -2981,38 +3153,54 @@ const createSandboxed = (
       HOST_GIT,
       hostCopyOf(proc, repoRoot, branchFor(trakId), from),
     )
+    const worktree = worktreeFor(repoRoot, trakId, base)
+    const seed = seedCreated(proc, repoRoot, sandboxes, trakId, record, marks, stages)
     const state = stateOf(yield* sandboxes.status(trakId))
-    if (state === "running") yield* seedSandbox(proc, repoRoot, sandboxes, trakId, record)
+    if (state === "absent") {
+      yield* during(trakId, PreparingPhase.Creating(), () =>
+        sandboxes.create(trakId, worktree.path),
+      )
+      return { worktree, seed: during(trakId, PreparingPhase.Seeding(), () => seed) }
+    }
+    const created = sandboxes.create(trakId, worktree.path)
+    if (state === "running") yield* Effect.flatten(Effect.zipRight(created, seed))
     else {
-      const phase = state === "absent" ? PreparingPhase.Creating() : PreparingPhase.Resuming()
-      yield* during(trakId, phase, (move) =>
-        seedSandbox(
-          proc,
-          repoRoot,
-          {
-            ...sandboxes,
-            create: (trak, path) =>
-              Effect.zipRight(sandboxes.create(trak, path), move(PreparingPhase.Seeding())),
-          },
-          trakId,
-          record,
+      yield* during(trakId, PreparingPhase.Resuming(), (move) =>
+        Effect.flatten(
+          Effect.zipRight(Effect.zipRight(created, move(PreparingPhase.Seeding())), seed),
         ),
       )
     }
-    return worktreeFor(repoRoot, trakId, base)
+    return { worktree, seed: undefined }
   })
 
-/** `Vcs.createWorktree`: a checkout on this machine, or a sandbox under a runner. */
-const createWith =
+/** `Vcs.startWorktree`: a checkout on this machine, or a sandbox under a runner. */
+const startWith =
   (where: Where, preparing: Preparing, proc: ProcessShape, repoRoot: string, record: RecordedOn) =>
-  (trakId: string, from: BranchName | undefined): Effect.Effect<Worktree, GitFailed> =>
+  (
+    trakId: string,
+    from: BranchName | undefined,
+    marks: readonly CheckoutMark[],
+  ): Effect.Effect<StartedWorktree, GitFailed> =>
     where(
       trakId,
       () =>
-        preparing.during(trakId, PreparingPhase.Checkout(), () =>
-          createWorktree(proc, repoRoot, trakId, from),
+        Effect.map(
+          preparing.during(trakId, PreparingPhase.Checkout(), () =>
+            createWorktree(proc, repoRoot, trakId, from),
+          ),
+          (worktree) => ({ worktree, seed: undefined }),
         ),
-      (sandboxes) => createSandboxed(proc, repoRoot, sandboxes, trakId, from, preparing, record),
+      (sandboxes) =>
+        startSandboxed(proc, repoRoot, sandboxes, trakId, { from, marks }, preparing, record),
+    )
+
+/** `Vcs.createWorktree`: `startWorktree` with its seed run before it answers, unshallow and all. */
+const createWith =
+  (start: ReturnType<typeof startWith>) =>
+  (trakId: string, from: BranchName | undefined): Effect.Effect<Worktree, GitFailed> =>
+    Effect.flatMap(start(trakId, from, []), ({ worktree, seed }) =>
+      seed === undefined ? Effect.succeed(worktree) : Effect.as(Effect.flatten(seed), worktree),
     )
 
 /** Whether the trak has a sandbox now, running or stopped — `status` in place of `worktree list`. */
@@ -4460,14 +4648,16 @@ export const GitCliLayer = (
       const preparation = yield* Effect.serviceOption(Preparation)
       const during = duringWith(preparation)
       const recorded = recordWith(where, proc, repoRoot, record)
+      const start = startWith(
+        where,
+        { during, stages: stagesWith(preparation) },
+        proc,
+        repoRoot,
+        record,
+      )
       return {
-        createWorktree: createWith(
-          where,
-          { during, stages: stagesWith(preparation) },
-          proc,
-          repoRoot,
-          record,
-        ),
+        startWorktree: start,
+        createWorktree: createWith(start),
         ...recorded,
         moveOntoBase: moveWith(recorded.fetchWork, proc, repoRoot),
         discardWork: discardWith(where, proc, repoRoot),

@@ -702,6 +702,8 @@ type Inert = Extract<
       | "AutoMergeStopped"
       | "SetupStarted"
       | "SetupPassed"
+      | "SeedStarted"
+      | "SeedPassed"
       | "UnitStarted"
       | "UnitPassed"
       | "UnitFailed"
@@ -732,6 +734,8 @@ const movesNothing = (e: Event): e is Inert =>
   e._tag === "AutoMergeStopped" ||
   e._tag === "SetupStarted" ||
   e._tag === "SetupPassed" ||
+  e._tag === "SeedStarted" ||
+  e._tag === "SeedPassed" ||
   e._tag === "UnitStarted" ||
   e._tag === "UnitPassed" ||
   e._tag === "UnitFailed" ||
@@ -766,6 +770,7 @@ export const decide = (t: Trak, e: Event): Decision => {
   if (e._tag === "ServerRequested") return onServerRequested(t, e)
   if (e._tag === "Recomposed") return onRecomposed(t)
   if (e._tag === "ModelSwitched") return onModelSwitched(t, e.step)
+  if (e._tag === "SeedFailed") return onSeedFailed(t, e)
   switch (e._tag) {
     case "TrakCreated":
       return onTrakCreated(t, e)
@@ -1563,6 +1568,18 @@ const onSetupFailed = (t: Trak, e: Extract<Event, { _tag: "SetupFailed" }>): Dec
   t.state._tag === "Failed" || atRest(t.state) || SETUP_IGNORED_WHILE.has(t.state._tag)
     ? reparked(t)
     : fail(e.reason, "worktree", undefined, e, e.output)
+
+/**
+ * The seed a new sandbox ran beside the work failed, so the work stops: `Failed{worktree}`,
+ * with the step that failed and git's account as the error — what a seed failing before
+ * `WorktreeReady` ended in. A turn it ran beside was killed before this was written, and a
+ * retry runs the seed again before the work it re-issues. A trak already `Failed` or at rest
+ * re-parks, for `onSetupFailed`'s reason.
+ */
+const onSeedFailed = (t: Trak, e: Extract<Event, { _tag: "SeedFailed" }>): Decision =>
+  t.state._tag === "Failed" || atRest(t.state)
+    ? reparked(t)
+    : fail(e.reason, "worktree", undefined, e)
 
 /**
  * The work is on the branch. Where that leaves the trak depends on who asked.

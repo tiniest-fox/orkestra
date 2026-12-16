@@ -39,8 +39,12 @@ const RAN_IN_CHECKOUT: Readonly<Record<Event["_tag"], boolean>> = {
   UnitFailed: false,
   CheckoutRemade: false,
   StageTimed: false,
+  // The seed writes the checkout itself, before any work in it.
+  SeedStarted: false,
+  SeedPassed: false,
   // Ends a turn only where it names one — see `ranAfter`.
   SetupFailed: false,
+  SeedFailed: false,
   MergeFailed: false,
   Conflicted: false,
   StepRefused: false,
@@ -100,7 +104,8 @@ const ranAfter = (event: Event): boolean =>
   event._tag === "Restarted" ||
   event._tag === "StopRequested" ||
   event._tag === "Stopped" ||
-  event._tag === "SetupFailed"
+  event._tag === "SetupFailed" ||
+  event._tag === "SeedFailed"
     ? event.step !== undefined || event.sessionId !== undefined
     : RAN_IN_CHECKOUT[event._tag]
 

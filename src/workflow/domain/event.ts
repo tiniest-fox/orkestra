@@ -609,6 +609,36 @@ const SetupFailed = Schema.TaggedStruct("SetupFailed", {
   ...spent,
 })
 /**
+ * A new sandbox's seed began beside the trak's first work: the sandbox answered, and the
+ * turn starts at once while the trak branch is cloned into it. Every shell, read and write
+ * call of the turn waits for the checkout, and every script the engine runs there waits too.
+ * Written again when a failed seed is retried. **Moves nothing.** A log with this and no
+ * result after it is a seed the engine was running when it went, and the next work in the
+ * checkout runs it again.
+ */
+const SeedStarted = Schema.TaggedStruct("SeedStarted", { ...recorded })
+/** The seed `SeedStarted` began passed: the checkout stands on the trak branch. Moves nothing. */
+const SeedPassed = Schema.TaggedStruct("SeedPassed", { ...recorded })
+/**
+ * The seed `SeedStarted` began failed, and the trak stops `Failed{worktree}` from wherever it
+ * was. `reason` is the step that failed and git's account of it, as a `WorktreeFailed` from a
+ * seed run before the turn carried them, and `runner` and `runnersOnly` are from that failure.
+ *
+ * **Accepted in any state after `WorktreeReady`**, as `SetupFailed` is, for its reason. A
+ * turn it was running beside is killed first, and `sessionId`, `step` and `usage` are
+ * `Stopped`'s three for that turn — filed so a retry resumes the conversation, and absent
+ * where no turn ran.
+ */
+const SeedFailed = Schema.TaggedStruct("SeedFailed", {
+  ...recorded,
+  reason: Schema.String,
+  runner: Schema.optional(RunnerFailure),
+  runnersOnly: Schema.optional(Schema.String),
+  sessionId: Schema.optional(SessionId),
+  step: Schema.optional(Schema.Number),
+  ...spent,
+})
+/**
  * Preparing or integrating went wrong. One event for both, because the trak
  * ends the same way either time and the reason is the only thing that differs.
  *
@@ -1570,6 +1600,9 @@ export const Event = Schema.Union(
   SetupStarted,
   SetupPassed,
   SetupFailed,
+  SeedStarted,
+  SeedPassed,
+  SeedFailed,
   UnitStarted,
   UnitPassed,
   UnitFailed,
@@ -1631,6 +1664,12 @@ export type SetupEvent = Extract<Event, { _tag: "SetupStarted" | "SetupPassed" |
 
 export const isSetupEvent = (e: Event): e is SetupEvent =>
   e._tag === "SetupStarted" || e._tag === "SetupPassed" || e._tag === "SetupFailed"
+
+/** The three events that say where a new sandbox's seed stands. */
+export type SeedEvent = Extract<Event, { _tag: "SeedStarted" | "SeedPassed" | "SeedFailed" }>
+
+export const isSeedEvent = (e: Event): e is SeedEvent =>
+  e._tag === "SeedStarted" || e._tag === "SeedPassed" || e._tag === "SeedFailed"
 
 /** The events that say where a checkout's units stand, and that the checkout was made again. */
 export type UnitEvent = Extract<
@@ -2028,6 +2067,26 @@ export const Events = {
       reason,
       output: outcome.output,
       ...besideOf(outcome),
+      ...(turn === undefined ? {} : { sessionId: turn.sessionId }),
+      ...(turn?.step === undefined ? {} : { step: turn.step }),
+      ...(turn?.usage === undefined ? {} : { usage: turn.usage }),
+    }),
+  seedStarted: (): Event => SeedStarted.make({}),
+  seedPassed: (): Event => SeedPassed.make({}),
+  // The killed turn's three are `stopped`'s, read off the run record before the kill.
+  seedFailed: (
+    reason: string,
+    beside?: FailedBeside,
+    turn?: {
+      readonly sessionId: SessionId
+      readonly step?: number | undefined
+      readonly usage?: Usage | undefined
+    },
+  ): Event =>
+    SeedFailed.make({
+      reason,
+      ...(beside?.runner === undefined ? {} : { runner: beside.runner }),
+      ...(beside?.runnersOnly === undefined ? {} : { runnersOnly: beside.runnersOnly }),
       ...(turn === undefined ? {} : { sessionId: turn.sessionId }),
       ...(turn?.step === undefined ? {} : { step: turn.step }),
       ...(turn?.usage === undefined ? {} : { usage: turn.usage }),

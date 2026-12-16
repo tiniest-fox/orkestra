@@ -683,6 +683,14 @@ const whole = <A>(
 const shape = (repo: Repo): VcsShape => ({
   createWorktree: (trakId, from) =>
     whole("create worktree", () => createWorktree(repo, trakId, from)),
+  startWorktree: (trakId, from) =>
+    Effect.map(
+      whole("create worktree", () => createWorktree(repo, trakId, from)),
+      (worktree) => ({
+        worktree,
+        seed: undefined,
+      }),
+    ),
   commitWork: (worktree) => whole("commit", () => commitWork(repo, worktree)),
   discardWork: (worktree) => whole("discard work", () => discardWork(repo, worktree)),
   removeWorktree: (worktree) =>

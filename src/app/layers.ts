@@ -40,6 +40,7 @@ import { MemoryOutagesLayer } from "../workflow/adapters/outages-memory.js"
 import { FilePassesLayer } from "../workflow/adapters/passes-file.js"
 import { MemoryTurnToolsLayer } from "../workflow/adapters/turn-tools-memory.js"
 import { MemorySetupsLayer } from "../workflow/adapters/setups-memory.js"
+import { MemorySeedsLayer } from "../workflow/adapters/seeds-memory.js"
 import { MemoryPreparationLayer } from "../workflow/adapters/preparation-memory.js"
 import { MemorySeamStatusesLayer } from "../workflow/adapters/seam-status-memory.js"
 import { MintedSecretsLayer } from "../workflow/adapters/minted-secrets.js"
@@ -155,6 +156,7 @@ const engineMemory = Layer.mergeAll(
   MemoryLeavingLayer,
   MemoryOutagesLayer,
   MemorySetupsLayer,
+  MemorySeedsLayer,
   preparation,
   seamStatuses,
 )

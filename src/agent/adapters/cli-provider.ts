@@ -500,6 +500,7 @@ const settingsText = (
   spec.setupGate._tag === "SettingsFile"
     ? spec.setupGate.text({
         gate: req.setupGate,
+        seed: req.seedGate,
         snapshots: snapshots === undefined ? undefined : { dir: snapshots, cwd: req.cwd },
       })
     : undefined

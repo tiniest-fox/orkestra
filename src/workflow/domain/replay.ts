@@ -11,8 +11,10 @@ import {
   type ConversationEvent,
   type Event,
   isConversation,
+  isSeedEvent,
   isSetupEvent,
   isUnitEvent,
+  type SeedEvent,
   type SetupEvent,
   type UnitEvent,
 } from "./event.js"
@@ -491,6 +493,20 @@ const setupRecorded = (t: Trak, e: SetupEvent): Trak => {
 }
 
 /**
+ * Where the seed stands — `recordFacts` for the three seed events. The turn a failure killed
+ * has its session filed as `setupRecorded` files one.
+ */
+const seedRecorded = (t: Trak, e: SeedEvent): Trak => {
+  if (e._tag === "SeedStarted") return { ...t, seed: "running" }
+  if (e._tag === "SeedPassed") return { ...t, seed: "passed" }
+  const failed: Trak = { ...t, seed: "failed" }
+  if (e.sessionId === undefined) return failed
+  return e.step === undefined
+    ? { ...failed, composerSession: e.sessionId }
+    : withSlot(failed, e.step, { session: e.sessionId })
+}
+
+/**
  * The events that end a turn something cut off, each carrying the session it was talking
  * to — the one fact the log genuinely could not have had until now. Filed against the
  * state the trak was in when it was: `AgentWorking`/`CheckRunning` share the session in
@@ -531,7 +547,7 @@ const unitFacts = (t: Trak, e: UnitEvent): Trak => {
 }
 
 /** Absorb the event's *data* into the trak. Says nothing about state. */
-const recordFacts = (t: Trak, e: Exclude<Event, SetupEvent>): Trak => {
+const recordFacts = (t: Trak, e: Exclude<Event, SetupEvent | SeedEvent>): Trak => {
   if (carriesSession(e)) return e.sessionId === undefined ? t : filedSession(t, e.sessionId)
   if (e._tag === "ServerRequested") return onServerRequested(t, e)
   if (isConversation(e)) return conversationFacts(t, e)
@@ -1788,7 +1804,11 @@ export const applyEvent = (
   t: Trak,
   e: Event,
 ): { readonly trak: Trak; readonly decision: Decision } => {
-  const facts = isSetupEvent(e) ? setupRecorded(t, e) : recordFacts(t, e)
+  const facts = isSetupEvent(e)
+    ? setupRecorded(t, e)
+    : isSeedEvent(e)
+      ? seedRecorded(t, e)
+      : recordFacts(t, e)
   const absorbed = stopHeld(haltedBy(unheard(facts, e), e), e)
   const decision = decide(absorbed, e)
   // The gate is recorded here, beside the state and from the same decision, so

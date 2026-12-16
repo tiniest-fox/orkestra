@@ -9,8 +9,10 @@ import {
   type PromptImage,
   type SessionId,
   type SessionRequest,
+  type SeedGate,
   type SettingsParts,
   type SetupGate,
+  WAITED_SECONDS,
 } from "../../types/session.js"
 
 /** Our four-way choice onto claude's --permission-mode vocabulary. */
@@ -79,19 +81,68 @@ export const claudeSetupHold = (statusFile: string): string => {
   return `while [ ${first} = running ]; do sleep 1; done; if [ ${first} = failed ]; then tail -n +2 ${file} >&2; exit 2; fi`
 }
 
-/** The setup gate's hook: one `PreToolUse` entry on `Bash`. */
-const setupHook = (gate: SetupGate) => ({
-  matcher: "Bash",
-  hooks: [
-    {
-      type: "command",
-      command: claudeSetupHold(gate.statusFile),
-      // The gate's, because Claude Code's own default for a hook is a minute and an
-      // install runs longer.
-      timeout: gate.waitSeconds,
-    },
-  ],
-})
+/**
+ * The hook that holds a call until a new sandbox's checkout is there: it reads the status
+ * file's first line once a second until it says `passed` — a missing file included — then
+ * lets the call through. A call that waited is told so: `waited` as `additionalContext`,
+ * with the seconds it waited where `WAITED_SECONDS` stands. On `failed` it prints the lines
+ * after it and exits 2, refusing the call with what was printed. The call itself is never
+ * rewritten.
+ */
+export const claudeSeedHold = (statusFile: string, waited: string): string => {
+  const file = shellWord(statusFile)
+  const told = JSON.stringify({
+    hookSpecificOutput: { hookEventName: "PreToolUse", additionalContext: waited },
+  })
+  const at = told.indexOf(WAITED_SECONDS)
+  // The seconds are digits, so they go between the two halves with nothing escaped.
+  const said =
+    at === -1
+      ? `printf '%s\\n' ${shellWord(told)}`
+      : `printf '%s%s%s\\n' ${shellWord(told.slice(0, at))} "$(($(date +%s) - s))" ${shellWord(told.slice(at + WAITED_SECONDS.length))}`
+  return [
+    `s=$(date +%s); w=`,
+    `while :; do l="$(head -n 1 ${file} 2>/dev/null)"; [ "$l" = passed ] && break; if [ "$l" = failed ]; then tail -n +2 ${file} >&2; exit 2; fi; w=1; sleep 1; done`,
+    `[ -z "$w" ] || ${said}`,
+  ].join("; ")
+}
+
+/** One hook entry's command, waiting as long as `timeout` says. */
+const hook = (command: string, timeout: number) => ({ type: "command", command, timeout })
+
+/**
+ * The hooks that hold a call while the checkout is not ready: the seed gate on every call
+ * that reads or writes the checkout, and on `Bash` the seed gate and then the setup gate in
+ * one command — Claude Code runs a call's hooks at once, and setup's status file says
+ * nothing until the checkout it is in exists. Each waits as long as the longest gate says,
+ * because Claude Code's own default for a hook is a minute and an install runs longer.
+ */
+const gateHooks = (setup: SetupGate | undefined, seed: SeedGate | undefined) => {
+  const seedHold = seed === undefined ? undefined : claudeSeedHold(seed.statusFile, seed.waited)
+  const setupHold = setup === undefined ? undefined : claudeSetupHold(setup.statusFile)
+  const bash = [seedHold, setupHold].filter((hold) => hold !== undefined)
+  return [
+    ...(bash.length === 0
+      ? []
+      : [
+          {
+            matcher: "Bash",
+            hooks: [
+              hook(
+                bash.length === 1 ? bash.join("") : bash.map((hold) => `{ ${hold}; }`).join("; "),
+                (setup?.waitSeconds ?? 0) + (seed?.waitSeconds ?? 0),
+              ),
+            ],
+          },
+        ]),
+    ...(seed === undefined || seedHold === undefined
+      ? []
+      : [{ matcher: SEED_HELD_TOOLS, hooks: [hook(seedHold, seed.waitSeconds)] }]),
+  ]
+}
+
+/** The calls besides `Bash` that read or write the checkout, as a hook matcher. */
+const SEED_HELD_TOOLS = "Read|Write|Edit|MultiEdit|NotebookEdit|Glob|Grep"
 
 /** The calls that can change the checkout, as a hook matcher. */
 const CHANGING_TOOLS = "Bash|Edit|MultiEdit|Write|NotebookEdit"
@@ -136,20 +187,20 @@ const snapshotHook = (command: string) => ({
 })
 
 /**
- * The `--settings` file for a turn: the setup gate's hook while `gate` is running beside
- * it, and the snapshot hooks before and after every call that can change the checkout
- * where `snapshots` names their directory. `undefined` where the turn needs neither.
+ * The `--settings` file for a turn: the gates' hooks while setup or a seed runs beside it,
+ * and the snapshot hooks before and after every call that can change the checkout where
+ * `snapshots` names their directory. `undefined` where the turn needs none of them.
  */
 export const claudeSettings = (parts: SettingsParts): string | undefined => {
-  const { gate, snapshots } = parts
-  if (gate === undefined && snapshots === undefined) return undefined
+  const { gate, seed, snapshots } = parts
+  if (gate === undefined && seed === undefined && snapshots === undefined) return undefined
   const around = (at: "before" | "after") =>
     snapshots === undefined
       ? []
       : [snapshotHook(claudeSnapshotHook(snapshots.dir, snapshots.cwd, at))]
   return JSON.stringify({
     hooks: {
-      PreToolUse: [...(gate === undefined ? [] : [setupHook(gate)]), ...around("before")],
+      PreToolUse: [...gateHooks(gate, seed), ...around("before")],
       ...(snapshots === undefined ? {} : { PostToolUse: around("after") }),
     },
   })

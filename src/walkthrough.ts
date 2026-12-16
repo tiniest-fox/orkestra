@@ -21,6 +21,7 @@ import { MemoryGoalStoreLayer } from "./workflow/adapters/goal-store-memory.js"
 import { MemoryPassesLayer } from "./workflow/adapters/passes-memory.js"
 import { MemoryTurnToolsLayer } from "./workflow/adapters/turn-tools-memory.js"
 import { MemorySetupsLayer } from "./workflow/adapters/setups-memory.js"
+import { MemorySeedsLayer } from "./workflow/adapters/seeds-memory.js"
 import { MemoryStoreLayer } from "./workflow/adapters/store-memory.js"
 import { NoWorkspaceLayer } from "./workflow/adapters/workspace-none.js"
 import { NoHostedProcessesLayer } from "./workflow/adapters/processes-none.js"
@@ -232,6 +233,7 @@ await Effect.runPromise(
         MemoryPassesLayer,
         MemoryTurnToolsLayer(undefined),
         MemorySetupsLayer,
+        MemorySeedsLayer,
         MemoryLocksLayer,
         // Naming a trak asks what the store already holds and what git does;
         // offline, `NoVcsLayer` answers no to the second.

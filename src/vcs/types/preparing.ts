@@ -45,3 +45,15 @@ export interface StageTime {
 
 /** The engine's name for its own git work on this machine before a sandbox is asked about. */
 export const HOST_GIT = "HostGit"
+
+/**
+ * The engine's names for the stages of a seed: the exec that clones the trak branch, the
+ * push of commits `origin` lacks and the exec that checks the branch out after it, and the
+ * unshallow that follows a clone in the background.
+ */
+export const SeedStage = {
+  clone: "Clone",
+  push: "Push",
+  checkout: "CheckOutBranch",
+  unshallow: "Unshallow",
+} as const

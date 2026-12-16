@@ -179,6 +179,12 @@ export interface SessionRequest {
    */
   readonly setupGate?: SetupGate
   /**
+   * A new sandbox's seed still running in `cwd`, which every shell, read and write call of
+   * the turn waits for — on a CLI that can hold a call, which the registry's
+   * `gatesCommandsFor` says. Left out by every turn with no seed running beside it.
+   */
+  readonly seedGate?: SeedGate
+  /**
    * The checkout's shim directory, which the turn's shell finds first on PATH, and the file
    * that puts it there for a shell that rebuilds PATH — see `CliProviderSpec.pathByBashEnv`.
    * Left out where the checkout declares no unit.
@@ -210,12 +216,30 @@ export interface SetupGate {
 }
 
 /**
+ * Where a turn's calls learn whether a new sandbox's checkout is there: `statusFile`'s first
+ * line is `passed` or `failed`, and a failure's lines after it are what a refused call is
+ * told. **A call waits while the file says anything else or is missing**, because nothing
+ * may be written in the sandbox ahead of the turn's spawn. `waitSeconds` is how long one
+ * call may wait. `waited` is what a call that waited is told, with `WAITED_SECONDS` where
+ * the hook puts how many seconds it waited.
+ */
+export interface SeedGate {
+  readonly statusFile: string
+  readonly waitSeconds: number
+  readonly waited: string
+}
+
+/** Where `SeedGate.waited` takes the seconds a call waited. */
+export const WAITED_SECONDS = "@SECONDS@"
+
+/**
  * What a CLI's `--settings` file is built from for one turn: the setup still running
- * beside it, and the directory the snapshot hooks around each call write into, with the
- * checkout they snapshot. Either may be absent.
+ * beside it, the seed still making its checkout, and the directory the snapshot hooks around each call write into, with the
+ * checkout they snapshot. Any of them may be absent.
  */
 export interface SettingsParts {
   readonly gate: SetupGate | undefined
+  readonly seed: SeedGate | undefined
   readonly snapshots: { readonly dir: string; readonly cwd: string } | undefined
 }
 

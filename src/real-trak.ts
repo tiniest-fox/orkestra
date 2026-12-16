@@ -31,6 +31,7 @@ import { MemoryGoalStoreLayer } from "./workflow/adapters/goal-store-memory.js"
 import { MemoryPassesLayer } from "./workflow/adapters/passes-memory.js"
 import { MemoryTurnToolsLayer } from "./workflow/adapters/turn-tools-memory.js"
 import { MemorySetupsLayer } from "./workflow/adapters/setups-memory.js"
+import { MemorySeedsLayer } from "./workflow/adapters/seeds-memory.js"
 import { MemoryStoreLayer } from "./workflow/adapters/store-memory.js"
 import { NodeWorkspaceLayer } from "./workflow/adapters/workspace-node.js"
 import { Events } from "./workflow/domain/event.js"
@@ -269,6 +270,7 @@ await Effect.runPromise(
         MemoryPassesLayer,
         MemoryTurnToolsLayer(undefined),
         MemorySetupsLayer,
+        MemorySeedsLayer,
         MemoryLocksLayer,
         PhraseIdsLayer.pipe(Layer.provide(Layer.merge(MemoryStoreLayer, RealGit))),
         TracingObserver,

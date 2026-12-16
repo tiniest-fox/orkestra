@@ -47,7 +47,9 @@ import {
   type SessionId,
   type SessionRequest,
   type SignIn,
+  type SeedGate,
   type SetupGate,
+  WAITED_SECONDS,
   type SteeredMessage,
 } from "../agent/types/session.js"
 import type { ProviderEvent } from "../agent/types/provider-event.js"
@@ -78,7 +80,7 @@ import { Sandboxes, type SandboxesShape, stateOf } from "../vcs/ports/sandboxes.
 import { runnerFilesNow } from "../vcs/ports/runners.js"
 import { duringWith, Preparation } from "../vcs/ports/preparation.js"
 import { PreparingPhase } from "../vcs/types/preparing.js"
-import { Vcs } from "../vcs/ports/vcs.js"
+import { type CheckoutMark, Vcs } from "../vcs/ports/vcs.js"
 import { Forge } from "../vcs/ports/forge.js"
 import { type ConditionAnswer, conditionAnswer } from "./domain/condition.js"
 import { commitMessage, mergeMessage } from "./domain/git-message.js"
@@ -201,6 +203,7 @@ import { Passes } from "./ports/passes.js"
 import { withProjectFiles } from "./ports/project-files.js"
 import { Runs, type RunsShape } from "./ports/runs.js"
 import { Setups } from "./ports/setups.js"
+import { type SeedOutcome, Seeds } from "./ports/seeds.js"
 import { Uploads } from "./ports/uploads.js"
 import { PATH_FILE, SHIMS_DIR, UNIT_VARIABLE, Units } from "./ports/units.js"
 import { unitsOf } from "../library/logic/units.js"
@@ -260,6 +263,7 @@ export type RuntimeDeps =
   | HostedProcesses
   | TurnTools
   | Setups
+  | Seeds
 
 // ============================================================================
 // Transcript wiring — tier 2, scoped to one trak
@@ -1683,18 +1687,33 @@ const setupRun = (id: TrakId, worktree: Worktree, setup: Check) =>
  * `announce` writes `SetupStarted` first: the first run, and the retry of a failed one. A
  * run started again for a log that already says it is running — an engine went while it
  * ran — announces nothing.
+ *
+ * **Behind a seed still making the checkout**, `seed` is its outcome: the run waits for it,
+ * and runs nothing where it failed, and nothing is written to the checkout before it is
+ * there — the seed's own exec writes the hook's `running`.
  */
 const beginSetup = Effect.fn("beginSetup")(function* (
   id: TrakId,
   worktree: Worktree,
   setup: Check,
   announce: boolean,
+  seed?: (reports: boolean) => Effect.Effect<SeedOutcome | undefined>,
 ) {
   if (announce) yield* record(id, Events.setupStarted(yield* checkoutPlace(id)))
-  yield* statusWritten(worktree, "running\n")
+  if (seed === undefined) yield* statusWritten(worktree, "running\n")
   const context = yield* Effect.context<RuntimeDeps>()
-  const run = preparing(id, PreparingPhase.SetupBeside(), setupRun(id, worktree, setup))
-  yield* (yield* Setups).start(id, Effect.provide(alone(id, worktree, run), context))
+  const run = alone(
+    id,
+    worktree,
+    preparing(id, PreparingPhase.SetupBeside(), setupRun(id, worktree, setup)),
+  )
+  const behind =
+    seed === undefined
+      ? run
+      : Effect.flatMap(seed(false), (outcome) =>
+          outcome !== undefined && Either.isLeft(outcome) ? Effect.void : run,
+        )
+  yield* (yield* Setups).start(id, Effect.provide(behind, context))
 })
 
 /** How often a run waiting on another copy's run of the same setup asks again. */
@@ -1837,7 +1856,7 @@ interface SetupBeside {
  * run again too: what it made may not be there, which is the risk a crash before
  * `WorktreeReady` always carried.
  */
-const setupBeside = (trak: Trak) =>
+const setupBeside = (trak: Trak, seed: SeedBeside | undefined) =>
   Effect.gen(function* () {
     const setup = (yield* Lib).setup
     const worktree = trak.worktree
@@ -1846,7 +1865,7 @@ const setupBeside = (trak: Trak) =>
     const setups = yield* Setups
     const again = trak.setup === "failed"
     if (again || !(yield* setups.started(trak.id))) {
-      yield* beginSetup(trak.id, worktree, setup, again)
+      yield* beginSetup(trak.id, worktree, setup, again, seed?.outcome)
     }
     return {
       worktree,
@@ -1907,20 +1926,273 @@ const raceSetup = <E, R>(
   return Effect.raceFirst(turn, failure)
 }
 
+/** Where under a checkout the seed hook reads — ignored, as `IGNORED_PATHS` says. */
+const SEED_STATUS = ".orkestra/.seed/status"
+
 /**
- * A turn on `model` beside the setup its checkout runs: waited for, or started at once
- * with the gate and raced against setup failing — see `turnGate` and `raceSetup`.
+ * How long one call may wait for a seed. A depth-1 clone takes seconds; this is for a
+ * runner whose disk is slow to load, and a call that waits longer is refused by the CLI.
  */
-const besideSetup = <E, R, E2, R2>(
-  trak: Trak,
-  beside: SetupBeside | undefined,
-  model: Effect.Effect<string, E2, R2>,
-  turn: (gate: SetupGate | undefined) => Effect.Effect<Event, E, R>,
+const SEED_WAIT_SECONDS = 600
+
+/** What a failed seed says, as the trak's error: the step that failed and git's account, as `gaveUp` words a git failure. */
+const seedReason = (e: GitFailed): string => `${e.op}: ${e.reason}`
+
+/**
+ * What the seed hook reads, replaced whole. The engine writes it only for a failure, and
+ * for a retry, which starts it again at `running`: the seed's own exec writes `passed`,
+ * the moment the checkout is there. A write that fails is logged, as `statusWritten`'s is.
+ */
+const seedStatusWritten = (worktree: Worktree, status: string) =>
+  Effect.flatMap(Workspace, (workspace) =>
+    workspace.project(
+      `${worktree.path}/${SEED_STATUS.slice(0, SEED_STATUS.lastIndexOf("/"))}`,
+      new Map([["status", status]]),
+    ),
+  ).pipe(
+    Effect.catchTag("WorkspaceFailed", (e) =>
+      Effect.logWarning(`the seed status in ${worktree.path} was not written: ${e.reason}`),
+    ),
+  )
+
+/**
+ * What the seed's exec writes in the checkout the moment it stands: setup's status where
+ * setup runs beside the work, then the seed's own. In that order, because the hook on a
+ * shell call reads setup's only once the seed's says `passed`.
+ */
+const seedMarks = (setupOwed: boolean): readonly CheckoutMark[] => [
+  ...(setupOwed ? [{ file: `${SETUP_DIR}/status`, line: "running" }] : []),
+  { file: SEED_STATUS, line: "passed" },
+]
+
+/** A failure nothing waiting will report, appended by the seed run itself — `unreportedFailure`'s rule. */
+const unreportedSeedFailure = (id: TrakId, e: GitFailed) =>
+  Effect.flatMap(Locks, (locks) =>
+    locks.withDrive(id)(
+      Effect.gen(function* () {
+        const trak = replayHistory(id, yield* (yield* Store).events(id))
+        if (trak.seed !== "running" || !standingStill(trak.state)) return
+        yield* record(id, Events.seedFailed(seedReason(e), e))
+      }),
+    ),
+  ).pipe(
+    Effect.catchAll((lost) =>
+      Effect.logWarning(`${id}: the seed's failure was not recorded: ${lost.message}`),
+    ),
+  )
+
+/**
+ * The seed, run in the background: `owed` makes the checkout, then resolves with the
+ * unshallow. A pass is appended first, so a turn that waited on it ends after `SeedPassed`
+ * on the log; then the checkout's units are made ready, which waited for it, and the pass is
+ * handed over; then the unshallow runs, and nothing waits for it. A failure writes the
+ * refusal where the hook reads, and is handed over first, so a turn racing it is killed and
+ * reports it — and the run appends it only where nothing waiting will.
+ */
+const seedRun = (
+  id: TrakId,
+  worktree: Worktree,
+  owed: Effect.Effect<Effect.Effect<void>, GitFailed>,
+  passed: ReadonlySet<string>,
 ) =>
   Effect.gen(function* () {
-    const gate = yield* turnGate(beside, yield* model)
-    if (gate._tag === "Left") return gate.left
-    return yield* raceSetup(trak.id, beside, gate.right, turn(gate.right))
+    const seeds = yield* Seeds
+    const ended = yield* Effect.either(owed)
+    if (Either.isRight(ended)) {
+      yield* record(id, Events.seedPassed()).pipe(
+        Effect.catchAll((e) =>
+          Effect.logWarning(`${id}: the seed's pass was not recorded: ${e.message}`),
+        ),
+      )
+      yield* unitsReady(id, worktree, passed)
+      yield* seeds.settle(id, Either.right(undefined))
+      return yield* ended.right
+    }
+    const refusal = render(yield* Prompts, "seed-failed", { reason: seedReason(ended.left) })
+    yield* seedStatusWritten(worktree, `failed\n${refusal}`)
+    if (!(yield* seeds.settle(id, Either.left(ended.left)))) {
+      yield* unreportedSeedFailure(id, ended.left)
+    }
+  })
+
+/**
+ * Start the seed in the background for a trak whose checkout is `worktree`. `announce`
+ * writes `SeedStarted` first: the first run, and the retry of a failed one. A run started
+ * again for a log that already says it is running — an engine went while it ran —
+ * announces nothing.
+ */
+const beginSeed = Effect.fn("beginSeed")(function* (
+  id: TrakId,
+  worktree: Worktree,
+  owed: Effect.Effect<Effect.Effect<void>, GitFailed>,
+  passed: ReadonlySet<string>,
+  announce: boolean,
+) {
+  if (announce) yield* record(id, Events.seedStarted())
+  const context = yield* Effect.context<RuntimeDeps>()
+  yield* (yield* Seeds).start(id, Effect.provide(seedRun(id, worktree, owed, passed), context))
+})
+
+/**
+ * A new sandbox's seed running beside a trak's work: how to wait for its outcome, and what
+ * a turn's calls are handed to wait on it themselves.
+ */
+interface SeedBeside {
+  readonly worktree: Worktree
+  /** Wait for the outcome; `reports` as `Seeds.outcome` takes it. */
+  readonly outcome: (reports: boolean) => Effect.Effect<SeedOutcome | undefined>
+  readonly gate: SeedGate
+}
+
+/**
+ * The seed this work in the checkout goes on beside, or `undefined` where the checkout
+ * already stands: no seed ran beside the work, or the one that did passed.
+ *
+ * **Started again where the log says it is owed and nothing here runs it** — a failed seed,
+ * which is the retry of one, and one the log says is running that this engine never
+ * started, which is a restart after the engine went. Either asks the sandbox before it
+ * acts. A retry first forgets the setup run that waited on the failed seed, so the setup
+ * the log still owes starts again behind this one, and puts the hook's status back at
+ * `running`.
+ */
+const seedBeside = (trak: Trak) =>
+  Effect.gen(function* () {
+    const worktree = trak.worktree
+    if (worktree === undefined || trak.seed === undefined || trak.seed === "passed") {
+      return undefined
+    }
+    const seeds = yield* Seeds
+    const again = trak.seed === "failed"
+    if (again || !(yield* seeds.started(trak.id))) {
+      if (again) {
+        yield* (yield* Setups).stop(trak.id)
+        yield* seedStatusWritten(worktree, "running\n")
+      }
+      const vcs = yield* Vcs
+      const setupOwed = (yield* Lib).setup !== undefined && trak.setup === "running"
+      const owed = Effect.flatMap(
+        vcs.startWorktree(trak.id, trak.base, seedMarks(setupOwed)),
+        (started) => started.seed ?? Effect.succeed(Effect.void),
+      )
+      yield* beginSeed(trak.id, worktree, owed, passedUnits(trak), again)
+    }
+    const waited = render(yield* Prompts, "seed-waited", { seconds: WAITED_SECONDS })
+    return {
+      worktree,
+      outcome: (reports: boolean) => seeds.outcome(trak.id, reports),
+      gate: {
+        statusFile: `${worktree.path}/${SEED_STATUS}`,
+        waitSeconds: SEED_WAIT_SECONDS,
+        waited,
+      },
+    } satisfies SeedBeside
+  })
+
+/** `work` once the seed has passed, or the `SeedFailed` it ends on instead. */
+const afterSeed = <E, R>(beside: SeedBeside | undefined, work: Effect.Effect<Event, E, R>) =>
+  beside === undefined
+    ? work
+    : Effect.flatMap(beside.outcome(true), (outcome) =>
+        outcome === undefined || Either.isRight(outcome)
+          ? work
+          : Effect.succeed(Events.seedFailed(seedReason(outcome.left), outcome.left)),
+      )
+
+/**
+ * `work` for a command that reads or writes the checkout outside a turn — a commit, a merge,
+ * a child's join — once a seed the log says is running has passed: a turn that ended before
+ * the seed did leaves the next command a checkout that is not there yet.
+ */
+const seedWaited = <E, R>(trak: Trak, work: Effect.Effect<Event, E, R>) =>
+  trak.seed === "running" ? Effect.flatMap(seedBeside(trak), (seed) => afterSeed(seed, work)) : work
+
+/**
+ * How a turn meets a seed still running — `turnGate`'s rule for setup. On a CLI that holds
+ * a call, the turn starts at once with the gate; on any other it waits here for the seed:
+ * `Left` of the `SeedFailed` the turn ends on before it starts.
+ */
+const seedTurnGate = (beside: SeedBeside | undefined, model: string) =>
+  Effect.gen(function* () {
+    if (beside === undefined) return Either.right(undefined)
+    if ((yield* Provider).gatesCommandsFor(model)) return Either.right(beside.gate)
+    const outcome = yield* beside.outcome(true)
+    return outcome === undefined || Either.isRight(outcome)
+      ? Either.right(undefined)
+      : Either.left(Events.seedFailed(seedReason(outcome.left), outcome.left))
+  })
+
+/**
+ * A turn started beside a seed still running, raced against that seed failing — `raceSetup`'s
+ * rule, with the session read off the run record before the kill. **A turn that ends first
+ * waits for the seed before it answers**, since the work after it — fetching the branch,
+ * committing — needs the checkout; where the seed then fails, the failure is the ending.
+ */
+const raceSeed = <E, R>(
+  id: TrakId,
+  beside: SeedBeside | undefined,
+  gate: SeedGate | undefined,
+  turn: Effect.Effect<Event, E, R>,
+): Effect.Effect<Event, E | StoreFailed, R | Runs> => {
+  if (beside === undefined || gate === undefined) return turn
+  const settled = (event: Event) =>
+    Effect.flatMap(beside.outcome(true), (outcome) =>
+      outcome === undefined || Either.isRight(outcome) ? Effect.succeed(event) : Effect.never,
+    )
+  const failure = Effect.flatMap(beside.outcome(true), (outcome) =>
+    outcome === undefined || Either.isRight(outcome)
+      ? Effect.never
+      : Effect.map(
+          Effect.flatMap(Runs, (runs) => runs.inFlight(id)),
+          (held) => Events.seedFailed(seedReason(outcome.left), outcome.left, held),
+        ),
+  )
+  return Effect.raceFirst(Effect.flatMap(turn, settled), failure)
+}
+
+/** What a turn's request carries of the gates it waits beside. */
+interface TurnGates {
+  readonly setupGate?: SetupGate
+  readonly seedGate?: SeedGate
+}
+
+/** What runs beside work in the checkout: a new sandbox's seed, and the setup behind it. */
+interface Beside {
+  readonly seed: SeedBeside | undefined
+  readonly setup: SetupBeside | undefined
+}
+
+/** `work` once the seed and then setup have passed — `afterSeed` and `afterSetup`. */
+const afterBoth = <E, R>(beside: Beside, work: Effect.Effect<Event, E, R>) =>
+  afterSeed(beside.seed, afterSetup(beside.setup, work))
+
+/**
+ * A turn on `model` beside the seed and the setup its checkout runs: each waited for, or
+ * the turn started at once with its gate and raced against it failing — see `seedTurnGate`,
+ * `turnGate`, `raceSeed` and `raceSetup`. The seed comes first, since setup runs in the
+ * checkout it makes.
+ */
+const besideCheckout = <E, R, E2, R2>(
+  trak: Trak,
+  beside: Beside,
+  model: Effect.Effect<string, E2, R2>,
+  turn: (gates: TurnGates) => Effect.Effect<Event, E, R>,
+) =>
+  Effect.gen(function* () {
+    const on = yield* model
+    const seed = yield* seedTurnGate(beside.seed, on)
+    if (seed._tag === "Left") return seed.left
+    const setup = yield* turnGate(beside.setup, on)
+    if (setup._tag === "Left") return setup.left
+    const gates: TurnGates = {
+      ...(setup.right === undefined ? {} : { setupGate: setup.right }),
+      ...(seed.right === undefined ? {} : { seedGate: seed.right }),
+    }
+    return yield* raceSeed(
+      trak.id,
+      beside.seed,
+      seed.right,
+      raceSetup(trak.id, beside.setup, setup.right, turn(gates)),
+    )
   })
 
 /** The model the turn at `step` runs on, as `SpawnStep` resolves it. */
@@ -1982,6 +2254,11 @@ const placeOnHost = (trak: Trak): Effect.Effect<void, GitFailed, Lib> =>
  * **A real preparation does not wait for setup.** `SetupStarted` is written and the
  * script started in the background, then `WorktreeReady`, so the first turn starts at
  * once — see `setupBeside` for what waits on it.
+ *
+ * **Nor does a new sandbox wait for its seed.** `Vcs.startWorktree` answers once the
+ * sandbox's `create` does, and hands back the seed it still owes: `SeedStarted` is written
+ * and the seed started in the background, with setup and the checkout's units behind it,
+ * then `WorktreeReady` — see `seedBeside` for what waits on it.
  */
 const SetupWorktree = Effect.fn("SetupWorktree")(function* (trak: Trak) {
   const vcs = yield* Vcs
@@ -1989,16 +2266,24 @@ const SetupWorktree = Effect.fn("SetupWorktree")(function* (trak: Trak) {
     // Placed once, before the first checkout is made, so the checkout stays where it began.
     if (trak.worktree === undefined) yield* placeOnHost(trak)
     const prepared = trak.worktree !== undefined && (yield* vcs.hasCheckout(trak.id))
+    const setup = (yield* Lib).setup
+    const setupOwed = !prepared && setup !== undefined
     // `trak.base` is `undefined` for everything a human asked for and for a
     // `standalone` child, which is the host `HEAD` either way.
-    const worktree = yield* vcs.createWorktree(trak.id, trak.base)
+    const started = yield* vcs.startWorktree(trak.id, trak.base, seedMarks(setupOwed))
+    const worktree = started.worktree
     // The files sent with the request, which had no checkout to go in until now.
     const uploads = yield* Effect.serviceOption(Uploads)
     if (Option.isSome(uploads)) yield* uploads.value.settle(trak.id, worktree.path)
-    const setup = (yield* Lib).setup
-    if (!prepared && setup !== undefined) yield* beginSetup(trak.id, worktree, setup, true)
-    // Beside setup, not after it: a warm unit is the slow work setup no longer holds.
-    yield* unitsReady(trak.id, worktree, passedUnits(trak))
+    if (started.seed !== undefined) {
+      yield* beginSeed(trak.id, worktree, started.seed, passedUnits(trak), true)
+    }
+    const seeds = yield* Seeds
+    const seed = started.seed === undefined ? undefined : (r: boolean) => seeds.outcome(trak.id, r)
+    if (setupOwed) yield* beginSetup(trak.id, worktree, setup, true, seed)
+    // Beside setup, not after it: a warm unit is the slow work setup no longer holds. Behind
+    // a seed, the seed's run makes them ready once the checkout is there.
+    if (seed === undefined) yield* unitsReady(trak.id, worktree, passedUnits(trak))
     return Events.worktreeReady(worktree, yield* checkoutPlace(trak.id))
   }).pipe(Effect.catchTag("GitFailed", gaveUp))
 })
@@ -2077,20 +2362,19 @@ const checkoutRemade = Effect.fn("checkoutRemade")(function* (trak: Trak) {
 
 /**
  * Work that runs in the trak's checkout, once there is one — see `checkoutRemade` — handed
- * the setup it goes on beside — see `setupBeside`.
+ * the seed and the setup it goes on beside — see `seedBeside` and `setupBeside`. Behind a
+ * seed, the checkout's units are made ready by the seed's run rather than here.
  */
-const inCheckout = <E, R>(
-  trak: Trak,
-  work: (beside: SetupBeside | undefined) => Effect.Effect<Event, E, R>,
-) =>
+const inCheckout = <E, R>(trak: Trak, work: (beside: Beside) => Effect.Effect<Event, E, R>) =>
   Effect.flatMap(checkoutRemade(trak), (refused) =>
     refused === undefined
-      ? Effect.andThen(
-          trak.worktree === undefined
-            ? Effect.void
-            : unitsReady(trak.id, trak.worktree, passedUnits(trak)),
-          Effect.flatMap(setupBeside(trak), work),
-        )
+      ? Effect.gen(function* () {
+          const seed = yield* seedBeside(trak)
+          if (seed === undefined && trak.worktree !== undefined) {
+            yield* unitsReady(trak.id, trak.worktree, passedUnits(trak))
+          }
+          return yield* work({ seed, setup: yield* setupBeside(trak, seed) })
+        })
       : Effect.succeed(refused),
   )
 
@@ -2331,8 +2615,10 @@ const removalOf = Effect.fn("removalOf")(function* (worktree: Worktree, kept: Ke
  * sent in there.
  */
 export const RemoveWorktree = Effect.fn("RemoveWorktree")(function* (trak: Trak) {
-  // Before anything takes the checkout away: a setup still running in it is ended, and
-  // writes nothing after. A close or a merge from `Finished` reaches here with one going.
+  // Before anything takes the checkout away: a seed or a setup still running in it is
+  // ended, and writes nothing after. A close or a merge from `Finished` reaches here with
+  // one going.
+  yield* (yield* Seeds).stop(trak.id)
   yield* (yield* Setups).stop(trak.id)
   const units = Option.getOrUndefined(yield* Effect.serviceOption(Units))
   if (units !== undefined) yield* units.stop(trak.id)
@@ -2488,11 +2774,11 @@ export const midStepProposal = (
 export const Compose = Effect.fn("Compose")(function* (
   trak: Trak,
   cmd: Extract<Command, { _tag: "Compose" }>,
-  setupGate?: SetupGate,
+  gates: TurnGates = {},
 ) {
   // Not under the composer permit here: a drive takes it around this turn *and* the append
   // of its ending — `landed` — and the permit is not re-entrant.
-  return yield* composeTurn(trak, cmd, setupGate)
+  return yield* composeTurn(trak, cmd, gates)
 })
 
 /**
@@ -2513,7 +2799,7 @@ const composerSessionIn = (trak: Trak, log: readonly Event[]) =>
 const composeTurn = Effect.fn("composeTurn")(function* (
   trak: Trak,
   cmd: Extract<Command, { _tag: "Compose" }>,
-  setupGate: SetupGate | undefined,
+  gates: TurnGates,
 ) {
   const lib = yield* Lib
   const ids = yield* Ids
@@ -2612,7 +2898,7 @@ const composeTurn = Effect.fn("composeTurn")(function* (
     ...servers,
     ...signInOf(ready.right.credential),
     ...(rejoin === undefined ? {} : { reattach: rejoin.execId }),
-    ...(setupGate === undefined ? {} : { setupGate }),
+    ...gates,
     ...(execId === undefined ? {} : { execId }),
     ...(inProject === undefined ? {} : { inProject: true as const }),
   }
@@ -2822,23 +3108,23 @@ const runningAgent = (lib: Library, trak: Trak, step: number, declared: Agent) =
 /** The session id the provider announced and the usage it reported, empty at the start of a turn. */
 const freshTurnRefs = Effect.all([Ref.make<SessionId | undefined>(undefined), Ref.make(unmetered)])
 
-/** What a turn carries of a command it rejoins, a setup it waits beside, and its shims. */
+/** What a turn carries of a command it rejoins, the gates it waits beside, and its shims. */
 const carriedOver = (
   rejoin: Rejoin | undefined,
-  setupGate: SetupGate | undefined,
+  gates: TurnGates,
   execId: string | undefined,
   shims: ReturnType<typeof shimsOf>,
 ) => ({
   ...shims,
   ...(rejoin === undefined ? {} : { reattach: rejoin.execId }),
-  ...(setupGate === undefined ? {} : { setupGate }),
+  ...gates,
   ...(execId === undefined ? {} : { execId }),
 })
 
 const SpawnStep = Effect.fn("SpawnStep")(function* (
   trak: Trak,
   cmd: Extract<Command, { _tag: "SpawnStep" }>,
-  setupGate: SetupGate | undefined,
+  gates: TurnGates,
 ) {
   const [lib, prompts] = yield* Effect.all([Lib, Prompts])
   const { stepDef, agent: declared } = yield* turnAt(lib, trak, cmd.step)
@@ -2942,7 +3228,7 @@ const SpawnStep = Effect.fn("SpawnStep")(function* (
     env: yield* stepEnv(ready.right.env, trak, reached),
     ...listed.field,
     ...signInOf(ready.right.credential),
-    ...carriedOver(rejoin, setupGate, execId, shimsOf(lib, trak)),
+    ...carriedOver(rejoin, gates, execId, shimsOf(lib, trak)),
   }
   // Same rules as `Compose`: only the provider can say the session is real, and the usage is
   // fresh per turn, whatever the session did before.
@@ -3614,8 +3900,12 @@ export const runCheckForTurn = Effect.fn("runCheckForTurn")(function* (
 
   const passes = yield* Passes
   const run = Effect.gen(function* () {
-    // It waits for setup, as every script in the checkout does. A failure is the turn's to
-    // report — the turn is killed for it — so the call answers with what setup printed.
+    // It waits for the seed and then setup, as every script in the checkout does. A failure
+    // is the turn's to report — the turn is killed for it — so the call answers with it.
+    const seed = trak.seed === "running" ? yield* (yield* Seeds).outcome(id, false) : undefined
+    if (seed !== undefined && Either.isLeft(seed)) {
+      return CheckCall.Failed({ output: seedReason(seed.left), exitCode: undefined })
+    }
     const setup = trak.setup === "running" ? yield* (yield* Setups).outcome(id, false) : undefined
     if (setup !== undefined && !setup.passed)
       return CheckCall.Failed({ output: setup.output, exitCode: setup.exitCode })
@@ -4446,9 +4736,11 @@ const runCommand = (
 ): Effect.Effect<Event, RuntimeError | TurnLeft, RuntimeDeps> =>
   Command.$match(cmd, {
     SetupWorktree: () => SetupWorktree(trak),
-    CommitWork: (c) => CommitWork(trak, c),
+    // Each reads or writes the checkout, or the branch in it, after a turn that may have
+    // ended before a seed beside it did.
+    CommitWork: (c) => seedWaited(trak, CommitWork(trak, c)),
     RemoveWorktree: () => RemoveWorktree(trak),
-    MergeWork: () => MergeWork(trak),
+    MergeWork: () => seedWaited(trak, MergeWork(trak)),
     // The five that run in the checkout. `CommitWork` and `RemoveWorktree` already
     // answer a checkout that is gone, and the rest work on branches.
     // A turn meets a setup still running in `Compose` and `SpawnStep`, and a check or an
@@ -4461,11 +4753,11 @@ const runCommand = (
           trak,
           undefined,
           c.trigger,
-          besideSetup(
+          besideCheckout(
             trak,
             beside,
             Effect.map(Lib, (lib) => lib.models.composer),
-            (gate) => Compose(trak, c, gate),
+            (gates) => Compose(trak, c, gates),
           ),
         ),
       ),
@@ -4475,17 +4767,20 @@ const runCommand = (
           trak,
           c.step,
           c.trigger,
-          besideSetup(trak, beside, stepModel(trak, c.step), (gate) => SpawnStep(trak, c, gate)),
+          besideCheckout(trak, beside, stepModel(trak, c.step), (gates) =>
+            SpawnStep(trak, c, gates),
+          ),
         ),
       ),
     RunChecks: (c) =>
-      inCheckout(trak, (beside) => afterSetup(beside, engineReached(trak, RunChecks(trak, c)))),
+      inCheckout(trak, (beside) => afterBoth(beside, engineReached(trak, RunChecks(trak, c)))),
     RunEffects: (c) =>
-      inCheckout(trak, (beside) => afterSetup(beside, engineReached(trak, RunEffects(trak, c)))),
-    AskConditions: (c) => inCheckout(trak, () => AskConditions(trak, c)),
-    SpawnChildren: (c) => SpawnChildren(trak, c),
-    HandOff: (c) => HandOff(trak, c),
-    JoinChildren: (c) => JoinChildren(trak, c),
+      inCheckout(trak, (beside) => afterBoth(beside, engineReached(trak, RunEffects(trak, c)))),
+    AskConditions: (c) =>
+      inCheckout(trak, (beside) => afterSeed(beside.seed, AskConditions(trak, c))),
+    SpawnChildren: (c) => seedWaited(trak, SpawnChildren(trak, c)),
+    HandOff: (c) => seedWaited(trak, HandOff(trak, c)),
+    JoinChildren: (c) => seedWaited(trak, JoinChildren(trak, c)),
     StopTurn: (c) => StopTurn(trak, c),
   })
 

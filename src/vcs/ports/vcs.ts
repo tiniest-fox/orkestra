@@ -48,6 +48,23 @@ import type {
   Worktree,
 } from "../types/worktree.js"
 
+/** A file a new checkout is handed, written with `line` the moment the checkout is there. */
+export interface CheckoutMark {
+  readonly file: string
+  readonly line: string
+}
+
+/** What `startWorktree` answers: the checkout, and the seed it is still owed. */
+export interface StartedWorktree {
+  readonly worktree: Worktree
+  /**
+   * A new sandbox's seed, which the caller runs: it resolves once the checkout stands on
+   * the trak branch, with the work that follows it — the unshallow — which never fails and
+   * which nothing has to wait for. `undefined` where the checkout already stands.
+   */
+  readonly seed: Effect.Effect<Effect.Effect<void>, GitFailed> | undefined
+}
+
 export interface VcsShape {
   /**
    * A linked worktree on a new branch, both named after `trakId`.
@@ -82,6 +99,18 @@ export interface VcsShape {
    * `base` from the checkout was.
    */
   readonly createWorktree: (trakId: string, from?: BranchName) => Effect.Effect<Worktree, GitFailed>
+  /**
+   * `createWorktree`, answering as soon as a new sandbox's `create` does: its seed is
+   * handed back rather than run, so the trak's first turn starts beside it. `marks` are
+   * written in the checkout in the exec that checks the branch out — what a hook holding
+   * a call until the checkout is there reads. Everywhere else the checkout is made, or
+   * found, before it answers, and owes nothing.
+   */
+  readonly startWorktree: (
+    trakId: string,
+    from: BranchName | undefined,
+    marks: readonly CheckoutMark[],
+  ) => Effect.Effect<StartedWorktree, GitFailed>
   /**
    * Commit everything in the worktree onto its branch. **The checkout stays.**
    *

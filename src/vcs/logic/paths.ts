@@ -128,6 +128,9 @@ export const IGNORED_PATHS: readonly string[] = [
   // Where the engine says whether a checkout's setup script has finished, for the hook
   // that holds a turn's commands until it has.
   "**/.orkestra/.setup/",
+  // Where the engine says whether a new sandbox's checkout has been cloned, for the hook
+  // that holds a turn's calls until it has.
+  "**/.orkestra/.seed/",
   // The shims the engine writes for each unit's triggers, and where each unit stands —
   // what a shim reads while it waits.
   "**/.orkestra/.shims/",

@@ -76,6 +76,10 @@ export const TEMPLATE_NAMES = [
   // Not a body: what the setup hook refuses a shell command with once setup has failed,
   // written into the status file it reads.
   "setup-failed",
+  // Not bodies: what the seed hook refuses a call with once a new sandbox's seed has
+  // failed, and what it tells a call that waited for the checkout.
+  "seed-failed",
+  "seed-waited",
   // Partials: included by the above rather than rendered directly, and placed by
   // what they belong to rather than by being partials. Everything under `system/`
   // is the output contract and is stated once per session; `intent` is a block of

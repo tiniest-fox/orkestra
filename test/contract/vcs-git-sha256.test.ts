@@ -7,12 +7,13 @@
 // and `transfer` runs git here — so what it tests is the seed's git, not a runner.
 
 import { execFileSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Effect, Either, Layer, type Scope } from "effect"
+import { Deferred, Effect, Either, Fiber, Layer, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
 import { NodeProcessLayer } from "../../src/agent/adapters/process-node.js"
+import { Process, type ProcessSpec } from "../../src/agent/ports/process.js"
 import { GitCliLayer } from "../../src/vcs/adapters/git-cli.js"
 import { Sandboxes, type SandboxesShape } from "../../src/vcs/ports/sandboxes.js"
 import { Vcs } from "../../src/vcs/ports/vcs.js"
@@ -286,4 +287,115 @@ describe("the sandbox seed's default branch", () => {
     },
     20_000,
   )
+})
+
+/** The real `Process`, with the seed's unshallow held until `release`. */
+const unshallowHeld = (release: Deferred.Deferred<void>) =>
+  Layer.effect(
+    Process,
+    Effect.map(Process, (real) => ({
+      ...real,
+      spawn: (spec: ProcessSpec) =>
+        spec.command === "sh" && spec.args.includes("unshallow")
+          ? Effect.andThen(Deferred.await(release), real.spawn(spec))
+          : real.spawn(spec),
+    })),
+  ).pipe(Layer.provide(NodeProcessLayer))
+
+/** A commit in `dir`, on its own identity, with nothing staged. */
+const commitIn = (dir: string, message: string): void => {
+  const id = ["-c", "user.name=E", "-c", "user.email=e@example.com"]
+  git(dir, ...id, "commit", "--quiet", "--allow-empty", "-m", message)
+}
+
+/** How many commits `ref` reaches in `dir`. */
+const reached = (dir: string, ref: string): number => Number(git(dir, "rev-list", "--count", ref))
+
+/**
+ * `startWorktree("t1")` over `withOrigin` and the seed run to the checkout, with the
+ * unshallow held: `during` is asked of the shallow checkout, then the unshallow is let go,
+ * and `after` is asked once it has run. `before` runs in the host repository first.
+ */
+const shallowSeeded = (
+  before: (repo: string) => void,
+  during: (sandbox: string, repo: string) => void,
+  after: (sandbox: string, repo: string, scratch: string) => Effect.Effect<void, GitFailed, Vcs>,
+) =>
+  inScratch((scratch) => {
+    const release = Effect.runSync(Deferred.make<void>())
+    return Effect.runPromise(
+      Effect.scoped(
+        Effect.flatMap(withOrigin(scratch), (repo) =>
+          Effect.gen(function* () {
+            before(repo)
+            const vcs = yield* Vcs
+            const sandbox = join(repo, ".orkestra", ".worktrees", "t1")
+            const started = yield* vcs.startWorktree("t1", undefined, [])
+            // The checkout is not made until the seed runs.
+            expect(existsSync(join(sandbox, ".git"))).toBe(false)
+            const unshallow = yield* started.seed ?? Effect.die("a new sandbox owes its seed")
+            const deepening = yield* Effect.fork(unshallow)
+            during(sandbox, repo)
+            yield* Deferred.succeed(release, undefined)
+            yield* Fiber.join(deepening)
+            yield* after(sandbox, repo, scratch)
+          }).pipe(
+            Effect.provide(
+              GitCliLayer(repo).pipe(
+                Layer.provide(
+                  Layer.merge(unshallowHeld(release), Layer.succeed(Sandboxes, sandboxHere)),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    )
+  })
+
+describe("the sandbox seed's shallow clone", () => {
+  it("checks out the trak branch from one commit, where git log and a commit work before the unshallow, and full history after", async () => {
+    await shallowSeeded(
+      () => undefined,
+      (sandbox, repo) => {
+        expect(git(sandbox, "rev-parse", "--is-shallow-repository")).toBe("true")
+        expect(git(sandbox, "rev-parse", "--abbrev-ref", "HEAD")).toBe("trak/t1")
+        expect(git(sandbox, "rev-parse", "HEAD")).toBe(git(repo, "rev-parse", "trak/t1"))
+        expect(git(sandbox, "log", "--format=%s").split("\n")).toHaveLength(1)
+        commitIn(sandbox, "during the unshallow")
+        expect(reached(sandbox, "HEAD")).toBe(2)
+      },
+      (sandbox, repo, scratch) =>
+        Effect.gen(function* () {
+          expect(git(sandbox, "rev-parse", "--is-shallow-repository")).toBe("false")
+          expect(reached(sandbox, "HEAD")).toBe(reached(repo, "trak/t1") + 1)
+          expect(git(sandbox, "rev-parse", "refs/remotes/origin/main")).toBe(originTip(scratch))
+          expect(originHead(sandbox)).toBe("refs/remotes/origin/main")
+          // A transfer out of the sandbox: the commit made there reaches this machine.
+          yield* (yield* Vcs).fetchWork("t1")
+          expect(git(repo, "rev-parse", "trak/t1")).toBe(git(sandbox, "rev-parse", "HEAD"))
+        }),
+    )
+  }, 20_000)
+
+  it("pushes the trak branch's commits origin lacks over the commit it cloned", async () => {
+    await shallowSeeded(
+      (repo) => {
+        const tip = git(repo, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "not on origin")
+        git(repo, "update-ref", "refs/heads/trak/t1", tip)
+      },
+      (sandbox, repo) => {
+        expect(git(sandbox, "rev-parse", "--is-shallow-repository")).toBe("true")
+        expect(git(sandbox, "rev-parse", "--abbrev-ref", "HEAD")).toBe("trak/t1")
+        expect(git(sandbox, "rev-parse", "HEAD")).toBe(git(repo, "rev-parse", "trak/t1"))
+        expect(git(sandbox, "log", "-1", "--format=%s")).toBe("not on origin")
+        expect(reached(sandbox, "HEAD")).toBe(2)
+      },
+      (sandbox, repo) =>
+        Effect.sync(() => {
+          expect(git(sandbox, "rev-parse", "--is-shallow-repository")).toBe("false")
+          expect(reached(sandbox, "HEAD")).toBe(reached(repo, "trak/t1"))
+        }),
+    )
+  }, 20_000)
 })

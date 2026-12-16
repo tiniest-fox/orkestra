@@ -33,6 +33,7 @@ import { FileRunsLayer } from "../../src/workflow/adapters/runs-file.js"
 import { FilePassesLayer } from "../../src/workflow/adapters/passes-file.js"
 import { MemoryTurnToolsLayer } from "../../src/workflow/adapters/turn-tools-memory.js"
 import { MemorySetupsLayer } from "../../src/workflow/adapters/setups-memory.js"
+import { MemorySeedsLayer } from "../../src/workflow/adapters/seeds-memory.js"
 import { MemoryLocksLayer } from "../../src/workflow/adapters/locks-memory.js"
 import { SqliteStoresLayer } from "../../src/workflow/adapters/store-sqlite.js"
 import { Events } from "../../src/workflow/domain/event.js"
@@ -113,6 +114,7 @@ const buildLayers = (
         NoHostedProcessesLayer,
         MemoryTurnToolsLayer(undefined),
         MemorySetupsLayer,
+        MemorySeedsLayer,
       ),
     }
   })

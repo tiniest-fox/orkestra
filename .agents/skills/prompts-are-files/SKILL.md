@@ -226,7 +226,9 @@ never the CLI's session files or the machine's processes.
 **Adding an engine tool** is an entry in `ENGINE_TOOLS` and one in `ENGINE_MOVES`, both in
 `src/app/trak-tools.ts`, and its description as `trak/tool-<name>.md`, named in
 `TEMPLATE_NAMES`. A tool every session handed the server gets goes in `PROCESS_TOOLS` and
-`processCall` instead, or, where it only reads, in `READ_TOOLS` and `readMove`. A tool in
+`processCall` instead; in `UNIT_TOOLS` and `unitCall`, in `src/app/unit-tools.ts`, where it
+reads the trak's units or its checkout's unit files and changes nothing the engine has loaded
+or runs; or, where it only reads and needs no checkout, in `READ_TOOLS` and `readMove`. A tool in
 `READ_TOOLS` reaches a goal's composer too, which has no checkout and calls it in any goal
 state, unless `goalReadToolNames` leaves it out as it does `snapshot_logs`; its
 description and every result key it renders say "you", never "this trak". Its

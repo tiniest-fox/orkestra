@@ -85,13 +85,14 @@ or stopped.
 - **`units_status`** lists every job, process and tool the engine runs for the trak, each
   with its kind, where it stands in the checkout — not started, queued, running, ready or
   failed — and its triggers, whether it starts warm, and its needs. These are the
-  project's units as the engine loaded them, not the checkout's.
+  project's units as the engine loaded them, not the checkout's: a process the checkout
+  declares for itself is in `process_status` instead.
 - **`check_units`** reads the checkout's own `.orkestra/jobs/`, `.orkestra/processes/` and
   `.orkestra/tools/` as one set, by the rules the project's load uses, and answers every
   problem at once, each with its file: a header that does not parse, a name two files
   declare, a trigger two units claim, a `needs:` entry nothing declares, or a `needs:`
-  cycle. Files a turn writes there run only once the branch merges, so this is how a turn
-  learns before then that they would not load. The project's own load reports every
+  cycle. A job or tool a turn writes there runs only once the branch merges, so this is how
+  a turn learns before then that it would not load. The project's own load reports every
   problem too, the first on its first line.
 
 ## The shim directory

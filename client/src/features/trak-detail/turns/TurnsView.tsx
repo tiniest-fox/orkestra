@@ -165,11 +165,11 @@ const perSection = (
   const { turns, at, kind } = row
   const isStep = kind === "step"
   /**
-   * One entry per turn, each carrying whatever that turn filed.
+   * One entry per ending, each carrying whatever that turn filed.
    *
-   * Longer than `turns` where the log knows about a turn the transcript does not, so no
-   * document is dropped on the way to being placed — which is why this is the thing
-   * mapped over rather than `turns` itself.
+   * Longer than `turns` where the log knows about a turn the transcript does not. No
+   * document is dropped on the way to being placed, because `sections` gives every ending
+   * a section of its own, rows or none.
    */
   const filed = isStep ? filedByTurn(log, at, turns.length) : []
   /** What each turn asked the owner for, placed as `outputs` is — `askedByTurn`. */

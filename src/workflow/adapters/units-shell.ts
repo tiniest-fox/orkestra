@@ -154,6 +154,7 @@ if [ -z "\${${UNIT_VARIABLE}:-}" ]; then
     waited=$((waited + 1))
   done
   IFS=$saved
+  set +f
 fi
 if [ -n "$installed" ] && [ -x "$installed/$trigger" ]; then exec "$installed/$trigger" "$@"; fi
 for listed in "$units"/*/${JOB_PATH}; do

@@ -2491,14 +2491,18 @@ const hostCopyOf = (
  *   names no commit yet, so a sandbox whose agent moved `HEAD` is left for
  *   `confirmOnItsBranch` to refuse. After `unheld`, only where `clone` brought the branch and
  *   no `push-follows` was given: otherwise it is the exec after the push.
- * - `push-follows` — the seed push follows this exec, so the commit `clone` brought is
- *   not checked out.
+ * - `push-follows` — the seed push follows this exec, so `clone` writes the commit it brings
+ *   to `refs/orkestra/seed-base`, which `held` never reads, and leaves the trak branch to
+ *   the push. The branch then exists only at the tip this machine pushes, so a seed cut off
+ *   between the clone and the push reads as unseeded and runs again, rather than checking
+ *   out the base. The checkout deletes the ref.
  * - `mark <file> <line>` — a file written with one line once the branch is checked out, in
  *   order, so a hook waiting on it reads the checkout as there the moment it is.
  * - `default <branch>` — what `unshallow` fetches into `refs/remotes/origin/<branch>`, with
  *   `refs/remotes/origin/HEAD` set to it, so a sandbox holds `origin/main` as a clone would.
  * - `clone <commit> <git args…>` — last, taking the rest: the seed fetch's command, without
- *   its refspec, run at depth 1 for `commit` into the trak branch, and only after `unheld`.
+ *   its refspec, run at depth 1 for `commit` into the trak branch — or into
+ *   `refs/orkestra/seed-base` after `push-follows` — and only after `unheld`.
  *   Prints `cloned`. A failure prints `clone-failed`, then git's exit and stderr, and checks
  *   nothing out.
  * - `unshallow <git args…>` — last, taking the rest: the default branch fetched with the
@@ -2514,6 +2518,7 @@ const hostCopyOf = (
  */
 const SEED_SCRIPT = `nl='
 '
+SEED_BASE=refs/orkestra/seed-base
 unheld=
 want=
 co=
@@ -2638,7 +2643,9 @@ while [ $# -gt 0 ]; do
     [ -n "$unheld" ] || break
     c=$1
     shift
-    e=$(get "$@" --depth=1 "+$c:refs/heads/$want") || {
+    r=refs/heads/$want
+    [ -z "$then" ] || r=$SEED_BASE
+    e=$(get "$@" --depth=1 "+$c:$r") || {
       printf 'clone-failed %s\\n%s\\n' "$?" "$e"
       exit 0
     }
@@ -2666,6 +2673,7 @@ if [ -n "$unheld" ]; then
   [ -n "$cloned" ] && [ -z "$then" ] || exit 0
 fi
 ask "read sandbox head" rev-parse --verify --quiet HEAD || run "check out trak branch" checkout --quiet "$co"
+run "drop seed base" update-ref -d "$SEED_BASE"
 marked
 exit 0`
 
@@ -2879,7 +2887,8 @@ const originBase = (
  * checks the branch out. **The trak branch is never pushed to `origin` to seed a sandbox.**
  * The sandbox and the forge are in data centers and the engine host may be on a home
  * network, so the push carries only what the forge cannot. A clone that fails is logged, and
- * the push then sends the whole branch.
+ * the push then sends the whole branch. Where a push follows, the clone leaves the trak
+ * branch for the push to write, so a seed cut off before the push lands runs again whole.
  */
 const seedHere = (
   proc: ProcessShape,

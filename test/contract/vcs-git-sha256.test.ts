@@ -353,6 +353,51 @@ const shallowSeeded = (
     )
   })
 
+/**
+ * `sandboxHere` with its first `transfer` — the seed push — failing, as a dropped `ext::`
+ * transport does.
+ */
+const pushFailsOnce = (): SandboxesShape => {
+  let failed = false
+  return {
+    ...sandboxHere,
+    transfer: (trak, op, cwd, path, args) => {
+      if (failed) return sandboxHere.transfer(trak, op, cwd, path, args)
+      failed = true
+      return Effect.fail(new GitFailed({ op, reason: "the transport dropped" }))
+    },
+  }
+}
+
+/**
+ * A commit `origin` lacks on `repo`'s `trak/t1`, then `createWorktree("t1")` twice under
+ * `pushFailsOnce`: the first seed fails at its push, and the second runs whole. Answers the
+ * tip, and the sandbox's `HEAD`, its branch and the refs the seed kept under `refs/orkestra`.
+ */
+const reseeded = (repo: string) =>
+  Effect.gen(function* () {
+    const tip = git(repo, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "not on origin")
+    git(repo, "update-ref", "refs/heads/trak/t1", tip)
+    const vcs = yield* Vcs
+    const sandbox = join(repo, ".orkestra", ".worktrees", "t1")
+    expect((yield* Effect.either(vcs.createWorktree("t1")))._tag).toBe("Left")
+    // The clone came, and the branch did not: the sandbox reads as unseeded.
+    expect(git(sandbox, "for-each-ref", "--format=%(refname)", "refs/heads")).toBe("")
+    expect((yield* Effect.either(vcs.createWorktree("t1")))._tag).toBe("Right")
+    return {
+      tip,
+      head: git(sandbox, "rev-parse", "HEAD"),
+      branch: git(sandbox, "rev-parse", "--abbrev-ref", "HEAD"),
+      kept: git(sandbox, "for-each-ref", "--format=%(refname)", "refs/orkestra"),
+    }
+  }).pipe(
+    Effect.provide(
+      GitCliLayer(repo).pipe(
+        Layer.provide(Layer.merge(NodeProcessLayer, Layer.succeed(Sandboxes, pushFailsOnce()))),
+      ),
+    ),
+  )
+
 describe("the sandbox seed's shallow clone", () => {
   it("checks out the trak branch from one commit, where git log and a commit work before the unshallow, and full history after", async () => {
     await shallowSeeded(
@@ -397,5 +442,16 @@ describe("the sandbox seed's shallow clone", () => {
           expect(reached(sandbox, "HEAD")).toBe(reached(repo, "trak/t1"))
         }),
     )
+  }, 20_000)
+
+  it("seeds again after a seed push failed, onto the tip this machine holds rather than the commit it cloned", async () => {
+    await inScratch(async (scratch) => {
+      const { tip, head, branch, kept } = await Effect.runPromise(
+        Effect.scoped(Effect.flatMap(withOrigin(scratch), reseeded)),
+      )
+      expect(head).toBe(tip)
+      expect(branch).toBe("trak/t1")
+      expect(kept).toBe("")
+    })
   }, 20_000)
 })

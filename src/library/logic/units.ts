@@ -21,7 +21,14 @@ const DIRS: Record<UnitKind, string> = { job: "jobs", process: "processes", tool
 const unitsOfKind = (kind: UnitKind, m: ReadonlyMap<string, Omit<UnitOf, "kind">>): UnitOf[] =>
   [...m.values()]
     .sort((a, b) => a.name.localeCompare(b.name))
-    .map((u) => ({ name: u.name, kind, triggers: u.triggers, warm: u.warm, needs: u.needs }))
+    .map((u) => ({
+      name: u.name,
+      kind,
+      triggers: u.triggers,
+      warm: u.warm,
+      priority: u.priority,
+      needs: u.needs,
+    }))
 
 /** Every unit, jobs first, then processes, then tools, each kind in name order. */
 export const unitsOf = (src: UnitSources): readonly UnitOf[] => [

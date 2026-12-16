@@ -138,6 +138,6 @@ Left out, each listed in `index.json` too:
 {{#snapshotFailed}}Refused: the snapshot could not be written. {{snapshotFailed}}{{/snapshotFailed}}
 {{#readsOnly}}
 
-You read only the traks and goals that everyone who sees your work sees too.{{#seenBy}} That is {{seenBy}}.{{/seenBy}}{{^seenBy}} No user the host names sees your work, so you read only yourself.{{/seenBy}}{{#unasked}} The engine could not ask the host who its users are, so it counts each trak and goal as seen only by the user named as its owner: {{unasked}}{{/unasked}}
+{{#owner}}You read only the traks and goals your owner, {{owner}}, sees on the host, including those shared with them.{{/owner}}{{^owner}}The host names no owner of your work, so you read only yourself.{{/owner}}{{#unasked}} The engine could not ask the host who its users are, so it counts each trak and goal as seen only by the user named as its owner: {{unasked}}{{/unasked}}
 {{/readsOnly}}
 {{#redacted}}{{redacted}} secret value(s) the engine holds appeared in this answer, each replaced with `[redacted]`.{{/redacted}}

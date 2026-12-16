@@ -125,7 +125,7 @@ const annReads = Layer.effect(
       Effect.succeed({
         trak: (id) => !id.startsWith("ben-"),
         goal: (id) => !id.startsWith("ben-"),
-        readsOnly: { seenBy: "@ann" },
+        readsOnly: { owner: "@ann" },
       }),
   })),
 ).pipe(Layer.provide(PublicPeopleLayer))
@@ -283,13 +283,13 @@ describe("what a snapshot holds", () => {
     expect(indexIn(files).notReadable).toEqual({
       traks: 1,
       goals: 1,
-      readsOnly: { seenBy: "@ann" },
+      readsOnly: { owner: "@ann" },
     })
     expect(answer.refused).toBe(false)
     expect(answer.said).toMatchObject({
       snapshotTraks: "2",
       snapshotGoals: "1",
-      readsOnly: { seenBy: "@ann" },
+      readsOnly: { owner: "@ann" },
     })
     expect(answer.said["snapshotAt"]).toMatch(
       /^\.orkestra\/\.snapshots\/2026-10-01T12-00-00\.000Z\/$/u,

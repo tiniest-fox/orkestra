@@ -58,8 +58,12 @@ export interface Watching {
  * it beside a refusal or a list that left something out.
  */
 export interface ReadsOnly {
-  /** Who sees the caller, by login where the host named them; absent where nobody does. */
-  readonly seenBy?: string
+  /**
+   * The caller's owner, by login where the host gave one: the caller reads what its owner
+   * sees on the host, items shared with the owner included. Absent where the host names no
+   * owner, and the caller reads only itself.
+   */
+  readonly owner?: string
   /** Why the host could not be asked who its users are, where it could not. */
   readonly unasked?: string
 }

@@ -17,10 +17,10 @@
  * **A `Reask` is the one thing that stops a `Spawned` cutting.** `elicit` re-prompts a
  * malformed response by resuming the session, which spawns another `claude` — so the
  * rule above would make a re-ask its own turn, while the log records one ending for the
- * whole loop. `filed.ts` pairs endings with turns by counting, so the mismatch put a
- * position's document on the turn before the one that produced it and left the gate's
- * press on a turn with no document to hang it on. The engine writes the entry; this
- * reads it, rather than inferring a retry from two documents that look alike.
+ * whole loop. Where the pane falls back to pairing endings with turns by counting, the
+ * mismatch put a position's document on the turn before the one that produced it and left
+ * the gate's press on a turn with no document to hang it on. The engine writes the entry;
+ * this reads it, rather than inferring a retry from two documents that look alike.
  *
  * **The session join is the fallback, and it is for old transcripts only.** A line
  * written before the engine stamped a position has none, and `AgentReturned` /
@@ -141,6 +141,73 @@ export const splitTurns = (
     // line written before it stamped anything — what the log says that session ran at.
     const at = turn.position ?? (turn.session === undefined ? undefined : steps.get(turn.session))
     return { session: turn.session, at, entries: turn.entries }
+  })
+}
+
+/**
+ * One section of a step's pane: which transcript turn it draws, which ending closed it,
+ * and which window its cause is read from — each an index into its own list, so the
+ * three lists never have to be the same length.
+ */
+export interface Section {
+  /** Index into the position's turns; absent for a turn that ended before its CLI wrote a line. */
+  readonly turn: number | undefined
+  /** Index into `turnEndings`; absent for a turn still running or one the log never closed. */
+  readonly end: number | undefined
+  /** `whyRan`'s turn number; absent on a second turn sharing one window, whose cause is the first's. */
+  readonly cause: number | undefined
+}
+
+/** The pairing by counting: section `i` is turn `i`, ending `i` and window `i`. */
+export const countedSections = (n: number): readonly Section[] =>
+  Array.from({ length: n }, (_, i) => ({ turn: i, end: i, cause: i }))
+
+/** When a turn began: its first stamped line, normally the `Spawned` that opened it. */
+const startOf = (turn: Turn): number | undefined => turn.entries.find((e) => e.at !== undefined)?.at
+
+/**
+ * A position's transcript turns placed against its endings by the engine's stamps.
+ *
+ * **A turn belongs to the first ending stamped at or after its first line.** The engine
+ * stamps the log and the transcript from one clock as it appends, and a turn's lines start
+ * after whatever ended the turn before it and before its own ending — so the join holds
+ * whichever side is missing an entry. Counting does not: a stop pressed before the CLI
+ * wrote `Spawned` is an ending with no transcript turn, and from there every heading,
+ * card and press lands one section from its own rows.
+ *
+ * - An ending no turn began before is a section of its own with no rows — the stop that
+ *   killed a turn before it spawned. Its cause is its window's, as any turn's is.
+ * - Two turns before one ending — a re-ask written before the engine recorded `Reask`, or
+ *   a spawn that raced a stop — share it: the later one is closed by it, the earlier one by
+ *   nothing, and only the first is headed by the window's cause.
+ * - Turns after the last ending are the one still running, in the window still filling.
+ *
+ * **Counting where any stamp is missing**, which is every log and transcript written before
+ * the engine stamped them: a join over half the entries would place the other half nowhere.
+ */
+export const stepSections = (
+  turns: readonly Turn[],
+  log: readonly EventDto[],
+  ends: readonly number[],
+): readonly Section[] => {
+  const endAt = ends.map((i) => log[i]?.at)
+  const startAt = turns.map(startOf)
+  const counted = () => countedSections(Math.max(turns.length, ends.length))
+  if (endAt.includes(undefined) || startAt.includes(undefined)) return counted()
+
+  // Which window each turn began in: the index of the first ending at or after its start.
+  const windows = startAt.map((start) => {
+    const k = endAt.findIndex((end) => end !== undefined && start !== undefined && end >= start)
+    return k === -1 ? ends.length : k
+  })
+  return Array.from({ length: ends.length + 1 }, (_, k) => k).flatMap((k): Section[] => {
+    const mine = turns.flatMap((_, t) => (windows[t] === k ? [t] : []))
+    if (mine.length === 0) return k < ends.length ? [{ turn: undefined, end: k, cause: k }] : []
+    return mine.map((t, j) => ({
+      turn: t,
+      end: k < ends.length && j === mine.length - 1 ? k : undefined,
+      cause: j === 0 ? k : undefined,
+    }))
   })
 }
 

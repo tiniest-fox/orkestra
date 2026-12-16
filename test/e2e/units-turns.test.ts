@@ -1,15 +1,18 @@
 // A command a turn runs that calls a trigger, under each CLI: the real provider adapter
-// builds the turn's spawn, a stand-in for the CLI keeps what it was handed, and its shell is
-// stood in for by `bash -c` in that environment — as Claude's keeps the spawn's PATH, and
-// as Codex's rebuilds it, with a bundled directory of its own first and the spawn's own
-// directories after (`6-experiment` on codex-cli 0.177.1). Only `BASH_ENV` gets a shim first
-// there, and every turn is handed it.
+// builds the turn's spawn, and the command line it hands is run on a stand-in for the CLI
+// that keeps the PATH its own process started with. Its shell is stood in for by `bash -c`:
 //
-// Then a turn that starts after a job named the directory it installed a program into,
-// here and under a runner, where the spawn's PATH is the sandbox's own and Claude's shell
-// sources a snapshot of PATH taken by a shell that sourced `BASH_ENV`.
+// - Claude's sources `BASH_ENV`, then a snapshot that restores the PATH the `claude`
+//   process started with — Claude Code 2.1.348 writes that into the snapshot, and no
+//   startup file reaches it.
+// - Codex's rebuilds PATH with a bundled directory of its own first and the process's own
+//   directories after (`6-experiment` on codex-cli 0.177.1), then sources `BASH_ENV`.
+//
+// Here the spawn's PATH is what the node `Process` builds; in a sandbox it is the
+// sandbox's own, with the shim directory last and no `pathFirst`.
 
-import { writeFileSync } from "node:fs"
+import { execFile } from "node:child_process"
+import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { Deferred, Effect, Layer, Stream } from "effect"
 import { describe, expect, it } from "vitest"
@@ -36,12 +39,17 @@ import {
   withUnits,
 } from "../support/units.js"
 
-const STAND_IN = "stand-in-cli"
+/** A stand-in for the CLI, which writes the PATH its process started with to `<it>.path`. */
+const standIn = (): string => {
+  const path = join(scratch("cli-"), "stand-in-cli")
+  return executable(path, `#!/bin/sh\nprintf '%s' "$PATH" > ${path}.path\n`)
+}
 
 /** What the provider adapter hands the CLI's spawn for a turn in `checkout`. */
 const spawnedFor = (
   spec: CliProviderSpec,
   checkout: string,
+  cli: string,
   first: readonly string[] = [join(checkout, ".orkestra", ".shims")],
 ) =>
   Effect.gen(function* () {
@@ -49,7 +57,7 @@ const spawnedFor = (
     const proc = {
       ...makeNodeProcess,
       spawn: (p: ProcessSpec) =>
-        p.command !== STAND_IN
+        p.command !== cli && !p.args.includes(cli)
           ? makeNodeProcess.spawn(p)
           : Effect.as(Deferred.succeed(handed, p), {
               pid: 4244,
@@ -59,7 +67,7 @@ const spawnedFor = (
               endInput: Effect.void,
             }),
     }
-    const adapter = yield* makeCliProvider({ ...spec, command: STAND_IN }).pipe(
+    const adapter = yield* makeCliProvider({ ...spec, command: cli }).pipe(
       Effect.provide(Layer.succeed(Process, proc)),
     )
     const req: SessionRequest = {
@@ -83,19 +91,42 @@ const spawnedFor = (
     return yield* Deferred.await(handed)
   })
 
+/**
+ * The handed command line run in `env`, the PATH the CLI's process started with, and that
+ * environment with it: here, `env` is the node `Process`'s; in a sandbox, the sandbox's.
+ */
+const started = (handed: ProcessSpec, cli: string, cwd: string, env: Record<string, string>) =>
+  Effect.async<Record<string, string>>((resume) => {
+    execFile(handed.command, [...handed.args], { cwd, env }, () => {
+      resume(Effect.sync(() => ({ ...env, PATH: readFileSync(`${cli}.path`, "utf8") })))
+    })
+  })
+
 /** The child's environment as the node `Process` would build it on this machine. */
 const childEnv = (p: ProcessSpec) =>
   pathFirst(spawnEnv(process.env, p.env, p.withhold), p.pathFirst)
 
 /**
- * The CLI's shell: Claude's keeps the spawn's PATH; Codex's puts its bundled directory
- * first and the spawn's own after it, shim directory included, then sources `BASH_ENV`.
+ * The CLI's shell over its process's environment `env`, running `command`: Claude's
+ * restores the process PATH after `BASH_ENV`; Codex's puts `bundled` first and the process's
+ * own directories after it, the shim directory last, and `BASH_ENV` reorders that.
  */
-const shellOf = (spec: CliProviderSpec, env: Record<string, string>, bundled: string) => {
-  if (spec !== codexSpec) return env
-  const shims = (env["PATH"] ?? "").split(":")[0] ?? ""
-  const rest = (env["PATH"] ?? "").split(":").filter((d) => d !== shims)
-  return { ...env, PATH: [bundled, ...rest, shims].join(":") }
+const inShellOf = (
+  spec: CliProviderSpec,
+  cwd: string,
+  env: Record<string, string>,
+  bundled: string,
+  command: string,
+) => {
+  if (spec !== codexSpec) {
+    const snapshot = join(scratch("snapshot-"), "snapshot.sh")
+    writeFileSync(snapshot, `export PATH='${env["PATH"] ?? ""}'\n`)
+    return bash(cwd, `. ${snapshot}; ${command}`, env)
+  }
+  const dirs = (env["PATH"] ?? "").split(":")
+  const shims = dirs.find((d) => d.endsWith("/.orkestra/.shims")) ?? ""
+  const rest = dirs.filter((d) => d !== shims)
+  return bash(cwd, command, { ...env, PATH: [bundled, ...rest, shims].join(":") })
 }
 
 const calledThroughShebang = (spec: CliProviderSpec) =>
@@ -112,24 +143,26 @@ const calledThroughShebang = (spec: CliProviderSpec) =>
       checkout,
       sources({ jobs: new Map([job(dir, "ruby-ready", { triggers: ["fakeruby"] })]) }),
     )
-    const handed = yield* spawnedFor(spec, checkout)
-    const env = childEnv({
-      ...handed,
-      env: { ...handed.env, PATH: `${real}:${process.env["PATH"] ?? ""}` },
-    })
-    const shell = shellOf(spec, env, bundled)
+    const cli = standIn()
+    const handed = yield* spawnedFor(spec, checkout, cli)
+    const env = yield* started(
+      handed,
+      cli,
+      checkout,
+      childEnv({ ...handed, env: { ...handed.env, PATH: `${real}:${process.env["PATH"] ?? ""}` } }),
+    )
     // Under Codex, first with `BASH_ENV` taken away, which never reaches a shim there.
     const without =
       spec === codexSpec
-        ? yield* bash(checkout, "./bin/rspec", { ...shell, BASH_ENV: "" })
+        ? yield* inShellOf(spec, checkout, { ...env, BASH_ENV: "" }, bundled, "./bin/rspec")
         : undefined
     const startedWithout = order(dir)
-    const ran = yield* bash(checkout, "./bin/rspec", shell)
+    const ran = yield* inShellOf(spec, checkout, env, bundled, "./bin/rspec")
     return { ran, without, startedWithout, bashEnv: handed.env["BASH_ENV"], order: order(dir) }
   })
 
 describe("a turn's command that calls a trigger", () => {
-  it("under Claude, finds the shim first on the spawn's PATH, waits for the unit and runs", async () => {
+  it("under Claude, finds the shim first on its process's PATH, waits for the unit and runs", async () => {
     const turn = await withUnits(true, () => calledThroughShebang(claudeSpec))
     expect(turn.bashEnv).toMatch(/\.orkestra\/\.units\/path\.sh$/)
     expect(turn.order).toEqual(["ruby-ready"])
@@ -161,8 +194,8 @@ const COMMAND = 'echo "$PATH"; fakeruby turn'
 
 /**
  * A turn under `spec` once `ruby` passed, having installed `fakeruby` where the image has
- * one: here, with the spawn's PATH as the node `Process` builds it, and in a sandbox, with
- * the sandbox's own PATH — the shim directory last — and only `BASH_ENV` handed.
+ * one: here, and in a sandbox, whose own PATH has the shim directory last. `bare` is the
+ * sandbox's turn had its CLI been started on that PATH as it stands, with `BASH_ENV` alone.
  */
 const afterInstall = (spec: CliProviderSpec) =>
   Effect.gen(function* () {
@@ -180,26 +213,21 @@ const afterInstall = (spec: CliProviderSpec) =>
       }),
     )
     yield* until(() => statusOf(checkout, "ruby") === "passed")
-    const handed = yield* spawnedFor(spec, checkout, yield* (yield* Units).firstOnPath(checkout))
+    const cli = standIn()
+    const first = yield* (yield* Units).firstOnPath(checkout)
+    const handed = yield* spawnedFor(spec, checkout, cli, first)
     const imagePath = `${image}:${process.env["PATH"] ?? ""}`
-    const here = shellOf(
-      spec,
-      childEnv({ ...handed, env: { ...handed.env, PATH: imagePath } }),
-      bundled,
-    )
-    const sandboxEnv = {
+    const sandbox = {
       ...spawnEnv(process.env, handed.env, handed.withhold),
       PATH: `${imagePath}:${join(checkout, ".orkestra", ".shims")}`,
     }
-    // Claude's shell: a snapshot of PATH taken once by a non-interactive bash, which sources
-    // `BASH_ENV`, and sourced by every command after `BASH_ENV`.
-    const snapshot = join(scratch("snapshot-"), "snapshot.sh")
-    const taken = yield* bash(checkout, `printf 'export PATH=%q\\n' "$PATH"`, sandboxEnv)
-    writeFileSync(snapshot, taken.stdout)
-    const inSandbox = yield* bash(checkout, `. ${snapshot}; ${COMMAND}`, sandboxEnv)
+    const here = childEnv({ ...handed, env: { ...handed.env, PATH: imagePath } })
+    const turn = (env: Record<string, string>) =>
+      Effect.map(inShellOf(spec, checkout, env, bundled, COMMAND), (ran) => printed(ran.stdout))
     return {
-      here: printed((yield* bash(checkout, COMMAND, here)).stdout),
-      inSandbox: printed(inSandbox.stdout),
+      here: yield* turn(yield* started(handed, cli, checkout, here)),
+      inSandbox: yield* turn(yield* started(handed, cli, checkout, sandbox)),
+      bare: yield* turn(sandbox),
       dirs: [join(checkout, ".orkestra", ".shims"), join(checkout, "opt", "ruby", "bin")],
     }
   })
@@ -209,11 +237,14 @@ describe("a turn that starts after a job named what it installed", () => {
     const turn = await withUnits(false, () => afterInstall(claudeSpec))
     expect(turn.here).toEqual({ first: turn.dirs, rest: "pinned fakeruby ran turn\n" })
     expect(turn.inSandbox).toEqual({ first: turn.dirs, rest: "pinned fakeruby ran turn\n" })
+    // The snapshot undoes `BASH_ENV`: only the PATH `claude` started with reorders it.
+    expect(turn.bare.rest).toBe("the image's fakeruby ran turn\n")
   })
 
-  it("under Codex, finds the installed program first behind the shims through `BASH_ENV`", async () => {
+  it("under Codex, finds the installed program first behind the shims, here and in a sandbox", async () => {
     const turn = await withUnits(false, () => afterInstall(codexSpec))
     expect(turn.here).toEqual({ first: turn.dirs, rest: "pinned fakeruby ran turn\n" })
     expect(turn.inSandbox).toEqual({ first: turn.dirs, rest: "pinned fakeruby ran turn\n" })
+    expect(turn.bare).toEqual({ first: turn.dirs, rest: "pinned fakeruby ran turn\n" })
   })
 })

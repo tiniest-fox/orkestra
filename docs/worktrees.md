@@ -66,7 +66,10 @@ its own — a terminal, a sandbox's login shell — sources
 `<checkout>/.orkestra/.units/path.sh`, or puts `<checkout>/.orkestra/.shims/` first on
 `PATH`,** to get the same waiting; without either, a trigger runs at once whether or not
 its unit is ready. Only `path.sh` adds the jobs' directories. A turn under a runner needs
-neither: the engine hands it `BASH_ENV` naming `path.sh`. [jobs.md](jobs.md#the-shim-directory) describes what a shim does.
+neither: the engine starts the coding agent through `path.sh` in the sandbox, so the
+agent's own process has that `PATH`. Claude Code writes that process `PATH` into its shell
+snapshot and restores it in every command, so the host's login profile, `.bashrc` and
+`BASH_ENV` cannot change the order a Claude turn sees. [jobs.md](jobs.md#the-shim-directory) describes what a shim does.
 
 ## Where a script runs: `ORKESTRA_SANDBOX`
 

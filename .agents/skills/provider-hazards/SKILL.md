@@ -337,29 +337,30 @@ same `text`: two Codex summaries in a row are two lines, because they are two th
 
 A turn handed `SessionRequest.shims` spawns with `ProcessSpec.pathFirst` — the shim
 directory, then what passed jobs named — which `process-node.ts` lays over the child's
-`PATH`. **Every CLI's shell rebuilds `PATH`.** Codex's takes it from a snapshot of the login
-profile and always puts its bundled `codex-path` directory first, which holds its own `rg`;
-`allow_login_shell=false` and `shell_environment_policy.set.PATH` each still leave it ahead.
-Claude's sources a snapshot that ends in `export PATH=`, taken once as the session starts.
-In a sandbox `pathFirst` does not apply at all. So a prepend alone loses: a trigger the
-profile or `codex-path` shadows runs at once, before its unit is ready.
+`PATH`. In a sandbox `pathFirst` does not apply at all, and **every CLI's shell rebuilds
+`PATH`**, so it takes two more things to keep the shims first:
 
-**Every turn handed `shims` is also handed `BASH_ENV`** naming
-`<checkout>/.orkestra/.units/path.sh`, which bash sources before each command and which
-moves the shim directory and the jobs' directories to the front. Under Claude it reaches
-the front only because the shell that takes the snapshot is a non-interactive bash, which
-sources `BASH_ENV` too, so the snapshot holds that order; a turn started before a job
-passed has a snapshot without that job's directories. Only bash reads `BASH_ENV`, so a
-Codex shell that is zsh still finds the real command first.
+- **The CLI is started through `path.sh`** — `onShimPath` in `cli-provider.ts` runs it as
+  `sh -c '. <checkout>/.orkestra/.units/path.sh; exec …'`, in the place the turn runs.
+  Claude Code writes the PATH its own process started with into its shell snapshot and
+  restores it in every command, after `BASH_ENV` and every startup file; nothing else
+  reorders a Claude turn's PATH under a runner. A turn that started before a job passed
+  keeps a PATH without that job's directories; its shims still find them.
+- **Every turn handed `shims` is also handed `BASH_ENV`** naming `path.sh`, which bash
+  sources before each command. Codex's shell takes PATH from a snapshot of the login
+  profile and always puts its bundled `codex-path` directory first, which holds its own
+  `rg`; `allow_login_shell=false` and `shell_environment_policy.set.PATH` each still leave
+  it ahead, and only `BASH_ENV` moves the shims in front again. Only bash reads
+  `BASH_ENV`, so a Codex shell that is zsh still finds the real command first.
 
 - **A new spawn in a checkout carries one of the two**, or its triggers never wait: a turn
   through `shims`, a check or an effect through the `BASH_ENV` that `unitEnv` in
   `runtime.ts` adds, since the check runner builds its own environment. A hosted process
   started by a press or `start_process` carries neither.
 - **Never reach the front with `PATH` in `env`.** In a sandbox an explicit `PATH` replaces
-  the sandbox's whole login `PATH`, so `pathFirst` applies on this machine only, and the
-  host puts `<checkout>/.orkestra/.shims/` first on the sandbox's login `PATH` itself.
-  `BASH_ENV` crosses as ordinary `env`.
+  the sandbox's whole login `PATH`, so `pathFirst` applies on this machine only, and a
+  turn's CLI reaches the front there through `onShimPath`. `BASH_ENV` crosses as ordinary
+  `env`.
 - **A value an agent's command needs does not travel in a variable named `…TOKEN`.**
   Codex's shell drops every such variable, so a shim reads the engine's address and the
   trak token from `.orkestra/.units/engine`, mode 600.

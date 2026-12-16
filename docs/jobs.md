@@ -112,9 +112,10 @@ empty file, and a checkout made again has none, so nothing an earlier run named 
 
 The engine writes one executable per trigger into `<checkout>/.orkestra/.shims/`, a
 **shim**, and puts that directory first on `PATH` for every turn in the checkout, with the
-directories passed jobs named directly after it. Turns, checks and effects also get
-`BASH_ENV` naming `.orkestra/.units/path.sh`, which bash sources before each command, to
-the same end. The engine keeps both directories out of git.
+directories passed jobs named directly after it. A turn's coding agent is started by
+sourcing `.orkestra/.units/path.sh`, so the agent's own process has that `PATH`, on this
+machine and under a runner. Turns, checks and effects also get `BASH_ENV` naming
+`path.sh`, which bash sources before each command, to the same end. The engine keeps both directories out of git.
 
 A shim is a POSIX `sh` script. When it runs, it:
 
@@ -133,9 +134,9 @@ A shim is a POSIX `sh` script. When it runs, it:
    the shim directory. It exits 127 when there is none.
 
 A script started through a `#!/usr/bin/env <trigger>` shebang goes through the shim the
-same way. A coding agent's shell rebuilds `PATH` from a snapshot, and in a sandbox the
-spawn's `PATH` is the sandbox's own, so `BASH_ENV` is what keeps the shim directory first
-there. A host that runs commands in the checkout some other way sources
+same way. A coding agent's shell rebuilds `PATH`: Claude Code's restores the `PATH` its
+process started with, after `BASH_ENV` runs, and Codex's puts a directory of its own first,
+which `BASH_ENV` reorders. A host that runs commands in the checkout some other way sources
 `.orkestra/.units/path.sh`, or puts `.orkestra/.shims/` first on `PATH` itself and goes
 without the jobs' directories.
 `setup.sh` and `teardown.sh` run with `ORKESTRA_UNIT` set and never wait.

@@ -40,6 +40,7 @@ be empty.
 | `description:` | string | **required** | What the job prepares |
 | `triggers:` | list of command names | `[]` | The commands that wait for this job. Each is a name a shell runs, with no path: letters, digits, `.`, `_`, `+` and `-`. Two units naming the same trigger fail the load |
 | `warm:` | boolean | `true` | Whether the job starts as soon as the checkout is made. `false` starts it on the first call of a trigger. A job with no triggers and `warm: false` runs only where another unit `needs:` it |
+| `priority:` | boolean | `false` | Whether the job, with the units it `needs:`, queues ahead of the other units that start as the checkout is made. See [What the engine does with it](#what-the-engine-does-with-it) |
 | `needs:` | list of unit names | `[]` | Jobs, processes or tools that must be ready first, or `setup` — see [Waiting for setup.sh](#waiting-for-setupsh). Starting this job starts them; a trigger of this job waits for them too. A name no file declares, or a cycle, fails the load |
 | `timeout_seconds:` | positive number | `1800` | Wall-clock limit. A job past it is killed and has failed |
 
@@ -66,9 +67,16 @@ none of them may be `setup`, which `needs:` reserves.
   trigger.
 - **It runs at most two units at a time in one checkout**, jobs, processes and tool
   installs together, in the order they were queued. Warm units queue as the checkout is
-  made, each after the units it needs.
+  made, each after the units it needs: jobs, then processes, then tools, each kind in name
+  order.
+- **A `priority: true` unit queues first** as the checkout is made, with the units it
+  needs, so it takes one of the first free slots ahead of every other warm unit. It does
+  not stop a unit that has already started, and the limit of two stays. Several priority
+  units keep the order above among themselves. On a lazy unit the key changes nothing
+  while an engine listens for a shim.
 - **A unit somebody is waiting for goes to the head of the queue**, with its needs, so it
-  takes the next free slot ahead of warm units that have not started.
+  takes the next free slot ahead of warm units that have not started, priority units
+  included.
 - **With no engine listening for a shim**, every unit, lazy ones too, queues as the
   checkout is made, and a trigger waits for its unit as usual.
 - **The trak's log records each run** as `UnitStarted`, then `UnitPassed` or

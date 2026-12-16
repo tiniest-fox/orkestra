@@ -227,6 +227,12 @@ describe("a CLI that cannot run", () => {
     expect(failures).toEqual([expect.objectContaining({ kind: "auth", cannotRun: "signed_out" })])
   })
 
+  it("is signed out where Claude says it is not logged in, which stays `auth` for the host", async () => {
+    // What `claude` answers a token it cannot use with: no status code, only the sentence.
+    const failures = await failuresOn(inBand("Not logged in · Please run /login"))
+    expect(failures).toEqual([expect.objectContaining({ kind: "auth", cannotRun: "signed_out" })])
+  })
+
   it("says nothing of why where the API answers a server error", async () => {
     const failures = await failuresOn(inBand("API Error: 503 Service Unavailable"))
     expect(failures).toEqual([expect.objectContaining({ kind: "server" })])

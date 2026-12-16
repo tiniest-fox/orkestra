@@ -1,7 +1,7 @@
 // A checkout's units over real shells: the shims the adapter writes, what a command that
 // calls a trigger waits for and prints, the order units start in with more queued than can
-// run, a unit failing, no engine listening, a unit that waits for setup, and a tool
-// installed once per machine.
+// run — `priority: true` among them — a unit failing, no engine listening, a unit that waits for
+// setup, and a tool installed once per machine.
 //
 // The adapter is the real one, on the node `Process` and the real check runner; a loopback
 // server stands in for the engine's unit route, which the shims reach with `curl`.
@@ -107,6 +107,59 @@ const jumpsTheQueue = (dir: string, checkout: string) =>
     expect(statusOf(checkout, "w4")).toBe("queued")
     for (const n of ["w2", "w3", "w4"]) release(dir, n)
     return order(dir).slice(0, 4)
+  })
+
+/** Two warm jobs that sort first, and a `priority: true` one that sorts last. */
+const priorityFirst = (dir: string, checkout: string) =>
+  Effect.gen(function* () {
+    const warm = ["a1", "a2"].map((n) => job(dir, n, { warm: true, gated: true }))
+    const ruby = job(dir, "z-ruby", { warm: true, priority: true, gated: true })
+    yield* prepared(checkout, sources({ jobs: new Map([...warm, ruby]) }))
+    yield* until(() => order(dir).length === 2)
+    expect(statusOf(checkout, "a2")).toBe("queued")
+    const started = [...order(dir)].sort()
+    for (const n of ["a1", "a2", "z-ruby"]) release(dir, n)
+    yield* until(() => statusOf(checkout, "a2") === "passed")
+    return started
+  })
+
+/** A `priority: true` job that needs a lazy one, behind which two warm jobs sort first. */
+const priorityNeeds = (dir: string, checkout: string) =>
+  Effect.gen(function* () {
+    const warm = ["a1", "a2"].map((n) => job(dir, n, { warm: true, gated: true }))
+    const gems = job(dir, "gems", { gated: true })
+    const ruby = job(dir, "z-ruby", { warm: true, priority: true, needs: ["gems"] })
+    yield* prepared(checkout, sources({ jobs: new Map([...warm, gems, ruby]) }))
+    yield* until(() => order(dir).length === 2)
+    // `gems` took a slot; `z-ruby` waits on it, so `a1` took the other.
+    expect([...order(dir)].sort()).toEqual(["a1", "gems"])
+    expect([statusOf(checkout, "z-ruby"), statusOf(checkout, "a2")]).toEqual(["queued", "queued"])
+    release(dir, "gems")
+    yield* until(() => statusOf(checkout, "z-ruby") === "passed")
+    // `z-ruby` took the slot `gems` freed, ahead of `a2`.
+    expect(statusOf(checkout, "a2")).toBe("running")
+    for (const n of ["a1", "a2"]) release(dir, n)
+    return order(dir).slice(2)
+  })
+
+/** Three `priority: true` jobs, one still queued as a command calls a lazy job. */
+const requestAheadOfPriority = (dir: string, checkout: string) =>
+  Effect.gen(function* () {
+    const first = ["p1", "p2", "p3"].map((n) =>
+      job(dir, n, { warm: true, priority: true, gated: true }),
+    )
+    const db = job(dir, "db", { triggers: ["fakepsql"] })
+    yield* prepared(checkout, sources({ jobs: new Map([...first, db]) }))
+    yield* until(() => order(dir).length === 2)
+    expect([statusOf(checkout, "p3"), statusOf(checkout, "db")]).toEqual(["queued", "lazy"])
+    const waiting = yield* Effect.fork(bash(checkout, "fakepsql; true", shimmed(checkout)))
+    yield* until(() => statusOf(checkout, "db") === "queued")
+    release(dir, "p1")
+    yield* until(() => statusOf(checkout, "db") === "passed")
+    yield* waiting.await
+    yield* until(() => order(dir).length === 4)
+    for (const n of ["p2", "p3"]) release(dir, n)
+    return order(dir).slice(2, 4)
   })
 
 const failing = (dir: string, checkout: string) =>
@@ -308,6 +361,28 @@ describe("a checkout's units", () => {
       jumpsTheQueue(scratch("units-"), scratch("checkout-")),
     )
     expect(started).toEqual(["w1", "w2", "db", "w3"])
+  })
+
+  it("starts a `priority: true` unit in one of the first two slots, though its name sorts last", async () => {
+    const started = await withUnits(true, () =>
+      priorityFirst(scratch("units-"), scratch("checkout-")),
+    )
+    expect(started).toEqual(["a1", "z-ruby"])
+  })
+
+  it("starts a priority unit's needs ahead of other warm units, and the unit as they pass", async () => {
+    const after = await withUnits(true, () =>
+      priorityNeeds(scratch("units-"), scratch("checkout-")),
+    )
+    expect(after).toEqual(["z-ruby", "a2"])
+  })
+
+  it("starts a unit a command waits for ahead of priority units still queued", async () => {
+    // `db` took the slot `p1` freed, ahead of `p3`.
+    const next = await withUnits(true, () =>
+      requestAheadOfPriority(scratch("units-"), scratch("checkout-")),
+    )
+    expect(next).toEqual(["db", "p3"])
   })
 
   it("fails the waiting command with the unit's output, and reports `UnitFailed`", async () => {

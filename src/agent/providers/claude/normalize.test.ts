@@ -1342,6 +1342,7 @@ describe("claudeApiErrorKind — pattern matching on prose, and its limits", () 
     ["API Error: 503 Service Unavailable", "server"],
     ["OAuth token has expired", "auth"],
     ["API Error: 401 Invalid API key", "auth"],
+    ["Not logged in · Please run /login", "auth"],
     [
       "API Error: Connection closed mid-response. The response above may be incomplete.",
       "interrupted",
@@ -1363,6 +1364,16 @@ describe("claudeApiErrorKind — pattern matching on prose, and its limits", () 
     // `interrupted` is the one kind that says *nothing is wrong with the request*, so
     // it is the most expensive one to reach by accident.
     expect(claudeApiErrorKind("could not open a database connection for the migration")).toBe(
+      "unclassified",
+    )
+  })
+
+  it("does not read a message that merely mentions logging in as a refused credential", () => {
+    // `auth` sends the person to replace their credential, so only the CLI's own
+    // whole sentence reaches it.
+    expect(claudeApiErrorKind("the deploy script says: Not logged in")).toBe("unclassified")
+    expect(claudeApiErrorKind("Please run /login to continue the migration")).toBe("unclassified")
+    expect(claudeApiErrorKind("Not logged in · Please run /login, then retry the upload")).toBe(
       "unclassified",
     )
   })

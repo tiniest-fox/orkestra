@@ -27,6 +27,7 @@ const declare = (name: string, needs: readonly string[] = [], readySeconds = 5):
   needs,
   triggers: [],
   warm: false,
+  priority: false,
   path: `/scripts/${name}.sh`,
 })
 

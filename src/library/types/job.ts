@@ -13,6 +13,11 @@ export interface Job {
   readonly triggers: readonly string[]
   /** Started as soon as the checkout is made, rather than on the first call of a trigger. */
   readonly warm: boolean
+  /**
+   * Queued ahead of the other units that start with the checkout, with what it needs.
+   * A unit a command waits for still goes ahead of it.
+   */
+  readonly priority: boolean
   /** The units — jobs, processes or tools — that have to be ready before this one starts. */
   readonly needs: readonly string[]
   /** How long the script may run before it is a failure. */

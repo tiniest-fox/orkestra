@@ -128,7 +128,7 @@ const CardShell = ({
           padding around it, so a folding header is 44px on a phone, not 44 plus the 16px of
           padding a header with nothing to press keeps. */}
       <div
-        className={`sticky top-[var(--pin-top,0px)] z-10 flex items-center justify-between gap-3 rounded-t-surface border-b border-border bg-surface px-3 py-2 ${
+        className={`sticky top-[var(--pin-top,0px)] z-10 flex items-center justify-between gap-3 max-sm:flex-wrap rounded-t-surface border-b border-border bg-surface px-3 py-2 ${
           onToggle === undefined ? "" : "max-sm:py-0"
         }`}
       >
@@ -154,10 +154,14 @@ const CardShell = ({
         )}
 
         {/* `min-w-0` rather than `shrink-0`: what a gate puts here is a button and
-            sometimes a sentence saying why the last press did not land, and the sentence
-            is the one that has to give way. */}
+            sometimes a sentence saying why the last press did not land, and at a desk the
+            sentence is the one that has to give way. **On a phone it cannot**: the row
+            wraps, so presses too wide to sit beside the head take a line of their own, and
+            the sentence wraps below them rather than being cut to a few words. */}
         {actions === undefined ? undefined : (
-          <span className="flex min-w-0 items-center justify-end gap-2">{actions}</span>
+          <span className="flex min-w-0 items-center justify-end gap-2 max-sm:flex-wrap">
+            {actions}
+          </span>
         )}
       </div>
 

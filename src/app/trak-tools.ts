@@ -1,10 +1,10 @@
 // The engine's tools for a step's turn, as routes: what `orkestra trak-tools` lists and
 // forwards. `run_check`, for every step where the project has a check that keeps a pass,
 // whose work is `runCheckForTurn`'s; the process tools, for every turn, over the trak's
-// `HostedProcesses`; the unit tools, for every turn, which `unit-tools.ts` answers; the read tools, for every turn, which `read-tools.ts` answers; and
-// `open_goal` and `name_chat`, for the agent `offersEngineTools` names; and `request_server`, for a turn
-// whose owner has an offered server to connect. This file reads the call and words the
-// answer.
+// `HostedProcesses`; the unit tools, for every turn, which `unit-tools.ts` answers; the
+// read tools, for every turn, which `read-tools.ts` answers; `open_goal` and `name_chat`,
+// for the agent `offersEngineTools` names; and `request_server`, for a turn whose owner
+// has an offered server to connect. This file reads the call and words the answer.
 //
 // **Every answer leaves with each secret value the engine holds taken out**, whichever
 // tool made it: a check's output, a process's log and a transcript can each quote one.

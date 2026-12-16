@@ -215,7 +215,7 @@ describe("mapRows", () => {
       type: "compose",
       instruction: "one service or two, once the discovery lands",
     })
-    const drawn = rowsOf({ _tag: "AwaitingProposal" }, [composed("s-plan")], stops, [])
+    const drawn = rowsOf({ _tag: "AwaitingProposal", gate: 3 }, [composed("s-plan")], stops, [])
     expect(drawn[0]?.status).toBe("gate")
     expect(drawn[2]?.status).toBe("todo")
   })
@@ -391,7 +391,7 @@ describe("mapRows, on a trak whose composer has not landed a plan", () => {
     const asking = [makeComposerReturned({ sessionId: "s-plan", output: questions })]
     const lines = turn(1, "s-plan", "composer", "first-compose.ts")
     const bare = rowsOf(
-      { _tag: "AwaitingComposerAnswers" },
+      { _tag: "AwaitingComposerAnswers", gate: 3 },
       asking,
       undefined,
       splitTurns(lines, asking),
@@ -722,8 +722,8 @@ describe("opensAt", () => {
       type: "compose",
       instruction: "one service or two, once the discovery lands",
     })
-    const drawn = rowsOf({ _tag: "AwaitingProposal" }, [composed("s-plan")], stops, [])
-    expect(opensAt(drawn, { _tag: "AwaitingProposal" })).toBe(0)
+    const drawn = rowsOf({ _tag: "AwaitingProposal", gate: 3 }, [composed("s-plan")], stops, [])
+    expect(opensAt(drawn, { _tag: "AwaitingProposal", gate: 3 })).toBe(0)
   })
 
   it("points at the turn something asked for as soon as the entry exists", () => {
@@ -841,7 +841,7 @@ describe("mapRows, on an entry a hold held until it was accepted", () => {
   })
 
   it("marks the gate a reader is standing at, not only the ones behind", () => {
-    expect(heldRows([1], { _tag: "AwaitingHuman", step: 1, kind: "approval" })).toEqual([
+    expect(heldRows([1], { _tag: "AwaitingHuman", gate: 3, step: 1, kind: "approval" })).toEqual([
       false,
       true,
       false,
@@ -1120,7 +1120,7 @@ describe("mapRows, on the compose entry a step's raised work bought", () => {
     },
     step("work"),
   )
-  const atGate: TrakStateDto = { _tag: "AwaitingHuman", step: 1, kind: "approval" }
+  const atGate: TrakStateDto = { _tag: "AwaitingHuman", gate: 3, step: 1, kind: "approval" }
   const drawn = rowsOf(atGate, [composed("s-plan"), returned(1, "s-1")], bought, [])
 
   it("draws the ask as not started while the person is still at the step's gate", () => {
@@ -1154,7 +1154,7 @@ describe("mapRows, on the compose entry a step's raised work bought", () => {
  */
 describe("mapRows, with every composer turn on one session", () => {
   const drawn = mapRows(
-    { _tag: "AwaitingProposal" },
+    { _tag: "AwaitingProposal", gate: 3 },
     oneSessionLog,
     oneSessionPlan,
     splitTurns(oneSessionTranscript, oneSessionLog),

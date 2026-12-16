@@ -41,10 +41,17 @@ import type { Approval } from "../../useApprove"
 import type { Recomposing } from "../../chat-bar/useRecompose"
 import NotedWeld from "./NotedWeld"
 
-/** The refusal the last press earned, beside the presses rather than over the document. */
+/**
+ * The refusal the last press earned, beside the presses rather than over the document. On
+ * a phone the presses leave it no room beside them, so it takes a line of its own below
+ * them and wraps: cut short, it hides what to do next.
+ */
 const Said = ({ said }: { readonly said: string | undefined }): ReactNode =>
   said === undefined ? undefined : (
-    <span role="alert" className="min-w-0 truncate text-sm text-tone-bad">
+    <span
+      role="alert"
+      className="min-w-0 truncate text-sm text-tone-bad max-sm:order-last max-sm:basis-full max-sm:whitespace-normal"
+    >
       {said}
     </span>
   )

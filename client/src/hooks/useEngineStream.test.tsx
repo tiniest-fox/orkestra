@@ -44,7 +44,7 @@ const appended: EngineFrameDto = makeAppended({
   trak: ID,
   seq: 2,
   event: makeWorktreeReady({ worktree: { path: "/tmp/w", branch: "trak/t", base: "abc" } }),
-  state: { _tag: "AwaitingProposal" },
+  state: { _tag: "AwaitingProposal", gate: 3 },
 })
 
 /** A stream under the test's control, which also records whether it was stopped. */
@@ -115,7 +115,7 @@ describe("receiveFrame", () => {
     receiveFrame(client, appended)
     const next: TrakDetailDto | undefined = client.getQueryData(queryKeys.trak(ID))
     expect(next?.log.map((e) => e._tag)).toStrictEqual(["TrakCreated", "WorktreeReady"])
-    expect(next?.state).toStrictEqual({ _tag: "AwaitingProposal" })
+    expect(next?.state).toStrictEqual({ _tag: "AwaitingProposal", gate: 3 })
   })
 
   it("leaves a trak alone when the frame is not its next line", () => {

@@ -287,9 +287,10 @@ const AnswerForm = ({
       <div className="flex min-w-0 items-center justify-end gap-2">
         {/* The refusal the last press earned, beside the button rather than over the form:
             what was typed is still there, and a person who reads why it did not land
-            presses the same button again. */}
+            presses the same button again. Wrapped rather than cut, since it is the one
+            sentence saying why nothing happened. */}
         {answering.said === undefined ? undefined : (
-          <span role="alert" className="min-w-0 truncate text-sm text-tone-bad">
+          <span role="alert" className="min-w-0 break-words text-sm text-tone-bad">
             {answering.said}
           </span>
         )}

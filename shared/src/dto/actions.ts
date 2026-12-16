@@ -216,27 +216,32 @@ export const StepEditDto = Schema.Union(
 export type StepEditDto = Schema.Schema.Type<typeof StepEditDto>
 
 /**
- * The edits an approval of a proposed plan carries.
- *
- * `proposal` is the index in the trak's `log` of the `ComposerReturned` the edits were
- * made against. A chat at the gate brings a new proposal, and edits laid over the wrong
- * one would change steps nobody looked at — so a press naming any but the newest is
- * refused `ProposalMoved` rather than applied.
+ * The edits an approval of a proposed plan carries. Which proposal they were made against
+ * is the press's `gate`: a chat at the gate brings a new proposal by leaving the gate and
+ * parking again, so edits over any but the newest are refused `GateMoved`.
  */
 export const PlanEditsDto = Schema.Struct({
-  proposal: Schema.Int,
   steps: Schema.NonEmptyArray(StepEditDto),
 })
 export type PlanEditsDto = Schema.Schema.Type<typeof PlanEditsDto>
 
+/**
+ * `gate` on a press that answers a gate: `gate` off the parked state the person saw, the
+ * log index of the event that parked the trak there. The engine refuses the press
+ * `GateMoved` where the trak no longer stands at that gate.
+ */
+const GATE = { gate: Schema.Int }
+
 export const ActRequestDto = Schema.Union(
-  // `edits` is the plan gate's alone, and absent is taking the plan as proposed. `midStep`
-  // is the id of the mid-step plan the person saw: present, the press approves that plan
-  // beside the running step and nothing else.
+  // `midStep` is the id of the mid-step plan the person saw: the press approves that plan
+  // beside the running step and nothing else, off any gate, so it names none. First, so a
+  // body naming a plan is never read as the gate's approve with the id dropped.
+  Schema.Struct({ action: Schema.Literal("approve"), midStep: Schema.String }),
+  // `edits` is the plan gate's alone, and absent is taking the plan as proposed.
   Schema.Struct({
     action: Schema.Literal("approve"),
+    ...GATE,
     edits: Schema.optional(PlanEditsDto),
-    midStep: Schema.optional(Schema.String),
   }),
   Schema.Struct({ action: Schema.Literal("replan"), reason: Schema.String }),
   // `attachments` are upload ids from `POST /api/attachments`, placed in the checkout.
@@ -250,13 +255,18 @@ export const ActRequestDto = Schema.Union(
   // `actFromDto` is where blank becomes absent, once, for every caller.
   Schema.Struct({
     action: Schema.Literal("answer"),
+    ...GATE,
     answers: Schema.NonEmptyArray(Schema.String),
     note: Schema.optional(Schema.String),
   }),
-  Schema.Struct({ action: Schema.Literal("skip"), message: Schema.optional(Schema.String) }),
-  Schema.Struct({ action: Schema.Literal("permit"), granted: Schema.Boolean }),
+  Schema.Struct({
+    action: Schema.Literal("skip"),
+    ...GATE,
+    message: Schema.optional(Schema.String),
+  }),
+  Schema.Struct({ action: Schema.Literal("permit"), ...GATE, granted: Schema.Boolean }),
   // The owner's answer at a step asking for an MCP server; refused from anyone else.
-  Schema.Struct({ action: Schema.Literal("server"), connected: Schema.Boolean }),
+  Schema.Struct({ action: Schema.Literal("server"), ...GATE, connected: Schema.Boolean }),
   // Said to the trak's composer — the "What next?" box at rest — in every state, and never a
   // step's message: a chat at the composer's own gates, a re-entry at rest, and a word to
   // its conversation beside the trak anywhere else. `base` is `ReenterRequestDto`'s, read

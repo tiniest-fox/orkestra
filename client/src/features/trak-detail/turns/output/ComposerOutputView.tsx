@@ -94,7 +94,7 @@ const ComposerOutputView = ({
         <ProposalCard
           // Keyed by the proposal at the gate, so a new one — a chat brought it — starts
           // with no edits, and the card drawn once the gate has gone holds none either.
-          key={planning === undefined ? "proposed" : String(planning.proposal)}
+          key={planning === undefined ? "proposed" : String(planning.gate)}
           proposal={output}
           planning={planning}
           atGate={atGate}

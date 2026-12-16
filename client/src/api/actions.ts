@@ -63,23 +63,27 @@ export const createTrak = async (
  *
  * The gate it applies at is the server's to decide, not this file's — the route replays
  * the log and reads the gate off `state` via the domain's own `asGate`, so a stale client
- * pressing a button the trak has moved past gets `409 NotParked` rather than an event
+ * pressing a button the trak has moved past gets `409 GateMoved` rather than an event
  * `decide` would settle as `Failed{engine}`. `409 Driving` is the other one, and it is
  * what a second press races into.
  *
+ * `gate` is the `gate` of the parked state the person pressed at, and every press here that
+ * answers a gate sends it: the engine refuses it `409 GateMoved` where the trak has left that
+ * gate since, so a press made against a gate the screen had not caught up past never lands
+ * on the next one.
+ *
  * `edits` is what a person changed about a proposed plan before taking it, at the plan
- * gate only. The engine checks them before it appends anything: `409 ProposalMoved` where
- * the composer has answered again since, `422 PlanRefused` with the sentence where the plan
- * they leave breaks a rule.
+ * gate only. The engine checks them before it appends anything, and refuses them
+ * `422 PlanRefused` with the sentence where the plan they leave breaks a rule.
  *
  * Answers `202` with the id, which the caller already has — so this returns nothing. The
  * drive was forked, so there is no state yet that is not a guess; what the screen does
  * next is the stream's business.
  */
-export const approve = async (id: string, edits?: PlanEditsDto): Promise<void> => {
+export const approve = async (id: string, gate: number, edits?: PlanEditsDto): Promise<void> => {
   await post(
     `${trakPath(id)}/act`,
-    edits === undefined ? { action: "approve" } : { action: "approve", edits },
+    edits === undefined ? { action: "approve", gate } : { action: "approve", gate, edits },
   )
 }
 
@@ -127,18 +131,20 @@ export const sendChat = async (
  * heading of its own rather than as another number. Omitted from the body when there is
  * none, so a send without one is the request this route took before the field existed.
  *
- * The same route and the same two 409s as `approve`, and the same reason there is no step
- * in the body: the server reads the gate off `state` and takes the position from it.
+ * The same route, the same `gate` and the same 409s as `approve`, and the same reason there
+ * is no step in the body: the server reads the gate off `state` and takes the position from it.
  *
  * Answers `202` with the id the caller already has, so this returns nothing.
  */
 export const answer = async (
   id: string,
+  gate: number,
   answers: readonly [string, ...string[]],
   note?: string,
 ): Promise<void> => {
   await post(`${trakPath(id)}/act`, {
     action: "answer",
+    gate,
     answers,
     ...(note === undefined ? {} : { note }),
   })
@@ -149,11 +155,11 @@ export const answer = async (
  * session of the step that asked, which is a real `claude`.
  *
  * **No command in the body.** The engine quotes the one the step named, off the log, so a
- * yes allows exactly what was asked whatever this screen drew. The same route and the same
- * two 409s as `approve`.
+ * yes allows exactly what was asked whatever this screen drew. The same route, the same
+ * `gate` and the same 409s as `approve`.
  */
-export const permit = async (id: string, granted: boolean): Promise<void> => {
-  await post(`${trakPath(id)}/act`, { action: "permit", granted })
+export const permit = async (id: string, gate: number, granted: boolean): Promise<void> => {
+  await post(`${trakPath(id)}/act`, { action: "permit", gate, granted })
 }
 
 /**
@@ -161,10 +167,11 @@ export const permit = async (id: string, granted: boolean): Promise<void> => {
  * the session of the step that asked for the server, which is a real `claude`.
  *
  * **No server in the body.** The engine reads the one the step asked for off the log, as
- * `permit` leaves the command to it. Refused with a 403 for anyone but the trak's owner.
+ * `permit` leaves the command to it. Refused with a 403 for anyone but the trak's owner, and
+ * carries `gate` as `approve` does.
  */
-export const answerServer = async (id: string, connected: boolean): Promise<void> => {
-  await post(`${trakPath(id)}/act`, { action: "server", connected })
+export const answerServer = async (id: string, gate: number, connected: boolean): Promise<void> => {
+  await post(`${trakPath(id)}/act`, { action: "server", gate, connected })
 }
 
 /**

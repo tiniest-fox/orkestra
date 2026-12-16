@@ -846,7 +846,7 @@ const asked: TrakDetailDto = {
   skippingChecks: false,
   messages: [],
   returned: [],
-  state: { _tag: "AwaitingHuman", step: 1, kind: "answers" },
+  state: { _tag: "AwaitingHuman", gate: 3, step: 1, kind: "answers" },
   plan: {
     title: "Ask a lot of questions at once",
     steps: [
@@ -882,7 +882,7 @@ const asked: TrakDetailDto = {
 const MANY: TrakSummaryDto[] = Array.from({ length: 40 }, (_, i) => ({
   id: `e2e0e2e0-4444-4555-8666-${String(i).padStart(12, "0")}`,
   description: `a trak in the list behind the drawer, number ${String(i + 1)}`,
-  state: { _tag: "AwaitingHuman", step: 1, kind: "answers" },
+  state: { _tag: "AwaitingHuman", gate: 3, step: 1, kind: "answers" },
   running: false,
   mode: "manual",
   branchMoved: false,
@@ -1225,7 +1225,7 @@ const deep: TrakDetailDto = {
   skippingChecks: false,
   messages: [],
   returned: [],
-  state: { _tag: "AwaitingHuman", step: 1, kind: "answers" },
+  state: { _tag: "AwaitingHuman", gate: 3, step: 1, kind: "answers" },
   plan: {
     title: "A long plan and a long transcript",
     steps: [
@@ -1362,7 +1362,7 @@ const approving: TrakDetailDto = {
   skippingChecks: false,
   messages: [],
   returned: [],
-  state: { _tag: "AwaitingHuman", step: 1, kind: "approval" },
+  state: { _tag: "AwaitingHuman", gate: 3, step: 1, kind: "approval" },
   plan: {
     title: "File a document tall enough to scroll",
     steps: [

@@ -169,7 +169,7 @@ describe("the composer's conversation gate", () => {
       emptyList,
       answers(
         detail({
-          state: { _tag: "AwaitingComposerChat" },
+          state: { _tag: "AwaitingComposerChat", gate: 3 },
           plan: undefined,
           log: [
             makeTrakCreated({ description: "what does the rail show?" }),
@@ -350,7 +350,7 @@ describe("the chat bar through a drive letting go", () => {
         trak: ID,
         seq: turning.log.length + 1,
         event: makeAgentReturned({ step: 2, sessionId: "s-1" }),
-        state: { _tag: "AwaitingHuman", step: 2, kind: "approval" },
+        state: { _tag: "AwaitingHuman", gate: 3, step: 2, kind: "approval" },
         plan: turning.plan,
         worktree: turning.worktree,
         waiting: turning.waiting,
@@ -453,7 +453,7 @@ describe("the stop that takes the send's place", () => {
       emptyList,
       answers(
         detail({
-          state: { _tag: "AwaitingHuman", step: 2, kind: "conversation" },
+          state: { _tag: "AwaitingHuman", gate: 3, step: 2, kind: "conversation" },
           returned: ["keep --json", "skip the changelog"],
         }),
       ),
@@ -521,7 +521,7 @@ const sheet = (): HTMLElement | null =>
 /** A step parked in a conversation: it replied in prose, filed nothing, nobody driving. */
 const talking = (over: Partial<TrakDetailDto> = {}): TrakDetailDto =>
   detail({
-    state: { _tag: "AwaitingHuman", step: 2, kind: "conversation" },
+    state: { _tag: "AwaitingHuman", gate: 3, step: 2, kind: "conversation" },
     log: [
       makeTrakCreated({ description: "add a client" }),
       makeAgentReturned({
@@ -544,7 +544,7 @@ const driven = (): TrakDetailDto =>
  *  up the transcript, and the reply is the newest thing at the position. */
 const repliedAtDoc = (): TrakDetailDto =>
   detail({
-    state: { _tag: "AwaitingHuman", step: 2, kind: "approval" },
+    state: { _tag: "AwaitingHuman", gate: 3, step: 2, kind: "approval" },
     log: [
       makeTrakCreated({ description: "add a client" }),
       makeAgentReturned({
@@ -564,7 +564,7 @@ const repliedAtDoc = (): TrakDetailDto =>
  *  up the transcript, and the reply is the newest thing. */
 const repliedAtQuestions = (): TrakDetailDto =>
   detail({
-    state: { _tag: "AwaitingHuman", step: 2, kind: "answers" },
+    state: { _tag: "AwaitingHuman", gate: 3, step: 2, kind: "answers" },
     log: [
       makeTrakCreated({ description: "add a client" }),
       makeAgentReturned({
@@ -655,7 +655,7 @@ describe("the presses that leave the step", () => {
       emptyList,
       answers(
         talking({
-          state: { _tag: "AwaitingHuman", step: 2, kind: "answers" },
+          state: { _tag: "AwaitingHuman", gate: 3, step: 2, kind: "answers" },
           log: [
             makeTrakCreated({ description: "add a client" }),
             makeAgentReturned({

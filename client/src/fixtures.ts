@@ -860,7 +860,7 @@ export const makeAppended = (over: Over<Frame<"Appended">> = {}): Frame<"Appende
   trak: "trak-1",
   seq: 1,
   event: makeWorktreeReady(),
-  state: { _tag: "AwaitingProposal" },
+  state: { _tag: "AwaitingProposal", gate: 3 },
   mode: "manual",
   holding: false,
   skippingChecks: false,

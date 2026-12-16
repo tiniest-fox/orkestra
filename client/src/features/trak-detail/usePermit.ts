@@ -23,11 +23,15 @@ export interface Permitting {
   readonly said: string | undefined
 }
 
-/** `running` is the detail's `custody.holder !== undefined`, read by the caller. */
-export const usePermit = (id: string, running: boolean): Permitting => {
+/**
+ * `running` is the detail's `custody.holder !== undefined`, read by the caller, and `gate`
+ * the drawn state's, as `useApprove` takes it.
+ */
+export const usePermit = (id: string, gate: number | undefined, running: boolean): Permitting => {
   const cache = useQueryClient()
   const mutation = useMutation({
-    mutationFn: (granted: boolean) => permit(id, granted),
+    mutationFn: (press: { readonly gate: number; readonly granted: boolean }) =>
+      permit(id, press.gate, press.granted),
     onSuccess: () =>
       Promise.all([
         cache.invalidateQueries({ queryKey: queryKeys.trak(id) }),
@@ -35,12 +39,12 @@ export const usePermit = (id: string, running: boolean): Permitting => {
       ]),
   })
   useScopedTo(id, mutation.reset)
-  const disabled = mutation.isPending || running
+  const disabled = mutation.isPending || running || gate === undefined
   const error = mutation.error ?? undefined
   return {
     send: (granted) => {
       if (disabled) return
-      mutation.mutate(granted)
+      mutation.mutate({ gate, granted })
     },
     isPending: mutation.isPending,
     disabled,

@@ -116,77 +116,83 @@ const summaryOf = (history: readonly Event[]) =>
     running: false,
   })
 
+/** Each state, and what the wire says of it at the gate `7` names. */
+const STATE_CASES: [string, TrakState, unknown][] = [
+  ["Preparing", TrakState.Preparing(), { _tag: "Preparing" }],
+  ["Composing", TrakState.Composing(), { _tag: "Composing" }],
+  ["AwaitingProposal", TrakState.AwaitingProposal(), { _tag: "AwaitingProposal", gate: 7 }],
+  ["AgentWorking", TrakState.AgentWorking({ step: 3 }), { _tag: "AgentWorking", step: 3 }],
+  ["Stopping", TrakState.Stopping({ step: 3 }), { _tag: "Stopping", step: 3 }],
+  // The composer's stop has no position, and the key is absent rather than undefined.
+  ["Stopping, the composer", TrakState.Stopping({ step: undefined }), { _tag: "Stopping" }],
+  ["CheckRunning", TrakState.CheckRunning({ step: 1 }), { _tag: "CheckRunning", step: 1 }],
+  [
+    "AwaitingHuman",
+    TrakState.AwaitingHuman({ step: 0, kind: "answers" }),
+    { _tag: "AwaitingHuman", gate: 7, step: 0, kind: "answers" },
+  ],
+  [
+    "AwaitingComposerAnswers",
+    TrakState.AwaitingComposerAnswers(),
+    { _tag: "AwaitingComposerAnswers", gate: 7 },
+  ],
+  [
+    "AwaitingComposerChat",
+    TrakState.AwaitingComposerChat(),
+    { _tag: "AwaitingComposerChat", gate: 7 },
+  ],
+  [
+    "AwaitingHuman{stuck}",
+    TrakState.AwaitingHuman({ step: 1, kind: "stuck" }),
+    { _tag: "AwaitingHuman", gate: 7, step: 1, kind: "stuck" },
+  ],
+  [
+    "ConditionRunning",
+    TrakState.ConditionRunning({ step: 2 }),
+    { _tag: "ConditionRunning", step: 2 },
+  ],
+  ["Spawning", TrakState.Spawning({ step: 2 }), { _tag: "Spawning", step: 2 }],
+  ["HandingOff", TrakState.HandingOff({ step: 2 }), { _tag: "HandingOff", step: 2 }],
+  [
+    "AwaitingChildren",
+    TrakState.AwaitingChildren({ step: 2 }),
+    { _tag: "AwaitingChildren", step: 2 },
+  ],
+  ["Joining", TrakState.Joining({ step: 2 }), { _tag: "Joining", step: 2 }],
+  ["Committing", TrakState.Committing({ step: 2 }), { _tag: "Committing", step: 2 }],
+  // Carries its position across like the boundary state it follows: the drawer draws
+  // what the send printed on that step's own row, so a mapping that dropped the index
+  // would put a pull request's link at the wrong position.
+  ["Effecting", TrakState.Effecting({ step: 2 }), { _tag: "Effecting", step: 2 }],
+  ["Integrating", TrakState.Integrating(), { _tag: "Integrating" }],
+  ["Finished", TrakState.Finished(), { _tag: "Finished" }],
+  [
+    "Failed",
+    TrakState.Failed({ error: "boom", kind: "provider", apiKind: undefined }),
+    {
+      _tag: "Failed",
+      error: "boom",
+      kind: "provider",
+    },
+  ],
+  [
+    // The key is absent rather than present and undefined, which is what lets a
+    // client read *nobody said* apart from `unclassified`.
+    "Failed, classified",
+    TrakState.Failed({ error: "boom", kind: "provider", apiKind: "interrupted" }),
+    {
+      _tag: "Failed",
+      error: "boom",
+      kind: "provider",
+      apiKind: "interrupted",
+    },
+  ],
+]
+
 describe("toStateDto — exhausts TrakState", () => {
-  const cases: [string, TrakState, unknown][] = [
-    ["Preparing", TrakState.Preparing(), { _tag: "Preparing" }],
-    ["Composing", TrakState.Composing(), { _tag: "Composing" }],
-    ["AwaitingProposal", TrakState.AwaitingProposal(), { _tag: "AwaitingProposal" }],
-    ["AgentWorking", TrakState.AgentWorking({ step: 3 }), { _tag: "AgentWorking", step: 3 }],
-    ["Stopping", TrakState.Stopping({ step: 3 }), { _tag: "Stopping", step: 3 }],
-    // The composer's stop has no position, and the key is absent rather than undefined.
-    ["Stopping, the composer", TrakState.Stopping({ step: undefined }), { _tag: "Stopping" }],
-    ["CheckRunning", TrakState.CheckRunning({ step: 1 }), { _tag: "CheckRunning", step: 1 }],
-    [
-      "AwaitingHuman",
-      TrakState.AwaitingHuman({ step: 0, kind: "answers" }),
-      { _tag: "AwaitingHuman", step: 0, kind: "answers" },
-    ],
-    [
-      "AwaitingComposerAnswers",
-      TrakState.AwaitingComposerAnswers(),
-      { _tag: "AwaitingComposerAnswers" },
-    ],
-    ["AwaitingComposerChat", TrakState.AwaitingComposerChat(), { _tag: "AwaitingComposerChat" }],
-    [
-      "AwaitingHuman{stuck}",
-      TrakState.AwaitingHuman({ step: 1, kind: "stuck" }),
-      { _tag: "AwaitingHuman", step: 1, kind: "stuck" },
-    ],
-    [
-      "ConditionRunning",
-      TrakState.ConditionRunning({ step: 2 }),
-      { _tag: "ConditionRunning", step: 2 },
-    ],
-    ["Spawning", TrakState.Spawning({ step: 2 }), { _tag: "Spawning", step: 2 }],
-    ["HandingOff", TrakState.HandingOff({ step: 2 }), { _tag: "HandingOff", step: 2 }],
-    [
-      "AwaitingChildren",
-      TrakState.AwaitingChildren({ step: 2 }),
-      { _tag: "AwaitingChildren", step: 2 },
-    ],
-    ["Joining", TrakState.Joining({ step: 2 }), { _tag: "Joining", step: 2 }],
-    ["Committing", TrakState.Committing({ step: 2 }), { _tag: "Committing", step: 2 }],
-    // Carries its position across like the boundary state it follows: the drawer draws
-    // what the send printed on that step's own row, so a mapping that dropped the index
-    // would put a pull request's link at the wrong position.
-    ["Effecting", TrakState.Effecting({ step: 2 }), { _tag: "Effecting", step: 2 }],
-    ["Integrating", TrakState.Integrating(), { _tag: "Integrating" }],
-    ["Finished", TrakState.Finished(), { _tag: "Finished" }],
-    [
-      "Failed",
-      TrakState.Failed({ error: "boom", kind: "provider", apiKind: undefined }),
-      {
-        _tag: "Failed",
-        error: "boom",
-        kind: "provider",
-      },
-    ],
-    [
-      // The key is absent rather than present and undefined, which is what lets a
-      // client read *nobody said* apart from `unclassified`.
-      "Failed, classified",
-      TrakState.Failed({ error: "boom", kind: "provider", apiKind: "interrupted" }),
-      {
-        _tag: "Failed",
-        error: "boom",
-        kind: "provider",
-        apiKind: "interrupted",
-      },
-    ],
-  ]
-  for (const [name, state, expected] of cases) {
+  for (const [name, state, expected] of STATE_CASES) {
     it(`maps ${name}`, () => {
-      expect(toStateDto(state)).toStrictEqual(expected)
+      expect(toStateDto(state, 7)).toStrictEqual(expected)
     })
   }
 
@@ -202,7 +208,7 @@ describe("toStateDto — exhausts TrakState", () => {
       [TrakState.Abandoning({ reason: "over" }), "abandoned"],
     ] as const
     for (const [position, archiving] of from) {
-      expect(toStateDto(failed, position)).toStrictEqual({
+      expect(toStateDto(failed, 7, position)).toStrictEqual({
         _tag: "Failed",
         error: "teardown failed",
         kind: "archive",
@@ -211,7 +217,7 @@ describe("toStateDto — exhausts TrakState", () => {
     }
     // Any other kind carries no key, wherever it failed from.
     const engine = TrakState.Failed({ error: "boom", kind: "engine", apiKind: undefined })
-    expect(toStateDto(engine, TrakState.Closing({ merged: undefined }))).not.toHaveProperty(
+    expect(toStateDto(engine, 7, TrakState.Closing({ merged: undefined }))).not.toHaveProperty(
       "archiving",
     )
   })
@@ -219,11 +225,13 @@ describe("toStateDto — exhausts TrakState", () => {
   it("says a failed effect stopped it, which is what offers the skip", () => {
     const project = TrakState.Failed({ error: "no", kind: "project", apiKind: undefined })
     const effecting = TrakState.Effecting({ step: 2 })
-    expect(toStateDto(project, effecting)).toHaveProperty("effecting", true)
+    expect(toStateDto(project, 7, effecting)).toHaveProperty("effecting", true)
     // An engine failure at the same position is not one a skip goes past.
     const engine = TrakState.Failed({ error: "boom", kind: "engine", apiKind: undefined })
-    expect(toStateDto(engine, effecting)).not.toHaveProperty("effecting")
-    expect(toStateDto(project, TrakState.CheckRunning({ step: 2 }))).not.toHaveProperty("effecting")
+    expect(toStateDto(engine, 7, effecting)).not.toHaveProperty("effecting")
+    expect(toStateDto(project, 7, TrakState.CheckRunning({ step: 2 }))).not.toHaveProperty(
+      "effecting",
+    )
   })
 })
 
@@ -550,7 +558,7 @@ describe("a write GitHub refused, on the wire", () => {
       apiKind: undefined,
       github,
     })
-    expect(toStateDto(failed)).toStrictEqual({
+    expect(toStateDto(failed, 7)).toStrictEqual({
       _tag: "Failed",
       error: `push: git push exited 128: ${denied}`,
       kind: "worktree",
@@ -1036,14 +1044,14 @@ describe("toEventDto — a turn a person stopped", () => {
 
 describe("actFromDto — maps client requests back to HumanAction", () => {
   it("approve round-trips", () => {
-    expect(actFromDto({ action: "approve" })).toStrictEqual(Actions.approve())
+    expect(actFromDto({ action: "approve", gate: 3 })).toStrictEqual(Actions.approve())
   })
-  it("approve carries each edit to the plan, and leaves the proposal it names to the route", () => {
+  it("approve carries each edit to the plan, and leaves the gate it names to the route", () => {
     expect(
       actFromDto({
         action: "approve",
+        gate: 4,
         edits: {
-          proposal: 4,
           steps: [
             { edit: "remove", at: 1 },
             { edit: "instruction", at: 2, instruction: "smaller" },
@@ -1076,13 +1084,13 @@ describe("actFromDto — maps client requests back to HumanAction", () => {
     expect(actFromDto({ action: "chat", message: "more" })).toStrictEqual(Actions.chat("more"))
   })
   it("answer round-trips with a non-empty list", () => {
-    expect(actFromDto({ action: "answer", answers: ["a", "b"] })).toStrictEqual(
+    expect(actFromDto({ action: "answer", gate: 3, answers: ["a", "b"] })).toStrictEqual(
       Actions.answer(["a", "b"]),
     )
   })
   it("answer carries the note alongside, trimmed", () => {
     expect(
-      actFromDto({ action: "answer", answers: ["a"], note: "  we ship on Friday\n" }),
+      actFromDto({ action: "answer", gate: 3, answers: ["a"], note: "  we ship on Friday\n" }),
     ).toStrictEqual(Actions.answer(["a"], "we ship on Friday"))
   })
   /**
@@ -1092,18 +1100,18 @@ describe("actFromDto — maps client requests back to HumanAction", () => {
    * prompt, which reads as a person having said something.
    */
   it("drops a note of only whitespace, which is the same as sending none", () => {
-    expect(actFromDto({ action: "answer", answers: ["a"], note: "   " })).toStrictEqual(
+    expect(actFromDto({ action: "answer", gate: 3, answers: ["a"], note: "   " })).toStrictEqual(
       Actions.answer(["a"]),
     )
-    expect(actFromDto({ action: "answer", answers: ["a"], note: "" })).toStrictEqual(
+    expect(actFromDto({ action: "answer", gate: 3, answers: ["a"], note: "" })).toStrictEqual(
       Actions.answer(["a"]),
     )
   })
   it("skip round-trips, message or no message", () => {
-    expect(actFromDto({ action: "skip", message: "docs only" })).toStrictEqual(
+    expect(actFromDto({ action: "skip", gate: 3, message: "docs only" })).toStrictEqual(
       Actions.skip("docs only"),
     )
-    expect(actFromDto({ action: "skip" })).toStrictEqual(Actions.skip())
+    expect(actFromDto({ action: "skip", gate: 3 })).toStrictEqual(Actions.skip())
   })
 })
 
@@ -1114,13 +1122,35 @@ describe("ActRequestDto — the boundary, not the mapping, rejects a bad answer 
   const decode = Schema.decodeUnknownEither(ActRequestDto)
 
   it("rejects an empty answers list", () => {
-    expect(Either.isLeft(decode({ action: "answer", answers: [] }))).toBe(true)
+    expect(Either.isLeft(decode({ action: "answer", gate: 3, answers: [] }))).toBe(true)
   })
   it("accepts a non-empty answers list", () => {
-    expect(Either.isRight(decode({ action: "answer", answers: ["a"] }))).toBe(true)
+    expect(Either.isRight(decode({ action: "answer", gate: 3, answers: ["a"] }))).toBe(true)
   })
   it("rejects an unknown action", () => {
     expect(Either.isLeft(decode({ action: "nonsense" }))).toBe(true)
+  })
+  // Every press that answers a gate names it, so a caller that forgets cannot land an
+  // answer on whatever gate the trak reached since.
+  it("refuses a press that answers a gate without naming it", () => {
+    for (const press of [
+      { action: "approve" },
+      { action: "answer", answers: ["a"] },
+      { action: "permit", granted: true },
+      { action: "server", connected: true },
+      { action: "skip" },
+    ]) {
+      expect(Either.isLeft(decode(press))).toBe(true)
+      expect(Either.isRight(decode({ ...press, gate: 3 }))).toBe(true)
+    }
+  })
+  it("takes a mid-step plan's approval without a gate, and keeps the plan it names", () => {
+    expect(decode({ action: "approve", midStep: "m1" })).toStrictEqual(
+      Either.right({ action: "approve", midStep: "m1" }),
+    )
+    expect(decode({ action: "approve", midStep: "m1", gate: 3 })).toStrictEqual(
+      Either.right({ action: "approve", midStep: "m1" }),
+    )
   })
 })
 
@@ -1951,13 +1981,13 @@ describe("a runner verb's failure", () => {
 
   it("rides the Failed state, and is absent where no runner failed", () => {
     const failed = { error: "boom", kind: "worktree" as const, apiKind: undefined }
-    expect(toStateDto(TrakState.Failed({ ...failed, runner }))).toStrictEqual({
+    expect(toStateDto(TrakState.Failed({ ...failed, runner }), 7)).toStrictEqual({
       _tag: "Failed",
       error: "boom",
       kind: "worktree",
       runner,
     })
-    expect(toStateDto(TrakState.Failed(failed))).not.toHaveProperty("runner")
+    expect(toStateDto(TrakState.Failed(failed), 7)).not.toHaveProperty("runner")
   })
 })
 
@@ -1965,13 +1995,13 @@ describe("a refusal by the runners-only guard", () => {
   it("rides the Failed state, and is absent where nothing was refused", () => {
     const failed = { error: "boom", kind: "provider" as const, apiKind: undefined }
     const runnersOnly = "--runners-only refuses `claude` on this host"
-    expect(toStateDto(TrakState.Failed({ ...failed, runnersOnly }))).toStrictEqual({
+    expect(toStateDto(TrakState.Failed({ ...failed, runnersOnly }), 7)).toStrictEqual({
       _tag: "Failed",
       error: "boom",
       kind: "provider",
       runnersOnly,
     })
-    expect(toStateDto(TrakState.Failed(failed))).not.toHaveProperty("runnersOnly")
+    expect(toStateDto(TrakState.Failed(failed), 7)).not.toHaveProperty("runnersOnly")
   })
 })
 
@@ -1979,13 +2009,13 @@ describe("a remake that left the uncommitted changes behind", () => {
   it("rides the Failed state as the ref, and is absent where nothing was left", () => {
     const failed = { error: "boom", kind: "worktree" as const, apiKind: undefined }
     const carried = "refs/orkestra/carried/t1"
-    expect(toStateDto(TrakState.Failed({ ...failed, carried }))).toStrictEqual({
+    expect(toStateDto(TrakState.Failed({ ...failed, carried }), 7)).toStrictEqual({
       _tag: "Failed",
       error: "boom",
       kind: "worktree",
       carried,
     })
-    expect(toStateDto(TrakState.Failed(failed))).not.toHaveProperty("carried")
+    expect(toStateDto(TrakState.Failed(failed), 7)).not.toHaveProperty("carried")
   })
 })
 
@@ -1996,13 +2026,13 @@ describe("a setup that failed", () => {
       kind: "worktree" as const,
       apiKind: undefined,
     }
-    expect(toStateDto(TrakState.Failed({ ...failed, setup: "no lockfile" }))).toStrictEqual({
+    expect(toStateDto(TrakState.Failed({ ...failed, setup: "no lockfile" }), 7)).toStrictEqual({
       _tag: "Failed",
       error: failed.error,
       kind: "worktree",
       setup: "no lockfile",
     })
-    expect(toStateDto(TrakState.Failed(failed))).not.toHaveProperty("setup")
+    expect(toStateDto(TrakState.Failed(failed), 7)).not.toHaveProperty("setup")
   })
 })
 

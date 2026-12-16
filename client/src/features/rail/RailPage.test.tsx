@@ -96,7 +96,9 @@ describe("RailPage", () => {
     const state: RailStateDto = {
       projects: [
         project("orkestra", {
-          traks: [makeTrak({ state: { _tag: "AwaitingHuman", step: 1, kind: "approval" } })],
+          traks: [
+            makeTrak({ state: { _tag: "AwaitingHuman", gate: 3, step: 1, kind: "approval" } }),
+          ],
         }),
         project("harbor-web", { engine: "off" }),
       ],

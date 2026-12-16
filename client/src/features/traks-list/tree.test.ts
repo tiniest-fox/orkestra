@@ -63,7 +63,7 @@ describe("asTree", () => {
     expect(
       rendered([
         trak("p", undefined, { _tag: "AwaitingChildren", step: 0 }),
-        trak("gated", from("p", 0), { _tag: "AwaitingHuman", step: 0, kind: "approval" }),
+        trak("gated", from("p", 0), { _tag: "AwaitingHuman", gate: 3, step: 0, kind: "approval" }),
         trak("done", from("p", 1), { _tag: "Finished" }),
       ]),
     ).toEqual(["p [gated done]"])
@@ -79,6 +79,6 @@ describe("stillOut", () => {
     // waiting for a human to land it.
     expect(stillOut({ _tag: "Finished" })).toBe(true)
     expect(stillOut({ _tag: "Failed", kind: "provider", error: "exit 1" })).toBe(true)
-    expect(stillOut({ _tag: "AwaitingHuman", step: 1, kind: "approval" })).toBe(true)
+    expect(stillOut({ _tag: "AwaitingHuman", gate: 3, step: 1, kind: "approval" })).toBe(true)
   })
 })

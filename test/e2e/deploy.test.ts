@@ -44,7 +44,7 @@ import {
   stepRuns,
 } from "../support/flow.js"
 import { commitInWorktree, git, repoOf, worktreeOf, writeWork } from "../support/git.js"
-import { mount } from "../support/http.js"
+import { gated, mount } from "../support/http.js"
 import { actionRoutes } from "../../src/app/routes/actions.js"
 import { trakRoutes } from "../../src/app/routes/trak.js"
 import {
@@ -1242,9 +1242,6 @@ const expectDropped = (kid: TrakId, parent: TrakId) =>
     return dropped
   })
 
-/** A composer's answer — the last of them is the proposal at the gate. */
-const composed = (e: Event): boolean => e._tag === "ComposerReturned"
-
 const refusedPlan = onPrompt(
   /branch has merged/,
   reply.proposal("the check, re-cut", [{ agent: "plan", instruction: "Look again." }]),
@@ -1264,13 +1261,14 @@ describe("an edited plan approved after the parent landed", () => {
           yield* landParent(id)
           const store = yield* Store
           const before = yield* store.events(kid)
-          const response = yield* post(kid, "act", {
-            action: "approve",
-            edits: {
-              proposal: before.findLastIndex(composed),
-              steps: [{ edit: "instruction", at: 2, instruction: "Fix only the case." }],
-            },
-          })
+          const response = yield* post(
+            kid,
+            "act",
+            yield* gated(kid, {
+              action: "approve",
+              edits: { steps: [{ edit: "instruction", at: 2, instruction: "Fix only the case." }] },
+            }),
+          )
           expect(response.status).toBe(422)
           expect(yield* jsonOf(response)).toStrictEqual({
             _tag: "PlanRefused",
@@ -1333,7 +1331,9 @@ describe("a write agent accepted into a child's plan before its parent landed", 
           const kid = yield* replannedToWrite(id, forge.say)
           // The turn starts before the landing and is still running when it happens.
           // Waited for rather than assumed: the press answers before the turn spawns.
-          expect((yield* post(kid, "act", { action: "approve" })).status).toBe(202)
+          expect((yield* post(kid, "act", yield* gated(kid, { action: "approve" }))).status).toBe(
+            202,
+          )
           yield* Deferred.await(started)
           yield* landParent(id)
           yield* Deferred.succeed(release, undefined)

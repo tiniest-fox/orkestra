@@ -64,6 +64,12 @@ export interface Approval {
   readonly said: string | undefined
 }
 
+/** One press: the gate it answers — the drawn state's `gate` — and any edits to the plan. */
+export interface Approved {
+  readonly gate: number
+  readonly edits?: PlanEditsDto
+}
+
 /** Injectable so the decisions here are reachable without React or a network. */
 export const approveMutationOptions = (
   id: string,
@@ -72,7 +78,7 @@ export const approveMutationOptions = (
       readonly queryKey: readonly unknown[]
     }) => Promise<void>
   },
-  mutationFn: (edits?: PlanEditsDto) => Promise<void> = (edits) => approve(id, edits),
+  mutationFn: (press: Approved) => Promise<void> = (press) => approve(id, press.gate, press.edits),
 ) => ({
   mutationFn,
   // Both, in one promise the mutation waits on. The detail is this screen; the list is
@@ -87,23 +93,24 @@ export const approveMutationOptions = (
 /**
  * `running` is the detail's `custody.holder !== undefined` — read by the caller rather
  * than fetched here, because this hook must not hold a second opinion about a trak the
- * page already has in hand. A mid-step plan's Approve is `useApproveMidStep`, not this.
+ * page already has in hand. `gate` is the drawn state's, and `undefined` off a gate, where
+ * there is nothing to approve and the press is disabled.
  */
-export const useApprove = (id: string, running: boolean): Approval => {
+export const useApprove = (id: string, gate: number | undefined, running: boolean): Approval => {
   const cache = useQueryClient()
   const mutation = useMutation(approveMutationOptions(id, cache))
   useScopedTo(id, mutation.reset)
-  const disabled = mutation.isPending || running
+  const disabled = mutation.isPending || running || gate === undefined
   const error = mutation.error ?? undefined
 
   return {
     approve: () => {
       if (disabled) return
-      mutation.mutate(undefined)
+      mutation.mutate({ gate })
     },
     approveWith: (edits) => {
       if (disabled) return
-      mutation.mutate(edits)
+      mutation.mutate({ gate, edits })
     },
     isPending: mutation.isPending,
     disabled,

@@ -78,7 +78,7 @@ const ID = "trak-1"
 const SUMMARY: TrakSummaryDto = {
   id: ID,
   description: "add a client",
-  state: { _tag: "AwaitingHuman", step: 2, kind: "approval" },
+  state: { _tag: "AwaitingHuman", gate: 3, step: 2, kind: "approval" },
   running: false,
   mode: "manual",
   branchMoved: false,
@@ -92,7 +92,7 @@ const DETAIL: TrakDetailDto = {
   skippingChecks: false,
   messages: [],
   returned: [],
-  state: { _tag: "AwaitingHuman", step: 2, kind: "approval" },
+  state: { _tag: "AwaitingHuman", gate: 3, step: 2, kind: "approval" },
   decisions: [
     { text: "the admin view is out of scope", source: "stated", at: "0-plan", id: "0-plan.1" },
   ],
@@ -209,12 +209,12 @@ describe("approve", () => {
       }),
     )
 
-    await approve(ID)
+    await approve(ID, 5)
 
-    // The body is `ActRequestDto`'s `approve` member. The header is load-bearing:
+    // The body is `ActRequestDto`'s `approve` member, naming the gate it answers. The header is load-bearing:
     // `schemaBodyJson` refuses a body without it, and that arrives as a 400 nothing
     // in the UI can explain.
-    expect(seen?.body).toEqual({ action: "approve" })
+    expect(seen?.body).toEqual({ action: "approve", gate: 5 })
     expect(seen?.type).toBe("application/json")
     expect(seen?.url).toBe(`${ORIGIN}/api/traks/${ID}/act`)
   })
@@ -228,7 +228,7 @@ describe("approve", () => {
       }),
     )
 
-    await approve("a/b")
+    await approve("a/b", 5)
     expect(seen).toBe(`${ORIGIN}/api/traks/a%2Fb/act`)
   })
 
@@ -245,8 +245,8 @@ describe("approve", () => {
       ),
     )
 
-    await expect(approve(ID)).rejects.toBeInstanceOf(RefusedError)
-    await expect(approve(ID)).rejects.toMatchObject({ status: 409, refusal: driving })
+    await expect(approve(ID, 5)).rejects.toBeInstanceOf(RefusedError)
+    await expect(approve(ID, 5)).rejects.toMatchObject({ status: 409, refusal: driving })
   })
 
   it("falls back to ApiError when the refusal carries no body to read", async () => {
@@ -257,7 +257,7 @@ describe("approve", () => {
       ),
     )
 
-    await expect(approve(ID)).rejects.toBeInstanceOf(ApiError)
+    await expect(approve(ID, 5)).rejects.toBeInstanceOf(ApiError)
   })
 })
 
@@ -419,13 +419,17 @@ describe("answer", () => {
       }),
     )
 
-    await answer(ID, ["list only", "yes, behind the flag"])
+    await answer(ID, 5, ["list only", "yes, behind the flag"])
 
     // `ActRequestDto`'s `answer` member, whole. **No question id, no option index and no
     // step**: `AnswerQuestionsActionDto` is `Array(String)` and the engine numbers it
     // against the questions it still holds in its session, so the order is the only thing
     // joining an answer to what it answers.
-    expect(seen).toEqual({ action: "answer", answers: ["list only", "yes, behind the flag"] })
+    expect(seen).toEqual({
+      action: "answer",
+      gate: 5,
+      answers: ["list only", "yes, behind the flag"],
+    })
   })
 
   it("carries a note beside the list, and omits the key when there is none", async () => {
@@ -437,15 +441,15 @@ describe("answer", () => {
       }),
     )
 
-    await answer(ID, ["list only"], "we ship this on Friday")
-    await answer(ID, ["list only"])
+    await answer(ID, 5, ["list only"], "we ship this on Friday")
+    await answer(ID, 5, ["list only"])
 
     // Not appended to `answers`: the list is numbered against the questions, so a note
     // inside it is an answer to one that was never asked. And absent rather than empty,
     // so a send without one is the body this route took before the field existed.
     expect(bodies).toEqual([
-      { action: "answer", answers: ["list only"], note: "we ship this on Friday" },
-      { action: "answer", answers: ["list only"] },
+      { action: "answer", gate: 5, answers: ["list only"], note: "we ship this on Friday" },
+      { action: "answer", gate: 5, answers: ["list only"] },
     ])
   })
 
@@ -457,7 +461,10 @@ describe("answer", () => {
       ),
     )
 
-    await expect(answer(ID, ["list only"])).rejects.toMatchObject({ status: 409, refusal: driving })
+    await expect(answer(ID, 5, ["list only"])).rejects.toMatchObject({
+      status: 409,
+      refusal: driving,
+    })
   })
 })
 

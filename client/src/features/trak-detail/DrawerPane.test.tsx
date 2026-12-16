@@ -419,7 +419,7 @@ describe("DrawerPane, on an ask that is live on a piece", () => {
   const piece: TrakDetailDto = makeDetail({
     id: "child-1",
     description: "export the transcript",
-    state: { _tag: "AwaitingHuman", step: 1, kind: "answers" },
+    state: { _tag: "AwaitingHuman", gate: 3, step: 1, kind: "answers" },
     plan: makePlan({
       title: "Export the transcript",
       steps: [makeComposeEntry(), makeAgentStep({ agent: "build", instruction: "write it" })],

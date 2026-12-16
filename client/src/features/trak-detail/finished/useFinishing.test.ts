@@ -26,9 +26,9 @@ const ENDED: readonly TrakStateDto[] = [
 const OTHERS: readonly TrakStateDto[] = [
   { _tag: "Preparing" },
   { _tag: "Composing" },
-  { _tag: "AwaitingProposal" },
+  { _tag: "AwaitingProposal", gate: 3 },
   { _tag: "AgentWorking", step: 1 },
-  { _tag: "AwaitingHuman", step: 1, kind: "approval" },
+  { _tag: "AwaitingHuman", gate: 3, step: 1, kind: "approval" },
   { _tag: "Integrating" },
   { _tag: "Failed", kind: "provider", error: "the CLI exited 1" },
   { _tag: "Abandoned", reason: "did it by hand" },

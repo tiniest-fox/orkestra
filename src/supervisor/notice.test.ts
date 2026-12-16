@@ -17,9 +17,9 @@ const finished = FinishedStateDto.make({})
 describe("which states a desktop notification is for", () => {
   it("names the three parked states as waiting on the person", () => {
     for (const state of [
-      AwaitingProposalDto.make({}),
-      AwaitingComposerAnswersDto.make({}),
-      AwaitingHumanDto.make({ step: 2, kind: "approval" }),
+      AwaitingProposalDto.make({ gate: 4 }),
+      AwaitingComposerAnswersDto.make({ gate: 4 }),
+      AwaitingHumanDto.make({ gate: 4, step: 2, kind: "approval" }),
     ]) {
       expect(noticeFor("t1", state, "Add a flag", undefined)).toEqual({
         trak: "t1",
@@ -71,7 +71,7 @@ describe("which states a desktop notification is for", () => {
   })
 
   it("counts only a change of phase as a transition", () => {
-    const gate = AwaitingHumanDto.make({ step: 1, kind: "answers" })
+    const gate = AwaitingHumanDto.make({ gate: 4, step: 1, kind: "answers" })
     expect(changed(undefined, gate, undefined)).toBe(true)
     expect(changed("AgentWorking", gate, undefined)).toBe(true)
     expect(changed("AwaitingHuman", gate, undefined)).toBe(false)

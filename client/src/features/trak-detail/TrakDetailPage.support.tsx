@@ -122,7 +122,7 @@ export const TITLE = "Add a read-only client"
 export const detail = (over: Partial<TrakDetailDto> = {}): TrakDetailDto =>
   makeDetail({
     id: ID,
-    state: { _tag: "AwaitingHuman", step: 2, kind: "approval" },
+    state: { _tag: "AwaitingHuman", gate: 3, step: 2, kind: "approval" },
     // The compose that wrote the plan is the plan's first entry, so the work starts at 1.
     plan: makePlan({
       title: TITLE,

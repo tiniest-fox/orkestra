@@ -30,7 +30,7 @@ import {
   NothingToStopDto,
   NoHandOffDto,
   PlanRefusedDto,
-  ProposalMovedDto,
+  GateMovedDto,
   AttachmentRefusedDto,
   BelowLevelDto,
 } from "@orkestra/shared/dto/common"
@@ -190,12 +190,11 @@ const createRoute = Router.post(
 )
 
 /**
- * Why a plan gate's edits cannot be taken, as the status and the body to refuse with, or
- * `undefined` where they can.
+ * Why a plan gate's edits cannot be taken, as the body to refuse with, or `undefined` where
+ * they can. Whether they are over the plan on the table is the press's `gate`, asked first
+ * by `actRoute`: a chat at the gate brings another proposal by leaving the gate.
  *
- * Three questions, in order. **Are they over the plan on the table?** `proposal` names the
- * `ComposerReturned` the person edited, and anything but the newest — a chat at the gate
- * brought another — would lay the edits over steps nobody looked at. **Do they fit it?**
+ * Two questions, in order. **Do they fit it?**
  * `editRefusal`: positions in the proposal, a `continues` naming an earlier agent step
  * the edits keep, and a model `models.yaml` lists on a step not locked to another's
  * conversation. **Is the plan they leave one the composer could have written?** The
@@ -207,20 +206,17 @@ const createRoute = Router.post(
 const planEditsRefused = (
   trak: Trak,
   events: readonly Event[],
-  proposal: number,
   edits: readonly [PlanEdit, ...PlanEdit[]],
 ) =>
   Effect.gen(function* () {
-    const newest = events.findLastIndex((e) => e._tag === "ComposerReturned")
-    const returned = events[newest]
+    const returned = events.findLast((e) => e._tag === "ComposerReturned")
     if (
       trak.state._tag !== "AwaitingProposal" ||
       trak.plan === undefined ||
-      newest !== proposal ||
       returned?._tag !== "ComposerReturned" ||
       returned.output.type !== "proposal"
     ) {
-      return { status: 409, refusal: ProposalMovedDto.make({}) }
+      return { status: 409, refusal: GateMovedDto.make({}) }
     }
     const from = firstUnrun(trak)
     const { allowed } = (yield* Lib).models
@@ -263,9 +259,16 @@ const planEditsRefused = (
  * it rather than after it, deleting the entry and any model a person picked for it.
  * **A `Chat` off a gate is kept rather than refused** — `holdMessage` records it as
  * waiting and answers the same `202`, so a surface sends one request whichever it is.
- * **An Approve off a gate is the waiting mid-step plan's** — `approveMidStep`. An approval
- * naming that plan's id goes there whatever the state, never to a gate the step reached
- * since the person looked. Every other action off a gate has nowhere to apply and is refused.
+ * **Only an Approve naming a mid-step plan approves one** — `approveMidStep`. It goes there
+ * whatever the state, never to a gate the step reached since the person looked. Every other
+ * press off a gate has nowhere to apply and is refused.
+ *
+ * **A press that answers a gate names it**, as `gate`: the log index of the event that
+ * parked the trak there, `Trak.gateId`. Where the trak has left that gate since, the press is
+ * refused `GateMoved` before anything else is asked of it, its level included, so an answer
+ * relayed late never lands on a later gate — nor, off every gate, on a mid-step plan waiting
+ * beside the step running. A mode change, a note or a word to the composer re-parks the same
+ * gate and keeps the index. A chat, a replan and a mid-step plan's approval name no gate.
  *
  * **An approval may carry edits to the plan at its gate**, and they are checked here, before
  * anything is appended — `planEditsRefused`. Refused in `decide` instead, a bad edit would
@@ -278,8 +281,8 @@ const planEditsRefused = (
  * 404 unknown id · 403 below the level the press needs, where the host provides `People`
  * · 409 not parked and not a chat, or no turn is recorded yet · 409 held by another process
  * · 409 a press other than the owner's answer, a skip or a recompose at a `server` gate
- * · 409 the edits are over a proposal no longer at the gate, or the mid-step plan named is no
- * longer waiting beside the running step · 422 the edited plan is refused.
+ * · 409 the trak has left the gate the press names, or the mid-step plan named is no longer
+ * waiting beside the running step · 422 the edited plan is refused.
  */
 const actRoute = Router.post(
   "/api/traks/:id/act",
@@ -296,6 +299,13 @@ const actRoute = Router.post(
     if (events.length === 0) return ServerResponse.empty({ status: 404 })
 
     const trak = replayHistory(id, events)
+    // Before anything else about the press, its level included: what it answers is what the
+    // person saw, or nothing it says can be read against what waits now. Off every gate,
+    // `gateId` is `undefined` and no press matches it: a gate's Approve read there would
+    // otherwise carry out a mid-step plan nobody approved.
+    if ("gate" in req && req.gate !== trak.gateId) {
+      return yield* refuse(409, GateMovedDto.make({}))
+    }
     const below = yield* needs({ trak: id }, levelFor(action._tag))
     if (below !== undefined) return below
     // A server request asks for the owner's own sign-in, so nobody else answers it, whatever
@@ -312,9 +322,7 @@ const actRoute = Router.post(
     const by = yield* pressedBy
     // Naming the mid-step plan the person saw, the press is that plan's alone: refused where
     // another plan waits, or none, rather than taken as the gate's Approve.
-    if (req.action === "approve" && req.midStep !== undefined) {
-      return yield* approveMidStep(trak, by, req.midStep)
-    }
+    if ("midStep" in req) return yield* approveMidStep(trak, by, req.midStep)
     // A chat's files are checked first and written last: a 422 for an id the engine does
     // not hold costs nothing, and every 409 below leaves the uploads where they wait, so
     // the person can send the same ids again. See `placedFor`.
@@ -326,7 +334,6 @@ const actRoute = Router.post(
     const state = trak.state
     const gate = asGate(state)
     if (gate === undefined) {
-      if (action._tag === "Approve") return yield* approveMidStep(trak, by)
       if (state._tag === "AgentWorking" && action._tag === "Replan") {
         const runs = yield* Runs
         const turn = yield* runs.inFlight(id)
@@ -354,8 +361,8 @@ const actRoute = Router.post(
     }
     const step = gate._tag === "AwaitingHuman" ? gate.step : 0
     const edits = action._tag === "Approve" ? action.edits : undefined
-    if (req.action === "approve" && req.edits !== undefined && edits !== undefined) {
-      const refused = yield* planEditsRefused(trak, events, req.edits.proposal, edits)
+    if (edits !== undefined) {
+      const refused = yield* planEditsRefused(trak, events, edits)
       if (refused !== undefined) return yield* refuse(refused.status, refused.refusal)
     }
 
@@ -384,25 +391,19 @@ const actRoute = Router.post(
 /**
  * An Approve of the mid-step plan waiting beside the running step, approved while that step
  * still runs — `carryOutFate` does to the step what the plan said. Where the press names the
- * plan it saw, it is refused `ProposalMoved` unless that plan is still the one waiting beside
- * the running step — the step reached its gate, or the composer proposed again. Unnamed, it is
- * refused where no plan waits beside the step running. A stop is refused where no turn is
- * recorded yet, as a replan off a gate is.
+ * plan it saw, it is refused `GateMoved` unless that plan is still the one waiting beside
+ * the running step — the step reached its gate, or the composer proposed again. A stop is
+ * refused where no turn is recorded yet, as a replan off a gate is.
  */
-const approveMidStep = (trak: Trak, by: UserId | undefined, named?: string) =>
+const approveMidStep = (trak: Trak, by: UserId | undefined, named: string) =>
   Effect.gen(function* () {
     const plan = waitingPlan(trak)
     const state = trak.state
     const running = plan !== undefined && state._tag === "AgentWorking" && state.step === plan.step
-    if (!running || (named !== undefined && plan.id !== named)) {
-      return yield* refuse(
-        409,
-        named === undefined ? NotParkedDto.make({}) : ProposalMovedDto.make({}),
-      )
-    }
+    if (!running || plan.id !== named) return yield* refuse(409, GateMovedDto.make({}))
     if (!(yield* carryOutFate(trak.id, plan, workdir(trak), by))) {
       const refusal =
-        plan.running.fate === "stop" ? NothingToStopDto.make({}) : ProposalMovedDto.make({})
+        plan.running.fate === "stop" ? NothingToStopDto.make({}) : GateMovedDto.make({})
       return yield* refuse(409, refusal)
     }
     return yield* ServerResponse.json({ id: trak.id } satisfies CreatedDto, { status: 202 })

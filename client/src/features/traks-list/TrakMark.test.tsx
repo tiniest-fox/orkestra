@@ -56,7 +56,7 @@ describe("TrakMark", () => {
   it("draws the state's own glyph at a gate, exactly as it did before", () => {
     // The whole of what the list gave up, which is nothing: `AwaitingHuman` still tells
     // its five kinds apart, and no agent-shaped mark appears on a row nobody is working.
-    const box = draw({ _tag: "AwaitingHuman", kind: "approval", step: 1 })
+    const box = draw({ _tag: "AwaitingHuman", gate: 3, kind: "approval", step: 1 })
     expect(box.querySelector(".lucide-blocks")).toBeNull()
     expect(box.querySelector("svg")).not.toBeNull()
   })

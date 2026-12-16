@@ -125,6 +125,7 @@ import {
   autoMergeSettable,
   holdOffered,
   modeSettable,
+  gateIndex,
   planAwaitsApproval,
   failedRecomposeOffered,
   modelSwitchOffered,
@@ -876,8 +877,10 @@ const gatesFor = (
   // Approve sends the edits the card holds. `actions` still reaches a finish handing work
   // off, the other thing the plan gate can hold.
   const atGate = planAwaitsApproval(state) ? proposalAtGate(trak) : undefined
+  const gate = gateIndex(state)
   return {
-    planning: atGate === undefined ? undefined : { approval, ...atGate },
+    planning:
+      atGate === undefined || gate === undefined ? undefined : { approval, gate, ...atGate },
     // A permission gate's Allow and Refuse sit on the card naming the command, the one
     // card at a gate with nothing filed that carries presses: they answer what it shows.
     // A server request's are the same, on the card quoting the agent's reason.
@@ -1451,11 +1454,14 @@ const TrakDetailPage = (): ReactNode => {
   const running = data?.custody.holder !== undefined
 
   // The presses that answer a gate, which `chatSlots` places.
+  // Each names the gate of the state the owner is drawn at, so a press made against a
+  // gate the screen has not caught up past is refused rather than landing on the next.
+  const parked = gateIndex(owner?.state)
   const gate = {
-    approval: useApprove(at, driving),
-    answer: useAnswer(at, driving),
-    permitting: usePermit(at, driving),
-    answeringServer: useAnswerServer(at, driving),
+    approval: useApprove(at, parked, driving),
+    answer: useAnswer(at, parked, driving),
+    permitting: usePermit(at, parked, driving),
+    answeringServer: useAnswerServer(at, parked, driving),
   }
   // Custody shuts the send only where the engine would refuse it; a turn or a check
   // running keeps what is said. The hand-back is the owner's, like the draft.

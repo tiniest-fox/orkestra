@@ -40,7 +40,7 @@ const ran = (step: number): EventDto =>
 describe("stepAt", () => {
   it("reads the step off the states that carry one", () => {
     expect(stepAt({ _tag: "AgentWorking", step: 3 })).toBe(3)
-    expect(stepAt({ _tag: "AwaitingHuman", step: 2, kind: "approval" })).toBe(2)
+    expect(stepAt({ _tag: "AwaitingHuman", gate: 3, step: 2, kind: "approval" })).toBe(2)
   })
 
   it("is undefined before a plan exists and after it has run out", () => {
@@ -53,7 +53,7 @@ describe("stepAt", () => {
 
 describe("stepStatuses", () => {
   it("puts everything before the position behind it and everything after ahead", () => {
-    const state: TrakStateDto = { _tag: "AwaitingHuman", step: 2, kind: "approval" }
+    const state: TrakStateDto = { _tag: "AwaitingHuman", gate: 3, step: 2, kind: "approval" }
     expect(stepStatuses(state, [], 5)).toEqual(["done", "done", "gate", "todo", "todo"])
   })
 
@@ -105,19 +105,20 @@ describe("stepStatuses", () => {
   })
 
   it("calls every entry todo before anything has run", () => {
-    expect(stepStatuses({ _tag: "AwaitingProposal" }, [], 3)).toEqual(["todo", "todo", "todo"])
+    expect(stepStatuses({ _tag: "AwaitingProposal", gate: 3 }, [], 3)).toEqual([
+      "todo",
+      "todo",
+      "todo",
+    ])
   })
 
   // Thirteen states carry no position and the plan is over in none of them. Watched in
   // the lab: two steps had returned, passed and committed, and the map drew the lot grey.
   it("keeps what has run behind the plan when the state names no position at all", () => {
     // The composer, asked again with work behind it — the ordinary shape, not a failure.
-    expect(stepStatuses({ _tag: "AwaitingProposal" }, [created, ran(0), ran(1)], 4)).toEqual([
-      "done",
-      "done",
-      "todo",
-      "todo",
-    ])
+    expect(
+      stepStatuses({ _tag: "AwaitingProposal", gate: 3 }, [created, ran(0), ran(1)], 4),
+    ).toEqual(["done", "done", "todo", "todo"])
     // A failure with no step to blame, which reaches none of `failedStep`'s three events.
     const failed: TrakStateDto = { _tag: "Failed", kind: "engine", error: "only answers apply" }
     expect(stepStatuses(failed, [ran(0)], 3)).toEqual(["done", "todo", "todo"])
@@ -275,8 +276,8 @@ describe("composerStatus", () => {
   })
 
   it("is a gate at the plan and at the questions before it", () => {
-    expect(composerStatus({ _tag: "AwaitingProposal" }, true, true)).toBe("gate")
-    expect(composerStatus({ _tag: "AwaitingComposerAnswers" }, false, true)).toBe("gate")
+    expect(composerStatus({ _tag: "AwaitingProposal", gate: 3 }, true, true)).toBe("gate")
+    expect(composerStatus({ _tag: "AwaitingComposerAnswers", gate: 3 }, false, true)).toBe("gate")
   })
 
   it("is done once it has landed, wherever the trak has got to since", () => {
@@ -304,7 +305,7 @@ describe("composerStatus", () => {
   // not read `done` off the compose before it — at the gate where a person decides whether
   // to buy the turn.
   it("reads an entry with nothing landed as not started past the plan", () => {
-    const gate: TrakStateDto = { _tag: "AwaitingHuman", step: 1, kind: "approval" }
+    const gate: TrakStateDto = { _tag: "AwaitingHuman", gate: 3, step: 1, kind: "approval" }
     expect(composerStatus(gate, false, true)).toBe("todo")
     // And as running the moment the composer is asked for it.
     expect(composerStatus({ _tag: "Composing" }, false, true)).toBe("running")

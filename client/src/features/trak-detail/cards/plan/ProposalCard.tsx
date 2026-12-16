@@ -112,13 +112,14 @@ type Proposal = Extract<ComposerOutputDto, { type: "proposal" }>
 
 /**
  * What the page hands the card where this proposal is the one at the gate: the approval,
- * the proposal's place in the log — what the press names, so edits never land on a newer
- * one — the plan's entries before it, which ran and which a step may still continue, and
- * `models.yaml`'s list, which a step's model is picked from.
+ * the gate's place in the log — a chat that brings a new proposal parks the trak anew, so
+ * edits never outlive the proposal they were made over — the plan's entries before it,
+ * which ran and which a step may still continue, and `models.yaml`'s list, which a step's
+ * model is picked from.
  */
 export interface PlanGate {
   readonly approval: Approval
-  readonly proposal: number
+  readonly gate: number
   readonly head: readonly EntryDto[]
   readonly models: readonly string[]
 }
@@ -382,7 +383,7 @@ const ProposalCard = ({
               setEdits(NO_EDITS)
             }}
             onApprove={() => {
-              const sent = editsDto(planning.proposal, tiles, from, edits)
+              const sent = editsDto(tiles, from, edits)
               if (sent === undefined) planning.approval.approve()
               else planning.approval.approveWith(sent)
             }}

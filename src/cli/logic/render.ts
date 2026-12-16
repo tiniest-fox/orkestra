@@ -108,6 +108,8 @@ export interface Parked {
   readonly ask: Ask
   /** What `HumanActed` records. Nominal at the plan gates, where nothing has run. */
   readonly step: number
+  /** The press's `gate`: the log index of the event that parked the trak here. */
+  readonly gate: number
 }
 
 const GATE: Record<Exclude<Ask, "plan">, string> = {
@@ -132,24 +134,28 @@ export const parkedAt = (state: TrakStateDto, plan: PlanDto | undefined): Parked
         title: `THE PLAN · ${String(plan?.steps.length ?? 0)} step(s) — approve to start, or say what to change`,
         ask: "plan",
         step: 0,
+        gate: state.gate,
       }
     case "AwaitingComposerAnswers":
       return {
         title: "THE PLAN · the composer cannot plan without an answer",
         ask: "answers",
         step: 0,
+        gate: state.gate,
       }
     case "AwaitingComposerChat":
       return {
         title: "THE COMPOSER · it answered you. reply, or close the trak",
         ask: "conversation",
         step: 0,
+        gate: state.gate,
       }
     case "AwaitingHuman":
       return {
         title: `${stepLabel(plan, state.step)} · ${state.kind.toUpperCase()} — ${GATE[state.kind]}`,
         ask: state.kind,
         step: state.step,
+        gate: state.gate,
       }
     // A spawn has no gate of its own — each child gated its own work, and what is owed
     // here is N traks running, which the daemon is doing.

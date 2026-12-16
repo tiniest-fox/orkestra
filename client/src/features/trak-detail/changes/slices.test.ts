@@ -231,7 +231,7 @@ describe("documentSlice", () => {
     })
     expect(
       documentSlice(
-        rowKeyed(rowsAt({ _tag: "AwaitingHuman", step: 5, kind: "approval" }), "step:5"),
+        rowKeyed(rowsAt({ _tag: "AwaitingHuman", gate: 3, step: 5, kind: "approval" }), "step:5"),
       ),
     ).toMatchObject({ at: UNCOMMITTED })
   })

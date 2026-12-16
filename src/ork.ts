@@ -73,6 +73,7 @@ import {
   block,
   decisionOf,
   instructionOf,
+  type Parked,
   parkedAt,
   show,
   stateLabel,
@@ -282,11 +283,11 @@ const REPLAN_WORD = "replan"
  * `skip`, or `skip <message>`, and nothing else — so a sentence that merely starts with
  * the word stays a sentence rather than abandoning a step.
  */
-const asSkip = (text: string): ActRequestDto | undefined => {
+const asSkip = (text: string, gate: number): ActRequestDto | undefined => {
   const lower = text.toLowerCase()
-  if (lower === SKIP_WORD) return { action: "skip" }
+  if (lower === SKIP_WORD) return { action: "skip", gate }
   return lower.startsWith(`${SKIP_WORD} `)
-    ? { action: "skip", message: text.slice(SKIP_WORD.length + 1).trim() }
+    ? { action: "skip", gate, message: text.slice(SKIP_WORD.length + 1).trim() }
     : undefined
 }
 
@@ -302,7 +303,10 @@ const asReplan = (text: string): ActRequestDto | undefined => {
   return reason === "" ? undefined : { action: "replan", reason }
 }
 
-const askAnswers = Effect.fn("askAnswers")(function* (questions: readonly QuestionDto[]) {
+const askAnswers = Effect.fn("askAnswers")(function* (
+  questions: readonly QuestionDto[],
+  gate: number,
+) {
   const answers: string[] = []
   yield* Console.log(
     `│ or \`${SKIP_WORD}\`/\`${SKIP_WORD} <message>\` to move on without this step`,
@@ -324,7 +328,7 @@ const askAnswers = Effect.fn("askAnswers")(function* (questions: readonly Questi
     // exactly when a skip is reached for, and looking for it against every answer would
     // make "skip the migration for now" abandon the step.
     if (i === 0) {
-      const skip = asSkip(answer)
+      const skip = asSkip(answer, gate)
       if (skip !== undefined) return skip
     }
     answers.push(answer)
@@ -341,7 +345,7 @@ const askAnswers = Effect.fn("askAnswers")(function* (questions: readonly Questi
   const term = yield* Term
   const note = yield* term.ask("│ anything else, or [enter] > ")
   if (note === undefined) return undefined
-  const request: ActRequestDto = { action: "answer", answers: [first, ...rest], note }
+  const request: ActRequestDto = { action: "answer", gate, answers: [first, ...rest], note }
   return request
 })
 
@@ -371,7 +375,7 @@ const PERMISSION_HINT = `│ \`yes\` to let it run the command  ·  \`no\` to re
  * gate that filed nothing. Anything else asks again: a chat here would resume the step
  * with no answer to what it asked.
  */
-const askPermission = Effect.fn("askPermission")(function* () {
+const askPermission = Effect.fn("askPermission")(function* (gate: number) {
   const term = yield* Term
   for (;;) {
     yield* Console.log(PERMISSION_HINT)
@@ -380,10 +384,10 @@ const askPermission = Effect.fn("askPermission")(function* () {
     const text = said.trim()
     const word = text.toLowerCase()
     if (word === "yes" || word === "no") {
-      const request: ActRequestDto = { action: "permit", granted: word === "yes" }
+      const request: ActRequestDto = { action: "permit", gate, granted: word === "yes" }
       return request
     }
-    const other = asReplan(text) ?? asSkip(text)
+    const other = asReplan(text) ?? asSkip(text, gate)
     if (other !== undefined) return other
   }
 })
@@ -392,10 +396,11 @@ const askPermission = Effect.fn("askPermission")(function* () {
  * What a human can do here — approve, say something, answer what was asked, skip a step
  * that filed nothing, or send the rest of the plan back to the composer. Typing at an
  * approval gate is not "reject": it resumes that step's session, and a new output
- * follows.
+ * follows. Every press that answers the gate names it, so one typed after the trak moved
+ * on is refused rather than landing on the gate it moved to.
  */
 const askAction = Effect.fn("askAction")(function* (
-  kind: Ask,
+  { ask: kind, gate }: Parked,
   out: ComposerOutputDto | StepOutputDto | undefined,
 ) {
   const term = yield* Term
@@ -403,9 +408,9 @@ const askAction = Effect.fn("askAction")(function* (
     // The daemon only parks here on a questions output, so anything else is a bug in
     // the engine rather than something to paper over with a fallback.
     if (out?.type !== "questions") return yield* Effect.die(`answers gate without questions`)
-    return yield* askAnswers(out.questions)
+    return yield* askAnswers(out.questions, gate)
   }
-  if (kind === "permission") return yield* askPermission()
+  if (kind === "permission") return yield* askPermission(gate)
   // The gates where the step has filed nothing, which is `decide`'s `skippable` and is
   // what decides both halves here: no bare-enter answer, and `skip` on offer instead.
   const nothingFiled = kind === "conversation" || kind === "stuck"
@@ -420,10 +425,12 @@ const askAction = Effect.fn("askAction")(function* (
     // nothing is filed it does not, so ask again rather than inventing an answer.
     if (trimmed !== "" || !nothingFiled) text = trimmed
   }
-  if (text === "") return { action: "approve" as const }
+  if (text === "") return { action: "approve" as const, gate }
   const replan = asReplan(text)
   if (replan !== undefined) return replan
-  return (nothingFiled ? asSkip(text) : undefined) ?? { action: "chat" as const, message: text }
+  return (
+    (nothingFiled ? asSkip(text, gate) : undefined) ?? { action: "chat" as const, message: text }
+  )
 })
 
 // ============================================================================
@@ -576,7 +583,7 @@ const driveToEnd = (id: string): Effect.Effect<TrakDetailDto, EngineError, Engin
       const gate = parkedAt(detail.state, detail.plan)
       if (gate === undefined) return detail
       const out = yield* showGate(detail, gate.ask, gate.title)
-      const action = yield* askAction(gate.ask, out)
+      const action = yield* askAction(gate, out)
       if (action === undefined) return detail
       yield* engine.act(id, action)
       // The 202 means accepted, not done: give the drive it started a moment to appear
@@ -1104,8 +1111,8 @@ const explain = (refusal: RefusalDto): string => {
     // The terminal sends no files, so nothing here can earn this either.
     case "AttachmentRefused":
       return `a file was not taken: ${refusal.reason}`
-    case "ProposalMoved":
-      return "the plan at the gate has changed since those edits were made."
+    case "GateMoved":
+      return "it has moved on since that was asked. look again, and answer what it asks now."
     // The terminal has no fetch, pull or push — git is one command away there — so
     // nothing here earns these five. Written for the reason `NothingToStop` is.
     case "DetachedHead":

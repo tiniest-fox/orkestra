@@ -852,21 +852,21 @@ const talkingTo = (base: TrakDetailDto): TrakDetailDto =>
   parkedPiece(
     base,
     { type: "message", text: `what ${base.description} came back with` },
-    { _tag: "AwaitingHuman", step: 1, kind: "conversation" },
+    { _tag: "AwaitingHuman", gate: 3, step: 1, kind: "conversation" },
   )
 
 const asks = (base: TrakDetailDto, question: string): TrakDetailDto =>
   parkedPiece(
     base,
     { type: "questions", questions: [{ question, options: [] }] },
-    { _tag: "AwaitingHuman", step: 1, kind: "answers" },
+    { _tag: "AwaitingHuman", gate: 3, step: 1, kind: "answers" },
   )
 
 const filedAt = (base: TrakDetailDto, summary: string): TrakDetailDto =>
   parkedPiece(
     base,
     { type: "artifact", sections: { Summary: summary } },
-    { _tag: "AwaitingHuman", step: 1, kind: "approval" },
+    { _tag: "AwaitingHuman", gate: 3, step: 1, kind: "approval" },
   )
 
 describe("what an acting hook holds when the position moves", () => {
@@ -1493,7 +1493,7 @@ describe("a trak restarted past an interruption", () => {
     makeDetail({
       id: ID,
       // Not `Failed` any more: the restart worked and the position filed.
-      state: { _tag: "AwaitingHuman", step: 2, kind: "approval" },
+      state: { _tag: "AwaitingHuman", gate: 3, step: 2, kind: "approval" },
       plan: makePlan({
         title: TITLE,
         steps: [

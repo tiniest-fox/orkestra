@@ -97,7 +97,7 @@ afterAll(() => {
 const detail = (over: Partial<TrakDetailDto> = {}): TrakDetailDto =>
   makeDetail({
     id: ID,
-    state: { _tag: "AwaitingHuman", step: 2, kind: "approval" },
+    state: { _tag: "AwaitingHuman", gate: 3, step: 2, kind: "approval" },
     plan: makePlan({
       title: "Add a read-only client",
       steps: [
@@ -580,7 +580,7 @@ describe("a sandboxed trak on a phone", () => {
 
 const asked = (): TrakDetailDto =>
   detail({
-    state: { _tag: "AwaitingComposerAnswers" },
+    state: { _tag: "AwaitingComposerAnswers", gate: 3 },
     log: [
       makeTrakCreated({ description: "add a client" }),
       makeComposerReturned({

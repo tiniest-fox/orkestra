@@ -63,7 +63,8 @@ export const answerMutationOptions = (
       readonly queryKey: readonly unknown[]
     }) => Promise<void>
   },
-  mutationFn: (sent: Sent) => Promise<void> = (sent) => answer(id, sent.answers, sent.note),
+  mutationFn: (press: Sent & { readonly gate: number }) => Promise<void> = (press) =>
+    answer(id, press.gate, press.answers, press.note),
 ) => ({
   mutationFn,
   // Both, in one promise the mutation waits on — answering starts a turn, so the detail on
@@ -78,19 +79,19 @@ export const answerMutationOptions = (
 /**
  * `running` is the detail's `custody.holder !== undefined` — read by the caller rather than
  * fetched here, because this hook must not hold a second opinion about a trak the page
- * already has in hand.
+ * already has in hand. `gate` is the drawn state's, as `useApprove` takes it.
  */
-export const useAnswer = (id: string, running: boolean): Answering => {
+export const useAnswer = (id: string, gate: number | undefined, running: boolean): Answering => {
   const cache = useQueryClient()
   const mutation = useMutation(answerMutationOptions(id, cache))
   useScopedTo(id, mutation.reset)
-  const disabled = mutation.isPending || running
+  const disabled = mutation.isPending || running || gate === undefined
   const error = mutation.error ?? undefined
 
   return {
     send: (sent) => {
       if (disabled) return
-      mutation.mutate(sent)
+      mutation.mutate({ ...sent, gate })
     },
     isPending: mutation.isPending,
     disabled,

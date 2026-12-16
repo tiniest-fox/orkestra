@@ -35,7 +35,7 @@ import { Environment } from "../../src/workflow/ports/environment.js"
 import { Store } from "../../src/workflow/ports/store.js"
 import { TurnTools } from "../../src/workflow/ports/turn-tools.js"
 import { composer, type FlowDeps, runFlowWithAgentLog } from "../support/flow.js"
-import { mount } from "../support/http.js"
+import { gated, mount } from "../support/http.js"
 import { idle } from "../support/scenario.js"
 import { type AgentLog, onPromptAfter, reply, type Turn } from "../support/scripted-agent.js"
 
@@ -87,12 +87,14 @@ const detail = (id: TrakId, who: UserId) =>
   )
 
 const answer = (id: TrakId, who: UserId, connected: boolean) =>
-  call(
-    new Request(`http://localhost/api/traks/${id}/act`, {
-      method: "POST",
-      headers: { "content-type": "application/json", ...viewer(who) },
-      body: JSON.stringify({ action: "server", connected }),
-    }),
+  Effect.flatMap(gated(id, { action: "server", connected }), (body) =>
+    call(
+      new Request(`http://localhost/api/traks/${id}/act`, {
+        method: "POST",
+        headers: { "content-type": "application/json", ...viewer(who) },
+        body: JSON.stringify(body),
+      }),
+    ),
   )
 
 const toolNames = (id: TrakId) =>
@@ -158,7 +160,7 @@ const readsLeftOut = (d: TrakDetailDto): boolean => notesOf(d).some((text) => LE
 const seenByAnyoneElse = (id: TrakId) =>
   Effect.gen(function* () {
     const theirs = yield* detail(id, BOB)
-    expect(theirs.state).toEqual({ _tag: "AwaitingHuman", step: 1, kind: "answers" })
+    expect(theirs.state).toMatchObject({ _tag: "AwaitingHuman", step: 1, kind: "answers" })
     expect(theirs.serverRequests).toBeUndefined()
     expect(theirs.log.map(tagOf)).toContain("OwnerAsked")
     expect(JSON.stringify(theirs)).not.toContain("slack")
@@ -172,8 +174,11 @@ const seenByAnyoneElse = (id: TrakId) =>
     expect(yield* tagsOf(id)).toHaveLength(before)
   })
 
-/** Each press at the gate that would resume the step without the owner's answer. */
-const RESUMING_PRESSES: readonly { readonly path: string; readonly body: unknown }[] = [
+/**
+ * Each press at the gate that would resume the step without the owner's answer, each sent
+ * naming the gate, so what refuses it is who pressed rather than a gate it missed.
+ */
+const RESUMING_PRESSES: readonly { readonly path: string; readonly body: object }[] = [
   { path: "act", body: { action: "chat", message: "just post it" } },
   { path: "act", body: { action: "answer", answers: ["use email"] } },
   { path: "file", body: {} },
@@ -189,7 +194,7 @@ const othersRefusedAtGate = (id: TrakId) =>
           new Request(`http://localhost/api/traks/${id}/${press.path}`, {
             method: "POST",
             headers: { "content-type": "application/json", ...viewer(who) },
-            body: JSON.stringify(press.body),
+            body: JSON.stringify(yield* gated(id, press.body)),
           }),
         )
         expect(response.status).toBe(409)
@@ -344,7 +349,7 @@ describe("a step asking its owner for a server the host offers", () => {
           )
 
           const mine = yield* detail(id, ANN)
-          expect(mine.state).toEqual({ _tag: "AwaitingHuman", step: 1, kind: "answers" })
+          expect(mine.state).toMatchObject({ _tag: "AwaitingHuman", step: 1, kind: "answers" })
           expect(mine.serverRequests).toEqual([{ step: 1, server: "slack", reason: REASON }])
           expect(readsLeftOut(mine)).toBe(true)
 

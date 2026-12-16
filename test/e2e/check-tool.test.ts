@@ -25,7 +25,7 @@ import { Store } from "../../src/workflow/ports/store.js"
 import { TurnTools } from "../../src/workflow/ports/turn-tools.js"
 import { Vcs } from "../../src/vcs/ports/vcs.js"
 import { composer, type FlowDeps, runFlowWithAgentLog } from "../support/flow.js"
-import { mount } from "../support/http.js"
+import { gated, mount } from "../support/http.js"
 import { actionRoutes } from "../../src/app/routes/actions.js"
 import { stopRoutes } from "../../src/app/routes/stop.js"
 import { trakToolRoutes } from "../../src/app/trak-tools.js"
@@ -94,7 +94,7 @@ const heldTurn = (release: Deferred.Deferred<void>) => [
 const intoTurn = (id: TrakId) =>
   Effect.gen(function* () {
     yield* create(id, "Add a --json flag")
-    expect((yield* post(id, "act", { action: "approve" })).status).toBe(202)
+    expect((yield* post(id, "act", yield* gated(id, { action: "approve" }))).status).toBe(202)
     const tools = yield* TurnTools
     yield* tools
       .current(id)
@@ -401,7 +401,7 @@ describe("a check call over the MCP route around an engine restart", () => {
       Effect.gen(function* () {
         yield* create(id, "Add a --json flag")
         const early = yield* Effect.fork(mcpRunCheck(id, "verify"))
-        expect((yield* post(id, "act", { action: "approve" })).status).toBe(202)
+        expect((yield* post(id, "act", yield* gated(id, { action: "approve" }))).status).toBe(202)
         const answer = yield* Fiber.join(early)
         expect(answer.text).toContain("`verify` passed, and the pass is kept")
         yield* finish(id, release)

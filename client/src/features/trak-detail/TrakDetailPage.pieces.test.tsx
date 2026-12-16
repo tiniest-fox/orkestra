@@ -281,7 +281,7 @@ describe("a piece's own gate, from the parent's drawer", () => {
    */
   it("approves the piece from the piece's card, not the parent standing at its own gate", async () => {
     const waiting = piece(C1, "wire the band", "test the band", "traks-list/TrakRow.tsx", {
-      state: { _tag: "AwaitingHuman", step: 0, kind: "approval" },
+      state: { _tag: "AwaitingHuman", gate: 3, step: 0, kind: "approval" },
       log: [
         makeTrakCreated({ description: "wire the band" }),
         makeAgentReturned({
@@ -313,7 +313,7 @@ describe("a piece's own gate, from the parent's drawer", () => {
 
   it("draws the press on the piece's own document rather than beside the parent's", async () => {
     const waiting = piece(C1, "wire the band", "test the band", "traks-list/TrakRow.tsx", {
-      state: { _tag: "AwaitingHuman", step: 0, kind: "approval" },
+      state: { _tag: "AwaitingHuman", gate: 3, step: 0, kind: "approval" },
       log: [
         makeTrakCreated({ description: "wire the band" }),
         makeAgentReturned({
@@ -327,7 +327,7 @@ describe("a piece's own gate, from the parent's drawer", () => {
       emptyList,
       answers(
         spawner({
-          state: { _tag: "AwaitingHuman", step: 3, kind: "approval" },
+          state: { _tag: "AwaitingHuman", gate: 3, step: 3, kind: "approval" },
           log: [
             ...spawner().log,
             makeAgentReturned({
@@ -430,7 +430,7 @@ const acted = (sent: { id: string; body: unknown }[]) =>
 
 const asking = (over: Partial<TrakDetailDto> = {}): TrakDetailDto =>
   standing(
-    { _tag: "AwaitingHuman", step: 1, kind: "answers" },
+    { _tag: "AwaitingHuman", gate: 3, step: 1, kind: "answers" },
     { type: "questions", questions: [{ question: "Which plate size?", options: [] }] },
     over,
   )
@@ -457,7 +457,7 @@ describe("acting on a piece from its parent's drawer", () => {
 
     await waitFor(() => {
       expect(sent).toEqual([
-        { id: C1, body: { action: "answer", answers: ["24px, like the list"] } },
+        { id: C1, body: { action: "answer", gate: 3, answers: ["24px, like the list"] } },
       ])
     })
   })
@@ -465,7 +465,7 @@ describe("acting on a piece from its parent's drawer", () => {
   it("sends what was typed to the piece, at a piece's conversation gate", async () => {
     const sent: { id: string; body: unknown }[] = []
     const talking = standing(
-      { _tag: "AwaitingHuman", step: 1, kind: "conversation" },
+      { _tag: "AwaitingHuman", gate: 3, step: 1, kind: "conversation" },
       {
         type: "message",
         text: "the band reflows as pieces land",

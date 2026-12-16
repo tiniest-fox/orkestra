@@ -298,7 +298,8 @@ describe("a trak's start, timed on its log", () => {
     expect(without.map((e) => e._tag)).toEqual(["TrakCreated"])
     expect(events.every((e) => e._tag !== "StageTimed" || e.verb === undefined)).toBe(true)
     const trak = replayHistory(id, without)
-    expect(replayHistory(id, events)).toEqual(trak)
+    // Each event is counted, and nothing else moves.
+    expect(replayHistory(id, events)).toEqual({ ...trak, logged: events.length })
     // Each decides what any observation does: the trak stays where it was.
     const timed = events.filter((e) => e._tag === "StageTimed")
     expect(timed).toHaveLength(6)
@@ -388,12 +389,14 @@ describe("a stage a command in a sandbox reported, under verb exec", () => {
     expect(events.filter((e) => e._tag === "StageTimed")).toMatchObject([
       { stage: "start", verb: "exec", ms: 640 },
     ])
-    // An observation like the others: the trak is where its creation left it.
-    expect(replayHistory(id, events)).toEqual(
-      replayHistory(
+    // An observation like the others: the trak is where its creation left it, the event
+    // counted and nothing else moved.
+    expect(replayHistory(id, events)).toEqual({
+      ...replayHistory(
         id,
         events.filter((e) => e._tag !== "StageTimed"),
       ),
-    )
+      logged: events.length,
+    })
   })
 })

@@ -18,7 +18,12 @@ const TSX = import.meta.resolve("tsx")
 
 interface Row {
   readonly id: string
-  readonly state: { readonly _tag: string; readonly step?: number; readonly kind?: string }
+  readonly state: {
+    readonly _tag: string
+    readonly step?: number
+    readonly kind?: string
+    readonly gate?: number
+  }
   readonly running: boolean
 }
 
@@ -64,11 +69,12 @@ describe("the simulated engine", () => {
       `${id} never settled where expected; last read ${JSON.stringify(await rowOf(id))}`,
     )
   }
-  const approve = (id: string) =>
+  // At the gate the list draws it at, as the trak page presses.
+  const approve = async (id: string) =>
     fetch(`${base}/api/traks/${id}/act`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ action: "approve" }),
+      body: JSON.stringify({ action: "approve", gate: (await rowOf(id))?.state.gate }),
     })
 
   beforeAll(async () => {
@@ -104,7 +110,8 @@ describe("the simulated engine", () => {
       (await rows()).filter((r) => r.id.startsWith("sim-")).map((r) => [r.id, r.state] as const),
     )
     expect(Object.keys(EXPECTED).toSorted()).toEqual(SIM_TRAKS.map((t) => t.id).toSorted())
-    expect(seeded).toEqual(EXPECTED)
+    // Matched rather than equal: a parked state also carries the log index of its gate.
+    expect(seeded).toMatchObject(EXPECTED)
 
     // oxlint-disable-next-line typescript/consistent-type-assertions -- the wire's own shape, read back
     const goals = (await json("/api/goals")) as {
@@ -133,7 +140,7 @@ describe("the simulated engine", () => {
     // review step's turn is the first the repeat answers.
     expect((await approve("sim-at-gate")).status).toBe(202)
     const reviewing = await until("sim-at-gate", (r) => r.state.step === 2)
-    expect(reviewing.state).toEqual({ _tag: "AwaitingHuman", step: 2, kind: "approval" })
+    expect(reviewing.state).toMatchObject({ _tag: "AwaitingHuman", step: 2, kind: "approval" })
     const detail = await (await fetch(`${base}/api/traks/sim-at-gate`)).text()
     expect(detail).toContain("At the gate: the ")
     expect(detail).toContain("Repeated: the ")

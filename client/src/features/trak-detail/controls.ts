@@ -654,6 +654,13 @@ const atStepGate = (state: TrakStateDto): boolean => {
 }
 
 /**
+ * The gate a press at `state` answers — the log index of the event that parked the trak
+ * there, which every press answering it names — or `undefined` off a gate.
+ */
+export const gateIndex = (state: TrakStateDto | undefined): number | undefined =>
+  state !== undefined && "gate" in state ? state.gate : undefined
+
+/**
  * Whether a person is being asked to approve the composer's plan.
  *
  * `AwaitingProposal` and nothing else. `AwaitingComposerAnswers` is the composer's *other*

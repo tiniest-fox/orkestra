@@ -52,7 +52,7 @@ describe("stepFilesAsks", () => {
     const [resting] = stepFilesAsks([
       {
         ...working,
-        state: { _tag: "AwaitingHuman", step: 2, kind: "approval" },
+        state: { _tag: "AwaitingHuman", gate: 3, step: 2, kind: "approval" },
         running: false,
       },
     ])

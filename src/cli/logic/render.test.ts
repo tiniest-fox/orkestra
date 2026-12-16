@@ -2,7 +2,14 @@
 
 import { describe, expect, it } from "vitest"
 import type { StepOutputDto } from "@orkestra/shared/dto/log"
-import { show } from "./render.js"
+import {
+  AgentWorkingDto,
+  AwaitingComposerAnswersDto,
+  AwaitingComposerChatDto,
+  AwaitingHumanDto,
+  AwaitingProposalDto,
+} from "@orkestra/shared/dto/trak"
+import { parkedAt, show } from "./render.js"
 
 /** The mark that says approving this envelope buys a planning turn. */
 const MARK = "(redraws the plan)"
@@ -47,5 +54,24 @@ describe("show — the requirements a step recorded", () => {
     expect(show({ type: "artifact", sections: { Summary: "done" } })).not.toContain(
       "Requirements recorded",
     )
+  })
+})
+
+// `ork` puts this on every press it sends at the gate, so a press typed after the trak moved
+// on is refused rather than landing on the gate it moved to.
+describe("parkedAt — the gate a press from the terminal names", () => {
+  it("carries the parked state's gate at each of the four gates", () => {
+    for (const state of [
+      AwaitingProposalDto.make({ gate: 6 }),
+      AwaitingComposerAnswersDto.make({ gate: 6 }),
+      AwaitingComposerChatDto.make({ gate: 6 }),
+      AwaitingHumanDto.make({ gate: 6, step: 2, kind: "approval" }),
+    ]) {
+      expect(parkedAt(state, undefined)?.gate).toBe(6)
+    }
+  })
+
+  it("names no gate where the trak is working", () => {
+    expect(parkedAt(AgentWorkingDto.make({ step: 1 }), undefined)).toBeUndefined()
   })
 })

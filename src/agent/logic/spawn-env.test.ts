@@ -139,16 +139,19 @@ describe("what a sandboxed spawn is handed", () => {
   })
 })
 
-describe("a directory put first on a spawn's PATH", () => {
-  it("goes in front, and is taken out of wherever else PATH held it", () => {
-    expect(pathFirst({ PATH: "/usr/bin:/shims:/bin", HOME: "/h" }, "/shims")).toEqual({
+describe("directories put first on a spawn's PATH", () => {
+  it("go in front in their order, and are taken out of wherever else PATH held them", () => {
+    expect(pathFirst({ PATH: "/usr/bin:/shims:/bin", HOME: "/h" }, ["/shims"])).toEqual({
       PATH: "/shims:/usr/bin:/bin",
       HOME: "/h",
     })
+    expect(pathFirst({ PATH: "/usr/bin:/ruby/bin:/shims" }, ["/shims", "/ruby/bin"])).toEqual({
+      PATH: "/shims:/ruby/bin:/usr/bin",
+    })
   })
 
-  it("is the whole PATH where there was none, and changes nothing where it is absent", () => {
-    expect(pathFirst({}, "/shims")).toEqual({ PATH: "/shims" })
+  it("are the whole PATH where there was none, and change nothing where absent", () => {
+    expect(pathFirst({}, ["/shims"])).toEqual({ PATH: "/shims" })
     expect(pathFirst({ PATH: "/bin" }, undefined)).toEqual({ PATH: "/bin" })
   })
 })

@@ -43,11 +43,12 @@ export interface ProcessSpec {
    */
   readonly withhold?: readonly string[]
   /**
-   * A directory the child finds first on PATH, laid over whatever PATH `env` and the
-   * inherited base give it. Only on this machine: in a sandbox, the sandbox's own login
-   * PATH holds it, since an explicit PATH there would replace the sandbox's whole PATH.
+   * Directories the child finds first on PATH, in this order, laid over whatever PATH `env`
+   * and the inherited base give it. Only on this machine: in a sandbox, the sandbox's own
+   * login PATH holds them, since an explicit PATH there would replace the sandbox's whole
+   * PATH.
    */
-  readonly pathFirst?: string
+  readonly pathFirst?: readonly string[]
   /**
    * Values fetched for this spawn alone that stand where the engine's own environment
    * would: a spawn here inherits them over the engine's, and a sandboxed one is handed

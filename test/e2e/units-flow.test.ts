@@ -151,7 +151,7 @@ const besideSetup = (dir: string) =>
   )
 
 describe("a checkout's units in the engine", () => {
-  it("queues the warm ones as the checkout is made, logs how each ended, and hands every turn and check the shims", async () => {
+  it("queues the warm ones as the checkout is made, logs how each ended, and hands every turn and check the shims, and a later turn what the job installed", async () => {
     const dir = scratch("units-")
     await runFlowWithAgentLog(
       [composer("work"), step(1, "work", reply.artifact("done"))],
@@ -163,17 +163,25 @@ describe("a checkout's units in the engine", () => {
           yield* logged(id, has("ChecksPassed"))
           const tags = yield* logTags(id)
           expect(unitTags(tags)).toEqual(["UnitStarted", "UnitPassed"])
-          const shims = {
-            dir: join(worktree.path, ".orkestra", ".shims"),
-            pathFile: join(worktree.path, ".orkestra", ".units", "path.sh"),
-          }
-          expect(composerRuns(yield* agentLog)[0]?.shims).toEqual(shims)
-          expect(stepRuns(yield* agentLog)[0]?.shims).toEqual(shims)
-          expect(envOf(yield* checksLog, "verify")).toMatchObject({
-            BASH_ENV: shims.pathFile,
+          const shimDir = join(worktree.path, ".orkestra", ".shims")
+          const pathFile = join(worktree.path, ".orkestra", ".units", "path.sh")
+          expect(composerRuns(yield* agentLog)[0]?.shims?.first[0]).toBe(shimDir)
+          // The step's turn starts after the job passed: what it named comes straight after.
+          expect(stepRuns(yield* agentLog)[0]?.shims).toEqual({
+            first: [shimDir, join(worktree.path, "vendor", "bin")],
+            pathFile,
           })
+          expect(envOf(yield* checksLog, "verify")).toMatchObject({ BASH_ENV: pathFile })
         }),
-      declaring(new Map([job(dir, "gems", { warm: true, triggers: ["fakeruby"] })])),
+      declaring(
+        new Map([
+          job(dir, "gems", {
+            warm: true,
+            triggers: ["fakeruby"],
+            body: 'echo vendor/bin >> "$ORKESTRA_PATH"',
+          }),
+        ]),
+      ),
       { verify: [pass] },
       undefined,
       undefined,

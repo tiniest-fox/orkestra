@@ -5,8 +5,9 @@
 // **The shims are the contract a host relies on.** One per trigger, in
 // `<checkout>/.orkestra/.shims/`, each a POSIX `sh` script that reads the status file of
 // every unit listing the trigger, asks the engine to start each one where the checkout's
-// `engine` file says one listens, waits for all of them, and then runs the real program
-// further down PATH. Nothing in a shim calls
+// `engine` file says one listens, waits for all of them, and then runs the real program: a
+// tool's own install, then one in a directory a passed job named, then the next further
+// down PATH. Nothing in a shim calls
 // a program a project could make a trigger without passing `ORKESTRA_UNIT`, so a shim never
 // waits on a shim.
 //
@@ -27,6 +28,8 @@ import type { TrakId } from "../domain/trak.js"
 import { Checks, type ChecksShape } from "../ports/checks.js"
 import { HostedProcesses, type HostedProcessesShape } from "../ports/hosted-processes.js"
 import {
+  PATH_FILE,
+  PATH_VARIABLE,
   type SetupStanding,
   SHIMS_DIR,
   UNIT_VARIABLE,
@@ -77,10 +80,14 @@ export interface UnitsOptions {
 /** One word for `sh`, whatever it holds. */
 const quoted = (word: string): string => `'${word.replaceAll("'", `'\\''`)}'`
 
+/** The file under a job's own `UNITS_DIR` directory that `PATH_VARIABLE` names. */
+const JOB_PATH = "path"
+
 /**
  * A shim's text: `trigger` waits for every unit in `units`, in that order. `installed` is
  * the directory the one tool among them installs into — a shell word, since in a sandbox
- * it is under `$HOME` — and empty where none of them is a tool.
+ * it is under `$HOME` — and empty where none of them is a tool. The `path` files of passed
+ * jobs are read as the shim runs, so one that waited sees the job that just passed.
  *
  * The units are one per line and split on newlines alone, so a name is never globbed or
  * cut at a space. The first check that finds any unit failed ends the wait with every one
@@ -95,6 +102,7 @@ export const shimText = (
 # Written by Orkestra. \`${trigger}\` waits for ${units.map((u) => `\`${u}\``).join(", ")} to be ready, then runs.
 trigger=${quoted(trigger)}
 pending=${quoted(units.join("\n"))}
+checkout=${quoted(checkout)}
 shims=${quoted(join(checkout, SHIMS_DIR))}
 units=${quoted(join(checkout, UNITS_DIR))}
 installed=${installed}
@@ -148,6 +156,18 @@ if [ -z "\${${UNIT_VARIABLE}:-}" ]; then
   IFS=$saved
 fi
 if [ -n "$installed" ] && [ -x "$installed/$trigger" ]; then exec "$installed/$trigger" "$@"; fi
+for listed in "$units"/*/${JOB_PATH}; do
+  [ -f "$listed" ] && [ -r "\${listed%/${JOB_PATH}}/status" ] || continue
+  read -r status < "\${listed%/${JOB_PATH}}/status"
+  [ "$status" = passed ] || continue
+  # Read on descriptor 3, so a program it runs gets the shim's own stdin.
+  while IFS= read -r dir <&3 || [ -n "$dir" ]; do
+    case "$dir" in "") continue ;; /*) ;; *) dir="$checkout/$dir" ;; esac
+    if [ -f "$dir/$trigger" ] && [ -x "$dir/$trigger" ] && ! [ "$dir/$trigger" -ef "$0" ]; then
+      exec "$dir/$trigger" "$@" 3<&-
+    fi
+  done 3< "$listed"
+done
 set -f
 saved=$IFS
 IFS=:
@@ -165,21 +185,35 @@ exit 127
 
 /**
  * The file `BASH_ENV` names: bash sources it before running anything, so a shell that
- * rebuilt PATH from a profile or a snapshot finds the shim directory first again.
+ * rebuilt PATH from a profile or a snapshot finds the shim directory first again, and
+ * directly after it every directory a passed job named — as a shim searches them. Each
+ * appears once on PATH, however often the file is sourced.
  */
 export const pathText = (checkout: string): string => {
   const shims = quoted(join(checkout, SHIMS_DIR))
-  return `# Written by Orkestra: puts ${join(checkout, SHIMS_DIR)} first on PATH.
+  return `# Written by Orkestra: puts ${join(checkout, SHIMS_DIR)} first on PATH, then what passed jobs installed.
+__ork_first=
+for __ork_f in ${quoted(join(checkout, UNITS_DIR))}/*/${JOB_PATH}; do
+  [ -f "$__ork_f" ] && [ -r "\${__ork_f%/${JOB_PATH}}/status" ] || continue
+  read -r __ork_s < "\${__ork_f%/${JOB_PATH}}/status"
+  [ "$__ork_s" = passed ] || continue
+  while IFS= read -r __ork_d || [ -n "$__ork_d" ]; do
+    case "$__ork_d" in "") continue ;; /*) ;; *) __ork_d=${quoted(checkout)}/"$__ork_d" ;; esac
+    case "$__ork_first:" in *":$__ork_d:"*) ;; *) __ork_first="$__ork_first:$__ork_d" ;; esac
+  done < "$__ork_f"
+done
 __ork_rest=
 __ork_ifs=$IFS
 IFS=:
 for __ork_d in $PATH; do
-  [ "$__ork_d" = ${shims} ] || __ork_rest="$__ork_rest\${__ork_rest:+:}$__ork_d"
+  [ "$__ork_d" = ${shims} ] && continue
+  case "$__ork_first:" in *":$__ork_d:"*) continue ;; esac
+  __ork_rest="$__ork_rest\${__ork_rest:+:}$__ork_d"
 done
 IFS=$__ork_ifs
-PATH=${shims}"\${__ork_rest:+:}$__ork_rest"
+PATH=${shims}"$__ork_first\${__ork_rest:+:}$__ork_rest"
 export PATH
-unset __ork_d __ork_rest __ork_ifs
+unset __ork_d __ork_f __ork_s __ork_first __ork_rest __ork_ifs
 `
 }
 
@@ -230,6 +264,13 @@ if [ "$3" = output ]; then cat > "$1/output.tmp"; mv "$1/output.tmp" "$1/output"
 printf '%s\\n' "$2" > "$1/status.tmp"
 mv "$1/status.tmp" "$1/status"
 `
+
+/** A job's `JOB_PATH` file, made empty under `$1`. */
+const EMPTIED = `mkdir -p "$1" && : > "$1/${JOB_PATH}"`
+
+/** `PATH_FILE` sourced with nothing else on PATH: what it puts first, as it prints. */
+const FIRST_ON_PATH = `PATH=
+. "$1" && printf '%s' "$PATH"`
 
 /** A job as the check runner takes it: a script, a directory, an exit code. */
 const asCheck = (job: Job): Check => ({
@@ -351,10 +392,22 @@ const run = (ctx: Ctx, checkout: UnitCheckout, unit: UnitOf): Effect.Effect<Ran>
   if (unit.kind === "job") {
     const job = sources.jobs.get(unit.name)
     if (job === undefined) return Effect.succeed({ passed: false, output: "not declared" })
-    return Effect.map(ctx.checks.run(asCheck(job), cwd, undefined, [], undefined, env), (o) => ({
-      passed: o.passed,
-      output: o.output,
-    }))
+    const own = join(cwd, UNITS_DIR, unit.name)
+    const named = { ...env, [PATH_VARIABLE]: join(own, JOB_PATH) }
+    // Emptied first, so a run that names nothing leaves nothing from the run before it.
+    return ctx.sh(cwd, EMPTIED, [own]).pipe(
+      Effect.flatMap((emptied) =>
+        emptied.passed
+          ? Effect.map(ctx.checks.run(asCheck(job), cwd, undefined, [], undefined, named), (o) => ({
+              passed: o.passed,
+              output: o.output,
+            }))
+          : Effect.succeed({
+              passed: false,
+              output: `${PATH_VARIABLE} was not emptied: ${emptied.output}`,
+            }),
+      ),
+    )
   }
   const tool = sources.tools.get(unit.name)
   if (tool === undefined) return Effect.succeed({ passed: false, output: "not declared" })
@@ -544,6 +597,22 @@ const request =
       }),
     )
 
+/**
+ * Read only on this machine: in a sandbox a spawn's PATH is the sandbox's own, which
+ * `PATH_FILE` reorders through `BASH_ENV`. Where the file cannot be read, the shim
+ * directory alone.
+ */
+const firstOnPath =
+  (ctx: Ctx): UnitsShape["firstOnPath"] =>
+  (cwd) =>
+    Effect.gen(function* () {
+      const shims = join(cwd, SHIMS_DIR)
+      if (yield* inSandbox(ctx, cwd)) return [shims]
+      const ran = yield* ctx.sh(cwd, FIRST_ON_PATH, [join(cwd, PATH_FILE)])
+      const dirs = ran.output.split(":").filter((d) => d !== "")
+      return ran.passed && dirs[0] === shims ? dirs : [shims]
+    })
+
 /** Queue again, at the back, every unit setup's failure failed, with what each needs. */
 const behindSetupAgain = (ctx: Ctx, h: Held) =>
   Effect.gen(function* () {
@@ -618,6 +687,7 @@ export const ShellUnitsLayer = (
       return {
         prepare: prepare(ctx),
         request: request(ctx),
+        firstOnPath: firstOnPath(ctx),
         setupMoved: setupMoved(ctx),
         stop: stop(ctx),
       } satisfies UnitsShape

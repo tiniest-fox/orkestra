@@ -203,7 +203,9 @@ describe.each(PLACES)("a checkout's units $where", ({ here, flag }) => {
       [0, "real theirs-tool", false],
     ])
   })
+})
 
+describe.each(PLACES)("a trigger two units list $where", ({ here }) => {
   it(`waits for the unit that runs, not the one limited to the ${other(here)}, on a shared trigger`, async () => {
     const dir = scratch("shared-")
     const checkout = scratch("checkout-")

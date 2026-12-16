@@ -58,6 +58,12 @@ export interface UnitCheckout {
   readonly report: (event: Event) => Effect.Effect<void>
 }
 
+/**
+ * Where a unit stands in a checkout this engine holds: `lazy` until something asks for it,
+ * `queued` waiting for a slot or a need, `running`, then `passed` or `failed`.
+ */
+export type UnitStanding = "lazy" | "queued" | "running" | "passed" | "failed"
+
 /** How a request for a unit landed. */
 export type UnitAsked = "queued" | "unknown" | "notPrepared"
 
@@ -91,6 +97,11 @@ export interface UnitsShape {
    * queue. A unit that failed is queued again. Answers once its status file says queued.
    */
   readonly request: (trak: TrakId, name: string) => Effect.Effect<UnitAsked>
+  /**
+   * Where each unit of the trak's checkout stands, by name, or `undefined` where this
+   * engine holds no checkout for the trak. Only reads: nothing is queued, written or run.
+   */
+  readonly standings: (trak: TrakId) => Effect.Effect<ReadonlyMap<string, UnitStanding> | undefined>
   /**
    * What a turn in the checkout at `cwd` finds first on PATH, in order: the shim
    * directory, then every directory a job that passed there named — `PATH_FILE`'s order,

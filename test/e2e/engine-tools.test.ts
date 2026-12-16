@@ -53,12 +53,14 @@ const ISO = /\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z/
 const DRAFTING = /weigh what the sentence leaves open/
 
 /** Listed at every turn in flight, beside whatever else the turn is offered. */
-const PROCESS_TOOLS = [
+const EVERY_TURN_TOOLS = [
   "process_status",
   "start_process",
   "restart_process",
   "stop_process",
   "process_logs",
+  "units_status",
+  "check_units",
 ]
 
 /**
@@ -271,7 +273,7 @@ describe("a generic turn's engine tools", () => {
       Effect.gen(function* () {
         const id = yield* intoTurn(flowId, GENERIC)
         expect(yield* listed(id)).toEqual([
-          ...PROCESS_TOOLS,
+          ...EVERY_TURN_TOOLS,
           ...READ_TOOL_NAMES,
           "open_goal",
           "name_chat",
@@ -408,7 +410,7 @@ describe("the same tools over the trak's MCP route", () => {
 
         const tools = yield* mcpTools(id)
         expect(tools.map(nameOf)).toEqual([
-          ...PROCESS_TOOLS,
+          ...EVERY_TURN_TOOLS,
           ...READ_TOOL_NAMES,
           "open_goal",
           "name_chat",
@@ -455,7 +457,7 @@ describe("another agent's turn", () => {
     await flow("work", (flowId, release, _drafted, log) =>
       Effect.gen(function* () {
         const id = yield* intoTurn(flowId, "work")
-        expect(yield* listed(id)).toEqual([...PROCESS_TOOLS, ...READ_TOOL_NAMES])
+        expect(yield* listed(id)).toEqual([...EVERY_TURN_TOOLS, ...READ_TOOL_NAMES])
         const refused = yield* tool(id, "open_goal", { asked: "JSON on every command" })
         expect(refused.isError).toBe(true)
         expect(refused.text).toContain("`open_goal` is not one of the tools offered")

@@ -32,7 +32,7 @@ The same comment block a [check](checks.md#the-header) uses: a `# ---` line afte
 | `needs:` | list of unit names | `[]` | Processes, [jobs](jobs.md) or [tools](tools.md) that must be ready first. Starting this one starts the processes it needs; stopping, restarting or an exit of one of them stops this one first. A job or tool it needs is readied when this process starts as a unit, through `warm:` or a trigger. A name no file declares, or a cycle, fails the load |
 | `triggers:` | list of command names | `[]` | Commands that wait for this process to be running, as a [job's triggers](jobs.md#the-header) wait for the job. Two units naming the same trigger fail the load |
 | `warm:` | boolean | `false` | Whether the process starts as soon as the checkout is made, as a warm [unit](jobs.md) |
-| `place:` | `sandbox` or `host` | both | The one place it starts as a unit — through `warm:`, a trigger or a unit that `needs:` it. A start by name runs it in either place — see [Where a unit runs](jobs.md#where-a-unit-runs) |
+| `place:` | `sandbox` or `host` | both | The one place the engine starts it as a warm unit. A start by name, or the start of a process that `needs:` it, runs it in either place — see [Where a unit runs](jobs.md#where-a-unit-runs) |
 | `fixed_port:` | integer, 1–65535 | none | A port the repository's own config expects, such as Postgres on `5432`. The engine passes it as `$PORT` instead of picking one, and the process runs only under a runner — see [A fixed port](#a-fixed-port). Beside `page: true` it fails the load |
 
 **An unknown key fails the load.** These fail with a message saying why:

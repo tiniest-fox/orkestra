@@ -1403,7 +1403,9 @@ const notUp = (name: string, state: HostedState): string =>
  * Start each process `decl` needs, through `start`, and answer why the first that is not
  * running keeps `decl` from starting — or nothing, where all of them are up. Each is
  * started at once and awaited outside `decl`'s permit, so a stop of a needed process,
- * which stops `decl` first, is never made to wait for `decl`'s start.
+ * which stops `decl` first, is never made to wait for `decl`'s start. A needed process's
+ * `place:` is not read: it limits only the engine's warm start of a unit, and `decl` cannot
+ * come up without what it needs.
  */
 const startNeeds = (
   sv: Supervisor,

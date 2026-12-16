@@ -140,7 +140,7 @@ export const shimmed = (checkout: string): Record<string, string> => ({
   PATH: `${join(checkout, ".orkestra", ".shims")}:${process.env["PATH"] ?? ""}`,
 })
 
-/** Every process unit refused: none of these tests declares one. */
+/** Every process unit refused, for a test that declares none. */
 const noProcesses = Layer.succeed(HostedProcesses, {
   list: () => Effect.succeed([]),
   survey: () => Effect.die("not reached"),
@@ -155,16 +155,18 @@ const noProcesses = Layer.succeed(HostedProcesses, {
 /**
  * The adapter over real shells, with every port it uses — and `sandboxes`, where given, as
  * the runner's that it alone asks where a checkout is, so every spawn stays on this machine.
+ * `processes` runs a process unit, and refuses every one where not given.
  */
 export const unitsOverShells = (
   options: UnitsOptions,
   sandboxes: Layer.Layer<Sandboxes> | Layer.Layer<never> = Layer.empty,
+  processes: Layer.Layer<HostedProcesses> = noProcesses,
 ) =>
   ShellUnitsLayer(options).pipe(
     Layer.provide(
       Layer.mergeAll(
         NodeProcessLayer,
-        noProcesses,
+        processes,
         sandboxes,
         ShellChecksLayer.pipe(
           Layer.provide(Layer.mergeAll(NodeProcessLayer, PubSubFeedLayer, inheritedEnvironment)),

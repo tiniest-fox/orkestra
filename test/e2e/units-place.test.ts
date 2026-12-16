@@ -274,21 +274,31 @@ const tunneling = Layer.effect(
   })),
 ).pipe(Layer.provide(NoSandboxesLayer))
 
+/**
+ * The real hosted-process supervisor over `declared`, in `here`, every run's environment
+ * kept in `envs` by script name.
+ */
+const hostedIn = (
+  here: UnitPlace,
+  declared: readonly HostedProcess[],
+  envs: Map<string, Readonly<Record<string, string>>>,
+) =>
+  ShellHostedProcessesLayer({ record: undefined, pages: undefined }).pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        recordingProcess(envs, here === "host"),
+        inheritedEnvironment,
+        processFrames().layer,
+        Layer.succeed(Lib, library({ processes: new Map(declared.map((p) => [p.name, p])) })),
+        here === "sandbox" ? tunneling : Layer.empty,
+      ),
+    ),
+  )
+
 describe.each(PLACES)("a process limited to the other place, started $where", ({ here, flag }) => {
   it(`runs, told ${flag}`, async () => {
     const envs = new Map<string, Readonly<Record<string, string>>>()
-    const web = declare("web", other(here))
-    const layer = ShellHostedProcessesLayer({ record: undefined, pages: undefined }).pipe(
-      Layer.provide(
-        Layer.mergeAll(
-          recordingProcess(envs, here === "host"),
-          inheritedEnvironment,
-          processFrames().layer,
-          Layer.succeed(Lib, library({ processes: new Map([[web.name, web]]) })),
-          here === "sandbox" ? tunneling : Layer.empty,
-        ),
-      ),
-    )
+    const layer = hostedIn(here, [declare("web", other(here))], envs)
     const run = await Effect.runPromise(
       Effect.gen(function* () {
         return yield* (yield* HostedProcesses).start(TRAK, CWD, "web")
@@ -298,5 +308,60 @@ describe.each(PLACES)("a process limited to the other place, started $where", ({
       state: "Running",
       told: flag,
     })
+  })
+})
+
+/**
+ * Prepare `declared` as a checkout's units in `here`, the process units run by the real
+ * supervisor, and wait until every name in `ready` reads passed. Answers the tags the
+ * adapter reported, the checkout, and the environment each process run was handed.
+ */
+const processUnitsIn = async (
+  here: UnitPlace,
+  declared: readonly HostedProcess[],
+  ready: readonly string[],
+) => {
+  const envs = new Map<string, Readonly<Record<string, string>>>()
+  const checkout = scratch("checkout-")
+  const layer = unitsOverShells(
+    { toolsRoot: join(scratch("tools-"), "tools") },
+    here === "sandbox" ? holdingEvery : Layer.empty,
+    hostedIn(here, declared, envs),
+  )
+  const told = await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const events = yield* prepared(
+          checkout,
+          sources({ processes: new Map(declared.map((p) => [p.name, p])) }),
+        )
+        yield* allPassed(checkout, ready)
+        return yield* tags(events)
+      }),
+    ).pipe(Effect.provide(layer)),
+  )
+  return { told, checkout, envs }
+}
+
+describe.each(PLACES)("a process unit $where", ({ here, flag }) => {
+  it(`limited to the ${other(here)} and warm, reads passed and never runs`, async () => {
+    const db = { ...declare("db", other(here)), warm: true }
+    const { told, checkout, envs } = await processUnitsIn(here, [db], [])
+    expect({ status: statusOf(checkout, "db"), ran: envs.has("db"), told }).toEqual({
+      status: "passed",
+      ran: false,
+      told: ["UnitSkipped db"],
+    })
+  })
+
+  it(`limited to the ${other(here)}, starts when a warm process needs it, told ${flag}`, async () => {
+    const db = declare("db", other(here))
+    const web = { ...declare("web", here), warm: true, needs: ["db"] }
+    const { told, checkout, envs } = await processUnitsIn(here, [db, web], ["web"])
+    expect({
+      status: statusOf(checkout, "db"),
+      told,
+      ran: ["db", "web"].map((n) => envs.get(n)?.["ORKESTRA_SANDBOX"]),
+    }).toEqual({ status: "passed", told: ["UnitSkipped db"], ran: [flag, flag] })
   })
 })

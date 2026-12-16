@@ -99,10 +99,15 @@ applies in both. **In the other place the engine does not run the unit**:
 - the engine judges the place again each time it prepares the checkout, so a skip is never
   carried over as a pass.
 
-`place:` limits only what the engine starts as a unit: warm, on a trigger, or for a unit
-that `needs:` it. A [process](processes.md) started by name — by a person's press, a turn's
-`start_process` or an agent's `processes:` — runs wherever the checkout is, and so do the
-processes it needs.
+**`place:` limits only the engine's own warm start of a unit.** Because the unit reads
+`passed` from the start, a trigger runs the real command instead of starting it, and a job
+or tool that `needs:` it runs without it. A [process](processes.md) limited to the other
+place still starts there in two cases:
+
+- something names it — a person's press, a turn's `start_process` or an agent's
+  `processes:`;
+- a process that `needs:` it starts, whether by name or as a warm unit. The process that
+  needs it starts every process it needs, whatever their `place:`.
 
 ```bash
 #!/bin/bash

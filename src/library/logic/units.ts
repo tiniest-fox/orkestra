@@ -36,9 +36,18 @@ export const unitsOf = (src: UnitSources): readonly UnitOf[] => [
   ...unitsOfKind("tool", src.tools),
 ]
 
-/** The names of every unit that is not a process — what a process's `needs:` may also name. */
+/**
+ * The name under `needs:` that waits for the project's `setup.sh` to pass in the checkout
+ * rather than for a unit. Reserved: no unit file may take it, so it means one thing.
+ */
+export const SETUP_NEED = "setup"
+
+/**
+ * What a process's `needs:` may name beside processes: every job and tool, and
+ * `SETUP_NEED`. None of them is a process the supervisor starts.
+ */
 export const otherUnits = (src: Pick<UnitSources, "jobs" | "tools">): ReadonlySet<string> =>
-  new Set([...src.jobs.keys(), ...src.tools.keys()])
+  new Set([...src.jobs.keys(), ...src.tools.keys(), SETUP_NEED])
 
 /** The path back to `origin` along `needs:`, ending where it started, or nothing. */
 export const cycleFrom = (
@@ -57,8 +66,9 @@ export const cycleFrom = (
 }
 
 /**
- * Every break of the rules that hold across the three kinds: one name space, one owner for
- * each trigger, every name under `needs:` declared, and no `needs:` that comes back round.
+ * Every break of the rules that hold across the three kinds: one name space, none of them
+ * `SETUP_NEED`, one owner for each trigger, every name under `needs:` declared or
+ * `SETUP_NEED`, and no `needs:` that comes back round.
  * Empty where they hold. `shown` is the file a person would open for a unit, which each
  * problem names. `unparsed` are names a file declares whose header could not be read: a
  * need naming one is not called unknown, since that file's own problem says what is wrong.
@@ -77,6 +87,13 @@ export const unitProblems = (
   const byName = new Map<string, UnitOf>()
   const byTrigger = new Map<string, UnitOf>()
   for (const u of units) {
+    if (u.name === SETUP_NEED) {
+      refused(
+        u,
+        `\`${SETUP_NEED}\` cannot be a ${u.kind} name — \`needs: [${SETUP_NEED}]\` waits for \`.orkestra/worktrees/setup.sh\` to pass. Rename the file.`,
+      )
+      continue
+    }
     const taken = byName.get(u.name)
     if (taken !== undefined) {
       refused(
@@ -97,11 +114,11 @@ export const unitProblems = (
     }
   }
   for (const u of byName.values()) {
-    const missing = u.needs.filter((n) => !byName.has(n) && !unparsed.has(n))
+    const missing = u.needs.filter((n) => n !== SETUP_NEED && !byName.has(n) && !unparsed.has(n))
     if (missing.length > 0) {
       refused(
         u,
-        `unknown \`needs:\` entr(ies): ${missing.join(", ")} — a needed unit is a script under \`.orkestra/jobs/\`, \`.orkestra/processes/\` or \`.orkestra/tools/\`. Declared: ${[...byName.keys()].join(", ") || "none"}.`,
+        `unknown \`needs:\` entr(ies): ${missing.join(", ")} — a needed unit is a script under \`.orkestra/jobs/\`, \`.orkestra/processes/\` or \`.orkestra/tools/\`, or \`${SETUP_NEED}\`. Declared: ${[...byName.keys()].join(", ") || "none"}.`,
       )
     }
   }

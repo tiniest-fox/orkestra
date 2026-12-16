@@ -918,10 +918,13 @@ const signedIn = (
   req: SessionRequest,
 ): Pick<ProcessSpec, "env" | "credentials" | "withhold" | "pathFirst"> => {
   const shims = req.shims
-  const pathFirst = shims === undefined ? {} : { pathFirst: shims.dir }
+  const pathFirst = shims === undefined ? {} : { pathFirst: shims.first }
+  // `BASH_ENV` as well: Codex's shell rebuilds PATH with its own directory first, and only
+  // `BASH_ENV` puts the shims ahead of it again. Claude's shell restores its process's PATH
+  // after `BASH_ENV` runs, which `onShimPath` settles instead.
   const env = {
     ...spec.env,
-    ...(shims !== undefined && spec.pathByBashEnv === true ? { BASH_ENV: shims.pathFile } : {}),
+    ...(shims === undefined ? {} : { BASH_ENV: shims.pathFile }),
     ...req.env,
   }
   if (req.signIn === undefined) {
@@ -1036,6 +1039,31 @@ const inTurnHome = (
     ],
   }
 }
+
+/**
+ * `$1`, the turn's `ShimPath.pathFile`, sourced where it is readable, and then the CLI. The
+ * snapshot Claude Code's shell restores in every command is the PATH its own process
+ * started with, which in a sandbox is the sandbox's login PATH: neither `BASH_ENV` nor a
+ * profile reorders it there, and `pathFirst` does not reach a sandbox.
+ */
+const ON_SHIM_PATH = `[ -r "$1" ] && . "$1"
+shift
+exec "$@"`
+
+/**
+ * The CLI started with the shim directory and the directories passed jobs named first on
+ * its own PATH, read in the place it runs, where `req` carries shims; as it is otherwise.
+ */
+const onShimPath = (
+  req: SessionRequest,
+  started: Pick<ProcessSpec, "command" | "args">,
+): Pick<ProcessSpec, "command" | "args"> =>
+  req.shims === undefined
+    ? started
+    : {
+        command: "sh",
+        args: ["-c", ON_SHIM_PATH, "sh", req.shims.pathFile, started.command, ...started.args],
+      }
 
 /** A turn's arguments: the prompt last where the CLI takes it there. */
 const promptArgs = (spec: CliProviderSpec, argv: readonly string[], prompt: string) =>
@@ -1208,7 +1236,7 @@ export const makeCliProvider = (
           const dialogue = delivery._tag === "Dialogue" ? delivery.dialogue(req, prompt) : undefined
           const held = spec.promptDelivery._tag === "StreamJson" || dialogue !== undefined
           const spawned = yield* proc.spawn({
-            ...inTurnHome(spec, req, promptArgs(spec, argv, prompt)),
+            ...onShimPath(req, inTurnHome(spec, req, promptArgs(spec, argv, prompt))),
             cwd: req.cwd,
             ...signedIn(spec, req),
             stdin: stdinFor(spec, prompt, req.images ?? [], dialogue),

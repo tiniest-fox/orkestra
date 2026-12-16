@@ -1,16 +1,18 @@
 // A checkout's units over real shells: the shims the adapter writes, what a command that
 // calls a trigger waits for and prints, the order units start in with more queued than can
-// run — `priority: true` among them — a unit failing, no engine listening, and a tool installed once per machine.
+// run — `priority: true` among them — a unit failing, no engine listening, a unit that waits for
+// setup, and a tool installed once per machine.
 //
 // The adapter is the real one, on the node `Process` and the real check runner; a loopback
 // server stands in for the engine's unit route, which the shims reach with `curl`.
 
-import { existsSync, readFileSync } from "node:fs"
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { Effect, Fiber, Ref } from "effect"
 import { describe, expect, it } from "vitest"
 import type { Event } from "../../src/workflow/domain/event.js"
 import { TrakId } from "../../src/workflow/domain/trak.js"
+import { Units } from "../../src/workflow/ports/units.js"
 import {
   prepared,
   sources,
@@ -20,6 +22,7 @@ import {
   withUnits,
   bash,
   executable,
+  installing,
   job,
   order,
   release,
@@ -236,6 +239,174 @@ const remadeAcrossARestart = (dir: string, kept: boolean) =>
     return { told: yield* told(events), status: statusOf(checkout, "db") }
   })
 
+/** A checkout's `fakeruby` on PATH as the image has it, behind the checkout's shims. */
+const imageRuby = (checkout: string) => {
+  const real = scratch("real-")
+  executable(join(real, "fakeruby"), '#!/bin/sh\necho "the image\'s fakeruby ran $1"\n')
+  return PATH_OF(checkout, real)
+}
+
+/** What a check finds first on PATH, and what its `fakeruby` runs: `path.sh` sourced twice. */
+const asACheck = (checkout: string, path: Readonly<Record<string, string>>) =>
+  Effect.map(
+    bash(checkout, '. "$BASH_ENV"; echo "$PATH"; fakeruby check', {
+      ...path,
+      BASH_ENV: join(checkout, ".orkestra", ".units", "path.sh"),
+    }),
+    (ran) => {
+      const [line = "", ...rest] = ran.stdout.split("\n")
+      return { path: line.split(":"), printed: rest.join("\n") }
+    },
+  )
+
+const installedThenCalled = (dir: string, checkout: string) =>
+  Effect.gen(function* () {
+    const path = imageRuby(checkout)
+    const ruby = job(dir, "ruby", {
+      triggers: ["fakeruby"],
+      body: installing(dir, "ruby", "fakeruby"),
+    })
+    yield* prepared(checkout, sources({ jobs: new Map([ruby]) }))
+    // The shim waits for the job, and then finds what it named.
+    const ran = yield* bash(checkout, "fakeruby x", path)
+    const check = yield* asACheck(checkout, path)
+    return { ran, check, first: yield* (yield* Units).firstOnPath(checkout) }
+  })
+
+/** `ruby` names its directory and fails, then runs again naming nothing and passes. */
+const failedThenQuiet = (dir: string, checkout: string) =>
+  Effect.gen(function* () {
+    const path = imageRuby(checkout)
+    const body = `${installing(dir, "ruby", "fakeruby")}\n[ -e ${dir}/again ] || exit 1`
+    yield* prepared(
+      checkout,
+      sources({ jobs: new Map([job(dir, "ruby", { triggers: ["fakeruby"], body })]) }),
+    )
+    expect((yield* bash(checkout, "fakeruby x", path)).code).toBe(1)
+    const units = yield* Units
+    const whileFailed = yield* units.firstOnPath(checkout)
+    writeFileSync(join(dir, "again"), "")
+    writeFileSync(join(dir, "quiet-ruby"), "")
+    yield* units.request(TRAK, "ruby")
+    yield* until(() => statusOf(checkout, "ruby") === "passed")
+    return {
+      whileFailed,
+      first: yield* units.firstOnPath(checkout),
+      ran: yield* bash(checkout, "fakeruby x", path),
+      check: yield* asACheck(checkout, path),
+    }
+  })
+
+/**
+ * `ruby` passes naming its directory; the checkout loses its unit state, as a remade one
+ * does, and a restarted engine runs `ruby` again, which names nothing this time.
+ */
+const remadeQuiet = (dir: string, checkout: string) =>
+  Effect.gen(function* () {
+    const path = imageRuby(checkout)
+    const src = sources({
+      jobs: new Map([
+        job(dir, "ruby", { triggers: ["fakeruby"], body: installing(dir, "ruby", "fakeruby") }),
+      ]),
+    })
+    yield* prepared(checkout, src)
+    yield* until(() => statusOf(checkout, "ruby") === "passed")
+    rmSync(join(checkout, ".orkestra", ".units"), { recursive: true })
+    writeFileSync(join(dir, "quiet-ruby"), "")
+    return yield* Effect.provide(
+      Effect.gen(function* () {
+        yield* prepared(checkout, src, TRAK, new Set(["ruby"]))
+        yield* until(() => statusOf(checkout, "ruby") === "passed")
+        return {
+          first: yield* (yield* Units).firstOnPath(checkout),
+          ran: yield* bash(checkout, "fakeruby x", path),
+          check: yield* asACheck(checkout, path),
+        }
+      }),
+      unitsOverShells({ toolsRoot: join(scratch("tools-"), "tools") }),
+    )
+  })
+
+/**
+ * `setup.sh` run as the engine runs it beside the work: in the checkout, recording `setup`
+ * in the order once it ends, and its ending told to the units. Held on `go-setup` where
+ * `gated`; exits `code` after printing `said`.
+ */
+const setupScript = (dir: string, checkout: string, gated: boolean, code = 0, said = "") =>
+  Effect.gen(function* () {
+    const path = executable(
+      join(dir, "setup.sh"),
+      [
+        "#!/bin/bash",
+        gated ? `while [ ! -e ${dir}/go-setup ]; do sleep 0.05; done` : "",
+        `echo setup >> ${dir}/order`,
+        said === "" ? "" : `echo '${said}'`,
+        `exit ${String(code)}`,
+        "",
+      ].join("\n"),
+    )
+    const units = yield* Units
+    yield* units.setupMoved(TRAK, { at: "running" })
+    const ran = yield* bash(checkout, path, {})
+    yield* units.setupMoved(
+      TRAK,
+      ran.code === 0 ? { at: "passed" } : { at: "failed", output: ran.stdout },
+    )
+  })
+
+/** `env-file` needs setup and `tests` needs `env-file`; `bundle` needs neither. All warm. */
+const behindSetup = (dir: string) =>
+  sources({
+    jobs: new Map([
+      job(dir, "bundle", { warm: true }),
+      job(dir, "env-file", { warm: true, needs: ["setup"], triggers: ["fakeenv"] }),
+      job(dir, "tests", { warm: true, needs: ["env-file"], triggers: ["faketest"] }),
+    ]),
+  })
+
+const waitsForSetup = (dir: string, checkout: string) =>
+  Effect.gen(function* () {
+    yield* prepared(checkout, behindSetup(dir), TRAK, new Set(), { at: "running" })
+    const setup = yield* Effect.fork(setupScript(dir, checkout, true))
+    yield* until(() => statusOf(checkout, "bundle") === "passed")
+    expect([statusOf(checkout, "env-file"), statusOf(checkout, "tests")]).toEqual([
+      "queued",
+      "queued",
+    ])
+    release(dir, "setup")
+    yield* Fiber.join(setup)
+    yield* until(() => statusOf(checkout, "tests") === "passed")
+    return order(dir)
+  })
+
+const setupFails = (dir: string, checkout: string) =>
+  Effect.gen(function* () {
+    const events = yield* prepared(checkout, behindSetup(dir), TRAK, new Set(), {
+      at: "running",
+    })
+    // The order is the test's: `bundle` runs beside setup either way.
+    yield* until(() => statusOf(checkout, "bundle") === "passed")
+    yield* setupScript(dir, checkout, false, 1, "no lockfile")
+    const env = yield* bash(checkout, "fakeenv", shimmed(checkout))
+    const tests = yield* bash(checkout, "faketest", shimmed(checkout))
+    // A request queues each again, and the failed setup fails it again before it starts.
+    return { env, tests, order: order(dir), told: yield* told(events) }
+  })
+
+const setupRetried = (dir: string, checkout: string) =>
+  Effect.gen(function* () {
+    const events = yield* prepared(checkout, behindSetup(dir), TRAK, new Set(), {
+      at: "running",
+    })
+    // The order is the test's: `bundle` runs beside setup either way.
+    yield* until(() => statusOf(checkout, "bundle") === "passed")
+    yield* setupScript(dir, checkout, false, 1, "no lockfile")
+    yield* until(() => statusOf(checkout, "tests") === "failed")
+    yield* setupScript(dir, checkout, false)
+    yield* until(() => statusOf(checkout, "tests") === "passed")
+    return { order: order(dir), told: yield* told(events) }
+  })
+
 /** `rclone <word>` in the `i`th checkout, its shims first on PATH. */
 const rclone = (checkouts: readonly string[], i: number, word: string) =>
   bash(checkouts[i] ?? "", `rclone ${word}`, shimmed(checkouts[i] ?? ""))
@@ -341,6 +512,76 @@ describe("a checkout made again", () => {
     const after = await withUnits(false, () => remadeAcrossARestart(scratch("units-"), true))
     expect(after.told).toEqual([])
     expect(after.status).toBe("passed")
+  })
+})
+
+describe("a job that names what it installed", () => {
+  it("has every shim and every check run the installed program, not the one already on PATH", async () => {
+    const checkout = scratch("checkout-")
+    const shims = join(checkout, ".orkestra", ".shims")
+    const pinned = join(checkout, "opt", "ruby", "bin")
+    const after = await withUnits(true, () => installedThenCalled(scratch("units-"), checkout))
+    expect(after.ran).toMatchObject({ code: 0, stdout: "pinned fakeruby ran x\n" })
+    expect(after.ran.stderr).toContain("waiting for ruby")
+    // Directly behind the shims, once however often `path.sh` is sourced.
+    expect(after.check.path.slice(0, 2)).toEqual([shims, pinned])
+    expect(after.check.path.filter((d) => d === pinned)).toHaveLength(1)
+    expect(after.check.printed).toBe("pinned fakeruby ran check\n")
+    expect(after.first).toEqual([shims, pinned])
+  })
+
+  it("leaves nothing an earlier run named once it ran again naming nothing", async () => {
+    const checkout = scratch("checkout-")
+    const shims = join(checkout, ".orkestra", ".shims")
+    const after = await withUnits(true, () => failedThenQuiet(scratch("units-"), checkout))
+    // A failed job's directories are never searched.
+    expect(after.whileFailed).toEqual([shims])
+    expect(after.first).toEqual([shims])
+    expect(after.ran.stdout).toBe("the image's fakeruby ran x\n")
+    expect(after.check.path).not.toContain(join(checkout, "opt", "ruby", "bin"))
+    expect(after.check.printed).toBe("the image's fakeruby ran check\n")
+  })
+
+  it("leaves nothing an earlier run named once the checkout was made again", async () => {
+    const checkout = scratch("checkout-")
+    const after = await withUnits(false, () => remadeQuiet(scratch("units-"), checkout))
+    expect(after.first).toEqual([join(checkout, ".orkestra", ".shims")])
+    expect(after.ran.stdout).toBe("the image's fakeruby ran x\n")
+    expect(after.check.printed).toBe("the image's fakeruby ran check\n")
+  })
+})
+
+describe("a unit that needs setup", () => {
+  it("starts only once setup.sh passes, while a warm unit without the need starts beside it", async () => {
+    const started = await withUnits(true, () =>
+      waitsForSetup(scratch("units-"), scratch("checkout-")),
+    )
+    expect(started).toEqual(["bundle", "setup", "env-file", "tests"])
+  })
+
+  it("never runs where setup.sh failed, and its shim says why, as does the shim of what needs it", async () => {
+    const after = await withUnits(true, () => setupFails(scratch("units-"), scratch("checkout-")))
+    expect(after.env.code).toBe(1)
+    expect(after.env.stderr).toContain(
+      "env-file failed, so fakeenv did not run:\nenv-file waits for setup.sh, which failed:\nno lockfile",
+    )
+    expect(after.tests.code).toBe(1)
+    expect(after.tests.stderr).toContain(
+      "tests failed, so faketest did not run:\ntests needs env-file, which failed:\nenv-file waits for setup.sh, which failed:\nno lockfile",
+    )
+    expect(after.order).toEqual(["bundle", "setup"])
+    expect(after.told).toEqual(["UnitStarted bundle", "UnitPassed bundle"])
+  })
+
+  it("runs once a failed setup.sh is retried and passes, with no trigger called", async () => {
+    const after = await withUnits(true, () => setupRetried(scratch("units-"), scratch("checkout-")))
+    expect(after.order).toEqual(["bundle", "setup", "setup", "env-file", "tests"])
+    expect(after.told.slice(-4)).toEqual([
+      "UnitStarted env-file",
+      "UnitPassed env-file",
+      "UnitStarted tests",
+      "UnitPassed tests",
+    ])
   })
 })
 

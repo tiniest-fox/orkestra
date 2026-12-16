@@ -46,6 +46,7 @@ import {
   type PromptImage,
   type SessionId,
   type SessionRequest,
+  type ShimPath,
   type SignIn,
   type SeedGate,
   type SetupGate,
@@ -205,7 +206,7 @@ import { Runs, type RunsShape } from "./ports/runs.js"
 import { Setups } from "./ports/setups.js"
 import { type SeedOutcome, Seeds } from "./ports/seeds.js"
 import { Uploads } from "./ports/uploads.js"
-import { PATH_FILE, SHIMS_DIR, UNIT_VARIABLE, Units } from "./ports/units.js"
+import { PATH_FILE, type SetupStanding, SHIMS_DIR, UNIT_VARIABLE, Units } from "./ports/units.js"
 import { unitsOf } from "../library/logic/units.js"
 import { Store, type StoreShape } from "./ports/store.js"
 import { StoredSessions } from "./ports/stored-sessions.js"
@@ -1554,6 +1555,7 @@ const runSetup = (trakId: string, worktree: Worktree): Effect.Effect<Event, neve
       PreparingPhase.SettingUp(),
       runner.run(lib.setup, worktree.path, undefined, [], undefined, setupEnv(place)),
     )
+    yield* setupTold(trakId, setupEnded(outcome))
     return outcome.passed
       ? Events.worktreeReady(worktree, place)
       : // The checkout is left behind on purpose. Setup failing is exactly when
@@ -1667,6 +1669,7 @@ const setupRun = (id: TrakId, worktree: Worktree, setup: Check) =>
       ...flag,
     })
     const setups = yield* Setups
+    yield* setupTold(id, setupEnded(outcome))
     if (outcome.passed) {
       yield* statusWritten(worktree, "passed\n")
       yield* record(id, Events.setupPassed()).pipe(
@@ -1700,6 +1703,7 @@ const beginSetup = Effect.fn("beginSetup")(function* (
   seed?: (reports: boolean) => Effect.Effect<SeedOutcome | undefined>,
 ) {
   if (announce) yield* record(id, Events.setupStarted(yield* checkoutPlace(id)))
+  yield* setupTold(id, { at: "running" })
   if (seed === undefined) yield* statusWritten(worktree, "running\n")
   const context = yield* Effect.context<RuntimeDeps>()
   const run = alone(
@@ -1762,24 +1766,28 @@ const unitEnv = (lib: Library, trak: Trak): Readonly<Record<string, string>> =>
     ? {}
     : { BASH_ENV: `${trak.worktree.path}/${PATH_FILE}` }
 
-/** What a turn in the checkout is handed to find the shims first — see `SessionRequest.shims`. */
-const shimsOf = (lib: Library, trak: Trak) =>
-  trak.worktree === undefined || !declaresUnits(lib)
-    ? {}
-    : {
-        shims: {
-          dir: `${trak.worktree.path}/${SHIMS_DIR}`,
-          pathFile: `${trak.worktree.path}/${PATH_FILE}`,
-        },
-      }
+/**
+ * What a turn in the checkout is handed to find the shims first, and directly after them
+ * what passed jobs installed — see `SessionRequest.shims`. Read as the turn starts, so a
+ * job that passed since the last turn is on its PATH.
+ */
+const shimsOf = (lib: Library, trak: Trak): Effect.Effect<{ readonly shims?: ShimPath }> =>
+  Effect.gen(function* () {
+    const path = trak.worktree?.path
+    if (path === undefined || !declaresUnits(lib)) return {}
+    const units = Option.getOrUndefined(yield* Effect.serviceOption(Units))
+    const first = units === undefined ? [`${path}/${SHIMS_DIR}`] : yield* units.firstOnPath(path)
+    return { shims: { first, pathFile: `${path}/${PATH_FILE}` } }
+  })
 
 /**
  * The checkout's units made ready beside the work: its shims written and its warm units
- * queued, once per checkout this engine holds — see `Units.prepare`. `passed` is what the
- * log says already passed there, which is not run again. Nothing with no `Units` here, or
- * where the project declares no unit.
+ * queued, once per checkout this engine holds — see `Units.prepare`. `logged` is what the
+ * log says of the checkout: the units that already passed there, which are not run again,
+ * and whether setup is still to pass. Nothing with no `Units` here, or where the project
+ * declares no unit.
  */
-const unitsReady = (id: TrakId, worktree: Worktree, passed: ReadonlySet<string>) =>
+const unitsReady = (id: TrakId, worktree: Worktree, logged: UnitsLogged) =>
   Effect.gen(function* () {
     const units = Option.getOrUndefined(yield* Effect.serviceOption(Units))
     const lib = yield* Lib
@@ -1789,7 +1797,8 @@ const unitsReady = (id: TrakId, worktree: Worktree, passed: ReadonlySet<string>)
       trak: id,
       cwd: worktree.path,
       sources: lib,
-      passed,
+      passed: logged.passed,
+      setup: lib.setup !== undefined && logged.setupOwed ? { at: "running" } : { at: "passed" },
       report: (event) =>
         record(id, event).pipe(
           Effect.asVoid,
@@ -1820,9 +1829,35 @@ const engineReached = <A, E, R>(trak: Trak, work: Effect.Effect<A, E, R>) =>
     )
   })
 
-/** What the log says passed in the trak's checkout. */
-const passedUnits = (trak: Trak): ReadonlySet<string> =>
-  new Set([...trak.units].filter(([, at]) => at === "passed").map(([name]) => name))
+/** What the log says of the trak's checkout that its units start from — see `unitsReady`. */
+interface UnitsLogged {
+  readonly passed: ReadonlySet<string>
+  readonly setupOwed: boolean
+}
+
+/**
+ * What the log says passed in the trak's checkout, and whether setup is still to pass. A
+ * setup that failed counts as owed: the work that reads this runs it again before it goes
+ * on — see `setupBeside`.
+ */
+const unitsLogged = (trak: Trak): UnitsLogged => ({
+  passed: new Set([...trak.units].filter(([, at]) => at === "passed").map(([name]) => name)),
+  setupOwed: trak.setup === "running" || trak.setup === "failed",
+})
+
+/** What a setup run that ended with `outcome` says to the units that need it. */
+const setupEnded = (outcome: CheckOutcome): SetupStanding =>
+  outcome.passed ? { at: "passed" } : { at: "failed", output: outcome.output }
+
+/**
+ * Where setup now stands in the trak's checkout, told to its units — see
+ * `Units.setupMoved`. Every route that runs setup tells it, and one that skips it tells a
+ * pass. Nothing with no `Units` here.
+ */
+const setupTold = (id: string, setup: SetupStanding) =>
+  Effect.flatMap(Effect.serviceOption(Units), (units) =>
+    Option.isNone(units) ? Effect.void : units.value.setupMoved(TrakId.make(id), setup),
+  )
 
 /**
  * A checkout made again: what this engine held of the old one is forgotten. The next work
@@ -1993,7 +2028,7 @@ const seedRun = (
   id: TrakId,
   worktree: Worktree,
   owed: Effect.Effect<Effect.Effect<void>, GitFailed>,
-  passed: ReadonlySet<string>,
+  logged: UnitsLogged,
 ) =>
   Effect.gen(function* () {
     const seeds = yield* Seeds
@@ -2004,7 +2039,7 @@ const seedRun = (
           Effect.logWarning(`${id}: the seed's pass was not recorded: ${e.message}`),
         ),
       )
-      yield* unitsReady(id, worktree, passed)
+      yield* unitsReady(id, worktree, logged)
       yield* seeds.settle(id, Either.right(undefined))
       return yield* ended.right
     }
@@ -2025,12 +2060,12 @@ const beginSeed = Effect.fn("beginSeed")(function* (
   id: TrakId,
   worktree: Worktree,
   owed: Effect.Effect<Effect.Effect<void>, GitFailed>,
-  passed: ReadonlySet<string>,
+  logged: UnitsLogged,
   announce: boolean,
 ) {
   if (announce) yield* record(id, Events.seedStarted())
   const context = yield* Effect.context<RuntimeDeps>()
-  yield* (yield* Seeds).start(id, Effect.provide(seedRun(id, worktree, owed, passed), context))
+  yield* (yield* Seeds).start(id, Effect.provide(seedRun(id, worktree, owed, logged), context))
 })
 
 /**
@@ -2074,7 +2109,7 @@ const seedBeside = (trak: Trak) =>
         vcs.startWorktree(trak.id, trak.base, seedMarks(setupOwed)),
         (started) => started.seed ?? Effect.succeed(Effect.void),
       )
-      yield* beginSeed(trak.id, worktree, owed, passedUnits(trak), again)
+      yield* beginSeed(trak.id, worktree, owed, unitsLogged(trak), again)
     }
     const waited = render(yield* Prompts, "seed-waited", { seconds: WAITED_SECONDS })
     return {
@@ -2268,6 +2303,8 @@ const SetupWorktree = Effect.fn("SetupWorktree")(function* (trak: Trak) {
     const prepared = trak.worktree !== undefined && (yield* vcs.hasCheckout(trak.id))
     const setup = (yield* Lib).setup
     const setupOwed = !prepared && setup !== undefined
+    const fromLog = unitsLogged(trak)
+    const logged = { ...fromLog, setupOwed: setupOwed || fromLog.setupOwed }
     // `trak.base` is `undefined` for everything a human asked for and for a
     // `standalone` child, which is the host `HEAD` either way.
     const started = yield* vcs.startWorktree(trak.id, trak.base, seedMarks(setupOwed))
@@ -2276,14 +2313,14 @@ const SetupWorktree = Effect.fn("SetupWorktree")(function* (trak: Trak) {
     const uploads = yield* Effect.serviceOption(Uploads)
     if (Option.isSome(uploads)) yield* uploads.value.settle(trak.id, worktree.path)
     if (started.seed !== undefined) {
-      yield* beginSeed(trak.id, worktree, started.seed, passedUnits(trak), true)
+      yield* beginSeed(trak.id, worktree, started.seed, logged, true)
     }
     const seeds = yield* Seeds
     const seed = started.seed === undefined ? undefined : (r: boolean) => seeds.outcome(trak.id, r)
     if (setupOwed) yield* beginSetup(trak.id, worktree, setup, true, seed)
     // Beside setup, not after it: a warm unit is the slow work setup no longer holds. Behind
     // a seed, the seed's run makes them ready once the checkout is there.
-    if (seed === undefined) yield* unitsReady(trak.id, worktree, passedUnits(trak))
+    if (seed === undefined) yield* unitsReady(trak.id, worktree, logged)
     return Events.worktreeReady(worktree, yield* checkoutPlace(trak.id))
   }).pipe(Effect.catchTag("GitFailed", gaveUp))
 })
@@ -2309,6 +2346,7 @@ export const remakeSandbox = Effect.fn("remakeSandbox")(function* (trakId: strin
   yield* unitsRemade(trakId)
   if (lib.setup === undefined) return
   if (lib.setup.reaches === "external") {
+    yield* setupTold(trakId, { at: "passed" })
     return yield* Effect.logInfo(
       `${trakId}: the setup is not run in the sandbox made for it — it declares \`reaches: external\`, so what it made the first time is still there`,
     )
@@ -2321,6 +2359,7 @@ export const remakeSandbox = Effect.fn("remakeSandbox")(function* (trakId: strin
       ...(yield* checkoutFlag(trakId)),
     }),
   )
+  yield* setupTold(trakId, setupEnded(outcome))
   if (!outcome.passed) {
     return yield* new GitFailed({
       op: "set up remade sandbox",
@@ -2371,7 +2410,7 @@ const inCheckout = <E, R>(trak: Trak, work: (beside: Beside) => Effect.Effect<Ev
       ? Effect.gen(function* () {
           const seed = yield* seedBeside(trak)
           if (seed === undefined && trak.worktree !== undefined) {
-            yield* unitsReady(trak.id, trak.worktree, passedUnits(trak))
+            yield* unitsReady(trak.id, trak.worktree, unitsLogged(trak))
           }
           return yield* work({ seed, setup: yield* setupBeside(trak, seed) })
         })
@@ -2894,7 +2933,7 @@ const composeTurn = Effect.fn("composeTurn")(function* (
     inherited: false,
     // In the sandbox, under a host's GitHub App, the helper that asks the engine for a token.
     env: { ...ready.right.env, ...reached?.env },
-    ...shimsOf(lib, trak),
+    ...(yield* shimsOf(lib, trak)),
     ...servers,
     ...signInOf(ready.right.credential),
     ...(rejoin === undefined ? {} : { reattach: rejoin.execId }),
@@ -3113,7 +3152,7 @@ const carriedOver = (
   rejoin: Rejoin | undefined,
   gates: TurnGates,
   execId: string | undefined,
-  shims: ReturnType<typeof shimsOf>,
+  shims: { readonly shims?: ShimPath },
 ) => ({
   ...shims,
   ...(rejoin === undefined ? {} : { reattach: rejoin.execId }),
@@ -3228,7 +3267,7 @@ const SpawnStep = Effect.fn("SpawnStep")(function* (
     env: yield* stepEnv(ready.right.env, trak, reached),
     ...listed.field,
     ...signInOf(ready.right.credential),
-    ...carriedOver(rejoin, gates, execId, shimsOf(lib, trak)),
+    ...carriedOver(rejoin, gates, execId, yield* shimsOf(lib, trak)),
   }
   // Same rules as `Compose`: only the provider can say the session is real, and the usage is
   // fresh per turn, whatever the session did before.
@@ -5765,7 +5804,7 @@ export const ConverseComposer = Effect.fn("ConverseComposer")(function* (
     resumeFrom: trak.composerSession,
     inherited: false,
     env: { ...ready.right.env, ...reached?.env },
-    ...shimsOf(lib, trak),
+    ...(yield* shimsOf(lib, trak)),
     ...servers,
     ...signInOf(ready.right.credential),
     ...(inProject === undefined ? {} : { inProject: true as const }),

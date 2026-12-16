@@ -1305,6 +1305,65 @@ describe("a trak's checkout declares processes over the project's", () => {
   })
 })
 
+/** A unit file of `dir` named `name`, which needs `needs`. */
+const unitFile = (dir: string, name: string, needs: string): [string, ScriptSource] => [
+  name,
+  {
+    shown: `${dir}/${name}.sh`,
+    path: `/tmp/${name}.sh`,
+    text: `# ---\n# description: the ${name} unit\n${dir === "tools" ? "# version: '1'\n" : ""}# needs: [${needs}]\n# ---\n\nexit 0\n`,
+  },
+]
+
+/** The three kinds' files, each one `[name, needs]`, loaded with or without a setup script. */
+const unitsLoaded = (
+  withSetup: boolean,
+  kinds: Partial<Record<"jobs" | "processes" | "tools", [string, string]>>,
+) =>
+  load({
+    ...(withSetup ? { setup: { ...script("setup"), shown: "worktrees/setup.sh" } } : {}),
+    jobs: new Map(kinds.jobs === undefined ? [] : [unitFile("jobs", ...kinds.jobs)]),
+    processes: new Map(
+      kinds.processes === undefined ? [] : [unitFile("processes", ...kinds.processes)],
+    ),
+    tools: new Map(kinds.tools === undefined ? [] : [unitFile("tools", ...kinds.tools)]),
+  })
+
+describe("`needs: [setup]`", () => {
+  it.each([true, false])("loads on a job, a process and a tool, with a setup script: %s", (has) => {
+    expect(
+      unitsLoaded(has, {
+        jobs: ["env-file", "setup"],
+        processes: ["web", "setup, env-file"],
+        tools: ["rclone", "setup"],
+      }),
+    ).toMatchObject({
+      jobs: new Map([["env-file", { needs: ["setup"] }]]),
+      processes: new Map([["web", { needs: ["setup", "env-file"] }]]),
+      tools: new Map([["rclone", { needs: ["setup"] }]]),
+    })
+  })
+
+  it.each(["jobs", "processes", "tools"] as const)(
+    "refuses a file in %s named setup, naming it",
+    (dir) => {
+      const reason = unitsLoaded(true, { [dir]: ["setup", ""] })
+      expect(reason).toContain(`${dir}/setup.sh:`)
+      expect(reason).toContain("`setup` cannot be a")
+    },
+  )
+
+  it("leaves a checkout's own process named setup out, and keeps one that needs setup", () => {
+    const found = checkoutProcesses(
+      new Map(),
+      new Map([unitFile("processes", "setup", ""), unitFile("processes", "web", "setup")]),
+      new Set(["setup"]),
+    )
+    expect(names(found).processes).toEqual(["web"])
+    expect(found.unreadable[0]?.reason).toContain("`setup` cannot be a process name")
+  })
+})
+
 /** A script that reports units under `label`. */
 const reporting = (name: string, label: string): ScriptSource => ({
   shown: `checks/${name}.sh`,

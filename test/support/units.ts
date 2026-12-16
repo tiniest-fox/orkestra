@@ -19,7 +19,7 @@ import { ShellUnitsLayer, type UnitsOptions } from "../../src/workflow/adapters/
 import type { Event } from "../../src/workflow/domain/event.js"
 import { TrakId } from "../../src/workflow/domain/trak.js"
 import { HostedProcesses } from "../../src/workflow/ports/hosted-processes.js"
-import { Units } from "../../src/workflow/ports/units.js"
+import { type SetupStanding, Units } from "../../src/workflow/ports/units.js"
 import { inheritedEnvironment } from "./scripted-environment.js"
 
 /** A directory of the test's own. */
@@ -99,6 +99,21 @@ export const tool = (dir: string, name: string): [string, SandboxTool] => {
     },
   ]
 }
+
+/**
+ * A job script's lines installing `<checkout>/opt/<name>/bin/<program>`, which prints
+ * `pinned <program> ran <first argument>`, and naming that directory in `ORKESTRA_PATH` as
+ * a path relative to the checkout. With `<dir>/quiet-<name>` present they do neither.
+ */
+export const installing = (dir: string, name: string, program: string): string =>
+  [
+    `if [ ! -e ${dir}/quiet-${name} ]; then`,
+    `  mkdir -p opt/${name}/bin`,
+    `  printf '#!/bin/sh\\necho "pinned ${program} ran $1"\\n' > opt/${name}/bin/${program}`,
+    `  chmod 755 opt/${name}/bin/${program}`,
+    `  echo opt/${name}/bin >> "$ORKESTRA_PATH"`,
+    "fi",
+  ].join("\n")
 
 /** Release a gated job. */
 export const release = (dir: string, name: string): void =>
@@ -263,15 +278,16 @@ export const withUnits = <A, E>(
   )
 }
 
-/** Prepare `checkout`'s units, keeping what they report. */
+/** Prepare `checkout`'s units, keeping what they report; setup passed unless `setup` says. */
 export const prepared = (
   checkout: string,
   src: UnitSources,
   trak = TRAK,
   passed: ReadonlySet<string> = new Set(),
+  setup: SetupStanding = { at: "passed" },
 ) =>
   Effect.gen(function* () {
     const { events, report } = yield* reports
-    yield* (yield* Units).prepare({ trak, cwd: checkout, sources: src, passed, report })
+    yield* (yield* Units).prepare({ trak, cwd: checkout, sources: src, passed, setup, report })
     return events
   })

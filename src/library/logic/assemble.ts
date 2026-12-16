@@ -20,7 +20,7 @@ import { parseCheck } from "./check-file.js"
 import { parseProcess } from "./process-file.js"
 import { parseTool } from "./tool-file.js"
 import { parseJob } from "./job-file.js"
-import { cycleFrom, unitProblems, type UnitSources } from "./units.js"
+import { cycleFrom, SETUP_NEED, unitProblems, type UnitSources } from "./units.js"
 import { parseYaml } from "./yaml.js"
 
 /**
@@ -851,7 +851,15 @@ export const checkoutProcesses = (
   const processes = new Map(project)
   const unreadable: UnreadableProcess[] = []
   for (const [name, script] of [...files].sort(([a], [b]) => a.localeCompare(b))) {
-    const parsed = parseProcess(script.shown, name, script.path, script.text)
+    const parsed =
+      name === SETUP_NEED
+        ? Either.left(
+            new LoadFailed({
+              path: script.shown,
+              reason: `\`${SETUP_NEED}\` cannot be a process name — \`needs: [${SETUP_NEED}]\` waits for \`.orkestra/worktrees/setup.sh\` to pass.`,
+            }),
+          )
+        : parseProcess(script.shown, name, script.path, script.text)
     if (Either.isRight(parsed)) processes.set(name, parsed.right)
     else {
       processes.delete(name)

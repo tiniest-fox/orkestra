@@ -23,7 +23,7 @@ envelope that was meant and refused — bounded by the same three attempts — b
 refusal text is guidance and the agent is the only reader it helps. Exhausting the bound
 hands the last text back as prose instead of giving up: a person is at the prompt, and
 their reading the raw text and saying so beats a trak settling `failed` under them.
-`meant` is the loose *this was written as one of the outputs* shape, and it is what keeps
+`meant` is the loose _this was written as one of the outputs_ shape, and it is what keeps
 a reply that merely ends in a JSON block from being re-prompted.
 
 ## A provider reports an error two ways, and both must fail the turn
@@ -32,7 +32,7 @@ A non-zero exit, **and in-band**: `claude` writes a `result` line with `is_error
 **exits 0**. `normalize.ts` turns the second into `ProviderEvent.ApiError`.
 
 **The exit code stops being evidence once our own result frame has arrived.** It reports
-the session's *last* turn, never ours: a self-given turn draining background work can fail
+the session's _last_ turn, never ours: a self-given turn draining background work can fail
 after our answer is in hand, and a session containing a failed turn exits 0 when a later
 turn succeeds. `assertCleanExit` in `cli-provider.ts` therefore fails a turn on the code
 only where no result frame ever came — a missing binary, expired auth, a crash before the
@@ -42,7 +42,7 @@ answer.
 session as empty text, re-prompts it three times, and files the give-up as the agent's
 verdict.
 
-`failOnApiError` in `cli-provider.ts` **emits the event and *then* fails the stream**,
+`failOnApiError` in `cli-provider.ts` **emits the event and _then_ fails the stream**,
 so the transcript still records what went wrong. It sits in the shared harness so every
 provider gets it, and classifies every in-band error `provider` — a max-turns stop also
 reports `is_error` with no subtype, and `provider` is the retryable direction.
@@ -50,7 +50,7 @@ reports `is_error` with no subtype, and `provider` is the retryable direction.
 **`ProviderFailed.kind` is the `ApiErrorKind` off that event, and it is the only copy
 left.** The event is gone by the time anything above the harness looks, so a failure that
 drops it is one the engine cannot record and no surface can ever name — which is what
-made every interruption, usage limit and expired token read as *provider failed*. Absent
+made every interruption, usage limit and expired token read as _provider failed_. Absent
 where nothing was reported in-band, and absent must stay distinguishable from
 `unclassified`.
 
@@ -62,7 +62,7 @@ both `auth` and `signed_out`. Set it only from a structured fact — an `ENOENT`
 provider whose cannot-run sites leave it off fails silently: its step draws the error plate
 and offers no model switch.
 
-Only for *our* turn — see below.
+Only for _our_ turn — see below.
 
 ## One invocation is not one turn
 
@@ -73,7 +73,7 @@ delegates.
 
 **The pipe is what a stop is written down, and closing it is a decision.**
 `cli-provider.ts` holds stdin open under streaming input and ends it only once a result
-is in *and* the background level is empty. How the level empties depends on the result.
+is in _and_ the background level is empty. How the level empties depends on the result.
 One that holds the caller's envelope (`SessionRequest.settles`) has filed the step, so
 the harness writes a stop line for every task still on the level and reads no later
 result. Any other result leaves the work running, and that wait has no cap by decision —
@@ -125,7 +125,7 @@ current response or tool call ends.
   complete, and an `ApiError` once any result is in: an error there would fail a turn
   whose answer is in hand. Its `Usage` still arrives.
 
-- **A `result` frame carrying `origin` is not ours.** It is the origin of the *prompt*
+- **A `result` frame carrying `origin` is not ours.** It is the origin of the _prompt_
   that turn answered, absent only on the one we sent. `normalize.ts` keeps its `Usage`
   and its answer and drops its `is_error`: a result of ours is already in hand, and
   failing on it throws away good work. Whether its answer is part of ours is
@@ -141,14 +141,14 @@ current response or tool call ends.
 - **The answer is the first `Result` that holds the caller's envelope, alone, and
   nothing after it counts.** With no such result it is every `Result` the harness let
   through, joined in order. A subagent's `TextDelta` never counts. `logic/answer.ts` is
-  the rule; `extractJson` taking the *last* JSON-shaped thing is what makes a stray
+  the rule; `extractJson` taking the _last_ JSON-shaped thing is what makes a stray
   document expensive.
 - **`SessionStarted` may repeat with the same id.** Counting them counts re-entries.
 
 ## The normalized vocabulary
 
 **`Unknown` stays, though every kind a real run produces is now named.** It is what
-makes a CLI shipping a *new* kind a no-op rather than a crash, and you cannot enumerate
+makes a CLI shipping a _new_ kind a no-op rather than a crash, and you cannot enumerate
 a third party's future. `eventLine` prints `Unknown(<type>/<subtype>)` so the remainder
 stays legible — do not shorten it.
 
@@ -183,14 +183,14 @@ an outcome that vanishes, which draws as a call still running.
 **A recognised kind that produces no event is not `Unknown`.** `subagentEvents` returns
 `undefined` for a line that is not its own and an empty array for one that is and earns
 nothing — a shell task's bracket, an ambient `skip_transcript` task, a bracket with no
-`tool_use_id`. Collapse the two and a kind the file *reads* renders as
+`tool_use_id`. Collapse the two and a kind the file _reads_ renders as
 `Unknown(system/task_started)` and needs an entry in `known-kinds.json` to explain why
 it does not.
 
 **`task_started` does not mean a subagent started.** The CLI registers a task for shell
 work too, and in a real corpus those outnumber delegations by two orders — so only
 `local_agent`, `remote_agent` and `local_workflow` open one, and a bracket naming no
-`task_type` is read as *not* a delegation. `task_notification` carries no `task_type` to
+`task_type` is read as _not_ a delegation. `task_notification` carries no `task_type` to
 gate on, so an answer for a task nothing opened is emitted and dropped by whatever draws
 it: joining it back would need memory of an earlier line, which this file does not have.
 
@@ -214,7 +214,7 @@ control background work draw a row saying which task or which skill — and the 
 prefix spans two unrelated families, told apart by whether the argument is a camelCase
 `taskId` (the todo list) or a snake_case `task_id` (a background task).
 
-**`RateLimit` is not a failure.** It is a quota *broadcast*: `status: "rejected"`
+**`RateLimit` is not a failure.** It is a quota _broadcast_: `status: "rejected"`
 appears on turns that finish cleanly on overage, so acting on it fails healthy turns.
 The failure it resembles arrives separately as `result.is_error`.
 
@@ -233,7 +233,7 @@ factory exists for Codex, whose turn's answer and usage no line names: it writes
 `agentMessage` items and the last before `turn/completed` is the answer, and
 `turn/completed` carries no usage, so `codexNormalizer` keeps the latest message, adds up
 each call's `thread/tokenUsage/updated`, and settles `Usage` and `Result` when the turn
-ends. It keeps the thread and the turn too — see *Codex is a server* below. The reader dies
+ends. It keeps the thread and the turn too — see _Codex is a server_ below. The reader dies
 with the spawn — a reader shared across turns would hand one turn's answer to the next.
 
 **`claudeApiErrorKind` defaults to `unclassified`.** It matches English prose, so it is
@@ -335,28 +335,32 @@ same `text`: two Codex summaries in a row are two lines, because they are two th
 
 ## The shim directory is first on PATH only where nothing rebuilds PATH after the spawn
 
-A turn handed `SessionRequest.shims` spawns with `ProcessSpec.pathFirst`, which
-`process-node.ts` lays over the child's `PATH`. Claude's shell keeps that order. **Codex's
-shell rebuilds `PATH`** from a snapshot of the login profile and always puts its bundled
-`codex-path` directory first, which holds its own `rg`. So a prepend alone loses there:
-a trigger the profile or `codex-path` shadows runs at once, before its unit is ready.
-`allow_login_shell=false` and `shell_environment_policy.set.PATH` each still leave
-`codex-path` ahead.
+A turn handed `SessionRequest.shims` spawns with `ProcessSpec.pathFirst` — the shim
+directory, then what passed jobs named — which `process-node.ts` lays over the child's
+`PATH`. In a sandbox `pathFirst` does not apply at all, and **every CLI's shell rebuilds
+`PATH`**, so it takes two more things to keep the shims first:
 
-**`pathByBashEnv: true` on a provider's spec is the answer.** The turn is also handed
-`BASH_ENV` naming `<checkout>/.orkestra/.units/path.sh`, which bash sources before each
-command and which moves the shim directory to the front. A provider whose shell rebuilds
-`PATH` sets it. Only bash reads `BASH_ENV`, so a Codex shell that is zsh still finds the
-real command first.
+- **The CLI is started through `path.sh`** — `onShimPath` in `cli-provider.ts` runs it as
+  `sh -c '. <checkout>/.orkestra/.units/path.sh; exec …'`, in the place the turn runs.
+  Claude Code writes the PATH its own process started with into its shell snapshot and
+  restores it in every command, after `BASH_ENV` and every startup file; nothing else
+  reorders a Claude turn's PATH under a runner. A turn that started before a job passed
+  keeps a PATH without that job's directories; its shims still find them.
+- **Every turn handed `shims` is also handed `BASH_ENV`** naming `path.sh`, which bash
+  sources before each command. Codex's shell takes PATH from a snapshot of the login
+  profile and always puts its bundled `codex-path` directory first, which holds its own
+  `rg`; `allow_login_shell=false` and `shell_environment_policy.set.PATH` each still leave
+  it ahead, and only `BASH_ENV` moves the shims in front again. Only bash reads
+  `BASH_ENV`, so a Codex shell that is zsh still finds the real command first.
 
 - **A new spawn in a checkout carries one of the two**, or its triggers never wait: a turn
   through `shims`, a check or an effect through the `BASH_ENV` that `unitEnv` in
   `runtime.ts` adds, since the check runner builds its own environment. A hosted process
   started by a press or `start_process` carries neither.
 - **Never reach the front with `PATH` in `env`.** In a sandbox an explicit `PATH` replaces
-  the sandbox's whole login `PATH`, so `pathFirst` applies on this machine only, and the
-  host puts `<checkout>/.orkestra/.shims/` first on the sandbox's login `PATH` itself.
-  `BASH_ENV` crosses as ordinary `env`.
+  the sandbox's whole login `PATH`, so `pathFirst` applies on this machine only, and a
+  turn's CLI reaches the front there through `onShimPath`. `BASH_ENV` crosses as ordinary
+  `env`.
 - **A value an agent's command needs does not travel in a variable named `…TOKEN`.**
   Codex's shell drops every such variable, so a shim reads the engine's address and the
   trak token from `.orkestra/.units/engine`, mode 600.
@@ -403,7 +407,7 @@ what the work is.
 This lives in `runtime.ts`, not `decide.ts`: whether a session survived is a fact about
 the provider, not the state machine. `run.json`'s in-flight record still names the
 minted id, so a crash mid-turn under Codex restarts with an id Codex cannot resume —
-the deferred entry *a crash mid turn under codex restarts with an id codex cannot resume* carries it.
+the deferred entry _a crash mid turn under codex restarts with an id codex cannot resume_ carries it.
 
 **A sandboxed turn's session file is copied between the sandbox and this machine's `$HOME`,
 and the newer modification time wins.** `withSessionCopies` in `runtime.ts` copies it in
@@ -487,11 +491,11 @@ An MCP tool's **view** is read and pressed through the CLI and never by dialing 
 server: the CLI holds the server's configuration and its sign-in. `CliProviderSpec.mcp`
 is three requests on the pipe a turn already holds, and none is a model turn.
 
-| | `claude` — a control request | `codex` — JSON-RPC |
-|---|---|---|
-| the tool list, which names each tool's view | `mcp_status` | `mcpServerStatus/list` |
-| a resource — the view's HTML | `mcp_read_resource` | `mcpServer/resource/read` |
-| a tool call | `mcp_call` | `mcpServer/tool/call` |
+|                                             | `claude` — a control request | `codex` — JSON-RPC        |
+| ------------------------------------------- | ---------------------------- | ------------------------- |
+| the tool list, which names each tool's view | `mcp_status`                 | `mcpServerStatus/list`    |
+| a resource — the view's HTML                | `mcp_read_resource`          | `mcpServer/resource/read` |
+| a tool call                                 | `mcp_call`                   | `mcpServer/tool/call`     |
 
 **`CLAUDE_CODE_MCP_APPS_HOST=1` rides every `claude` spawn**, through
 `CliProviderSpec.env`, and nothing turns it off. It makes the CLI tell each server it

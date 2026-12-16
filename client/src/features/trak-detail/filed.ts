@@ -117,11 +117,17 @@ const permitsByAsk = (log: readonly EventDto[]): ReadonlyMap<number, boolean> =>
 /**
  * Where each turn at a position ended, as indices into the log.
  *
- * **Every turn ends exactly once, in log order, in the order the turns ran** — so the
- * k-th ending is the k-th turn's, and that one fact places both a turn's outcome and the
- * next turn's cause. `filedByTurn` and `whyRan` are the same arithmetic asked twice, which
- * is why they read one list rather than counting separately: a position cannot have had
- * one number of turns for its documents and another for its headings.
+ * **Every turn ends at most once, in log order, in the order the turns ran** — so the
+ * k-th ending closes the k-th turn the *log* knows about, and that one fact places both a
+ * turn's outcome and the next turn's cause. `filedByTurn` and `whyRan` are the same
+ * arithmetic asked twice, which is why they read one list rather than counting
+ * separately: a position cannot have had one number of turns for its documents and
+ * another for its headings.
+ *
+ * **The k-th ending is not the k-th transcript turn.** A stop pressed before the CLI wrote
+ * `Spawned` ends a turn that has no rows, and a turn still running has no ending yet. The
+ * pane joins the two lists by the engine's stamps — `stepSections` in `turns.ts` — and
+ * everything here is indexed by ending.
  *
  * - `AgentReturned`, or `ComposerReturned` for a run of the composer — it filed. The only
  *   ending with an output. Which of the two is a position's is `mine`'s answer, below.
@@ -281,11 +287,12 @@ export interface Filed {
  * why it is read twice and means different things: the end of the turn before it, and the
  * reason for the turn after.
  *
- * **The counting only holds because a re-ask is not a turn.** `elicit` re-prompts by
- * resuming, which spawns another `claude` and files nothing — a start with no ending, so
- * every card after it landed a turn early. `turns.ts` folds it back into the turn it
- * belongs to off the `Reask` entry the engine writes, and that is what makes "every turn
- * ends exactly once" true rather than nearly true.
+ * **Indexed by ending, not by transcript turn.** The two lists differ wherever a turn ran
+ * with no ending — the one still running — or ended with no rows — a stop pressed before
+ * its CLI spawned. `stepSections` in `turns.ts` places each transcript turn against these
+ * endings by the engine's `at` stamps, and falls back to counting on a log or transcript
+ * written before the stamps. A re-ask is folded into its turn off the `Reask` entry, so
+ * it is never a turn of its own on either path.
  *
  * A `Restarted` with no `step` ends no turn, and that is the engine's statement rather
  * than this function giving up on one: the stamp comes off the run record at the append,
@@ -582,8 +589,8 @@ export interface Ending {
  * ending and nothing else, so a restart takes the only account of an interruption off the
  * screen with it: the notice goes, the two rows the provider wrote come back raw, and a
  * turn that was cut off reads as one that stopped for no reason. This is the same list
- * `filedByTurn` and `whyRan` read, asked a third time — the k-th ending is the k-th turn's
- * — so the answer is per turn rather than per trak and survives everything after it.
+ * `filedByTurn` and `whyRan` read, asked a third time — indexed by ending, as they are — so
+ * the answer is per turn rather than per trak and survives everything after it.
  *
  * Padded to `turns` for the reason `filedByTurn` is, and longer than it where the log
  * knows about a turn the transcript does not.

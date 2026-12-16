@@ -88,6 +88,9 @@ const aliceMidTurn = [
   Events.conditionsMet(0, []),
 ]
 
+/** The same trak at its plan gate, before the approval that started the step. */
+const aliceAtPlan = aliceMidTurn.slice(0, 3)
+
 /**
  * A host of two: Alice and Bob, each seeing what they own or were let into — the rule the
  * engine hands a host as `sharedLevel`.
@@ -211,11 +214,13 @@ describe("sharing a root trak", () => {
 })
 
 describe("the level gate", () => {
+  // At the plan gate rather than mid-turn: off a gate an approval names no gate the trak
+  // stands at, and is refused for that before its level is asked.
   it("at watch reads, and refuses a chat and an approval", async () => {
     await runFlow([], (id) =>
       hosted(
         Effect.gen(function* () {
-          yield* seedLog(yield* Store, id, aliceMidTurn)
+          yield* seedLog(yield* Store, id, aliceAtPlan)
           yield* share(ALICE, `traks/${id}`, "watch")
           expect((yield* request(BOB, "GET", `traks/${id}`)).status).toBe(200)
           const chatted = yield* chat(BOB, id)
@@ -237,16 +242,19 @@ describe("the level gate", () => {
       hosted(
         Effect.gen(function* () {
           const store = yield* Store
-          yield* seedLog(store, id, aliceMidTurn)
+          // The presses at the plan gate, where the gate they name stands, so what refuses
+          // them is the level; then mid-turn, where a chat is held.
+          yield* seedLog(store, id, aliceAtPlan)
           yield* share(ALICE, `traks/${id}`, "ask")
-          expect((yield* chat(BOB, id)).status).toBe(202)
-          const waiting = lastTagged(yield* store.events(id), "MessageWaiting")
-          expect(waiting).toMatchObject({ by: BOB })
           for (const pressed of [approve(BOB, id), answer(BOB, id)]) {
             const refused = yield* pressed
             expect(refused.status).toBe(403)
             expect(yield* refusalOf(refused)).toMatchObject({ needed: "drive" })
           }
+          yield* seedLog(store, id, aliceMidTurn.slice(aliceAtPlan.length))
+          expect((yield* chat(BOB, id)).status).toBe(202)
+          const waiting = lastTagged(yield* store.events(id), "MessageWaiting")
+          expect(waiting).toMatchObject({ by: BOB })
           // The conversation names him after a reload.
           const detail = Schema.decodeUnknownSync(TrakDetailDto)(
             yield* jsonOf(yield* request(ALICE, "GET", `traks/${id}`)),
@@ -289,7 +297,7 @@ describe("the level gate", () => {
         Effect.gen(function* () {
           const store = yield* Store
           // Parked at the proposal gate, Alice's.
-          yield* seedLog(store, id, aliceMidTurn.slice(0, 3))
+          yield* seedLog(store, id, aliceAtPlan)
           yield* share(ALICE, `traks/${id}`, "drive")
           // Only what the press appended is read, once the drive it forked has stopped.
           expect((yield* approve(BOB, id)).status).toBe(202)

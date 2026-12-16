@@ -17,7 +17,8 @@ import { BranchName, CommitSha, WorktreePath } from "../../src/vcs/index.js"
 import { type Event, Events } from "../../src/workflow/domain/event.js"
 import { Actions } from "../../src/workflow/domain/human-action.js"
 import { proposal } from "../../src/workflow/domain/outputs/proposal.js"
-import type { TrakId } from "../../src/workflow/domain/trak.js"
+import { type TrakId, waitingPlan } from "../../src/workflow/domain/trak.js"
+import { replayHistory } from "../../src/workflow/domain/replay.js"
 import { Store } from "../../src/workflow/ports/store.js"
 import { runFlow } from "../support/flow.js"
 import { mount } from "../support/http.js"
@@ -46,6 +47,17 @@ const PARKED_TWICE = [
 ]
 const FIRST_GATE = 2
 const SECOND_GATE = 4
+
+/**
+ * Past the plan gate at index 2: step 1 running, and a mid-step plan beside it that would
+ * stop the step — the plan a gate's Approve arriving late must not carry out.
+ */
+const RUNNING_BESIDE_A_PLAN = [
+  ...PARKED_TWICE.slice(0, 3),
+  Events.humanActed(0, Actions.approve()),
+  Events.conditionsMet(1, []),
+  Events.midStepProposed("p1", 1, PLAN, { fate: "stop", instruction: "Redo it." }, SID),
+]
 
 /** One of each press that answers a gate, every one naming the first gate. */
 const STALE_PRESSES = [
@@ -97,6 +109,26 @@ describe("a press naming a gate the trak has left", () => {
           })
         }
         expect(yield* eventsOf(id)).toHaveLength(before)
+      }),
+    )
+  })
+
+  it("is refused GateMoved off every gate, leaving a waiting mid-step plan waiting", async () => {
+    await runFlow([], (id) =>
+      Effect.gen(function* () {
+        yield* seedLog(yield* Store, id, RUNNING_BESIDE_A_PLAN)
+        const before = yield* eventsOf(id)
+        expect(replayHistory(id, before).state._tag).toBe("AgentWorking")
+        for (const press of STALE_PRESSES) {
+          const response = yield* post(id, "act", press)
+          expect(response.status).toBe(409)
+          expect(Schema.decodeUnknownSync(RefusalDto)(yield* bodyOf(response))).toStrictEqual({
+            _tag: "GateMoved",
+          })
+        }
+        const after = yield* eventsOf(id)
+        expect(after).toHaveLength(before.length)
+        expect(waitingPlan(replayHistory(id, after))?.outcome._tag).toBe("Waiting")
       }),
     )
   })

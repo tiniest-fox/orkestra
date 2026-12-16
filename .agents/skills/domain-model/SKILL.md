@@ -652,9 +652,9 @@ agreement the person already reached.
   while the step still runs, or a run mode's stop being carried out; **only a stop moves
   anything** (`keepStep`), and it is always a take-over of the drive. **A person's mid-step
   Approve names the plan it drew** (`midStep` on `approve`), and `/act` refuses it `409
-  GateMoved`, appending nothing, unless that plan still waits beside its running step. An
-  unnamed Approve at a held step's gate is the gate's, so a press sent without the id after
-  the step stopped would accept a document nobody was shown. **Approve at the step's
+  GateMoved`, appending nothing, unless that plan still waits beside its running step. It
+  is the only press that approves one: an Approve naming a gate is that gate's, and off
+  every gate it is refused `GateMoved`. **Approve at the step's
   own gate accepts only the step's document**: the plan turns `Reworking` and a `Reworked`
   ask sends it back to the composer at the step's boundary (`reconsultHere`), on the trak's
   one session. The plan the composer files takes the ordinary plan gate, and the old one is
@@ -853,7 +853,8 @@ parked the trak at the gate it stands at, set in `applyEvent` beside `lastGate` 
 `undefined` off a gate. It moves only when an event changes the gate (`sameGate`), so an
 inert event that re-parks the same gate keeps it. The wire carries it as `gate` on the
 four parked states, every press that answers a gate sends it back, and `/act` refuses a
-mismatch `409 GateMoved` before anything else.
+mismatch `409 GateMoved` before anything else — off every gate too, where no press matches,
+so a gate's Approve that arrives late never carries out a mid-step plan nobody approved.
 
 **Before writing a predicate over a domain type, look for the existing total function.**
 `asGate(state)` is there for exactly that question. `domain/trak.ts` is short; read it.

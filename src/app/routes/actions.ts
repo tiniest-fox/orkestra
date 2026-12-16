@@ -266,8 +266,8 @@ const planEditsRefused = (
  * **A press that answers a gate names it**, as `gate`: the log index of the event that
  * parked the trak there, `Trak.gateId`. Where the trak has left that gate since, the press is
  * refused before anything else is asked of it, its level included, so an answer relayed late
- * never lands on a later gate. Off a gate it is refused `NotParked`, as any press there is. A mode change, a note or a word to the composer re-parks the same gate and
- * keeps the index. A chat, a replan and a mid-step plan's approval name no gate.
+ * never lands on a later gate. Off a gate it is refused `NotParked`, as any press there is.
+ * A mode change, a note or a word to the composer re-parks the same gate and keeps the index. A chat, a replan and a mid-step plan's approval name no gate.
  *
  * **An approval may carry edits to the plan at its gate**, and they are checked here, before
  * anything is appended — `planEditsRefused`. Refused in `decide` instead, a bad edit would

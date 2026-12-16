@@ -21,6 +21,16 @@ export const PATH_FILE = `${UNITS_DIR}/path.sh`
  */
 export const UNIT_VARIABLE = "ORKESTRA_UNIT"
 
+/**
+ * Where `setup.sh` stands in a checkout, for a unit that `needs: [setup]`: it waits while
+ * setup runs, starts once it passed, and fails with `output` where it failed. A project
+ * with no `setup.sh` stands at passed.
+ */
+export type SetupStanding =
+  | { readonly at: "running" }
+  | { readonly at: "passed" }
+  | { readonly at: "failed"; readonly output: string }
+
 /** One checkout's units, as the work that runs there asks for them. */
 export interface UnitCheckout {
   readonly trak: TrakId
@@ -28,6 +38,11 @@ export interface UnitCheckout {
   readonly sources: UnitSources
   /** The units the trak's log says passed in this checkout, which are not run again. */
   readonly passed: ReadonlySet<string>
+  /**
+   * Where setup stands as the log says. What `setupMoved` said since, for the same trak,
+   * wins: it is this engine's own word and newer.
+   */
+  readonly setup: SetupStanding
   /**
    * Append one of `UnitStarted`, `UnitPassed`, `UnitFailed` or `CheckoutRemade` to the
    * trak's log.
@@ -43,10 +58,10 @@ export type UnitAsked = "queued" | "unknown" | "notPrepared"
  * in this engine's memory.
  *
  * **At most two run at once in one checkout**, in queue order, each only once everything
- * it `needs:` is ready. Warm units join the back of the queue when the checkout is
- * prepared, `priority` ones and what they need ahead of the rest. A unit a shim asks for,
- * with what it needs, goes to the front, ahead of those too, so a command waits behind
- * nothing it did not call. Where no engine listens for a shim's request,
+ * it `needs:` is ready — and setup passed, where it `needs: [setup]`. Warm units join the
+ * back of the queue when the checkout is prepared, `priority` ones and what they need ahead
+ * of the rest. A unit a shim asks for, with what it needs, goes to the front, ahead of those
+ * too, so a command waits behind nothing it did not call. Where no engine listens for a shim's request,
  * every unit joins the queue at once, warm ones first, and a shim only waits.
  *
  * Each unit's standing is written under `<checkout>/.orkestra/.units/<name>/` — `status`,
@@ -68,7 +83,15 @@ export interface UnitsShape {
    * queue. A unit that failed is queued again. Answers once its status file says queued.
    */
   readonly request: (trak: TrakId, name: string) => Effect.Effect<UnitAsked>
-  /** End every unit this engine runs for the trak, and forget its checkout. */
+  /**
+   * Where setup now stands in the trak's checkout, told by every route that runs it — held
+   * even for a checkout not yet prepared, since setup can end first. A failure fails each
+   * queued unit that needs setup, and what needs that unit. **A pass queues every unit
+   * that failure failed again at once**, warm or not, so the checkout ends where a first
+   * setup that passed would have left it.
+   */
+  readonly setupMoved: (trak: TrakId, setup: SetupStanding) => Effect.Effect<void>
+  /** End every unit this engine runs for the trak, and forget its checkout and its setup. */
   readonly stop: (trak: TrakId) => Effect.Effect<void>
 }
 

@@ -21,7 +21,7 @@ import {
   ChildTrakDto,
   GoalForbidsAutoMergeDto,
 } from "@orkestra/shared/dto/common"
-import { archived, atRest, noteableAt, type TrakId } from "../../workflow/domain/trak.js"
+import { archived, holdsCheckout, noteableAt, type TrakId } from "../../workflow/domain/trak.js"
 import { Events } from "../../workflow/domain/event.js"
 import { replayHistory } from "../../workflow/domain/replay.js"
 import { GoalStore } from "../../workflow/ports/goal-store.js"
@@ -39,8 +39,10 @@ import { pressedBy } from "../guard.js"
  * other action either waits for the drive or kills it; a person changing how the trak
  * is run wants neither — the turn in flight finishes, and the next gate is the first
  * one the new setting decides. So there is no `409 Driving` here and no parked check:
- * `decide` re-parks a gate and settles everything else. The one refusal is a trak at
- * rest, which has no next gate for a setting to reach.
+ * `decide` re-parks a gate and settles everything else. The one refusal is a trak at one
+ * of the three endings, which has no next gate for a setting to reach. **`Finished` is
+ * taken**: a person can still send it back or chat it into a new step, and the mode set
+ * there is the one that step's gate reads.
  */
 const settable = (id: TrakId) =>
   Effect.gen(function* () {
@@ -48,14 +50,14 @@ const settable = (id: TrakId) =>
     const events = yield* store.events(id)
     if (events.length === 0) return { refusal: ServerResponse.empty({ status: 404 }) }
     const trak = replayHistory(id, events)
-    if (atRest(trak.state)) return { refusal: yield* refuse(409, AtRestDto.make({})) }
+    if (!holdsCheckout(trak.state)) return { refusal: yield* refuse(409, AtRestDto.make({})) }
     return { trak }
   })
 
 /**
- * Change a running trak's run mode. **Spends nothing** and interrupts nothing.
+ * Change a trak's run mode. **Spends nothing** and interrupts nothing.
  *
- * 404 unknown id · 409 at rest.
+ * 404 unknown id · 409 at an ending.
  */
 const modeRoute = Router.post(
   "/api/traks/:id/mode",
@@ -80,7 +82,7 @@ const modeRoute = Router.post(
  * it. Taking a hold back on `manual` is refused too — the engine cleared it when the
  * mode was set, so there is nothing to take back.
  *
- * 404 unknown id · 409 at rest · 409 on manual.
+ * 404 unknown id · 409 at an ending · 409 on manual.
  */
 const holdRoute = Router.post(
   "/api/traks/:id/hold",
@@ -105,7 +107,7 @@ const holdRoute = Router.post(
  * note racing the composer is dropped there rather than spent unread. Taking one back is
  * refused only where there is none to take.
  *
- * 404 unknown id · 409 at rest · 409 not noteable.
+ * 404 unknown id · 409 at an ending · 409 not noteable.
  */
 const noteRoute = Router.post(
   "/api/traks/:id/note",
@@ -133,7 +135,7 @@ const noteRoute = Router.post(
  * runtime as it is issued — `RunChecks` — so the route reads nothing but the trak's
  * existence.
  *
- * 404 unknown id · 409 at rest.
+ * 404 unknown id · 409 at an ending.
  */
 const skipChecksRoute = Router.post(
   "/api/traks/:id/skip-checks",
@@ -150,9 +152,8 @@ const skipChecksRoute = Router.post(
 
 /**
  * Turn auto-merge on or off. `appendSetting`'s door, so it spends nothing and starts no
- * drive — but not `settable`'s refusals: it is taken at `Finished`, where deciding to merge
- * on green after reading the result is the point, and the forge sweep reads it next tick.
- * On is a fresh start, which is how a stopped auto-merge is picked up again.
+ * drive — but not `settable`'s refusals. At `Finished`, deciding to merge on green after
+ * reading the result is the point, and the forge sweep reads it next tick. On is a fresh start, which is how a stopped auto-merge is picked up again.
  *
  * Refused once the trak is archived or being archived, where there is no pull request left
  * to merge; on a child, which lands in its parent's checkout and has none; and turning it

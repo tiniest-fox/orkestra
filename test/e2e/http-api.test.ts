@@ -1593,7 +1593,25 @@ describe("changing how a trak is run, part-way through", () => {
     )
   })
 
-  it("refuses both on a trak at rest, where there is no next gate to reach", async () => {
+  it("takes both at Finished, where a step sent back reads them", async () => {
+    await runFlow([composer("plan"), step(1, "plan", reply.artifact("v1"))], (id) =>
+      Effect.gen(function* () {
+        yield* create(id, "d")
+        yield* act(id, 0, human.approve())
+        yield* act(id, 1, human.approve())
+        expect((yield* post(id, "mode", { mode: "auto" })).status).toBe(204)
+        expect((yield* post(id, "hold", { holding: true })).status).toBe(204)
+        const detail = yield* detailOf(yield* get(`/${id}`))
+        expect([detail.state._tag, detail.mode, detail.holding]).toStrictEqual([
+          "Finished",
+          "auto",
+          true,
+        ])
+      }),
+    )
+  })
+
+  it("refuses both at an ending, where there is no next gate to reach", async () => {
     await runFlow([composer("plan"), step(1, "plan", reply.artifact("v1"))], (id) =>
       Effect.gen(function* () {
         const store = yield* Store

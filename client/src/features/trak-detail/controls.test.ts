@@ -887,10 +887,9 @@ describe("workAwaitsAnswers", () => {
 })
 
 describe("modeSettable", () => {
-  it("offers the mode and the hold wherever the trak is not at rest, Failed included", () => {
-    // The engine's `atRest`, the other way up: `modeRoute` refuses exactly the four.
+  it("offers the mode and the hold wherever the trak keeps its checkout, Failed and Finished included", () => {
+    // The engine's `holdsCheckout`: `modeRoute` refuses exactly the three endings.
     expect(EVERY_STATE.filter((s) => !modeSettable(s)).map((s) => s._tag)).toEqual([
-      "Finished",
       "Closed",
       "Merged",
       "Abandoned",

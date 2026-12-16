@@ -35,23 +35,23 @@ The same comment block a [check](checks.md#the-header) uses: a `# ---` line afte
 shebang, each field behind `# `, and a closing `# ---`. The script follows it and must not
 be empty.
 
-| Key | Type | Default | What it does |
-|---|---|---|---|
-| `description:` | string | **required** | What the job prepares |
-| `triggers:` | list of command names | `[]` | The commands that wait for this job. Each is a name a shell runs, with no path: letters, digits, `.`, `_`, `+` and `-`. Two units naming the same trigger fail the load |
-| `warm:` | boolean | `true` | Whether the job starts as soon as the checkout is made. `false` starts it on the first call of a trigger. A job with no triggers and `warm: false` runs only where another unit `needs:` it |
-| `priority:` | boolean | `false` | Whether the job, with the units it `needs:`, queues ahead of the other units that start as the checkout is made. See [What the engine does with it](#what-the-engine-does-with-it) |
-| `needs:` | list of unit names | `[]` | Jobs, processes or tools that must be ready first, or `setup` — see [Waiting for setup.sh](#waiting-for-setupsh). Starting this job starts them; a trigger of this job waits for them too. A name no file declares, or a cycle, fails the load |
-| `timeout_seconds:` | positive number | `1800` | Wall-clock limit. A job past it is killed and has failed |
-| `place:` | `sandbox` or `host` | both | The one place the job applies in — see [Where a unit runs](#where-a-unit-runs). Any other value fails the load |
+| Key                | Type                  | Default      | What it does                                                                                                                                                                                                                                   |
+| ------------------ | --------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `description:`     | string                | **required** | What the job prepares                                                                                                                                                                                                                          |
+| `triggers:`        | list of command names | `[]`         | The commands that wait for this job. Each is a name a shell runs, with no path: letters, digits, `.`, `_`, `+` and `-`. Two units naming the same trigger fail the load                                                                        |
+| `warm:`            | boolean               | `true`       | Whether the job starts as soon as the checkout is made. `false` starts it on the first call of a trigger. A job with no triggers and `warm: false` runs only where another unit `needs:` it                                                    |
+| `priority:`        | boolean               | `false`      | Whether the job, with the units it `needs:`, queues ahead of the other units that start as the checkout is made. See [What the engine does with it](#what-the-engine-does-with-it)                                                             |
+| `needs:`           | list of unit names    | `[]`         | Jobs, processes or tools that must be ready first, or `setup` — see [Waiting for setup.sh](#waiting-for-setupsh). Starting this job starts them; a trigger of this job waits for them too. A name no file declares, or a cycle, fails the load |
+| `timeout_seconds:` | positive number       | `1800`       | Wall-clock limit. A job past it is killed and has failed                                                                                                                                                                                       |
+| `place:`           | `sandbox` or `host`   | both         | The one place the job applies in — see [Where a unit runs](#where-a-unit-runs). Any other value fails the load                                                                                                                                 |
 
 **An unknown key fails the load.** These fail with a message saying why:
 
-| Key | Why |
-|---|---|
-| `ready_seconds:` | a job is ready when it exits 0, so there is no port to wait for |
-| `asked_every_seconds:` | a job runs once in a checkout |
-| `start:` | `warm:` says whether a job starts with the checkout or on a trigger |
+| Key                    | Why                                                                 |
+| ---------------------- | ------------------------------------------------------------------- |
+| `ready_seconds:`       | a job is ready when it exits 0, so there is no port to wait for     |
+| `asked_every_seconds:` | a job runs once in a checkout                                       |
+| `start:`               | `warm:` says whether a job starts with the checkout or on a trigger |
 
 ## Names
 
@@ -85,6 +85,38 @@ none of them may be `setup`, which `needs:` reserves.
   waited fails instead.
 - **A job runs with `ORKESTRA_UNIT` set**, so a trigger it calls runs the real command
   rather than waiting on a unit, and with `ORKESTRA_SANDBOX` saying where it runs.
+- **A job runs with `ORKESTRA_PATH` set**, naming a file the engine empties before each
+  run — see [Naming what a job installed](#naming-what-a-job-installed).
+
+## Naming what a job installed
+
+A job that installs programs into a directory of its own, such as a pinned language
+runtime, appends that directory to the file `ORKESTRA_PATH` names, one per line. A
+relative line is taken against the checkout.
+
+```bash
+#!/bin/bash
+# ---
+# description: Installs the Ruby that .ruby-version pins.
+# triggers: [ruby, bundle]
+# ---
+set -euo pipefail
+version="$(cat .ruby-version)"
+./scripts/install-ruby.sh "$version"
+echo "/opt/hostedtoolcache/Ruby/$version/x64/bin" >> "$ORKESTRA_PATH"
+```
+
+Once the job has passed, its directories come before the rest of `PATH` in two places:
+
+- **Every shim in the checkout** searches them before it walks `PATH`, whichever unit the
+  shim belongs to. A shim reads them when it runs, so one that waited for the job finds
+  what the job just installed.
+- **Every turn and check that starts afterward** has them on `PATH` directly after the
+  shim directory, on this machine and under a runner. A turn or check that started before
+  the job passed is not promised them on `PATH`; its shims still find them.
+
+The directories of a job that failed are never used. A job that runs again starts from an
+empty file, and a checkout made again has none, so nothing an earlier run named is left.
 
 ## Where a unit runs
 
@@ -92,10 +124,10 @@ A job's run, a tool's install and a process's run are each told where the checko
 `ORKESTRA_SANDBOX` — the same variable, with the same values, that
 [`setup.sh`](worktrees.md#where-a-script-runs-orkestra_sandbox) gets:
 
-| Value | Where the unit runs |
-|---|---|
-| `1` | In the trak's sandbox, under the project's runner |
-| `0` | On the engine's machine — with no runner, and for a trak kept on the engine's machine although the project has one |
+| Value | Where the unit runs                                                                                                |
+| ----- | ------------------------------------------------------------------------------------------------------------------ |
+| `1`   | In the trak's sandbox, under the project's runner                                                                  |
+| `0`   | On the engine's machine — with no runner, and for a trak kept on the engine's machine although the project has one |
 
 Read the variable rather than judging the place from the checkout: a tool missing from
 `PATH`, or a checkout that is its own clone rather than a linked git worktree, can hold in
@@ -155,9 +187,11 @@ A unit that needs a unit which needs `setup` waits for setup through it.
 ## The shim directory
 
 The engine writes one executable per trigger into `<checkout>/.orkestra/.shims/`, a
-**shim**, and puts that directory first on `PATH` for every turn in the checkout. Checks
-and effects get `BASH_ENV` naming `.orkestra/.units/path.sh`, which bash sources before
-the script runs, to the same end. The engine keeps both directories out of git.
+**shim**, and puts that directory first on `PATH` for every turn in the checkout, with the
+directories passed jobs named directly after it. A turn's coding agent is started by
+sourcing `.orkestra/.units/path.sh`, so the agent's own process has that `PATH`, on this
+machine and under a runner. Turns, checks and effects also get `BASH_ENV` naming
+`path.sh`, which bash sources before each command, to the same end. The engine keeps both directories out of git.
 
 A shim is a POSIX `sh` script. When it runs, it:
 
@@ -170,11 +204,15 @@ A shim is a POSIX `sh` script. When it runs, it:
    never heard is made again;
 4. on `failed`, prints the unit's output from `.orkestra/.units/<unit>/output` on stderr
    and exits 1;
-5. on `passed`, runs the next program of the same name on `PATH` past the shim directory,
-   with the same arguments, or exits 127 when there is none.
+5. on `passed`, runs the first program of the same name it finds, with the same
+   arguments: in a [tool's](tools.md) install directory, when the unit is a tool; then in
+   the directories every passed job named, job by job in name order; then on `PATH` past
+   the shim directory. It exits 127 when there is none.
 
 A script started through a `#!/usr/bin/env <trigger>` shebang goes through the shim the
-same way. A Codex turn's shell rebuilds `PATH` and pushes the shim directory down, so a
-Codex turn gets `BASH_ENV` too. A host that runs commands in the checkout some other way
-puts `.orkestra/.shims/` first on `PATH` itself.
+same way. A coding agent's shell rebuilds `PATH`: Claude Code's restores the `PATH` its
+process started with, after `BASH_ENV` runs, and Codex's puts a directory of its own first,
+which `BASH_ENV` reorders. A host that runs commands in the checkout some other way sources
+`.orkestra/.units/path.sh`, or puts `.orkestra/.shims/` first on `PATH` itself and goes
+without the jobs' directories.
 `setup.sh` and `teardown.sh` run with `ORKESTRA_UNIT` set and never wait.

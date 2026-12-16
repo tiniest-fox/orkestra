@@ -33,6 +33,7 @@
  */
 
 import type { GitActionDto, HostGitDto, RefusalDto } from "../../../api/types"
+import { type GitHubWords, githubWords, refusedHead } from "../../../format/github"
 import { refusalSaid } from "../../../format/refusal"
 
 type Stamped = { readonly action: GitActionDto; readonly at: number }
@@ -67,6 +68,8 @@ export interface GitProblem extends GitSaid {
   /** The one word the phone's band has room for once the notice is dismissed. */
   readonly word: "Refused" | "Conflict" | "Stashed" | "Failed"
   readonly fix: GitFix | undefined
+  /** GitHub's lines, the fix and git's whole text, where GitHub refused a push — drawn in place of `body`. */
+  readonly github?: GitHubWords
 }
 
 /** The slot beside the upstream in the card: the counts, or why there can be none. */
@@ -264,14 +267,17 @@ const earned = (pressed: Pressed, cell: GitCell): GitProblem => {
   }
 }
 
+// A push GitHub refused is titled by what GitHub refused, and its lines lead the body.
 const failed = (failure: NonNullable<HostGitDto["failure"]>): GitProblem => ({
   key: `failure:${String(failure.at)}`,
   tone: "bad",
-  title: `${VERB[failure.action]} failed`,
+  title:
+    failure.github === undefined ? `${VERB[failure.action]} failed` : refusedHead(failure.github),
   body: failure.message,
   files: [],
   word: "Failed",
   fix: undefined,
+  ...(failure.github === undefined ? {} : { github: githubWords(failure.github, failure.message) }),
 })
 
 const said = (title: string, body: string): GitSaid => ({

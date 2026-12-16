@@ -1354,6 +1354,46 @@ describe("a parent goal and its sub-goals", () => {
   })
 })
 
+describe("a goal branch GitHub refused at Confirm", () => {
+  it("draws a push GitHub refused at Confirm done in the card, GitHub's lines first", async () => {
+    const denied = "remote: Permission to acme/widgets.git denied to dana-k."
+    const reason = `\`goal/team-ga\` could not be pushed: push goal branch: git push origin HEAD:refs/heads/goal/team-ga exited 128: ${denied}`
+    const done = makeGoal({
+      ...accounts,
+      branch: "goal/team-ga",
+      state: { _tag: "AtGate", gate: "done" },
+      offers: ["Confirm", "Chat"],
+      done: "Both accounts sign in.",
+    })
+    serving(
+      makeGoalDetail({ goal: done, log: [{ _tag: "DoneProposed", call: "d1", summary: "ok" }] }),
+    )
+    server.use(
+      http.post("*/api/goals/ga/act", () =>
+        HttpResponse.json(
+          {
+            _tag: "GoalBranchRefused",
+            reason,
+            github: { write: "push", ref: "goal/team-ga", tool: "git", lines: [denied] },
+          },
+          { status: 409 },
+        ),
+      ),
+    )
+    renderAt("/goals/ga")
+    const card = await screen.findByRole("region", { name: "Is the goal done?" })
+    await userEvent.click(within(card).getByRole("button", { name: "Confirm and merge" }))
+    const alert = await within(card).findByRole("alert")
+    const shown = alert.textContent
+    const fix = "Get write access to this repository on GitHub, or sign in to GitHub, then retry."
+    expect(shown.startsWith("GitHub refused the push of goal/team-ga")).toBe(true)
+    expect(shown.indexOf(denied)).toBeLessThan(shown.indexOf(fix))
+    expect(shown).toContain(`Nothing was recorded: ${reason}`)
+    // One account of it: the line beside the press stands down for the card's.
+    expect(within(card).getAllByRole("alert")).toHaveLength(1)
+  })
+})
+
 describe("a landed trak's Archive", () => {
   /**
    * The goal screen does not ask the forge, so a landed trak still holding its checkout

@@ -33,6 +33,7 @@
 
 import type { TrakStateDto } from "../../../../api/types"
 import { failureWords } from "../../../../format/failure"
+import type { GitHubWords } from "../../../../format/github"
 import { mergeOffered } from "../../controls"
 
 /** The press that commits the parent and merges, and what it costs, beside it. */
@@ -49,6 +50,9 @@ export interface MergeRefusal {
   /** What git said, whole, where it ran — the engine's own command prefix included.
    *  `undefined` where the press was refused before git was asked. */
   readonly said: string | undefined
+  /** GitHub's lines, the fix and the original text, where GitHub refused the landing's push —
+   *  drawn in place of `line` and `said`. */
+  readonly github?: GitHubWords
   /** The paths the pre-check named, where git never spoke. Empty where it did. */
   readonly files: readonly string[]
   /** The commit-and-merge press, where the destination is a parent's checkout. */
@@ -89,6 +93,7 @@ export const mergeRefusal = (
       head: words.head,
       line: words.line,
       said: state.error,
+      ...(words.github === undefined ? {} : { github: words.github }),
       files: [],
       commit: parent === undefined ? undefined : commitWords(parent, []),
     }

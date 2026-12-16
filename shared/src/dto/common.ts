@@ -79,12 +79,35 @@ export const NotFinishedDto = Schema.TaggedStruct("NotFinished", {})
 /** A drive is already in flight for this trak. */
 export const DrivingDto = Schema.TaggedStruct("Driving", {})
 /**
+ * A write to GitHub that failed, with GitHub's own lines — so a surface leads with them
+ * rather than with the command that carried them. `write` is what Orkestra was doing and
+ * `ref` what it was doing it to: a branch, or `#142` for a pull request. `lines` are
+ * GitHub's, verbatim, picked out by git's line markers (`remote:`, `ERROR:`, `fatal:`) or as
+ * gh's stderr; `exit` is gh's exit code, absent for git — 4 is gh's *authentication
+ * required*, the one cause anything here can name. The full text stays on the field beside
+ * it, the refusal's own `reason` or `why`, or the failure's `error`.
+ */
+export const GitHubSaidDto = Schema.Struct({
+  tool: Schema.Literal("git", "gh"),
+  exit: Schema.optional(Schema.Number),
+  lines: Schema.Array(Schema.String),
+})
+export type GitHubSaidDto = Schema.Schema.Type<typeof GitHubSaidDto>
+export const GitHubRefusedDto = Schema.Struct({
+  write: Schema.Literal("push", "delete", "merge", "open"),
+  ref: Schema.String,
+  ...GitHubSaidDto.fields,
+})
+export type GitHubRefusedDto = Schema.Schema.Type<typeof GitHubRefusedDto>
+/**
  * The goal branch could not be made when the goal started, or its pull request into the
  * default branch could not be opened at Confirm done; `reason` says which and why. Nothing
  * was recorded, so pressing again retries.
  */
 export const GoalBranchRefusedDto = Schema.TaggedStruct("GoalBranchRefused", {
   reason: Schema.String,
+  /** GitHub's refusal, where a push or a pull request GitHub refused is what stopped it. */
+  github: Schema.optional(GitHubRefusedDto),
 })
 /**
  * A sub-goal's branch conflicts with its parent's goal branch at Confirm done, in `paths`;
@@ -200,7 +223,11 @@ export const ToolNotOpenDto = Schema.TaggedStruct("ToolNotOpen", {})
  * that the forge could not be asked, or is the forge's own refusal, verbatim. Nothing was
  * appended.
  */
-export const PullNotMergedDto = Schema.TaggedStruct("PullNotMerged", { why: Schema.String })
+export const PullNotMergedDto = Schema.TaggedStruct("PullNotMerged", {
+  why: Schema.String,
+  /** GitHub's refusal, where gh asked and failed — absent where there is no pull request. */
+  github: Schema.optional(GitHubRefusedDto),
+})
 /** A view's press on a trak whose checkout is gone: there is no directory to start a CLI in. */
 export const NoCheckoutDto = Schema.TaggedStruct("NoCheckout", {})
 /**

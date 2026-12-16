@@ -12,6 +12,7 @@
 // not the same directory whenever `ork` is run from a subdirectory of the repo.
 
 import { Clock, Duration, Effect, Either, Layer, Option, Ref, Stream } from "effect"
+import { credentialsStripped } from "@orkestra/shared/github"
 import { randomUUID } from "node:crypto"
 import {
   copyFileSync,
@@ -58,6 +59,7 @@ import { gitTooOld, MIN_GIT } from "../logic/version.js"
 import type { Changes } from "../types/changes.js"
 import type { ProjectFiles, ProjectGrep } from "../types/project-files.js"
 import { GitFailed } from "../types/errors.js"
+import { type GitHubRefused, githubRefused } from "../types/github-refused.js"
 import {
   type HostStatus,
   type StashedPress,
@@ -161,11 +163,34 @@ const gitFailedFrom = (op: string, e: ProcessFailed): GitFailed =>
     ...(e.carried === undefined ? {} : { carried: e.carried }),
   })
 
+// Without credentials, because git can echo a remote URL with its `user:token@`, and the
+// reason is drawn on screen and kept on the trak's log.
 const gitFailed = (op: string, args: readonly string[], exit: GitExit): GitFailed =>
   new GitFailed({
     op,
-    reason: `git ${args.join(" ")} exited ${exit.code ?? exit.signal ?? "?"}: ${exit.stderr.trim()}`,
+    reason: credentialsStripped(
+      `git ${args.join(" ")} exited ${exit.code ?? exit.signal ?? "?"}: ${exit.stderr.trim()}`,
+    ),
   })
+
+/**
+ * A write to GitHub's failure, with GitHub's lines kept on it where its stderr held any —
+ * so a surface leads with them. Only for a command that writes to `origin`: a `fatal:` from
+ * any other is git's own.
+ */
+const refusedBy =
+  (write: GitHubRefused["write"], ref: string) =>
+  (e: GitFailed): GitFailed => {
+    const github = githubRefused(write, ref, e.reason)
+    if (github === undefined) return e
+    return new GitFailed({
+      op: e.op,
+      reason: e.reason,
+      ...(e.runner === undefined ? {} : { runner: e.runner }),
+      ...(e.carried === undefined ? {} : { carried: e.carried }),
+      github,
+    })
+  }
 
 /**
  * One git command. Returns its stdout, trimmed; a non-zero exit is a `GitFailed`
@@ -990,7 +1015,7 @@ const deleteBranch = (
         "origin",
         "--delete",
         worktree.branch,
-      ])
+      ]).pipe(Effect.mapError(refusedBy("delete", worktree.branch)))
     }
   })
 
@@ -1147,7 +1172,7 @@ const createGoalBranch = (
       "push",
       "origin",
       `${remoteRefFor(base)}:refs/heads/${branch}`,
-    ])
+    ]).pipe(Effect.mapError(refusedBy("push", branch)))
     // So `origin/<branch>` names it here before the first trak is cut from it.
     yield* gitRemote(proc, repoRoot, "fetch goal branch", ["fetch", "origin", branch])
   })
@@ -1232,7 +1257,9 @@ const pushGoalHead = (
   branch: BranchName,
 ): Effect.Effect<void, GitFailed> =>
   Effect.asVoid(
-    gitRemote(proc, path, "push goal branch", ["push", "origin", `HEAD:refs/heads/${branch}`]),
+    gitRemote(proc, path, "push goal branch", ["push", "origin", `HEAD:refs/heads/${branch}`]).pipe(
+      Effect.mapError(refusedBy("push", branch)),
+    ),
   )
 
 /**
@@ -2194,7 +2221,9 @@ const push = (
     const local = `refs/heads/${branch}`
     if (status.upstream === undefined) {
       const args = ["push", "--set-upstream", "origin", `${local}:${local}`]
-      yield* gitRemote(proc, repoRoot, "publish branch", args)
+      yield* gitRemote(proc, repoRoot, "publish branch", args).pipe(
+        Effect.mapError(refusedBy("push", branch)),
+      )
       return undefined
     }
     if (status.upstream.ahead === 0) return undefined
@@ -2206,7 +2235,9 @@ const push = (
       "config",
       `branch.${branch}.merge`,
     ])
-    yield* gitRemote(proc, repoRoot, "push", ["push", remote, `${local}:${tracked}`])
+    yield* gitRemote(proc, repoRoot, "push", ["push", remote, `${local}:${tracked}`]).pipe(
+      Effect.mapError(refusedBy("push", branch)),
+    )
     return undefined
   })
 
@@ -3643,10 +3674,12 @@ const pushTrak = (
     const exited = yield* spawned.exited
     if (exited.code === 0) return
     const exit = { code: exited.code, signal: exited.signal, stderr: exited.stderr, out }
+    const github = githubRefused("push", branchFor(trakId), exited.stderr)
     return yield* Effect.fail(
       new GitFailed({
         op,
         reason: `${gitFailed(op, args, exit).reason}\nNothing names this commit until origin holds it.`,
+        ...(github === undefined ? {} : { github }),
       }),
     )
   }).pipe(
@@ -4212,6 +4245,12 @@ const mergeSandboxed =
 /** What the landing script prints before its answer, so git's own output is never read as one. */
 const LANDED = "orkestra-landing:"
 
+/**
+ * The landing script's exit where `origin` refused the push and its branch had not moved —
+ * so what git printed is GitHub's refusal of a write, not a merge or a fetch failing.
+ */
+const PUSH_REFUSED = 3
+
 /** How many times a landing merges again because `origin`'s branch moved under its push. */
 const LAND_TRIES = 3
 
@@ -4223,8 +4262,9 @@ const LAND_TRIES = 3
  * before the spawn set on the checkout.
  *
  * Prints `merged <sha>`; `conflicted` and the paths, with the merge aborted; or `moved`,
- * where the push was refused because `origin`'s branch moved since the fetch. Any other
- * refusal exits non-zero. **Running it twice leaves what running it once does**: a merge
+ * where the push was refused because `origin`'s branch moved since the fetch. A push
+ * refused with the branch where it was exits `PUSH_REFUSED`; any other failure exits
+ * non-zero. **Running it twice leaves what running it once does**: a merge
  * already pushed reads as *already up to date*, and pushing it again moves nothing.
  */
 const LAND_PROJECT = `set -e
@@ -4252,7 +4292,7 @@ if remote push --quiet --no-verify origin "HEAD:refs/heads/$ORKESTRA_INTO"; then
   exit 0
 fi
 remote fetch --quiet --no-tags origin "+refs/heads/$ORKESTRA_INTO:$dest"
-[ "$(git rev-parse "$dest")" != "$base" ] || exit 1
+[ "$(git rev-parse "$dest")" != "$base" ] || exit ${String(PUSH_REFUSED)}
 echo "${LANDED}moved"`
 
 /** A branch as `origin` names it: `origin/<branch>` read as `<branch>`, and any other name as it is. */
@@ -4298,11 +4338,15 @@ const landOnce = (
     const exited = yield* spawned.exited
     const landing = exited.code === 0 ? landingOf(lines) : undefined
     if (landing !== undefined) return landing
-    const said = exited.stderr.trim()
+    const said = credentialsStripped(exited.stderr.trim())
+    const into = env["ORKESTRA_INTO"] ?? "?"
+    const github =
+      exited.code === PUSH_REFUSED ? githubRefused("push", into, exited.stderr) : undefined
     return yield* Effect.fail(
       new GitFailed({
         op,
-        reason: `merging ${env["ORKESTRA_MERGE"] ?? "?"} into ${env["ORKESTRA_INTO"] ?? "?"} on origin exited ${String(exited.code ?? exited.signal ?? "?")}${said === "" ? "" : `: ${said}`}`,
+        reason: `merging ${env["ORKESTRA_MERGE"] ?? "?"} into ${into} on origin exited ${String(exited.code ?? exited.signal ?? "?")}${said === "" ? "" : `: ${said}`}`,
+        ...(github === undefined ? {} : { github }),
       }),
     )
   }).pipe(

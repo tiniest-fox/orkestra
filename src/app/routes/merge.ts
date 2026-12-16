@@ -5,7 +5,7 @@ import { Effect } from "effect"
 import * as Router from "@effect/platform/HttpRouter"
 import * as ServerResponse from "@effect/platform/HttpServerResponse"
 import { DirtyDto, NotFinishedDto, PullNotMergedDto } from "@orkestra/shared/dto/common"
-import { type ForgeAnswer, ForgeMerge } from "../../vcs/index.js"
+import { type ForgeAnswer, ForgeMerge, githubRefused } from "../../vcs/index.js"
 import { Events } from "../../workflow/domain/event.js"
 import { commitMessage } from "../../workflow/domain/git-message.js"
 import { replayHistory } from "../../workflow/domain/replay.js"
@@ -138,7 +138,13 @@ const mergePullRequestRoute = Router.post(
           base === undefined ? Effect.void : Effect.flatMap(HostGit, (git) => git.afterMerge(base)),
           ServerResponse.empty({ status: 204 }),
         ),
-      Refused: ({ why }) => refuse(409, PullNotMergedDto.make({ why })),
+      Refused: ({ why }) => {
+        const github = githubRefused("merge", `#${String(answer.pullRequest.number)}`, why)
+        return refuse(
+          409,
+          PullNotMergedDto.make({ why, ...(github === undefined ? {} : { github }) }),
+        )
+      },
     })
   }),
 )

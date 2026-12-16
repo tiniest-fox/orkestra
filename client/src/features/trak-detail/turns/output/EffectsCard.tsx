@@ -17,6 +17,10 @@
  * process wrote, `gh` colours through a pipe, and the component is a no-op on plain
  * text.
  *
+ * **A failed effect GitHub refused leads with GitHub's lines** — the shipped `open-pr`
+ * pushes and asks gh — under a head that is the script's own first line, then the fix and
+ * the whole output faded: `GitHubRefusal`.
+ *
  * **A skip draws here too**, as the note on the step: one line per effect a person's skip
  * kept from running, and a header that says it was skipped rather than that it acted.
  */
@@ -24,11 +28,42 @@
 import type { ReactNode } from "react"
 import { Send, SkipForward, TriangleAlert } from "lucide-react"
 import AnsiText from "../../../../components/AnsiText"
+import GitHubRefusal from "../../../../components/GitHubRefusal"
+import { githubWords } from "../../../../format/github"
 import type { RanEffect } from "../../filed"
 
-/** The header line for one effect: what ran, and — for the one that stopped it — that it did not. */
-const heading = (effect: RanEffect): string =>
-  effect.failed ? `${effect.name} could not do it` : effect.name
+/**
+ * The header line for one effect: what ran, and — for the one that stopped it — that it did
+ * not. One GitHub refused is headed by the script's own first line, its sentence for what it
+ * was doing: the engine does not know what a script was writing, and the script says.
+ */
+const heading = (effect: RanEffect): string => {
+  if (!effect.failed) return effect.name
+  const first = effect.output.trim().split("\n")[0]?.trim() ?? ""
+  return effect.github === undefined || first === ""
+    ? `${effect.name} could not do it`
+    : `${effect.name} — ${first}`
+}
+
+/** What it printed: GitHub's lines first where GitHub refused it, or the whole of it. */
+const Printed = ({ effect }: { readonly effect: RanEffect }): ReactNode => {
+  if (effect.failed && effect.github !== undefined)
+    return <GitHubRefusal words={githubWords(effect.github, effect.output)} />
+  // Empty output is ordinary — a script that did its job quietly — and a plate with nothing
+  // in it reads as a failure to load.
+  if (effect.output === "") return undefined
+  return (
+    <div
+      className={`min-w-0 overflow-hidden rounded-control border p-2 ${
+        effect.failed ? "border-tone-bad/40" : "border-border"
+      }`}
+    >
+      <pre className="max-h-80 overflow-y-auto whitespace-pre-wrap break-words font-mono text-xs text-fg-muted">
+        <AnsiText text={effect.output} />
+      </pre>
+    </div>
+  )
+}
 
 /** The header: when the run acted, or when a person skipped it. */
 const stamp = (skipped: boolean, at: number | undefined): string => {
@@ -66,26 +101,14 @@ const EffectsCard = ({
       {effects.map((effect) => (
         <div key={effect.name} className="flex min-w-0 flex-col gap-1.5">
           <span
-            className={`flex items-center gap-1.5 font-mono text-2xs ${
+            className={`flex min-w-0 items-start gap-1.5 font-mono text-2xs ${
               effect.failed ? "text-tone-bad" : "text-fg-muted"
             }`}
           >
-            {effect.failed ? <TriangleAlert size={11} /> : undefined}
-            {heading(effect)}
+            {effect.failed ? <TriangleAlert size={11} className="mt-px shrink-0" /> : undefined}
+            <span className="min-w-0 break-words">{heading(effect)}</span>
           </span>
-          {/* Empty output is ordinary — a script that did its job quietly — and a plate
-              with nothing in it reads as a failure to load. */}
-          {effect.output === "" ? undefined : (
-            <div
-              className={`min-w-0 overflow-hidden rounded-control border p-2 ${
-                effect.failed ? "border-tone-bad/40" : "border-border"
-              }`}
-            >
-              <pre className="max-h-80 overflow-y-auto whitespace-pre-wrap break-words font-mono text-xs text-fg-muted">
-                <AnsiText text={effect.output} />
-              </pre>
-            </div>
-          )}
+          <Printed effect={effect} />
         </div>
       ))}
     </div>

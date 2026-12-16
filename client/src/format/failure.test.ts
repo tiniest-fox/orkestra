@@ -48,6 +48,44 @@ const runner = (kind: "limited" | "lost" | "failed") => ({
   stderr: "refused POST /sandboxes (429): You used all 5 sandbox starts",
 })
 
+const DENIED = "remote: Permission to acme/widgets.git denied to dana-k."
+const PUSHED = `push trak branch to origin: git push --quiet origin +refs/heads/trak/x:refs/heads/trak/x exited 128: ${DENIED}`
+
+/** GitHub's refusal of `write`, through git. */
+const refused = (write: "push" | "delete", ref = "trak/x") =>
+  ({ write, ref, tool: "git", lines: [DENIED] }) as const
+
+describe("failureWords, where GitHub refused a write", () => {
+  it("leads a hosted push refused at start or at a commit with GitHub, not the checkout", () => {
+    const words = failureWords(failed({ kind: "worktree", error: PUSHED, github: refused("push") }))
+    expect(words.chip).toBe("GitHub refused")
+    expect(words.head).toBe("GitHub refused the push of trak/x")
+    expect(`${words.chip} ${words.head} ${words.line}`).not.toMatch(/checkout/)
+    expect(words.line).toBe(
+      "Get write access to this repository on GitHub, or sign in to GitHub, then retry.",
+    )
+    expect(words.says).toBe("Tries the push again.")
+    expect(words.github).toEqual({ lines: [DENIED], fix: words.line, full: PUSHED })
+  })
+
+  it("says the same of the branch an archive could not delete, and keeps the archive's press", () => {
+    const words = failureWords(
+      failed({ kind: "archive", archiving: "merged", error: PUSHED, github: refused("delete") }),
+    )
+    expect(words.head).toBe("GitHub refused the deletion of trak/x")
+    expect(words.line).toMatch(/^Get write access .* then retry\.$/)
+    expect(words.says).toBe("Runs the archive again.")
+  })
+
+  it("asks a refused landing's push to be merged again, the press it is under", () => {
+    const words = failureWords(
+      failed({ kind: "merge", error: PUSHED, github: refused("push", "main") }),
+    )
+    expect(words.head).toBe("GitHub refused the push of main")
+    expect(words.line).toMatch(/then merge again\.$/)
+  })
+})
+
 describe("failureWords, where a runner verb failed", () => {
   it("leads a failure a runner caused with its sentence, on a checkout and on a turn alike", () => {
     for (const kind of ["worktree", "provider"] as const) {
@@ -132,9 +170,7 @@ describe("failureWords", () => {
     // A refused merge is the one that used to read as this: the checkout is fine.
     expect(failureWords(failed({ kind: "merge" })).head).toBe("the merge was refused")
     expect(failureWords(failed({ kind: "engine" })).head).toBe("Orkestra broke")
-    expect(failureWords(failed({ kind: "project" })).head).toBe(
-      "this project's own script could not do it",
-    )
+    expect(failureWords(failed({ kind: "project" })).head).toBe("an effect could not do it")
   })
 
   it("says what the press costs, and says something else where no position re-runs", () => {

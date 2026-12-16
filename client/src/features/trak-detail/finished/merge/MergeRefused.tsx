@@ -35,6 +35,7 @@ import type { ReactNode } from "react"
 import { GitCommitVertical, TriangleAlert } from "lucide-react"
 import AnsiText from "../../../../components/AnsiText"
 import Button from "../../../../components/Button"
+import GitHubRefusal from "../../../../components/GitHubRefusal"
 import type { MergeRefusal } from "./mergeRefusal"
 import { gitSaid } from "./mergeRefusal"
 import type { CommitAndMerge } from "./useCommitAndMerge"
@@ -95,9 +96,20 @@ const MergeRefused = ({
       <TriangleAlert size={11} aria-hidden />
       {refusal.head}
     </span>
-    {/* `TrakFailure`'s measure and ink, so the two plates read as one thing. */}
-    <p className="text-base leading-5 text-fg-muted">{refusal.line}</p>
-    {refusal.said === undefined ? <Files files={refusal.files} /> : <Said said={refusal.said} />}
+    {/* `TrakFailure`'s measure and ink, so the two plates read as one thing. A push GitHub
+        refused draws GitHub's lines first, and the original text faded under the fix. */}
+    {refusal.github !== undefined ? (
+      <GitHubRefusal words={refusal.github} />
+    ) : (
+      <>
+        <p className="text-base leading-5 text-fg-muted">{refusal.line}</p>
+        {refusal.said === undefined ? (
+          <Files files={refusal.files} />
+        ) : (
+          <Said said={refusal.said} />
+        )}
+      </>
+    )}
     {refusal.commit !== undefined && (
       <div className="flex min-w-0 flex-col gap-1.5">
         <div className="flex min-w-0 flex-wrap items-center gap-2">

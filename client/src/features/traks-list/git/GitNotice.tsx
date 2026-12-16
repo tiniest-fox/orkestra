@@ -9,6 +9,9 @@
  * in the problem's tone and no variant carries one. It is a quiet button's plate and edge
  * with the tone's ink.
  *
+ * **A push GitHub refused draws GitHub's lines under the title**, then the fix and git's
+ * whole text faded — `GitHubRefusal`. The notice grows taller for it.
+ *
  * **Neither press spends.** The stash press is `git` against the project checkout, and
  * *Resolve in a Trak* opens the New Trak page with the request written — the person
  * starts that trak there.
@@ -18,6 +21,7 @@ import type { ReactNode } from "react"
 import { Archive, Bot, TriangleAlert, X } from "lucide-react"
 import { toneFill, toneInk } from "../../../format/tone"
 import BlockedDoor, { MUTED } from "../../../components/BlockedDoor"
+import GitHubRefusal from "../../../components/GitHubRefusal"
 import type { StartBlock } from "../../../slots"
 import type { GitFix, GitProblem } from "./gitView"
 
@@ -57,7 +61,13 @@ const GitNotice = ({
         <TriangleAlert size={13} aria-hidden className="mt-0.5 shrink-0" />
         <div className="min-w-0 flex-1">
           <div className="text-sm font-medium">{problem.title}</div>
-          <div className="mt-0.5 text-sm break-words text-fg-muted">{problem.body}</div>
+          {problem.github === undefined ? (
+            <div className="mt-0.5 text-sm break-words text-fg-muted">{problem.body}</div>
+          ) : (
+            <div className="mt-1">
+              <GitHubRefusal words={problem.github} />
+            </div>
+          )}
         </div>
         <button
           type="button"

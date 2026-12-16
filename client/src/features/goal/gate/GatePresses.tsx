@@ -4,6 +4,9 @@
  * `GatePresses` draws. It draws only where the goal offers its action (`GoalDto.offers`);
  * anything else the person wants of the composer at a gate is said in the chat bar.
  *
+ * **A refusal GitHub gave is not drawn here** but in the card's body, where GitHub's lines
+ * have the width to wrap — `GateCard`.
+ *
  * **A viewer below `drive` gets a line in the press's place** naming who may press it, so
  * the card says why nothing is there rather than looking unanswerable.
  */
@@ -45,7 +48,7 @@ const GatePresses = ({
   const take = ask._tag === "done" ? "Confirm" : "Approve"
   return (
     <>
-      {act.said === undefined ? undefined : (
+      {act.said === undefined || act.github !== undefined ? undefined : (
         <span role="alert" className="min-w-0 truncate text-sm text-tone-bad">
           {act.said}
         </span>

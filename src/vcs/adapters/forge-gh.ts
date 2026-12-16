@@ -36,6 +36,7 @@
 
 import { Duration, Effect, Either, Layer, Stream } from "effect"
 import { PULL_REQUEST_BRANCH_LIMIT } from "@orkestra/shared/dto/forge"
+import { credentialsStripped } from "@orkestra/shared/github"
 import { Process, type ProcessShape } from "../../agent/ports/process.js"
 import {
   answeredInPart,
@@ -315,7 +316,7 @@ const call = (
     const stdout = [...out].join("\n")
     if (exited.code !== 0 && !answeredInPart(stdout)) {
       return Either.left(
-        `gh exited ${exited.code ?? exited.signal ?? "?"}: ${exited.stderr.trim()}`,
+        `gh exited ${exited.code ?? exited.signal ?? "?"}: ${credentialsStripped(exited.stderr.trim())}`,
       )
     }
     return Either.right(stdout)

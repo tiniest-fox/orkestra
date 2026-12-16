@@ -3,7 +3,7 @@
 
 import { Data } from "effect"
 import type { ApiErrorKind, CannotRun } from "../../agent/types/provider-event.js"
-import type { CommitSha } from "../../vcs/index.js"
+import type { CommitSha, GitHubRefused } from "../../vcs/index.js"
 import {
   approvedInAdvance,
   endsUnattended,
@@ -231,7 +231,10 @@ const fail = (
   error: string,
   kind: Failure,
   apiKind?: ApiErrorKind,
-  beside?: FailedBeside & { readonly cannotRun?: CannotRun | undefined },
+  beside?: FailedBeside & {
+    readonly cannotRun?: CannotRun | undefined
+    readonly github?: GitHubRefused | undefined
+  },
   setup?: string,
 ): Decision =>
   Decision.Settle({
@@ -242,6 +245,7 @@ const fail = (
       ...(beside?.cannotRun === undefined ? {} : { cannotRun: beside.cannotRun }),
       ...besideOf(beside),
       ...(setup === undefined ? {} : { setup }),
+      ...(beside?.github === undefined ? {} : { github: beside.github }),
     }),
   })
 
@@ -1537,7 +1541,9 @@ const onGitReported = (
         return unexpected(e, t.state)
       return fail(e.reason, archiving(t.state) ? "archive" : "worktree", undefined, e, e.setup)
     case "MergeFailed":
-      return t.state._tag === "Merging" ? fail(e.reason, "merge") : unexpected(e, t.state)
+      return t.state._tag === "Merging"
+        ? fail(e.reason, "merge", undefined, e)
+        : unexpected(e, t.state)
     case "Conflicted":
       return t.state._tag === "Merging"
         ? compose(t, Triggers.reconsulted())

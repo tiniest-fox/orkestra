@@ -35,7 +35,7 @@ The same comment block a [check](checks.md#the-header) uses: a `# ---` line afte
 | `triggers:` | list of command names | the tool's name | The commands that wait for the install. Each must be a file the script installs under that name |
 | `warm:` | boolean | `false` | Whether the install starts as soon as a checkout is made, rather than on the first call |
 | `priority:` | boolean | `false` | Whether the install, with the units it `needs:`, queues ahead of the other units that start as the checkout is made, as a [job's](jobs.md#what-the-engine-does-with-it) does |
-| `needs:` | list of unit names | `[]` | [Jobs](jobs.md), processes or tools that must be ready before the install runs. A name no file declares, or a cycle, fails the load |
+| `needs:` | list of unit names | `[]` | [Jobs](jobs.md), processes or tools that must be ready before the install runs, or `setup`, for [`setup.sh` to have passed](jobs.md#waiting-for-setupsh). A name no file declares, or a cycle, fails the load |
 | `place:` | `sandbox` or `host` | both | The one place the tool installs in. In the other, its triggers run the command already on `PATH` — see [Where a unit runs](jobs.md#where-a-unit-runs) |
 
 **An unknown key fails the load.** These fail with a message saying why:
@@ -50,7 +50,7 @@ The same comment block a [check](checks.md#the-header) uses: a `# ---` line afte
 
 The filename, without `.sh`, is the command a call names: `rclone.sh` declares `rclone`.
 It may use letters, digits, `.`, `_` and `-`. A name is unique across tools, jobs and
-processes.
+processes, and none of them may be `setup`.
 
 ## The script
 

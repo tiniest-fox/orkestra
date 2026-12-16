@@ -1,6 +1,7 @@
 // A checkout's units over real shells: the shims the adapter writes, what a command that
 // calls a trigger waits for and prints, the order units start in with more queued than can
-// run — `priority: true` among them — a unit failing, no engine listening, and a tool installed once per machine.
+// run — `priority: true` among them — a unit failing, no engine listening, a unit that waits for
+// setup, and a tool installed once per machine.
 //
 // The adapter is the real one, on the node `Process` and the real check runner; a loopback
 // server stands in for the engine's unit route, which the shims reach with `curl`.
@@ -8,6 +9,7 @@
 import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { Effect, Fiber, Ref } from "effect"
+import { Units } from "../../src/workflow/ports/units.js"
 import { describe, expect, it } from "vitest"
 import type { Event } from "../../src/workflow/domain/event.js"
 import { TrakId } from "../../src/workflow/domain/trak.js"
@@ -237,6 +239,86 @@ const remadeAcrossARestart = (dir: string, kept: boolean) =>
     return { told: yield* told(events), status: statusOf(checkout, "db") }
   })
 
+/**
+ * `setup.sh` run as the engine runs it beside the work: in the checkout, recording `setup`
+ * in the order once it ends, and its ending told to the units. Held on `go-setup` where
+ * `gated`; exits `code` after printing `said`.
+ */
+const setupScript = (dir: string, checkout: string, gated: boolean, code = 0, said = "") =>
+  Effect.gen(function* () {
+    const path = executable(
+      join(dir, "setup.sh"),
+      [
+        "#!/bin/bash",
+        gated ? `while [ ! -e ${dir}/go-setup ]; do sleep 0.05; done` : "",
+        `echo setup >> ${dir}/order`,
+        said === "" ? "" : `echo '${said}'`,
+        `exit ${String(code)}`,
+        "",
+      ].join("\n"),
+    )
+    const units = yield* Units
+    yield* units.setupMoved(TRAK, { at: "running" })
+    const ran = yield* bash(checkout, path, {})
+    yield* units.setupMoved(
+      TRAK,
+      ran.code === 0 ? { at: "passed" } : { at: "failed", output: ran.stdout },
+    )
+  })
+
+/** `env-file` needs setup and `tests` needs `env-file`; `bundle` needs neither. All warm. */
+const behindSetup = (dir: string) =>
+  sources({
+    jobs: new Map([
+      job(dir, "bundle", { warm: true }),
+      job(dir, "env-file", { warm: true, needs: ["setup"], triggers: ["fakeenv"] }),
+      job(dir, "tests", { warm: true, needs: ["env-file"], triggers: ["faketest"] }),
+    ]),
+  })
+
+const waitsForSetup = (dir: string, checkout: string) =>
+  Effect.gen(function* () {
+    yield* prepared(checkout, behindSetup(dir), TRAK, new Set(), { at: "running" })
+    const setup = yield* Effect.fork(setupScript(dir, checkout, true))
+    yield* until(() => statusOf(checkout, "bundle") === "passed")
+    expect([statusOf(checkout, "env-file"), statusOf(checkout, "tests")]).toEqual([
+      "queued",
+      "queued",
+    ])
+    release(dir, "setup")
+    yield* Fiber.join(setup)
+    yield* until(() => statusOf(checkout, "tests") === "passed")
+    return order(dir)
+  })
+
+const setupFails = (dir: string, checkout: string) =>
+  Effect.gen(function* () {
+    const events = yield* prepared(checkout, behindSetup(dir), TRAK, new Set(), {
+      at: "running",
+    })
+    // The order is the test's: `bundle` runs beside setup either way.
+    yield* until(() => statusOf(checkout, "bundle") === "passed")
+    yield* setupScript(dir, checkout, false, 1, "no lockfile")
+    const env = yield* bash(checkout, "fakeenv", shimmed(checkout))
+    const tests = yield* bash(checkout, "faketest", shimmed(checkout))
+    // A request queues each again, and the failed setup fails it again before it starts.
+    return { env, tests, order: order(dir), told: yield* told(events) }
+  })
+
+const setupRetried = (dir: string, checkout: string) =>
+  Effect.gen(function* () {
+    const events = yield* prepared(checkout, behindSetup(dir), TRAK, new Set(), {
+      at: "running",
+    })
+    // The order is the test's: `bundle` runs beside setup either way.
+    yield* until(() => statusOf(checkout, "bundle") === "passed")
+    yield* setupScript(dir, checkout, false, 1, "no lockfile")
+    yield* until(() => statusOf(checkout, "tests") === "failed")
+    yield* setupScript(dir, checkout, false)
+    yield* until(() => statusOf(checkout, "tests") === "passed")
+    return { order: order(dir), told: yield* told(events) }
+  })
+
 /** `rclone <word>` in the `i`th checkout, its shims first on PATH. */
 const rclone = (checkouts: readonly string[], i: number, word: string) =>
   bash(checkouts[i] ?? "", `rclone ${word}`, shimmed(checkouts[i] ?? ""))
@@ -342,6 +424,40 @@ describe("a checkout made again", () => {
     const after = await withUnits(false, () => remadeAcrossARestart(scratch("units-"), true))
     expect(after.told).toEqual([])
     expect(after.status).toBe("passed")
+  })
+})
+
+describe("a unit that needs setup", () => {
+  it("starts only once setup.sh passes, while a warm unit without the need starts beside it", async () => {
+    const started = await withUnits(true, () =>
+      waitsForSetup(scratch("units-"), scratch("checkout-")),
+    )
+    expect(started).toEqual(["bundle", "setup", "env-file", "tests"])
+  })
+
+  it("never runs where setup.sh failed, and its shim says why, as does the shim of what needs it", async () => {
+    const after = await withUnits(true, () => setupFails(scratch("units-"), scratch("checkout-")))
+    expect(after.env.code).toBe(1)
+    expect(after.env.stderr).toContain(
+      "env-file failed, so fakeenv did not run:\nenv-file waits for setup.sh, which failed:\nno lockfile",
+    )
+    expect(after.tests.code).toBe(1)
+    expect(after.tests.stderr).toContain(
+      "tests failed, so faketest did not run:\ntests needs env-file, which failed:\nenv-file waits for setup.sh, which failed:\nno lockfile",
+    )
+    expect(after.order).toEqual(["bundle", "setup"])
+    expect(after.told).toEqual(["UnitStarted bundle", "UnitPassed bundle"])
+  })
+
+  it("runs once a failed setup.sh is retried and passes, with no trigger called", async () => {
+    const after = await withUnits(true, () => setupRetried(scratch("units-"), scratch("checkout-")))
+    expect(after.order).toEqual(["bundle", "setup", "setup", "env-file", "tests"])
+    expect(after.told.slice(-4)).toEqual([
+      "UnitStarted env-file",
+      "UnitPassed env-file",
+      "UnitStarted tests",
+      "UnitPassed tests",
+    ])
   })
 })
 

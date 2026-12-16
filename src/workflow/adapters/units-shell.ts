@@ -24,7 +24,7 @@ import type { Check } from "../../library/types/check.js"
 import type { Job } from "../../library/types/job.js"
 import type { SandboxTool } from "../../library/types/tool.js"
 import type { UnitOf, UnitPlace } from "../../library/types/unit.js"
-import { unitsOf } from "../../library/logic/units.js"
+import { SETUP_NEED, unitsOf } from "../../library/logic/units.js"
 import { Sandboxes, type SandboxesShape } from "../../vcs/ports/sandboxes.js"
 import { Events } from "../domain/event.js"
 import type { TrakId } from "../domain/trak.js"
@@ -32,6 +32,7 @@ import { Checks, type ChecksShape } from "../ports/checks.js"
 import { sandboxFlag } from "../ports/environment.js"
 import { HostedProcesses, type HostedProcessesShape } from "../ports/hosted-processes.js"
 import {
+  type SetupStanding,
   SHIMS_DIR,
   UNIT_VARIABLE,
   UNITS_DIR,
@@ -52,6 +53,10 @@ interface Held {
   readonly sandboxed: boolean
   readonly units: ReadonlyMap<string, UnitOf>
   readonly standing: Map<string, Standing>
+  /** What each failed unit printed, or why it never ran — what a unit that needs it says. */
+  readonly why: Map<string, string>
+  /** The failed units that setup's failure failed, directly or through a need: run again once it passes. */
+  readonly bySetup: Set<string>
   /** Names waiting for a slot, the next to start first. */
   queue: string[]
   running: number
@@ -235,6 +240,8 @@ interface Ctx {
   readonly hosted: HostedProcessesShape
   readonly sandboxes: Option.Option<SandboxesShape>
   readonly held: Ref.Ref<ReadonlyMap<TrakId, Held>>
+  /** Where setup stands for each trak, as `setupMoved` or `prepare` last said. Under the lock. */
+  readonly setups: Map<TrakId, SetupStanding>
   readonly lock: Effect.Semaphore
   readonly fibers: FiberMap.FiberMap<string>
   readonly fork: (key: string, effect: Effect.Effect<void>) => unknown
@@ -329,17 +336,47 @@ const run = (ctx: Ctx, h: Held, unit: UnitOf): Effect.Effect<Ran> => {
   )
 }
 
-/** Fail every queued unit whose need failed, with the reason it is not run. */
+/** Where a need of a unit in `h` stands: a unit's own standing, or setup's for `SETUP_NEED`. */
+const needStanding = (ctx: Ctx, h: Held, need: string): Standing | undefined => {
+  if (need !== SETUP_NEED) return h.standing.get(need)
+  const setup = ctx.setups.get(h.checkout.trak)
+  return setup === undefined || setup.at === "running" ? "queued" : setup.at
+}
+
+/** Why the queued unit `name` cannot run because a need failed, or nothing. */
+const failedNeed = (ctx: Ctx, h: Held, name: string): string | undefined => {
+  const failed = (h.units.get(name)?.needs ?? []).find((d) => needStanding(ctx, h, d) === "failed")
+  if (failed === undefined) return undefined
+  if (failed !== SETUP_NEED) {
+    if (h.bySetup.has(failed)) h.bySetup.add(name)
+    return `${name} needs ${failed}, which failed:\n${h.why.get(failed) ?? ""}`
+  }
+  h.bySetup.add(name)
+  const setup = ctx.setups.get(h.checkout.trak)
+  const output = setup?.at === "failed" ? setup.output : ""
+  return `${name} waits for setup.sh, which failed:\n${output}`
+}
+
+/**
+ * Fail every queued unit whose need failed, with the reason it is not run — again until
+ * none is left, since a unit failed here can fail one earlier in the queue that needs it.
+ */
 const failBehind = (ctx: Ctx, h: Held) => {
-  for (const n of h.queue) {
-    const failed = (h.units.get(n)?.needs ?? []).find((d) => h.standing.get(d) === "failed")
-    if (failed === undefined) continue
-    h.queue = h.queue.filter((q) => q !== n)
-    h.standing.set(n, "failed")
-    ctx.fork(
-      keyOf(h.checkout.trak, n),
-      statusWritten(ctx, h.checkout.cwd, n, "failed", `${n} needs ${failed}, which failed.\n`),
-    )
+  let failing = true
+  while (failing) {
+    failing = false
+    for (const n of h.queue) {
+      const why = failedNeed(ctx, h, n)
+      if (why === undefined) continue
+      failing = true
+      h.queue = h.queue.filter((q) => q !== n)
+      h.standing.set(n, "failed")
+      h.why.set(n, why)
+      ctx.fork(
+        keyOf(h.checkout.trak, n),
+        statusWritten(ctx, h.checkout.cwd, n, "failed", why.endsWith("\n") ? why : `${why}\n`),
+      )
+    }
   }
 }
 
@@ -352,7 +389,7 @@ const pump = (ctx: Ctx, trak: TrakId): Effect.Effect<void> =>
       failBehind(ctx, h)
       if (h.running >= UNITS_AT_ONCE) return
       const next = h.queue.find((n) =>
-        (h.units.get(n)?.needs ?? []).every((d) => h.standing.get(d) === "passed"),
+        (h.units.get(n)?.needs ?? []).every((d) => needStanding(ctx, h, d) === "passed"),
       )
       if (next === undefined) return
       h.queue = h.queue.filter((n) => n !== next)
@@ -382,6 +419,7 @@ const runOne = (ctx: Ctx, trak: TrakId, h: Held, name: string): Effect.Effect<vo
     yield* ctx.lock.withPermits(1)(
       Effect.gen(function* () {
         h.standing.set(name, ran.passed ? "passed" : "failed")
+        if (!ran.passed) h.why.set(name, ran.output)
         h.running -= 1
         yield* pump(ctx, trak)
       }),
@@ -393,7 +431,9 @@ const closure = (h: Held, name: string, into: string[] = []): string[] => {
   if (into.includes(name)) return into
   const standing = h.standing.get(name)
   if (standing === "passed" || standing === "running") return into
-  for (const d of h.units.get(name)?.needs ?? []) closure(h, d, into)
+  for (const d of h.units.get(name)?.needs ?? []) {
+    if (d !== SETUP_NEED) closure(h, d, into)
+  }
   into.push(name)
   return into
 }
@@ -416,6 +456,7 @@ const prepare =
       Effect.gen(function* () {
         const known = (yield* Ref.get(ctx.held)).get(checkout.trak)
         if (known !== undefined && known.checkout.cwd === checkout.cwd) return
+        if (!ctx.setups.has(checkout.trak)) ctx.setups.set(checkout.trak, checkout.setup)
         const units = unitsOf(checkout.sources)
         if (units.length === 0) return
         const remade = checkout.passed.size > 0 && (yield* stateGone(ctx, checkout.cwd))
@@ -448,6 +489,8 @@ const prepare =
               passed.has(u.name) || skipped.includes(u) ? "passed" : "lazy",
             ]),
           ),
+          why: new Map(),
+          bySetup: new Set(),
           queue: [],
           running: 0,
         }
@@ -481,10 +524,46 @@ const request =
       }),
     )
 
+/** Queue again, at the back, every unit setup's failure failed, with what each needs. */
+const behindSetupAgain = (ctx: Ctx, h: Held) =>
+  Effect.gen(function* () {
+    // A unit asked for again since, and queued, stays where it is.
+    const again = [...h.units.keys()].filter(
+      (n) => h.bySetup.has(n) && h.standing.get(n) === "failed",
+    )
+    h.bySetup.clear()
+    for (const n of again) {
+      h.standing.set(n, "lazy")
+      h.why.delete(n)
+    }
+    const ahead: string[] = []
+    for (const n of again) closure(h, n, ahead)
+    const added = ahead.filter((n) => !h.queue.includes(n))
+    h.queue = [...h.queue, ...added]
+    for (const n of added) {
+      h.standing.set(n, "queued")
+      yield* statusWritten(ctx, h.checkout.cwd, n, "queued")
+    }
+  })
+
+const setupMoved =
+  (ctx: Ctx): UnitsShape["setupMoved"] =>
+  (trak, setup) =>
+    ctx.lock.withPermits(1)(
+      Effect.gen(function* () {
+        ctx.setups.set(trak, setup)
+        const h = (yield* Ref.get(ctx.held)).get(trak)
+        if (h === undefined) return
+        if (setup.at === "passed") yield* behindSetupAgain(ctx, h)
+        yield* pump(ctx, trak)
+      }),
+    )
+
 const stop =
   (ctx: Ctx): UnitsShape["stop"] =>
   (trak) =>
     Effect.gen(function* () {
+      yield* ctx.lock.withPermits(1)(Effect.sync(() => ctx.setups.delete(trak)))
       const h = (yield* Ref.get(ctx.held)).get(trak)
       if (h === undefined) return
       yield* Ref.update(ctx.held, (all) => {
@@ -511,11 +590,17 @@ export const ShellUnitsLayer = (
         hosted: yield* HostedProcesses,
         sandboxes: yield* Effect.serviceOption(Sandboxes),
         held: yield* Ref.make<ReadonlyMap<TrakId, Held>>(new Map()),
+        setups: new Map(),
         lock: yield* Effect.makeSemaphore(1),
         fibers,
         fork: yield* FiberMap.runtime(fibers)(),
       }
-      return { prepare: prepare(ctx), request: request(ctx), stop: stop(ctx) } satisfies UnitsShape
+      return {
+        prepare: prepare(ctx),
+        request: request(ctx),
+        setupMoved: setupMoved(ctx),
+        stop: stop(ctx),
+      } satisfies UnitsShape
     }),
   )
 

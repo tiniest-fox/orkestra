@@ -20,10 +20,18 @@ const Frontmatter = Schema.Struct({
   version: Schema.String,
   triggers: Schema.optional(Schema.Array(Schema.String)),
   warm: Schema.optional(Schema.Boolean),
+  priority: Schema.optional(Schema.Boolean),
   needs: Schema.optional(Schema.Array(Schema.String)),
 })
 
-const ALLOWED: readonly string[] = ["description", "version", "triggers", "warm", "needs"]
+const ALLOWED: readonly string[] = [
+  "description",
+  "version",
+  "triggers",
+  "warm",
+  "priority",
+  "needs",
+]
 
 const REJECTED: Record<string, string> = {
   url: "the script downloads the tool itself, so the address belongs in its body.",
@@ -49,7 +57,7 @@ export const parseTool = (
       shown,
       Frontmatter,
       split.fields,
-      'frontmatter needs `description:` and `version:`, and `version:` must be a string — quote a version YAML would read as a number, such as `"1.70"`; `triggers:` and `needs:` must be lists of names, and `warm:` true or false.',
+      'frontmatter needs `description:` and `version:`, and `version:` must be a string — quote a version YAML would read as a number, such as `"1.70"`; `triggers:` and `needs:` must be lists of names, and `warm:` and `priority:` true or false.',
     )
     const triggers = fields.triggers ?? [name]
     const bad = badTrigger(triggers)
@@ -73,6 +81,7 @@ export const parseTool = (
       version,
       triggers,
       warm: fields.warm ?? false,
+      priority: fields.priority ?? false,
       needs: fields.needs ?? [],
       path,
     }

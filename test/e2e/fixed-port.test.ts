@@ -29,6 +29,7 @@ const DB: HostedProcess = {
   needs: [],
   triggers: [],
   warm: false,
+  priority: false,
   fixedPort: 5432,
   path: "/scripts/db.sh",
 }

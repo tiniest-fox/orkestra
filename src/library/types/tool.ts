@@ -15,6 +15,11 @@ export interface SandboxTool {
   readonly triggers: readonly string[]
   /** Installed as soon as the checkout is made. Off by default: a tool installs on first call. */
   readonly warm: boolean
+  /**
+   * Queued ahead of the other units that start with the checkout, with what it needs.
+   * A unit a command waits for still goes ahead of it.
+   */
+  readonly priority: boolean
   /** The units that have to be ready before it installs. */
   readonly needs: readonly string[]
   /** Absolute, as the library read it — the same path in a sandbox, which is sent it. */

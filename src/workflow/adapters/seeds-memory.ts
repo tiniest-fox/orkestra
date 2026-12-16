@@ -1,10 +1,10 @@
 // A new sandbox's seed running in the background, held in this engine's memory — see
 // `Seeds`. A run is forked off the caller's fiber, detached from it, so it outlives the
-// drive that started it and carries that drive's fiber state — the lease fence `Locks`
+// drive that started it and carries that drive's fiber state, the lease fence `Locks`
 // hands its appends among it. Forked on the runtime this layer was built with instead, a
-// run's appends were a press's, and a copy that lost the trak still wrote the times of the
-// seed it was made to stop. `stop` ends one, and closing the layer ends every run still
-// going.
+// run's appends would be a press's, and a copy that lost the trak would still write the
+// times of the seed it was made to stop. `stop` ends one, and closing the layer ends every
+// run still going.
 
 import { Deferred, Effect, FiberMap, Layer, Ref } from "effect"
 import type { TrakId } from "../domain/trak.js"

@@ -13,6 +13,12 @@
 // scan that found it. A second recogniser at the surface restates rules that live
 // here, so it is only ever as correct as the last delimiter form somebody thought
 // of. Hence `Extracted.envelope`: found once, subtracted verbatim.
+//
+// **In `shared/` because the client asks it too**, for the one stretch where no slice
+// has been reported yet: a live turn has written its closing envelope and the engine
+// has not appended the event that carries it. The client hides that envelope by this
+// scan, so the two ends cannot disagree about where it is. Its tests are in
+// `src/agent/logic/extract.test.ts`, where the engine's unit tests run.
 
 import { Option } from "effect"
 

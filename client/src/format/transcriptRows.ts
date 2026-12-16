@@ -22,6 +22,7 @@ import type {
   TranscriptEntryDto,
   ViewEntryDto,
 } from "../api/types"
+import { closingEnvelope } from "../api/envelope"
 import { activityText, retryText, withoutEnvelope } from "./activity"
 import { phraseForRun } from "./toolPhrase"
 
@@ -193,6 +194,65 @@ export const withoutEnvelopes = (
     const text = withoutEnvelope(e.text, held)
     return text === undefined ? [] : [{ ...e, text }]
   })
+
+/**
+ * Whether an entry after the agent's words means it went on working, so those words were
+ * not what it closed the turn on.
+ *
+ * Total over the wire's union, so a tag added later has to be placed here. The `false`
+ * arms are what can follow a closing envelope while the engine files it: a hook the CLI
+ * ran at the end, the background level, a retry, a subagent's late answer, a note.
+ */
+const workedOn = (e: TranscriptEntryDto): boolean => {
+  switch (e._tag) {
+    case "Text":
+    case "Said":
+    case "Reask":
+    case "Spawned":
+    case "Tool":
+    case "View":
+    case "Check":
+    case "Denied":
+    case "Subagent":
+    case "BackgroundStarted":
+      return true
+    case "Session":
+    case "Hook":
+    case "Background":
+    case "SubagentResult":
+    case "ApiRetry":
+    case "Note":
+      return false
+  }
+}
+
+/**
+ * A live turn's entries with the envelope it closed on taken out, **before the engine has
+ * reported it** — the stretch in which `withoutEnvelopes` has no slice to subtract.
+ *
+ * The engine appends the event that carries the slice only once it has decoded the
+ * envelope and fetched the turn's work, seconds after the `Text` holding it is on screen.
+ * Until then the envelope would draw as a raw code block that drops out when the card
+ * appears. This finds it by the engine's own scan, `closingEnvelope`, in the newest `Text`
+ * alone and only when nothing the agent did came after it.
+ *
+ * **Asked only of a turn something is driving and nothing has been filed for.** Once the
+ * event lands, `withoutEnvelopes` takes the same slice out and this is not asked, so a
+ * filed turn draws exactly as it did. A refused envelope is followed by a `Reask`, so it
+ * is never taken out here and stays drawn.
+ */
+export const withoutClosingEnvelope = (
+  entries: readonly TranscriptEntryDto[],
+): readonly TranscriptEntryDto[] => {
+  const at = entries.findLastIndex((e) => e._tag === "Text")
+  const last = entries[at]
+  if (last?._tag !== "Text" || entries.slice(at + 1).some(workedOn)) return entries
+  const text = withoutEnvelope(last.text, closingEnvelope(last.text))
+  if (text === last.text) return entries
+  const before = entries.slice(0, at)
+  const after = entries.slice(at + 1)
+  return text === undefined ? [...before, ...after] : [...before, { ...last, text }, ...after]
+}
 
 /**
  * A delegation and everything that happened inside it.
@@ -1054,8 +1114,13 @@ export const recentActivity = (
   envelope: string | undefined,
   n: number,
 ): readonly string[] => {
-  const filed = new Set(envelope === undefined ? [] : [envelope])
-  const rows = withoutEndedPauses(groupEntries(withoutEnvelopes(workOnly(entries), filed)), true)
+  const work = workOnly(entries)
+  // No envelope reported yet: the turn may be closing on one the engine is still filing.
+  const shown =
+    envelope === undefined
+      ? withoutClosingEnvelope(work)
+      : withoutEnvelopes(work, new Set([envelope]))
+  const rows = withoutEndedPauses(groupEntries(shown), true)
   return rows
     .flatMap((row) => {
       const words = rowWords(row)

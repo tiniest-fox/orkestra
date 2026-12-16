@@ -70,7 +70,7 @@ targets below.
 
 ## Tier 1 — beside the code
 
-`src/agent/logic/extract.test.ts` next to `extract.ts`: a test that has to be _found_
+`src/agent/logic/answer.test.ts` next to `answer.ts`: a test that has to be _found_
 gets deleted instead of updated.
 
 **Only `types/` and `logic/` files earn tier-1 tests.** **If you build a `Layer` inside

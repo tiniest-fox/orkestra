@@ -9,11 +9,11 @@
 // Both are generic over A — which is why this module never learns what a trak is.
 // Workflow passes StepOutput; the composer passes Proposal.
 
+import { extractJson, unparsedEnvelope } from "@orkestra/shared/extract"
 import { Effect, Either, Option, Schema, Stream } from "effect"
 import { render } from "../../prompts/index.js"
 import { Prompts } from "../../prompts/ports/prompts.js"
 import { type Answer, answering, noAnswer } from "../logic/answer.js"
-import { extractJson, unparsedEnvelope } from "../logic/extract.js"
 import { refusalReason } from "../logic/refusal.js"
 import { Provider } from "../ports/provider.js"
 import { Transcript } from "../ports/transcript.js"

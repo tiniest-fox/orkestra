@@ -40,7 +40,7 @@ be empty.
 | `description:` | string | **required** | What the job prepares |
 | `triggers:` | list of command names | `[]` | The commands that wait for this job. Each is a name a shell runs, with no path: letters, digits, `.`, `_`, `+` and `-`. Two units naming the same trigger fail the load |
 | `warm:` | boolean | `true` | Whether the job starts as soon as the checkout is made. `false` starts it on the first call of a trigger. A job with no triggers and `warm: false` runs only where another unit `needs:` it |
-| `needs:` | list of unit names | `[]` | Jobs, processes or tools that must be ready first. Starting this job starts them; a trigger of this job waits for them too. A name no file declares, or a cycle, fails the load |
+| `needs:` | list of unit names | `[]` | Jobs, processes or tools that must be ready first, or `setup` — see [Waiting for setup.sh](#waiting-for-setupsh). Starting this job starts them; a trigger of this job waits for them too. A name no file declares, or a cycle, fails the load |
 | `timeout_seconds:` | positive number | `1800` | Wall-clock limit. A job past it is killed and has failed |
 
 **An unknown key fails the load.** These fail with a message saying why:
@@ -54,7 +54,8 @@ be empty.
 ## Names
 
 The filename, without `.sh`, is the job's name, in lowercase kebab case. Another unit's
-`needs:` names it by that name. A name is unique across jobs, processes and tools.
+`needs:` names it by that name. A name is unique across jobs, processes and tools, and
+none of them may be `setup`, which `needs:` reserves.
 
 ## What the engine does with it
 
@@ -75,6 +76,26 @@ The filename, without `.sh`, is the job's name, in lowercase kebab case. Another
   waited fails instead.
 - **A job runs with `ORKESTRA_UNIT` set**, so a trigger it calls runs the real command
   rather than waiting on a unit.
+
+## Waiting for setup.sh
+
+A unit starts beside [`setup.sh`](worktrees.md#setupsh), not after it. A job, process or
+tool that reads something setup writes — a `.env.test`, an installed dependency — names
+`setup` under `needs:` and starts only once setup has passed in the checkout:
+
+```bash
+# needs: [setup]
+```
+
+- **Setup failed:** the unit does not run, and fails. A trigger of it exits 1 and prints
+  that the unit waits for `setup.sh`, which failed, then setup's output. A unit that needs
+  it fails the same way.
+- **A retry of setup passes:** every unit setup's failure failed is queued again at once,
+  warm or not, with no trigger called.
+- **No `setup.sh`, or one with `reaches: external` that a new sandbox does not run
+  again:** `setup` counts as passed.
+
+A unit that needs a unit which needs `setup` waits for setup through it.
 
 ## The shim directory
 

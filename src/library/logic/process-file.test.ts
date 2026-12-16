@@ -1,4 +1,4 @@
-import { Either } from "effect"
+import { Either, Option } from "effect"
 import { describe, expect, it } from "vitest"
 import { parseProcess } from "./process-file.js"
 
@@ -25,6 +25,7 @@ describe("a hosted process declaration", () => {
       needs: [],
       triggers: [],
       warm: false,
+      priority: false,
       path: "/repo/.orkestra/processes/dev.sh",
     })
   })
@@ -53,6 +54,20 @@ describe("a hosted process declaration", () => {
       triggers: ["psql"],
       warm: true,
     })
+  })
+
+  it("reads `priority:`, and refuses one that is not true or false, naming the file", () => {
+    expect(parse(file("description: d\npriority: true"))).toMatchObject({ priority: true })
+    const refused = parseProcess(
+      "processes/dev.sh",
+      "dev",
+      "/d.sh",
+      file("description: d\npriority: 1"),
+    )
+    expect(Either.getLeft(refused).pipe(Option.map((e) => e.path))).toEqual(
+      Option.some("processes/dev.sh"),
+    )
+    expect(parse(file("description: d\npriority: yes"))).toContain("`priority:` true or false")
   })
 
   it("refuses a trigger that is a path", () => {

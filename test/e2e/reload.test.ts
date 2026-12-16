@@ -239,6 +239,7 @@ const declare = (name: string, said: string): HostedProcess => {
     needs: [],
     triggers: [],
     warm: false,
+    priority: false,
     path,
   }
 }

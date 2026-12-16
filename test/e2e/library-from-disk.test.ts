@@ -180,6 +180,7 @@ describe("a sandbox tool under tools/", () => {
         version: "1.68.2",
         triggers: ["rclone"],
         warm: false,
+        priority: false,
         needs: [],
         path,
       })

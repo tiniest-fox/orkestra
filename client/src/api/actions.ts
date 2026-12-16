@@ -63,7 +63,7 @@ export const createTrak = async (
  *
  * The gate it applies at is the server's to decide, not this file's — the route replays
  * the log and reads the gate off `state` via the domain's own `asGate`, so a stale client
- * pressing a button the trak has moved past gets `409 NotParked` rather than an event
+ * pressing a button the trak has moved past gets `409 GateMoved` rather than an event
  * `decide` would settle as `Failed{engine}`. `409 Driving` is the other one, and it is
  * what a second press races into.
  *

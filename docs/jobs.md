@@ -88,6 +88,10 @@ A job's run, a tool's install and a process's run are each told where the checko
 | `1` | In the trak's sandbox, under the project's runner |
 | `0` | On the engine's machine — with no runner, and for a trak kept on the engine's machine although the project has one |
 
+Read the variable rather than judging the place from the checkout: a tool missing from
+`PATH`, or a checkout that is its own clone rather than a linked git worktree, can hold in
+either place.
+
 A unit that applies in only one place names it under `place:` — `sandbox` for a checkout
 under the project's runner, `host` for one on the engine's machine. Without the key a unit
 applies in both. **In the other place the engine does not run the unit**:

@@ -106,6 +106,7 @@ const failedStep = (log: readonly EventDto[]): number | undefined => {
       e._tag === "EffectFailed" ||
       e._tag === "WorktreeFailed" ||
       e._tag === "SetupFailed" ||
+      e._tag === "SeedFailed" ||
       e._tag === "MergeFailed",
   )
   if (found === undefined) return undefined
@@ -115,8 +116,8 @@ const failedStep = (log: readonly EventDto[]): number | undefined => {
   // the failure is downstream of the commit — and it is still the row a reader wants,
   // because what the script printed is drawn there.
   if (found._tag === "EffectFailed") return found.step
-  // The step whose turn a failed setup killed; absent where none was running.
-  if (found._tag === "SetupFailed") return found.step
+  // The step whose turn a failed setup or seed killed; absent where none was running.
+  if (found._tag === "SetupFailed" || found._tag === "SeedFailed") return found.step
   return undefined
 }
 
@@ -217,8 +218,9 @@ const failedAt = (log: readonly EventDto[], step: number): boolean => {
       case "TurnFailed":
       case "CheckFailed":
       case "EffectFailed":
-      // A setup that failed while this step's turn ran, and killed it.
+      // A setup or a seed that failed while this step's turn ran, and killed it.
       case "SetupFailed":
+      case "SeedFailed":
       // A person sent the failed turn to the composer: the entry never runs again.
       case "Recomposed":
         failed = true

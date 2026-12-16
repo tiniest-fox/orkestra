@@ -355,7 +355,8 @@ the pair.
 ```
 TrakCreated   → Preparing   → [SetupWorktree]  → WorktreeReady   → Composing
               (setup.sh, where there is one: SetupStarted before WorktreeReady, then
-               SetupPassed, or SetupFailed → Failed{worktree} from wherever the trak is)
+               SetupPassed, or SetupFailed → Failed{worktree} from wherever the trak is;
+               a new sandbox's seed the same way: SeedStarted, then SeedPassed or SeedFailed)
 …
 first entry   → ConditionRunning → [AskConditions] → ConditionsMet → AgentWorking
                                                     → ConditionsUnmet → Integrating → … → Finished, held
@@ -439,6 +440,16 @@ preparation runs setup beside anything; a remade sandbox or checkout runs it in 
 foreground, before the work that needed the remake. A log with no `SetupStarted`
 predates this: its `WorktreeReady` already means setup passed. `Setups.stop` ends the
 run, writing nothing, when a press takes the drive over, and in `RemoveWorktree`.
+
+**So does a new sandbox's seed, ahead of setup.** `Vcs.startWorktree` answers once the
+sandbox's `create` does, and `SetupWorktree` writes `SeedStarted` and runs the clone in the
+background under `Seeds`; setup and the checkout's units wait for it. `SeedStarted` and
+`SeedPassed` move nothing, and `SeedFailed` fails the trak as `SetupFailed` does — killing a
+turn beside it — except where the trak is already `Failed` or at rest. A turn on a CLI that
+holds calls gets a `SeedGate` on every shell, read and write call; any other waits for the
+seed. Every command after a turn that touches the checkout waits for it too — `seedBeside`,
+`seedWaited` and `raceSeed` in `runtime.ts`. A resumed sandbox, and one found running, is
+seeded before `WorktreeReady` as it always was, and writes no seed event.
 
 **A unit's run moves nothing either.** `UnitStarted`, `UnitPassed` and `UnitFailed` — a
 job or a tool install, never a process — only set `Trak.units`, which the next

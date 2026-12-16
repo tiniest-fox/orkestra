@@ -37,7 +37,8 @@ const ofComposer = (e: EventDto): boolean => {
     e._tag === "StopRequested" ||
     e._tag === "Stopped" ||
     e._tag === "Abandoned" ||
-    e._tag === "SetupFailed"
+    e._tag === "SetupFailed" ||
+    e._tag === "SeedFailed"
   )
     return e.step === undefined
   return false

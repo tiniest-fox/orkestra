@@ -1170,6 +1170,13 @@ export interface Trak {
    */
   readonly setup: "running" | "passed" | "failed" | undefined
   /**
+   * Where a new sandbox's seed stands, as the log last said: `running` from a `SeedStarted`,
+   * then `passed` or `failed`. `undefined` for every checkout made before the trak's first
+   * work rather than beside it — a checkout on this machine, a sandbox already seeded, and
+   * every log written before a seed ran in the background.
+   */
+  readonly seed: "running" | "passed" | "failed" | undefined
+  /**
    * Where each of the checkout's jobs and tool installs stands, by unit name, as the log
    * last said since the checkout was last made — `CheckoutRemade` empties it. A unit not in
    * it has not started. Read when work resumes in the checkout, so a unit that passed is not
@@ -2183,6 +2190,7 @@ export const emptyTrak = (id: TrakId): Trak => ({
   slots: new Map(),
   worktree: undefined,
   setup: undefined,
+  seed: undefined,
   units: new Map(),
   landed: undefined,
   planAt: undefined,

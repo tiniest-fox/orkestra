@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from "vitest"
 import { CLI_EFFORTS } from "../../types/effort.js"
-import { McpServer, SessionId } from "../../types/session.js"
+import { McpServer, SessionId, WAITED_SECONDS } from "../../types/session.js"
 import {
   CLAUDE_READ_ONLY_TOOLS,
   claudeArgv,
@@ -12,6 +12,7 @@ import {
   claudePromptLine,
   claudeSessionFile,
   claudeSetupHold,
+  claudeSeedHold,
   claudeSettings,
   claudeSnapshotHook,
   claudeStopTaskLine,
@@ -247,26 +248,34 @@ describe("the settings file", () => {
   })
 
   it("holds Bash while setup runs, waiting as long as the gate says", () => {
-    expect(JSON.parse(claudeSettings({ gate, snapshots: undefined }) ?? "")).toEqual({
+    expect(
+      JSON.parse(claudeSettings({ gate, seed: undefined, snapshots: undefined }) ?? ""),
+    ).toEqual({
       hooks: { PreToolUse: [hold] },
     })
   })
 
   it("snapshots before and after every call that can change the checkout, beside the gate", () => {
-    expect(JSON.parse(claudeSettings({ gate, snapshots }) ?? "")).toEqual({
+    expect(JSON.parse(claudeSettings({ gate, seed: undefined, snapshots }) ?? "")).toEqual({
       hooks: { PreToolUse: [hold, around("before")], PostToolUse: [around("after")] },
     })
-    expect(JSON.parse(claudeSettings({ gate: undefined, snapshots }) ?? "")).toEqual({
+    expect(
+      JSON.parse(claudeSettings({ gate: undefined, seed: undefined, snapshots }) ?? ""),
+    ).toEqual({
       hooks: { PreToolUse: [around("before")], PostToolUse: [around("after")] },
     })
   })
 
   it("is nothing for a turn with neither, and the spec's settings file otherwise", () => {
-    expect(claudeSettings({ gate: undefined, snapshots: undefined })).toBeUndefined()
+    expect(
+      claudeSettings({ gate: undefined, seed: undefined, snapshots: undefined }),
+    ).toBeUndefined()
     const delivery = claudeSpec.setupGate
-    expect(delivery._tag === "SettingsFile" ? delivery.text({ gate, snapshots }) : undefined).toBe(
-      claudeSettings({ gate, snapshots }),
-    )
+    expect(
+      delivery._tag === "SettingsFile"
+        ? delivery.text({ gate, seed: undefined, snapshots })
+        : undefined,
+    ).toBe(claudeSettings({ gate, seed: undefined, snapshots }))
     expect(claudeArgv(req(), CLAUDE_READ_ONLY_TOOLS, undefined, "/tmp/s.json").join(" ")).toContain(
       "--settings /tmp/s.json",
     )
@@ -287,6 +296,65 @@ describe("the settings file", () => {
     expect(held).toContain("= running ]; do sleep 1; done")
     expect(held).toContain("= failed ]; then tail -n +2")
     expect(held).toContain(">&2; exit 2; fi")
+  })
+})
+
+describe("the seed gate in the settings file", () => {
+  const gate = { statusFile: "/w/.orkestra/.setup/status", waitSeconds: 660 }
+  const seed = {
+    statusFile: "/w/.orkestra/.seed/status",
+    waitSeconds: 600,
+    waited: `waited ${WAITED_SECONDS} s for "the checkout"`,
+  }
+  const seedHold = claudeSeedHold(seed.statusFile, seed.waited)
+
+  it("holds every call that reads or writes the checkout while a seed runs, and Bash on the seed then setup", () => {
+    expect(JSON.parse(claudeSettings({ gate, seed, snapshots: undefined }) ?? "")).toEqual({
+      hooks: {
+        PreToolUse: [
+          {
+            matcher: "Bash",
+            hooks: [
+              {
+                type: "command",
+                command: `{ ${seedHold}; }; { ${claudeSetupHold(gate.statusFile)}; }`,
+                timeout: 1260,
+              },
+            ],
+          },
+          {
+            matcher: "Read|Write|Edit|MultiEdit|NotebookEdit|Glob|Grep",
+            hooks: [{ type: "command", command: seedHold, timeout: 600 }],
+          },
+        ],
+      },
+    })
+    const alone: unknown = JSON.parse(
+      claudeSettings({ gate: undefined, seed, snapshots: undefined }) ?? "",
+    )
+    expect(alone).toEqual({
+      hooks: {
+        PreToolUse: [
+          { matcher: "Bash", hooks: [{ type: "command", command: seedHold, timeout: 600 }] },
+          {
+            matcher: "Read|Write|Edit|MultiEdit|NotebookEdit|Glob|Grep",
+            hooks: [{ type: "command", command: seedHold, timeout: 600 }],
+          },
+        ],
+      },
+    })
+  })
+
+  it("waits until the file says passed, refuses with what follows a failure, and tells a call that waited", () => {
+    const held = claudeSeedHold("/w/it's here/status", seed.waited)
+    expect(held).toContain(`'/w/it'\\''s here/status'`)
+    expect(held).toContain('[ "$l" = passed ] && break')
+    expect(held).toContain("then tail -n +2")
+    expect(held).toContain(">&2; exit 2; fi; w=1; sleep 1; done")
+    // The seconds go between the JSON's halves, which carry the text escaped as JSON.
+    expect(held).toContain(
+      `printf '%s%s%s\\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"waited ' "$(($(date +%s) - s))" ' s for \\"the checkout\\""}}'`,
+    )
   })
 })
 

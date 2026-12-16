@@ -27,13 +27,15 @@ import {
  * The branch and base are named for what they are rather than left blank: they
  * appear in no git command, because neither half of finishing runs one here.
  */
+const here = {
+  path: WorktreePath.make("."),
+  branch: BranchName.make("(no branch)"),
+  base: CommitSha.make("(no base)"),
+}
+
 export const NoVcsLayer = Layer.succeed(Vcs, {
-  createWorktree: () =>
-    Effect.succeed({
-      path: WorktreePath.make("."),
-      branch: BranchName.make("(no branch)"),
-      base: CommitSha.make("(no base)"),
-    }),
+  createWorktree: () => Effect.succeed(here),
+  startWorktree: () => Effect.succeed({ worktree: here, seed: undefined }),
   commitWork: () => Effect.succeed(undefined),
   // Nothing is kept here, so nothing is put back either: the demos' directory is the reader's.
   discardWork: () => Effect.void,

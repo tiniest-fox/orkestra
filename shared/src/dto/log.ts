@@ -1048,6 +1048,10 @@ export const WorktreeReadyDto = Schema.TaggedStruct("WorktreeReady", {
 export const SetupStartedDto = Schema.TaggedStruct("SetupStarted", { ...recorded })
 /** The setup that `SetupStarted` began passed. */
 export const SetupPassedDto = Schema.TaggedStruct("SetupPassed", { ...recorded })
+/** A new sandbox's seed began beside the trak's first work. */
+export const SeedStartedDto = Schema.TaggedStruct("SeedStarted", { ...recorded })
+/** The seed that `SeedStarted` began passed: the checkout stands on the trak branch. */
+export const SeedPassedDto = Schema.TaggedStruct("SeedPassed", { ...recorded })
 /** One of the checkout's units — a job, or a tool's install — began. */
 export const UnitStartedDto = Schema.TaggedStruct("UnitStarted", {
   ...recorded,
@@ -1081,6 +1085,18 @@ export const StageTimedDto = Schema.TaggedStruct("StageTimed", {
  * `Stopped`'s, for the turn the failure killed — absent where none was running.
  */
 export const SetupFailedDto = Schema.TaggedStruct("SetupFailed", {
+  reason: Schema.String,
+  sessionId: Schema.optional(Schema.String),
+  step: Schema.optional(Schema.Number),
+  ...recorded,
+  ...spent,
+})
+/**
+ * The seed that `SeedStarted` began failed, and the trak stopped. `reason` is the step that
+ * failed and git's account. `sessionId`, `step` and `usage` are `Stopped`'s, for the turn
+ * the failure killed — absent where none was running.
+ */
+export const SeedFailedDto = Schema.TaggedStruct("SeedFailed", {
   reason: Schema.String,
   sessionId: Schema.optional(Schema.String),
   step: Schema.optional(Schema.Number),
@@ -1612,6 +1628,9 @@ export const EventDto = Schema.Union(
   SetupStartedDto,
   SetupPassedDto,
   SetupFailedDto,
+  SeedStartedDto,
+  SeedPassedDto,
+  SeedFailedDto,
   UnitStartedDto,
   UnitPassedDto,
   UnitFailedDto,

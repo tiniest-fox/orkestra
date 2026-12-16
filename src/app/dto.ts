@@ -209,6 +209,9 @@ import {
   UnitPassedDto,
   UnitStartedDto,
   SetupFailedDto,
+  SeedStartedDto,
+  SeedPassedDto,
+  SeedFailedDto,
   WorktreeRemovedDto,
   UsageDto,
   WorkMergedDto,
@@ -371,8 +374,10 @@ import {
   type ConversationEvent,
   Event,
   isConversation,
+  isSeedEvent,
   isSetupEvent,
   isUnitEvent,
+  type SeedEvent,
   type SetupEvent,
   type UnitEvent,
 } from "../workflow/domain/event.js"
@@ -1139,6 +1144,21 @@ const toSetupDto = (event: SetupEvent) => {
   })
 }
 
+/** Where the seed stands, and on a failure the turn it killed and what that spent. */
+const toSeedDto = (event: SeedEvent) => {
+  if (event._tag === "SeedStarted") return SeedStartedDto.make({})
+  if (event._tag === "SeedPassed") return SeedPassedDto.make({})
+  return SeedFailedDto.make({
+    reason: event.reason,
+    ...toEndingFields(event),
+    ...toSpentDto(event.usage),
+  })
+}
+
+/** Where setup or a seed stands — whichever ran beside the work. */
+const toBesideDto = (event: SetupEvent | SeedEvent) =>
+  isSetupEvent(event) ? toSetupDto(event) : toSeedDto(event)
+
 const toAgentReturnedDto = (event: Extract<Event, { readonly _tag: "AgentReturned" }>) =>
   AgentReturnedDto.make({
     step: event.step,
@@ -1466,7 +1486,7 @@ const checkoutBody = (
 }
 
 const eventBody = (event: Event, was: TrakState | undefined): EventDto => {
-  if (isSetupEvent(event)) return toSetupDto(event)
+  if (isSetupEvent(event) || isSeedEvent(event)) return toBesideDto(event)
   if (isSetting(event)) return toSettingDto(event)
   if (isConversation(event)) return conversationBody(event)
   if (isUnitEvent(event) || event._tag === "StageTimed") return checkoutBody(event)

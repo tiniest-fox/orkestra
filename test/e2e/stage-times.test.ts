@@ -9,7 +9,9 @@
 // `Resuming` as the port asks; `wokenLog` stands in for it.
 
 import { execFileSync } from "node:child_process"
-import { mkdirSync } from "node:fs"
+import { mkdirSync, mkdtempSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { Effect, Either, Layer, Ref, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { EventDto } from "@orkestra/shared/dto/log"
@@ -111,10 +113,10 @@ const id = TrakId.make("t1")
  * Trak `t1`'s log after `createWorktree` — under `runner`, or on this machine with none —
  * then a fetch of its work, which is a transfer outside any preparation.
  */
-const startedLog = (runner: SandboxesShape | undefined) =>
+const startedLog = (runner: SandboxesShape | undefined, repository = testRepo) =>
   Effect.runPromise(
     Effect.scoped(
-      Effect.flatMap(testRepo, (repo) => {
+      Effect.flatMap(repository, (repo) => {
         const preparation = MemoryPreparationLayer.pipe(Layer.provide(PubSubFeedLayer))
         const stores = Layer.mergeAll(
           MemoryStoreLayer,
@@ -214,16 +216,36 @@ const timedWell = (events: readonly Event[]): boolean =>
     (e) => e._tag !== "StageTimed" || (Number.isFinite(e.ms) && e.ms >= 0 && e.failed !== true),
   )
 
+/** `testRepo` with a bare clone of itself as `origin`, fetched, whose `origin/HEAD` names `main`. */
+const withOrigin = Effect.tap(testRepo, (repo) =>
+  Effect.sync(() => {
+    const origin = join(mkdtempSync(join(tmpdir(), "orkestra-stage-origin-")), "origin.git")
+    execFileSync("git", ["clone", "--quiet", "--bare", repo, origin])
+    execFileSync("git", ["remote", "add", "origin", origin], { cwd: repo })
+    execFileSync("git", ["fetch", "--quiet", "origin"], { cwd: repo })
+    execFileSync("git", ["remote", "set-head", "origin", "main"], { cwd: repo })
+  }),
+)
+
+/** The seed's own stages where nothing is cloned: the first exec, the whole branch pushed, and its checkout. */
+const PUSHED = ["Clone", "Push", "CheckOutBranch"]
+
 describe("a trak's start, timed on its log", () => {
-  it("in a fresh sandbox logs the host's git work, creating and seeding", async () => {
+  it("in a fresh sandbox logs the host's git work, creating and each stage of seeding", async () => {
     const events = await startedLog(scriptedRunner({ state: "absent" }))
-    expect(stagesIn(events)).toEqual(["HostGit", "Creating", "Seeding"])
+    expect(stagesIn(events)).toEqual(["HostGit", "Creating", ...PUSHED, "Seeding"])
+    expect(timedWell(events)).toBe(true)
+  }, 20_000)
+
+  it("where origin holds the branch logs the clone, and the unshallow after the seed", async () => {
+    const events = await startedLog(scriptedRunner({ state: "absent" }), withOrigin)
+    expect(stagesIn(events)).toEqual(["HostGit", "Creating", "Clone", "Seeding", "Unshallow"])
     expect(timedWell(events)).toBe(true)
   }, 20_000)
 
   it("that finds its sandbox stopped logs resuming in place of creating", async () => {
     const events = await startedLog(scriptedRunner({ state: "stopped" }))
-    expect(stagesIn(events)).toEqual(["HostGit", "Resuming", "Seeding"])
+    expect(stagesIn(events)).toEqual(["HostGit", "Resuming", ...PUSHED, "Seeding"])
   }, 20_000)
 
   it("on the engine's machine logs the checkout", async () => {
@@ -255,7 +277,10 @@ describe("a trak's start, timed on its log", () => {
       "create:fork",
       "create:start",
       "Creating",
+      "Clone",
       "transfer:push",
+      "Push",
+      "CheckOutBranch",
       "Seeding",
     ])
     expect(events.filter((e) => e._tag === "StageTimed" && e.verb !== undefined)).toMatchObject([
@@ -275,8 +300,11 @@ describe("a trak's start, timed on its log", () => {
     const trak = replayHistory(id, without)
     expect(replayHistory(id, events)).toEqual(trak)
     // Each decides what any observation does: the trak stays where it was.
-    const decided = events.filter((e) => e._tag === "StageTimed").map((e) => decide(trak, e))
-    expect(decided).toEqual([0, 1, 2].map(() => decide(trak, Events.setupPassed())))
+    const timed = events.filter((e) => e._tag === "StageTimed")
+    expect(timed).toHaveLength(6)
+    expect(timed.map((e) => decide(trak, e))).toEqual(
+      timed.map(() => decide(trak, Events.setupPassed())),
+    )
   }, 20_000)
 
   it("after an idle stop logs the wake the runner's spawn makes as resuming, once", async () => {
@@ -299,7 +327,7 @@ describe("a trak's start, timed on its log", () => {
         },
       }),
     )
-    expect(stagesIn(events)).toEqual(["HostGit", "create:fork", "Creating", "Seeding"])
+    expect(stagesIn(events)).toEqual(["HostGit", "create:fork", "Creating", ...PUSHED, "Seeding"])
     expect(events.every(readsBack)).toBe(true)
     // And the event's schema refuses one outright, rather than storing it as `null`.
     expect(() => Events.stageTimed({ stage: "nan", ms: Number.NaN })).toThrow(/finite/)

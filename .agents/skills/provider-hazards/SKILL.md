@@ -455,6 +455,13 @@ and replaces none, so the person's and the repository's `.claude` settings are n
 written. **A snapshot hook always exits 0 and prints nothing**: a hook that fails or blocks
 fails or blocks the call, and what one prints reaches the model.
 
+**The seed gate's hook in that file is what keeps a new sandbox's first turn out of an
+empty directory.** That turn starts once the sandbox's `create` answers, before the clone,
+and the hook holds `Bash` and every call in `SEED_HELD_TOOLS` in `argv.ts` until the
+checkout is there. **A Claude tool that reads or writes the checkout joins that matcher**,
+or in that turn it finds nothing. A CLI whose adapter does not set `gatesCommands` holds no
+call, so its turn starts only once the seed passes.
+
 **A snapshot writes only to the turn's private object directory.** `GIT_OBJECT_DIRECTORY`
 points into the turn's temporary directory, which borrows the repository's store as an
 alternate and writes nothing to it; `snapshotDir` removes the directory when the turn's

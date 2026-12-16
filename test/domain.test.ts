@@ -272,6 +272,25 @@ const everyEvent: Record<Event["_tag"], readonly Event[]> = {
   ],
   SetupStarted: [Events.setupStarted()],
   SetupPassed: [Events.setupPassed()],
+  SeedStarted: [Events.seedStarted()],
+  SeedPassed: [Events.seedPassed()],
+  // With and without the turn it killed, and with the runner verb behind it.
+  SeedFailed: [
+    Events.seedFailed("start sandbox checkout: git init exited 128: no space left"),
+    Events.seedFailed(
+      "fetch trak branch from origin: exited 128",
+      {
+        runner: {
+          kind: "lost",
+          said: "the sandbox would not start",
+          file: ".orkestra/runner.sh",
+          verb: "exec",
+          stderr: "",
+        },
+      },
+      { sessionId: sid, step: 0 },
+    ),
+  ],
   UnitStarted: [Events.unitStarted("db")],
   UnitPassed: [Events.unitPassed("db")],
   UnitFailed: [Events.unitFailed("db", "could not connect")],

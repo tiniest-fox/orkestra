@@ -194,7 +194,8 @@ export const turnEndings = (
       ((e._tag === "FilingAsked" ||
         e._tag === "HumanActed" ||
         e._tag === "Abandoned" ||
-        e._tag === "SetupFailed") &&
+        e._tag === "SetupFailed" ||
+        e._tag === "SeedFailed") &&
         e.sessionId !== undefined)
     ) {
       if (!stated && mine(e)) ends.push(i)

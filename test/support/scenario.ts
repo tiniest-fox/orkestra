@@ -35,6 +35,7 @@ import { MemoryRunsLayer } from "../../src/workflow/adapters/runs-memory.js"
 import { MemoryPassesLayer } from "../../src/workflow/adapters/passes-memory.js"
 import { MemoryTurnToolsLayer } from "../../src/workflow/adapters/turn-tools-memory.js"
 import { MemorySetupsLayer } from "../../src/workflow/adapters/setups-memory.js"
+import { MemorySeedsLayer } from "../../src/workflow/adapters/seeds-memory.js"
 import { UploadsLayer } from "../../src/app/attachments.js"
 import { NoReportsLayer } from "../../src/app/reports.js"
 import { MemoryPreparationLayer } from "../../src/workflow/adapters/preparation-memory.js"
@@ -219,6 +220,7 @@ export const scenario = (
       MemoryPassesLayer,
       MemoryTurnToolsLayer(trakToolsServer),
       MemorySetupsLayer,
+      MemorySeedsLayer,
       // As `src/app/layers.ts` provides it: a new trak's files, held until its checkout.
       UploadsLayer(repoDir),
       MemoryPreparationLayer,

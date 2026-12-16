@@ -158,7 +158,8 @@ import { Leaving } from "../workflow/ports/leaving.js"
 import { LeaseHeld, Locks } from "../workflow/ports/locks.js"
 import { withProjectFiles } from "../workflow/ports/project-files.js"
 import { type InFlightTurn, Runs } from "../workflow/ports/runs.js"
-import { Setups, type SetupsShape } from "../workflow/ports/setups.js"
+import { Seeds } from "../workflow/ports/seeds.js"
+import { Setups } from "../workflow/ports/setups.js"
 import { Store, type StoreShape } from "../workflow/ports/store.js"
 import { type StoreFailed, StoreFenced } from "../workflow/ports/store-errors.js"
 import { BranchName } from "../vcs/index.js"
@@ -513,15 +514,17 @@ export interface DrivesShape {
   readonly sayWaiting: (id: TrakId) => Effect.Effect<void, RuntimeError>
   /**
    * Under an external store, another copy asked whoever drives this trak to let go: a fiber
-   * here driving it is interrupted, as `takeOver` interrupts one, and so is this copy's
-   * background setup for it — the copy taking over runs its own. Nothing else happens.
+   * here driving it is interrupted, as `takeOver` interrupts one, and so are this copy's
+   * background seed and setup for it — the copy taking over runs its own. Nothing else
+   * happens.
    */
   readonly letGo: (id: TrakId) => Effect.Effect<void>
   /**
    * Under an external store, the trak's lease was taken or released: read again for `running`,
    * and told to a `takeOver` waiting for another copy to let go. Taken by another copy, it
-   * also ends this copy's background setup for the trak, which that copy's work starts
-   * again where the log still owes it — a parked trak's run holds no lease to be woken by.
+   * also ends this copy's background seed and setup for the trak, which that copy's work
+   * starts again where the log still owes them — a parked trak's run holds no lease to be
+   * woken by.
    */
   readonly leaseMoved: (id: TrakId) => Effect.Effect<void>
 }
@@ -820,7 +823,8 @@ const takingOver =
     readonly map: FiberMap.FiberMap<TrakId, void, never>
     readonly store: StoreShape
     readonly copies: OtherCopiesShape
-    readonly setups: SetupsShape
+    /** Stops the trak's seed and setup runs here — see `Seeds` and `Setups`. */
+    readonly besideStop: (id: TrakId) => Effect.Effect<void>
     readonly one: (id: TrakId, turn: Turn) => Drive
     readonly forkDrive: (
       id: TrakId,
@@ -837,10 +841,10 @@ const takingOver =
       yield* FiberMap.remove(layer.map, id)
       // Under an external store the drive may be another copy's: woken, and waited for.
       yield* layer.copies.awaitLetGo(id)
-      // The setup the interrupted drive's work started goes with it, before anything the
-      // press leads to can act on the checkout — an abandon removes it. The work after
-      // starts setup again where the log still owes it.
-      yield* layer.setups.stop(id)
+      // The seed and the setup the interrupted drive's work started go with it, before
+      // anything the press leads to can act on the checkout — an abandon removes it. The
+      // work after starts each again where the log still owes it.
+      yield* layer.besideStop(id)
       // **Read again, because the interrupted drive may have been the ending.** The
       // route's own at-rest check was made before the wait, and the drive this just
       // waited for could have settled the trak on its way out — a double press,
@@ -1183,7 +1187,9 @@ export const DrivesLayer = Layer.scoped(
     const ask = askingFor({ map, asks, forkAsk, begin, one })
 
     const setups = yield* Setups
-    const takingOverWith = takingOver({ map, store, copies, setups, one, forkDrive })
+    const seeds = yield* Seeds
+    const besideStop = (id: TrakId) => Effect.andThen(seeds.stop(id), setups.stop(id))
+    const takingOverWith = takingOver({ map, store, copies, besideStop, one, forkDrive })
     const takeOver = (id: TrakId, event: ChooseEvent) =>
       takingOverWith(id, (resuming) => advance(id, event(resuming)))
     const stopping = stoppingIn(takingOverWith, yield* Effect.scope)
@@ -1221,9 +1227,9 @@ export const DrivesLayer = Layer.scoped(
       running,
       sayWaiting,
       ...answeredDrives(store, begin, one),
-      letGo: (id: TrakId) => Effect.andThen(FiberMap.remove(map, id), setups.stop(id)),
+      letGo: (id: TrakId) => Effect.andThen(FiberMap.remove(map, id), besideStop(id)),
       leaseMoved: (id: TrakId) =>
-        Effect.flatMap(copies.leaseMoved(id), (taken) => (taken ? setups.stop(id) : Effect.void)),
+        Effect.flatMap(copies.leaseMoved(id), (taken) => (taken ? besideStop(id) : Effect.void)),
     }
   }),
 )

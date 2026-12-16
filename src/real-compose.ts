@@ -31,6 +31,7 @@ import { MemoryGoalStoreLayer } from "./workflow/adapters/goal-store-memory.js"
 import { MemoryStoreLayer } from "./workflow/adapters/store-memory.js"
 import { MemoryTurnToolsLayer } from "./workflow/adapters/turn-tools-memory.js"
 import { MemorySetupsLayer } from "./workflow/adapters/setups-memory.js"
+import { MemorySeedsLayer } from "./workflow/adapters/seeds-memory.js"
 import { NoWorkspaceLayer } from "./workflow/adapters/workspace-none.js"
 import { Command } from "./workflow/domain/decide.js"
 import {
@@ -180,6 +181,7 @@ await Effect.runPromise(
         // No engine listens for tool calls here, and the composer runs on this machine.
         MemoryTurnToolsLayer(undefined),
         MemorySetupsLayer,
+        MemorySeedsLayer,
         cliProviderLayer(claudeSpec, codexSpec).pipe(Layer.provide(NodeProcessLayer)),
         // Real, because the composer is a real spawn and should find what the
         // repository pins the way a trak's turn would.

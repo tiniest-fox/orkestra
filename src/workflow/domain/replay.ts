@@ -57,6 +57,7 @@ import { editedPlan } from "./plan-edit.js"
 import { parentKeyOf } from "./projection.js"
 import {
   asGate,
+  sameGate,
   atRest,
   composingAt,
   emptyTrak,
@@ -1796,6 +1797,7 @@ export const applyEvent = (
   // about the state itself. It survives everything that is not a gate, which is
   // what makes it readable two events later when a reply comes back.
   const lastGate = asGate(decision.next) ?? absorbed.lastGate
+  const gateId = parkedBy(absorbed, decision.next)
   // Recorded here for the same reason and in the same breath as `gate`: this is
   // the only point that sees both the state the trak was in and the decision
   // that took it out of there. `absorbed.state` is still the pre-event state —
@@ -1852,6 +1854,8 @@ export const applyEvent = (
     trak: {
       ...reworkSettled(leftStep(moved), e),
       lastGate,
+      gateId,
+      logged: absorbed.logged + 1,
       // A conflict's re-entry is over once the trak rests: the next one the engine makes
       // sets it again.
       resolving: absorbed.resolving && !atRest(decision.next),
@@ -1862,6 +1866,17 @@ export const applyEvent = (
     },
     decision,
   }
+}
+
+/**
+ * `Trak.gateId` once the event at `t.logged` has taken the trak to `next`: kept where the
+ * trak stood at that same gate already, and that event's index where it parks anew.
+ */
+const parkedBy = (t: Trak, next: TrakState): number | undefined => {
+  const gate = asGate(next)
+  if (gate === undefined) return undefined
+  const was = asGate(t.state)
+  return was !== undefined && t.gateId !== undefined && sameGate(was, gate) ? t.gateId : t.logged
 }
 
 /**

@@ -108,9 +108,9 @@ describe("continuable", () => {
 
 describe("editsDto", () => {
   it("sends nothing where nothing differs, which is approving as proposed", () => {
-    expect(editsDto(4, tilesOf(STEPS, HEAD, NO_EDITS), FROM, NO_EDITS)).toBeUndefined()
+    expect(editsDto(tilesOf(STEPS, HEAD, NO_EDITS), FROM, NO_EDITS)).toBeUndefined()
     const back = withEdit(NO_EDITS, 1, { continues: { key: "1-work" }, instruction: "Review it." })
-    expect(editsDto(4, tilesOf(STEPS, HEAD, back), FROM, back)).toBeUndefined()
+    expect(editsDto(tilesOf(STEPS, HEAD, back), FROM, back)).toBeUndefined()
   })
 
   it("sends each edit at its plan position, and a removal alone", () => {
@@ -125,8 +125,7 @@ describe("editsDto", () => {
       1,
       {},
     )
-    expect(editsDto(4, tilesOf(STEPS, HEAD, edits), FROM, edits)).toEqual({
-      proposal: 4,
+    expect(editsDto(tilesOf(STEPS, HEAD, edits), FROM, edits)).toEqual({
       steps: [
         { edit: "remove", at: 1 },
         { edit: "continues", at: 2 },
@@ -151,8 +150,7 @@ describe("an agent swap and a model pick", () => {
     expect(continuable(HEAD, tiles, 1)).toEqual([
       { key: "1-work", shown: "1-experiment", instruction: "Do it." },
     ])
-    expect(editsDto(4, tiles, FROM, edits)).toEqual({
-      proposal: 4,
+    expect(editsDto(tiles, FROM, edits)).toEqual({
       steps: [{ edit: "agent", at: 1, agent: "experiment" }],
     })
   })
@@ -163,12 +161,12 @@ describe("an agent swap and a model pick", () => {
     const swapped = withAgent(picked, 0, "experiment", "work")
     expect(tilesOf(STEPS, HEAD, swapped)[0]?.picked).toBeUndefined()
     const back = withAgent(swapped, 0, "work", "work")
-    expect(editsDto(4, tilesOf(STEPS, HEAD, back), FROM, back)).toBeUndefined()
+    expect(editsDto(tilesOf(STEPS, HEAD, back), FROM, back)).toBeUndefined()
   })
 
   it("takes a pick of the agent's own model as no pick", () => {
     const edits = withModel(withModel(NO_EDITS, 0, "haiku", "sonnet"), 0, "sonnet", "sonnet")
-    expect(editsDto(4, tilesOf(STEPS, HEAD, edits), FROM, edits)).toBeUndefined()
+    expect(editsDto(tilesOf(STEPS, HEAD, edits), FROM, edits)).toBeUndefined()
   })
 
   it("locks a continuing step to the model of the step it continues, after that step's edits", () => {
@@ -200,10 +198,9 @@ describe("an agent swap and a model pick", () => {
     const locked = withModel(NO_EDITS, 1, "haiku", "opus")
     const tiles = tilesOf(STEPS, HEAD, locked)
     expect([tiles[1]?.picked, tiles[1]?.changes]).toEqual([undefined, 0])
-    expect(editsDto(4, tiles, FROM, locked)).toBeUndefined()
+    expect(editsDto(tiles, FROM, locked)).toBeUndefined()
     const fresh = withEdit(locked, 1, { continues: { key: undefined } })
-    expect(editsDto(4, tilesOf(STEPS, HEAD, fresh), FROM, fresh)).toEqual({
-      proposal: 4,
+    expect(editsDto(tilesOf(STEPS, HEAD, fresh), FROM, fresh)).toEqual({
       steps: [
         { edit: "continues", at: 2 },
         { edit: "model", at: 2, model: "haiku" },
@@ -260,8 +257,7 @@ describe("a spawn's pieces", () => {
     )
     const tiles = tilesOf(SPAWN, HEAD, edits)
     expect(editCount(tiles)).toBe(4)
-    expect(editsDto(7, tiles, FROM, edits)).toStrictEqual({
-      proposal: 7,
+    expect(editsDto(tiles, FROM, edits)).toStrictEqual({
       steps: [
         { edit: "pieceAgent", at: 1, piece: 0, step: 0, agent: "experiment" },
         { edit: "pieceRemove", at: 1, piece: 0, step: 1 },
@@ -282,7 +278,7 @@ describe("a spawn's pieces", () => {
       1,
       "removed",
     )
-    expect(editsDto(7, tilesOf(SPAWN, HEAD, back), FROM, back)).toBeUndefined()
+    expect(editsDto(tilesOf(SPAWN, HEAD, back), FROM, back)).toBeUndefined()
   })
 
   it("sends a removed spawn's removal alone, whatever was done to its pieces", () => {
@@ -291,6 +287,6 @@ describe("a spawn's pieces", () => {
     })
     const tiles = tilesOf(SPAWN, HEAD, edits)
     expect(editCount(tiles)).toBe(1)
-    expect(editsDto(7, tiles, FROM, edits)?.steps).toStrictEqual([{ edit: "remove", at: 1 }])
+    expect(editsDto(tiles, FROM, edits)?.steps).toStrictEqual([{ edit: "remove", at: 1 }])
   })
 })

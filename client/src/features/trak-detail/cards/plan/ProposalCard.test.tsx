@@ -529,7 +529,7 @@ const atGate = () => {
           approve: () => sent.push(undefined),
           approveWith: (edits) => sent.push(edits),
         },
-        proposal: 2,
+        gate: 2,
         head: [makeComposeEntry()],
         models: MODELS,
       }}
@@ -557,7 +557,7 @@ describe("the plan at its gate", () => {
     expect(screen.getByText("Proposed 2 steps · 1 wait")).toBeDefined()
     expect(screen.getByRole("button", { name: "Step 2 conversation: new session" })).toBeDefined()
     press("Approve · 1")
-    expect(sent).toStrictEqual([{ proposal: 2, steps: [{ edit: "remove", at: 1 }] }])
+    expect(sent).toStrictEqual([{ steps: [{ edit: "remove", at: 1 }] }])
   })
 
   it("takes a removed clock and a new session to the press, and puts both back on reset", () => {
@@ -582,7 +582,7 @@ describe("the plan at its gate", () => {
     })
     press("Approve · 1")
     expect(sent).toStrictEqual([
-      { proposal: 2, steps: [{ edit: "instruction", at: 1, instruction: "add only the removal" }] },
+      { steps: [{ edit: "instruction", at: 1, instruction: "add only the removal" }] },
     ])
   })
 })
@@ -597,9 +597,7 @@ describe("the agent and model at the gate", () => {
     expect(screen.getByRole("button", { name: "Step 1 model: sonnet" })).toBeDefined()
     expect(screen.getByRole("button", { name: "Step 2 conversation: 1-experiment" })).toBeDefined()
     press("Approve · 1")
-    expect(sent).toStrictEqual([
-      { proposal: 2, steps: [{ edit: "agent", at: 1, agent: "experiment" }] },
-    ])
+    expect(sent).toStrictEqual([{ steps: [{ edit: "agent", at: 1, agent: "experiment" }] }])
   })
 
   it("picks a model, tags the agent's own, and locks the step continuing it to the pick", () => {
@@ -611,7 +609,7 @@ describe("the agent and model at the gate", () => {
     expect(screen.queryByRole("button", { name: /Step 2 model/ })).toBeNull()
     expect(screen.getByTitle("Locked to the conversation it continues").textContent).toBe("haiku")
     press("Approve · 1")
-    expect(sent).toStrictEqual([{ proposal: 2, steps: [{ edit: "model", at: 1, model: "haiku" }] }])
+    expect(sent).toStrictEqual([{ steps: [{ edit: "model", at: 1, model: "haiku" }] }])
   })
 
   it("drops a pick when the agent is swapped", () => {
@@ -622,9 +620,7 @@ describe("the agent and model at the gate", () => {
     fireEvent.click(screen.getByRole("menuitemradio", { name: /experiment/ }))
     expect(screen.getByRole("button", { name: "Step 1 model: sonnet" })).toBeDefined()
     press("Approve · 1")
-    expect(sent).toStrictEqual([
-      { proposal: 2, steps: [{ edit: "agent", at: 1, agent: "experiment" }] },
-    ])
+    expect(sent).toStrictEqual([{ steps: [{ edit: "agent", at: 1, agent: "experiment" }] }])
   })
 
   it("draws nothing to edit on a card away from the gate", () => {
@@ -666,7 +662,7 @@ describe("a spawn's pieces at the gate", () => {
         proposal={splitting}
         planning={{
           approval: { ...approval, approveWith: (edits) => sent.push(edits) },
-          proposal: 4,
+          gate: 4,
           head: [makeComposeEntry()],
           models: MODELS,
         }}
@@ -701,7 +697,6 @@ describe("a spawn's pieces at the gate", () => {
     press("Approve · 4")
     expect(sent).toStrictEqual([
       {
-        proposal: 4,
         steps: [
           { edit: "pieceAgent", at: 1, piece: 0, step: 0, agent: "experiment" },
           { edit: "pieceRemove", at: 1, piece: 0, step: 1 },
@@ -721,7 +716,7 @@ describe("a refused approval at the gate", () => {
         proposal={plan}
         planning={{
           approval: { ...approval, said },
-          proposal: 2,
+          gate: 2,
           head: [makeComposeEntry()],
           models: MODELS,
         }}
@@ -769,7 +764,7 @@ describe("a step's own `waitFor` at the gate", () => {
         proposal={merging}
         planning={{
           approval: { ...approval, approveWith: (edits) => sent.push(edits) },
-          proposal: 2,
+          gate: 2,
           head: [makeComposeEntry()],
           models: MODELS,
         }}
@@ -787,7 +782,7 @@ describe("a step's own `waitFor` at the gate", () => {
     // Still drawn, struck, until the plan is approved.
     expect(screen.getByText("merged").className).toContain("line-through")
     press("Approve · 1")
-    expect(sent).toStrictEqual([{ proposal: 2, steps: [{ edit: "clearWait", at: 2 }] }])
+    expect(sent).toStrictEqual([{ steps: [{ edit: "clearWait", at: 2 }] }])
   })
 
   /** The card at the gate over `steps`, with the edits Approve sends recorded. */
@@ -798,7 +793,7 @@ describe("a step's own `waitFor` at the gate", () => {
         proposal={{ type: "proposal", title: "Report", steps }}
         planning={{
           approval: { ...approval, approveWith: (edits) => sent.push(edits) },
-          proposal: 2,
+          gate: 2,
           head: [makeComposeEntry()],
           models: MODELS,
         }}
@@ -822,7 +817,7 @@ describe("a step's own `waitFor` at the gate", () => {
     press("Remove wait", 1)
     expect(screen.getAllByText("merged")[1]?.className).toContain("line-through")
     press("Approve · 1")
-    expect(sent).toStrictEqual([{ proposal: 2, steps: [{ edit: "clearWait", at: 2 }] }])
+    expect(sent).toStrictEqual([{ steps: [{ edit: "clearWait", at: 2 }] }])
   })
 
   it("keeps a cleared name live where the step's agent declares it too", () => {

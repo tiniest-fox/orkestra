@@ -38,7 +38,7 @@ import { Store } from "../../src/workflow/ports/store.js"
 import { advance } from "../../src/workflow/runtime.js"
 import { BranchName, CommitSha, WorktreePath } from "../../src/vcs/index.js"
 import { composer, runFlow, runFlowWithAgentLog, step } from "../support/flow.js"
-import { mount } from "../support/http.js"
+import { gated, mount } from "../support/http.js"
 import { library } from "../support/library.js"
 import { idle } from "../support/scenario.js"
 import {
@@ -138,7 +138,14 @@ const chat = (user: UserId, id: TrakId) =>
   request(user, "POST", `traks/${id}/act`, { action: "chat", message: "why this way?" })
 
 const approve = (user: UserId, id: TrakId) =>
-  request(user, "POST", `traks/${id}/act`, { action: "approve" })
+  Effect.flatMap(gated(id, { action: "approve" }), (body) =>
+    request(user, "POST", `traks/${id}/act`, body),
+  )
+
+const answer = (user: UserId, id: TrakId) =>
+  Effect.flatMap(gated(id, { action: "answer", answers: ["yes"] }), (body) =>
+    request(user, "POST", `traks/${id}/act`, body),
+  )
 
 /** The level each `ShareChanged` on `log` set, in order. */
 const sharesOn = (log: readonly Event[]) =>
@@ -235,10 +242,7 @@ describe("the level gate", () => {
           expect((yield* chat(BOB, id)).status).toBe(202)
           const waiting = lastTagged(yield* store.events(id), "MessageWaiting")
           expect(waiting).toMatchObject({ by: BOB })
-          for (const pressed of [
-            approve(BOB, id),
-            request(BOB, "POST", `traks/${id}/act`, { action: "answer", answers: ["yes"] }),
-          ]) {
+          for (const pressed of [approve(BOB, id), answer(BOB, id)]) {
             const refused = yield* pressed
             expect(refused.status).toBe(403)
             expect(yield* refusalOf(refused)).toMatchObject({ needed: "drive" })

@@ -273,7 +273,7 @@ describe("a row whose trak is being prepared", () => {
     })
     // A gate a turn reached ahead of setup still says what the person owes first.
     const gate = makeTrak({
-      state: { _tag: "AwaitingProposal" },
+      state: { _tag: "AwaitingProposal", gate: 3 },
       preparing: { _tag: "SetupBeside" },
     })
     expect(rowWords(gate, undefined)).toMatchObject({

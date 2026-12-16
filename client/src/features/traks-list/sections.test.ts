@@ -75,16 +75,16 @@ const FORGE_ONLY: Rungs = new Map([
 const EVERY_STATE: readonly TrakStateDto[] = [
   { _tag: "Preparing" },
   { _tag: "Composing" },
-  { _tag: "AwaitingProposal" },
-  { _tag: "AwaitingComposerAnswers" },
+  { _tag: "AwaitingProposal", gate: 3 },
+  { _tag: "AwaitingComposerAnswers", gate: 3 },
   { _tag: "AgentWorking", step: 0 },
   { _tag: "CheckRunning", step: 0 },
   { _tag: "ConditionRunning", step: 0 },
-  { _tag: "AwaitingHuman", step: 0, kind: "approval" },
-  { _tag: "AwaitingHuman", step: 0, kind: "answers" },
-  { _tag: "AwaitingHuman", step: 0, kind: "checks" },
-  { _tag: "AwaitingHuman", step: 0, kind: "stuck" },
-  { _tag: "AwaitingHuman", step: 0, kind: "conversation" },
+  { _tag: "AwaitingHuman", gate: 3, step: 0, kind: "approval" },
+  { _tag: "AwaitingHuman", gate: 3, step: 0, kind: "answers" },
+  { _tag: "AwaitingHuman", gate: 3, step: 0, kind: "checks" },
+  { _tag: "AwaitingHuman", gate: 3, step: 0, kind: "stuck" },
+  { _tag: "AwaitingHuman", gate: 3, step: 0, kind: "conversation" },
   { _tag: "Spawning", step: 0 },
   { _tag: "HandingOff", step: 0 },
   { _tag: "AwaitingChildren", step: 0 },
@@ -255,9 +255,9 @@ describe("asSections", () => {
 
   it("orders a section by the most recent human touch", () => {
     const sections = filed([
-      trak("old", { _tag: "AwaitingProposal" }, { touched: 100 }),
-      trak("newest", { _tag: "AwaitingProposal" }, { touched: 300 }),
-      trak("middle", { _tag: "AwaitingProposal" }, { touched: 200 }),
+      trak("old", { _tag: "AwaitingProposal", gate: 3 }, { touched: 100 }),
+      trak("newest", { _tag: "AwaitingProposal", gate: 3 }, { touched: 300 }),
+      trak("middle", { _tag: "AwaitingProposal", gate: 3 }, { touched: 200 }),
     ])
     expect(sections[0]?.rows.map((r) => r.trak.id)).toEqual(["newest", "middle", "old"])
   })
@@ -282,7 +282,7 @@ describe("asSections", () => {
       trak("parent", { _tag: "AwaitingChildren", step: 0 }, { description: "add a client" }),
       trak(
         "child",
-        { _tag: "AwaitingHuman", step: 0, kind: "answers" },
+        { _tag: "AwaitingHuman", gate: 3, step: 0, kind: "answers" },
         { parent: from("parent", 0) },
       ),
     ])
@@ -339,10 +339,10 @@ describe("asSections", () => {
       trak("parent", { _tag: "AwaitingChildren", step: 0 }, { touched: 100 }),
       trak(
         "piece",
-        { _tag: "AwaitingHuman", step: 0, kind: "answers" },
+        { _tag: "AwaitingHuman", gate: 3, step: 0, kind: "answers" },
         { parent: from("parent", 0), touched: 300 },
       ),
-      trak("alone", { _tag: "AwaitingProposal" }, { touched: 200 }),
+      trak("alone", { _tag: "AwaitingProposal", gate: 3 }, { touched: 200 }),
     ])
     expect(sections[0]?.rows.map((r) => r.trak.id)).toEqual(["parent", "alone"])
   })
@@ -351,7 +351,7 @@ describe("asSections", () => {
     // A wiped parent, and the one exception to "never on its own". The alternative is a
     // trak that exists and is listed nowhere.
     const sections = filed([
-      trak("orphan", { _tag: "AwaitingProposal" }, { parent: from("gone", 0) }),
+      trak("orphan", { _tag: "AwaitingProposal", gate: 3 }, { parent: from("gone", 0) }),
     ])
     expect(sections[0]?.rows.map((r) => r.trak.id)).toEqual(["orphan"])
   })
@@ -385,7 +385,7 @@ describe("asSections — a parent at rest", () => {
       trak("parent", { _tag: "Failed", kind: "provider", error: "the CLI exited 1" }),
       trak(
         "piece",
-        { _tag: "AwaitingHuman", step: 0, kind: "answers" },
+        { _tag: "AwaitingHuman", gate: 3, step: 0, kind: "answers" },
         { parent: from("parent", 0) },
       ),
     ])
@@ -615,7 +615,7 @@ const ids = (section: Section | undefined): readonly string[] =>
   (section?.rows ?? []).map((row) => row.trak.id)
 
 describe("asSections — idle groups", () => {
-  const gate: TrakStateDto = { _tag: "AwaitingHuman", step: 0, kind: "approval" }
+  const gate: TrakStateDto = { _tag: "AwaitingHuman", gate: 3, step: 0, kind: "approval" }
 
   it("sinks idle groups below the live ones in their own section, newest activity first", () => {
     const sections = filed([

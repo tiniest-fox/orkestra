@@ -807,6 +807,12 @@ export const asGate = (state: TrakState): Gate | undefined =>
     ? state
     : undefined
 
+/** Whether two gates are the same one: the same state, and at a step's, the same step and kind. */
+export const sameGate = (a: Gate, b: Gate): boolean =>
+  a._tag === "AwaitingHuman"
+    ? b._tag === "AwaitingHuman" && a.step === b.step && a.kind === b.kind
+    : a._tag === b._tag
+
 /**
  * Whether a press made in `state` was made to the composer: at one of its three gates. A
  * press records a step, and at these gates that step is nominal — the state is the only
@@ -1005,6 +1011,19 @@ export interface Trak {
    * account survives being argued with.
    */
   readonly lastGate: Gate | undefined
+  /**
+   * The log index of the event that parked the trak at the gate it stands at now, and
+   * `undefined` off a gate. A press names it, and is refused where it no longer matches —
+   * the trak moved on and back since the person looked.
+   *
+   * **Moved only by an event that changes the gate**, so a mode change, a note or a word to
+   * the composer appended at a gate keeps it: those re-park the same gate, and a press made
+   * before them still answers what is waiting. Leaving the gate and coming back, even to the
+   * same gate, takes the index of the event that came back.
+   */
+  readonly gateId: number | undefined
+  /** How many events the trak has been built from: the log index the next one takes. */
+  readonly logged: number
   /**
    * The state a `Failed` trak can be sent back to, and `undefined` whenever it
    * is not failed.
@@ -2170,6 +2189,8 @@ export const emptyTrak = (id: TrakId): Trak => ({
   composerSession: undefined,
   state: TrakState.Preparing(),
   lastGate: undefined,
+  gateId: undefined,
+  logged: 0,
   failedFrom: undefined,
   artifacts: new Map(),
   inherited: [],

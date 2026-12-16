@@ -40,7 +40,7 @@ import {
 import { act, create, human, idle, logged } from "../support/scenario.js"
 import { hangsOn, onPrompt, reply } from "../support/scripted-agent.js"
 import { git, worktreeOf } from "../support/git.js"
-import { mount } from "../support/http.js"
+import { gated, mount } from "../support/http.js"
 
 const { call, post } = mount(attachmentRoutes, actionRoutes, trakRoutes, goalRoutes)
 
@@ -311,7 +311,9 @@ describe("a file sent in a chat at a step's gate", () => {
         Effect.gen(function* () {
           const trakId = id
           yield* create(trakId, "d")
-          expect((yield* post(trakId, "act", { action: "approve" })).status).toBe(202)
+          expect(
+            (yield* post(trakId, "act", yield* gated(trakId, { action: "approve" }))).status,
+          ).toBe(202)
           yield* idle(trakId)
 
           const shot = yield* uploaded("image.png", "image/png", PNG)
@@ -354,7 +356,7 @@ describe("what the API answers for a sent message", () => {
       (id) =>
         Effect.gen(function* () {
           yield* create(id, "d")
-          expect((yield* post(id, "act", { action: "approve" })).status).toBe(202)
+          expect((yield* post(id, "act", yield* gated(id, { action: "approve" }))).status).toBe(202)
           yield* idle(id)
           const shot = yield* uploaded("image.png", "image/png", PNG)
           const said = yield* post(id, "act", {

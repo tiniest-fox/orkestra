@@ -46,7 +46,7 @@ const traks: readonly TrakSummaryDto[] = [
   makeTrak({
     id: "11111111-2222-4333-8444-555555555555",
     description: "add a client",
-    state: { _tag: "AwaitingHuman", step: 2, kind: "approval" },
+    state: { _tag: "AwaitingHuman", gate: 3, step: 2, kind: "approval" },
     instruction: "Draw the step card",
   }),
   spawn,
@@ -265,7 +265,7 @@ describe("idle rows on a phone", () => {
       makeTrak({
         id: `idle-${String(n)}`,
         description: `left ${String(n)}`,
-        state: { _tag: "AwaitingHuman", step: 0, kind: "approval" },
+        state: { _tag: "AwaitingHuman", gate: 3, step: 0, kind: "approval" },
         idle: true,
         active: Date.now() - (3 + n) * DAY,
       })

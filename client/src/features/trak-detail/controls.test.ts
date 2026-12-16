@@ -58,13 +58,13 @@ import { runInterrupted } from "../../format/interrupted"
 const EVERY_STATE: readonly TrakStateDto[] = [
   { _tag: "Preparing" },
   { _tag: "Composing" },
-  { _tag: "AwaitingProposal" },
-  { _tag: "AwaitingComposerAnswers" },
+  { _tag: "AwaitingProposal", gate: 3 },
+  { _tag: "AwaitingComposerAnswers", gate: 3 },
   { _tag: "AgentWorking", step: 1 },
   { _tag: "Stopping", step: 1 },
   { _tag: "CheckRunning", step: 1 },
   { _tag: "ConditionRunning", step: 1 },
-  { _tag: "AwaitingHuman", step: 1, kind: "approval" },
+  { _tag: "AwaitingHuman", gate: 3, step: 1, kind: "approval" },
   { _tag: "Spawning", step: 1 },
   { _tag: "HandingOff", step: 1 },
   { _tag: "AwaitingChildren", step: 1 },
@@ -87,7 +87,7 @@ const REFUSED: TrakStateDto = { _tag: "Failed", kind: "merge", error: "merge: gi
 
 describe("planAwaitsApproval", () => {
   it("offers the press at the plan gate", () => {
-    expect(planAwaitsApproval({ _tag: "AwaitingProposal" })).toBe(true)
+    expect(planAwaitsApproval({ _tag: "AwaitingProposal", gate: 3 })).toBe(true)
   })
 
   it("offers it at no other state, including the composer's other gate", () => {
@@ -102,14 +102,16 @@ describe("planAwaitsApproval", () => {
    * from here is an event `decide` rejects.
    */
   it("does not answer for the step gate, which is a different approval", () => {
-    expect(planAwaitsApproval({ _tag: "AwaitingHuman", step: 2, kind: "approval" })).toBe(false)
+    expect(planAwaitsApproval({ _tag: "AwaitingHuman", gate: 3, step: 2, kind: "approval" })).toBe(
+      false,
+    )
   })
 })
 
 describe("workAwaitsApproval", () => {
   it("offers the press at the two gates with a document on the table", () => {
     for (const kind of ["approval", "checks"] as const) {
-      expect(workAwaitsApproval({ _tag: "AwaitingHuman", step: 2, kind })).toBe(true)
+      expect(workAwaitsApproval({ _tag: "AwaitingHuman", gate: 3, step: 2, kind })).toBe(true)
     }
   })
 
@@ -121,7 +123,7 @@ describe("workAwaitsApproval", () => {
    */
   it("offers it at none of the three gates where nothing has been filed", () => {
     for (const kind of ["answers", "conversation", "stuck"] as const) {
-      expect(workAwaitsApproval({ _tag: "AwaitingHuman", step: 2, kind })).toBe(false)
+      expect(workAwaitsApproval({ _tag: "AwaitingHuman", gate: 3, step: 2, kind })).toBe(false)
     }
   })
 
@@ -137,7 +139,9 @@ describe("workAwaitsApproval", () => {
    * `Skip` there that `decide` settles as `Failed{engine}`.
    */
   it("takes work its own check disagrees with, which is what that gate is for", () => {
-    expect(workAwaitsApproval({ _tag: "AwaitingHuman", step: 2, kind: "checks" })).toBe(true)
+    expect(workAwaitsApproval({ _tag: "AwaitingHuman", gate: 3, step: 2, kind: "checks" })).toBe(
+      true,
+    )
   })
 })
 
@@ -324,7 +328,7 @@ describe("fileOffered", () => {
     const offered = EVERY_STATE.filter((s) => fileOffered(s, false)).map((s) => s._tag)
     expect(offered).toEqual([])
     for (const kind of ["conversation", "answers", "stuck"] as const) {
-      expect(fileOffered({ _tag: "AwaitingHuman", step: 2, kind }, false)).toBe(true)
+      expect(fileOffered({ _tag: "AwaitingHuman", gate: 3, step: 2, kind }, false)).toBe(true)
     }
   })
 
@@ -335,7 +339,7 @@ describe("fileOffered", () => {
    */
   it("withholds it at a gate with nothing filed while something else drives", () => {
     for (const kind of ["conversation", "answers", "stuck"] as const) {
-      expect(fileOffered({ _tag: "AwaitingHuman", step: 2, kind }, true)).toBe(false)
+      expect(fileOffered({ _tag: "AwaitingHuman", gate: 3, step: 2, kind }, true)).toBe(false)
     }
   })
 
@@ -349,7 +353,7 @@ describe("fileOffered", () => {
         expect({
           kind,
           running,
-          offered: fileOffered({ _tag: "AwaitingHuman", step: 2, kind }, running),
+          offered: fileOffered({ _tag: "AwaitingHuman", gate: 3, step: 2, kind }, running),
         }).toEqual({ kind, running, offered: false })
       }
     }
@@ -365,7 +369,7 @@ describe("recomposeOffered", () => {
    */
   it("offers it at every step gate while nothing drives", () => {
     for (const kind of ["approval", "checks", "answers", "conversation", "stuck"] as const) {
-      expect(recomposeOffered({ _tag: "AwaitingHuman", step: 2, kind }, false)).toBe(true)
+      expect(recomposeOffered({ _tag: "AwaitingHuman", gate: 3, step: 2, kind }, false)).toBe(true)
     }
   })
 
@@ -386,7 +390,7 @@ describe("recomposeOffered", () => {
    */
   it("withholds it at a gate while something else drives", () => {
     for (const kind of ["approval", "checks", "answers", "conversation", "stuck"] as const) {
-      expect(recomposeOffered({ _tag: "AwaitingHuman", step: 2, kind }, true)).toBe(false)
+      expect(recomposeOffered({ _tag: "AwaitingHuman", gate: 3, step: 2, kind }, true)).toBe(false)
     }
   })
 
@@ -404,10 +408,10 @@ describe("recomposeOffered", () => {
 describe("unfiledGate", () => {
   it("answers for the three gates with no document card, and no other", () => {
     for (const kind of ["conversation", "answers", "stuck"] as const) {
-      expect(unfiledGate({ _tag: "AwaitingHuman", step: 2, kind })).toBe(true)
+      expect(unfiledGate({ _tag: "AwaitingHuman", gate: 3, step: 2, kind })).toBe(true)
     }
     for (const kind of ["approval", "checks"] as const) {
-      expect(unfiledGate({ _tag: "AwaitingHuman", step: 2, kind })).toBe(false)
+      expect(unfiledGate({ _tag: "AwaitingHuman", gate: 3, step: 2, kind })).toBe(false)
     }
     expect(EVERY_STATE.filter((s) => unfiledGate(s))).toEqual([])
   })
@@ -508,7 +512,7 @@ describe("chatAccepted", () => {
   it("takes them at all five gate kinds, including the one that asked a question", () => {
     const kinds = ["approval", "checks", "stuck", "conversation", "answers"] as const
     for (const kind of kinds) {
-      expect(chatAccepted({ _tag: "AwaitingHuman", step: 1, kind })).toBe(true)
+      expect(chatAccepted({ _tag: "AwaitingHuman", gate: 3, step: 1, kind })).toBe(true)
     }
   })
 
@@ -519,7 +523,7 @@ describe("chatAccepted", () => {
    * `Failed{engine}`, which ends the trak.
    */
   it("refuses the composer's other gate, which looks exactly like the one it takes", () => {
-    expect(chatAccepted({ _tag: "AwaitingComposerAnswers" })).toBe(false)
+    expect(chatAccepted({ _tag: "AwaitingComposerAnswers", gate: 3 })).toBe(false)
   })
 })
 
@@ -738,7 +742,7 @@ describe("destinationAsked", () => {
 })
 
 describe("chatClosed", () => {
-  const GATE: TrakStateDto = { _tag: "AwaitingHuman", step: 1, kind: "approval" }
+  const GATE: TrakStateDto = { _tag: "AwaitingHuman", gate: 3, step: 1, kind: "approval" }
 
   it("opens where the trak is being asked, with nobody driving", () => {
     expect(chatClosed(GATE, true, false)).toBeUndefined()
@@ -751,7 +755,7 @@ describe("chatClosed", () => {
    */
   it("stays open at a gate while something holds the trak, for the frame a drive lets go", () => {
     expect(chatClosed(GATE, true, true)).toBeUndefined()
-    expect(chatClosed({ _tag: "AwaitingProposal" }, true, true)).toBeUndefined()
+    expect(chatClosed({ _tag: "AwaitingProposal", gate: 3 }, true, true)).toBeUndefined()
     expect(sendBlocked(GATE, true)).toBe(true)
   })
 
@@ -791,14 +795,14 @@ describe("chatClosed", () => {
    * remedy on the same surface, and it names it.
    */
   it("sends the composer's question gate to the form instead of denying the ask", () => {
-    expect(chatClosed({ _tag: "AwaitingComposerAnswers" }, true, false)).toBe(
+    expect(chatClosed({ _tag: "AwaitingComposerAnswers", gate: 3 }, true, false)).toBe(
       "Answer the questions above",
     )
   })
 
   /** Custody still wins: the form is disabled there too, so neither is a way in. */
   it("still leads with custody at that gate, which is the closing that clears itself", () => {
-    expect(chatClosed({ _tag: "AwaitingComposerAnswers" }, true, true)).toBe(
+    expect(chatClosed({ _tag: "AwaitingComposerAnswers", gate: 3 }, true, true)).toBe(
       "Something is driving this trak",
     )
   })
@@ -849,13 +853,17 @@ describe("composerAwaitsAnswers", () => {
    * server happened to be at.
    */
   it("does not answer for a step's questions, which are a different gate", () => {
-    expect(composerAwaitsAnswers({ _tag: "AwaitingHuman", step: 2, kind: "answers" })).toBe(false)
+    expect(
+      composerAwaitsAnswers({ _tag: "AwaitingHuman", gate: 3, step: 2, kind: "answers" }),
+    ).toBe(false)
   })
 })
 
 describe("workAwaitsAnswers", () => {
   it("offers the form at the gate where a step asked something", () => {
-    expect(workAwaitsAnswers({ _tag: "AwaitingHuman", step: 2, kind: "answers" })).toBe(true)
+    expect(workAwaitsAnswers({ _tag: "AwaitingHuman", gate: 3, step: 2, kind: "answers" })).toBe(
+      true,
+    )
   })
 
   /**
@@ -868,7 +876,7 @@ describe("workAwaitsAnswers", () => {
    */
   it("offers it at none of the four gates with no questions on the table", () => {
     for (const kind of ["approval", "checks", "conversation", "stuck"] as const) {
-      expect(workAwaitsAnswers({ _tag: "AwaitingHuman", step: 2, kind })).toBe(false)
+      expect(workAwaitsAnswers({ _tag: "AwaitingHuman", gate: 3, step: 2, kind })).toBe(false)
     }
   })
 
@@ -969,7 +977,7 @@ describe("cancelChecksOffered", () => {
 })
 
 describe("serverRequestAsked", () => {
-  const gate: TrakStateDto = { _tag: "AwaitingHuman", step: 2, kind: "answers" }
+  const gate: TrakStateDto = { _tag: "AwaitingHuman", gate: 3, step: 2, kind: "answers" }
   const open = { step: 2, server: "slack", reason: "post the notes" }
   const ownerAsked = makeOwnerAsked({ step: 2 })
   const questions = makeAgentReturned({
@@ -998,8 +1006,13 @@ describe("serverRequestAsked", () => {
   })
 
   it("is nothing at another step's gate, or at any gate but a question wait", () => {
-    const elsewhere: TrakStateDto = { _tag: "AwaitingHuman", step: 3, kind: "answers" }
-    const conversation: TrakStateDto = { _tag: "AwaitingHuman", step: 2, kind: "conversation" }
+    const elsewhere: TrakStateDto = { _tag: "AwaitingHuman", gate: 3, step: 3, kind: "answers" }
+    const conversation: TrakStateDto = {
+      _tag: "AwaitingHuman",
+      gate: 3,
+      step: 2,
+      kind: "conversation",
+    }
     for (const state of [elsewhere, conversation]) {
       expect(
         serverRequestAsked({ state, serverRequests: [open], log: [ownerAsked] }),

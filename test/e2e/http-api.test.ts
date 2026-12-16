@@ -123,7 +123,7 @@ import { People, type PeopleShape } from "../../src/app/people.js"
 import { USER_HEADER } from "../../src/app/access.js"
 import { projectDir } from "../../src/app/discovery.js"
 import { advance, intend } from "../../src/workflow/runtime.js"
-import { serving } from "../support/http.js"
+import { gated, serving } from "../support/http.js"
 import { countingStore, noReads, timesRead } from "../support/counting-store.js"
 import { HostProject, NO_LOCAL_PATH } from "../../src/app/handoff.js"
 import {
@@ -663,7 +663,7 @@ describe("acting on a trak that is not parked", () => {
         const store = yield* Store
         yield* seedLog(store, id, midTurnLog)
 
-        const response = yield* post(id, "act", { action: "approve" })
+        const response = yield* post(id, "act", yield* gated(id, { action: "approve" }))
         expect(response.status).toBe(409)
 
         // The refusal has to leave the log alone. A 409 that still appended would
@@ -701,7 +701,7 @@ describe("acting on a trak that is not parked", () => {
         const settled = yield* act(id, 1, human.approve())
         expect(settled.state._tag).toBe("Finished")
 
-        const response = yield* post(id, "act", { action: "approve" })
+        const response = yield* post(id, "act", yield* gated(id, { action: "approve" }))
         expect(response.status).toBe(409)
         // A chat too: at rest nothing is ahead to read it.
         expect((yield* post(id, "act", { action: "chat", message: "hi" })).status).toBe(409)
@@ -725,7 +725,7 @@ describe("recomposing a step while its turn runs", () => {
       (id, agentLog) =>
         Effect.gen(function* () {
           yield* create(id, "d")
-          expect((yield* post(id, "act", { action: "approve" })).status).toBe(202)
+          expect((yield* post(id, "act", yield* gated(id, { action: "approve" }))).status).toBe(202)
           const turn = yield* turnInFlight(id)
 
           const tags = yield* drove(id, "act", { action: "replan", reason: "do it the other way" })
@@ -736,7 +736,7 @@ describe("recomposing a step while its turn runs", () => {
             "ComposerReturned",
           ])
           const detail = yield* detailOf(yield* get(`/${id}`))
-          expect(detail.state).toStrictEqual({ _tag: "AwaitingProposal" })
+          expect(detail.state).toMatchObject({ _tag: "AwaitingProposal" })
           expect(composerRuns(yield* agentLog).at(-1)?.prompt).toContain("do it the other way")
           // The killed step stays in the plan and the ask lands after it: the press
           // carried the killed turn's session, so the position reads as run. Without it
@@ -763,7 +763,7 @@ describe("recomposing a step while its turn runs", () => {
       (id) =>
         Effect.gen(function* () {
           yield* create(id, "d")
-          expect((yield* post(id, "act", { action: "approve" })).status).toBe(202)
+          expect((yield* post(id, "act", yield* gated(id, { action: "approve" }))).status).toBe(202)
           const turn = yield* turnInFlight(id)
           const spent = yield* reportedOn(id)
 
@@ -809,13 +809,13 @@ describe("acting on a trak this daemon is already driving", () => {
         const store = yield* Store
         yield* create(id, "d")
 
-        const first = yield* post(id, "act", { action: "approve" })
+        const first = yield* post(id, "act", yield* gated(id, { action: "approve" }))
         expect(first.status).toBe(202)
         // The drive is in flight once its own `HumanActed` is down; the step it
         // then enters never answers, so the log stops growing there.
         const before = yield* logged(id, hasHumanActed)
 
-        const second = yield* post(id, "act", { action: "approve" })
+        const second = yield* post(id, "act", yield* gated(id, { action: "approve" }))
         expect(second.status).toBe(409)
         // A tidy status code that still appended is the bug wearing a hat.
         expect((yield* store.events(id)).length).toBe(before.length)
@@ -833,12 +833,12 @@ describe("ending a trak this daemon is already driving", () => {
     await runFlow([composer("plan"), stepHangs(1, "plan")], (id) =>
       Effect.gen(function* () {
         yield* create(id, "d")
-        expect((yield* post(id, "act", { action: "approve" })).status).toBe(202)
+        expect((yield* post(id, "act", yield* gated(id, { action: "approve" }))).status).toBe(202)
         yield* logged(id, hasHumanActed)
 
         // The contrast, on the same trak in the same breath: acting is refused
         // here, and ending is not.
-        expect((yield* post(id, "act", { action: "approve" })).status).toBe(409)
+        expect((yield* post(id, "act", yield* gated(id, { action: "approve" }))).status).toBe(409)
 
         // No reason: interrupting an agentic session never required an explanation.
         const tags = yield* drove(id, "abandon", { reason: "" })
@@ -864,7 +864,7 @@ describe("ending a trak this daemon is already driving", () => {
     await runFlow([composer("plan"), stepHangsAfterSpending(1, "plan", reported)], (id) =>
       Effect.gen(function* () {
         yield* create(id, "d")
-        expect((yield* post(id, "act", { action: "approve" })).status).toBe(202)
+        expect((yield* post(id, "act", yield* gated(id, { action: "approve" }))).status).toBe(202)
         const turn = yield* turnInFlight(id)
         const spent = yield* reportedOn(id)
 
@@ -887,7 +887,7 @@ describe("ending a trak this daemon is already driving", () => {
       Effect.gen(function* () {
         const store = yield* Store
         yield* create(id, "d")
-        yield* post(id, "act", { action: "approve" })
+        yield* post(id, "act", yield* gated(id, { action: "approve" }))
         yield* logged(id, hasHumanActed)
         yield* seedLog(store, id, [Events.abandoned("the first one")])
         const before = yield* store.events(id)
@@ -911,7 +911,7 @@ describe("ending a trak this daemon is already driving", () => {
     await runFlow([composer("plan"), stepHangs(1, "plan")], (id) =>
       Effect.gen(function* () {
         yield* create(id, "d")
-        yield* post(id, "act", { action: "approve" })
+        yield* post(id, "act", yield* gated(id, { action: "approve" }))
         yield* logged(id, hasHumanActed)
 
         const [first, second] = yield* Effect.all(
@@ -976,7 +976,7 @@ describe("archiving a spawn", () => {
     await onGit.runFlow(ONE_HANGS, (id) =>
       Effect.gen(function* () {
         yield* createAndStart(id, "Rate-limit the public API")
-        yield* drove(id, "act", { action: "approve" })
+        yield* drove(id, "act", yield* gated(id, { action: "approve" }))
         const [security, performance] = yield* childrenOf(id)
         if (security === undefined || performance === undefined) {
           return yield* Effect.die("a spawn of two spawned otherwise")
@@ -1022,7 +1022,7 @@ describe("archiving a spawn", () => {
     await runFlow(FAN_OUT, (id) =>
       Effect.gen(function* () {
         yield* createAndStart(id, "Rate-limit the public API")
-        yield* drove(id, "act", { action: "approve" })
+        yield* drove(id, "act", yield* gated(id, { action: "approve" }))
         const [security, performance] = yield* childrenOf(id)
         if (security === undefined || performance === undefined) {
           return yield* Effect.die("a spawn of two spawned otherwise")
@@ -1030,7 +1030,7 @@ describe("archiving a spawn", () => {
         yield* daemonDrove(security, hasChecksPassed)
         yield* daemonDrove(performance, hasChecksPassed)
 
-        yield* drove(security, "act", { action: "approve" })
+        yield* drove(security, "act", yield* gated(security, { action: "approve" }))
         yield* drove(security, "merge", {})
         // Archived from its own band, at its gate: the route that used to refuse a child.
         const tags = yield* drove(performance, "abandon", { reason: "not this one" })
@@ -1049,7 +1049,7 @@ describe("archiving a spawn", () => {
           "AgentReturned",
           "ChecksPassed",
         ])
-        expect((yield* detailOf(yield* get(`/${id}`))).state).toStrictEqual({
+        expect((yield* detailOf(yield* get(`/${id}`))).state).toMatchObject({
           _tag: "AwaitingHuman",
           step: 3,
           kind: "approval",
@@ -1068,7 +1068,7 @@ describe("stopping the turn a trak has in flight", () => {
     await runFlow([composer("plan"), stepHangs(1, "plan")], (id) =>
       Effect.gen(function* () {
         yield* create(id, "d")
-        expect((yield* post(id, "act", { action: "approve" })).status).toBe(202)
+        expect((yield* post(id, "act", yield* gated(id, { action: "approve" }))).status).toBe(202)
         const turn = yield* turnInFlight(id)
 
         const tags = yield* stoppedBy(id)
@@ -1080,7 +1080,7 @@ describe("stopping the turn a trak has in flight", () => {
         expect(yield* stopsOn(id)).toStrictEqual([
           { ...Events.stopRequested(turn.sessionId, turn.step), at: undefined },
         ])
-        expect((yield* detailOf(yield* get(`/${id}`))).state).toStrictEqual({
+        expect((yield* detailOf(yield* get(`/${id}`))).state).toMatchObject({
           _tag: "AwaitingHuman",
           step: 1,
           kind: "conversation",
@@ -1104,7 +1104,7 @@ describe("stopping the turn a trak has in flight", () => {
     await runFlow([composer("plan"), stepHangsAfterSpending(1, "plan", reported)], (id) =>
       Effect.gen(function* () {
         yield* create(id, "d")
-        expect((yield* post(id, "act", { action: "approve" })).status).toBe(202)
+        expect((yield* post(id, "act", yield* gated(id, { action: "approve" }))).status).toBe(202)
         const turn = yield* turnInFlight(id)
         // The record fills in as the provider reports, and the wait above returns
         // on the record's first write — before the report has landed on it.
@@ -1132,7 +1132,7 @@ describe("stopping the turn a trak has in flight", () => {
       (id, agentLog) =>
         Effect.gen(function* () {
           yield* create(id, "d")
-          yield* post(id, "act", { action: "approve" })
+          yield* post(id, "act", yield* gated(id, { action: "approve" }))
           const turn = yield* turnInFlight(id)
           yield* stoppedBy(id)
 
@@ -1166,11 +1166,11 @@ describe("stopping the turn a trak has in flight", () => {
           expect(turn.step).toBeUndefined()
 
           yield* stoppedBy(id)
-          expect((yield* detailOf(yield* get(`/${id}`))).state).toStrictEqual({
+          expect((yield* detailOf(yield* get(`/${id}`))).state).toMatchObject({
             _tag: "AwaitingProposal",
           })
 
-          const tags = yield* drove(id, "act", { action: "approve" })
+          const tags = yield* drove(id, "act", yield* gated(id, { action: "approve" }))
           expect(tags.slice(-3)).toStrictEqual(["ConditionsMet", "AgentReturned", "ChecksPassed"])
         }),
     )
@@ -1186,7 +1186,7 @@ describe("two stop presses on one turn", () => {
     await runFlow([composer("plan"), stepHangs(1, "plan")], (id) =>
       Effect.gen(function* () {
         yield* create(id, "d")
-        expect((yield* post(id, "act", { action: "approve" })).status).toBe(202)
+        expect((yield* post(id, "act", yield* gated(id, { action: "approve" }))).status).toBe(202)
         const turn = yield* turnInFlight(id)
         const pressed = Events.stopRequested(turn.sessionId, turn.step)
 
@@ -1226,7 +1226,7 @@ describe("stopping a turn on a provider that mints its own session", () => {
       (id, agentLog) =>
         Effect.gen(function* () {
           yield* create(id, "d")
-          yield* post(id, "act", { action: "approve" })
+          yield* post(id, "act", yield* gated(id, { action: "approve" }))
           yield* announcedIn(id)
           // The record a restart reads through `adopt` and a stop reads through `inFlight`.
           expect((yield* turnInFlight(id)).sessionId).toBe(thread)
@@ -1274,7 +1274,7 @@ describe("stopping one background task of the turn in flight", () => {
     await runFlow([composer("plan"), stepHangs(1, "plan")], (id) =>
       Effect.gen(function* () {
         yield* create(id, "d")
-        expect((yield* post(id, "act", { action: "approve" })).status).toBe(202)
+        expect((yield* post(id, "act", yield* gated(id, { action: "approve" }))).status).toBe(202)
         yield* turnInFlight(id)
         const response = yield* post(id, "background/b1/stop", {})
         expect([response.status, response.statusText]).toStrictEqual([409, "NothingToStop"])
@@ -1301,8 +1301,8 @@ const filesFromParkedGate = (gate: {
     (id, agentLog) =>
       Effect.gen(function* () {
         yield* create(id, "d")
-        yield* drove(id, "act", { action: "approve" })
-        expect((yield* detailOf(yield* get(`/${id}`))).state).toStrictEqual({
+        yield* drove(id, "act", yield* gated(id, { action: "approve" }))
+        expect((yield* detailOf(yield* get(`/${id}`))).state).toMatchObject({
           _tag: "AwaitingHuman",
           step: 1,
           kind: gate.kind,
@@ -1310,7 +1310,7 @@ const filesFromParkedGate = (gate: {
 
         const tags = yield* drove(id, "file", {})
         expect(tags.slice(-3)).toStrictEqual(["FilingAsked", "AgentReturned", "ChecksPassed"])
-        expect((yield* detailOf(yield* get(`/${id}`))).state).toStrictEqual({
+        expect((yield* detailOf(yield* get(`/${id}`))).state).toMatchObject({
           _tag: "AwaitingHuman",
           step: 1,
           kind: "approval",
@@ -1337,12 +1337,12 @@ describe("asking the step to file what it has", () => {
       (id, agentLog) =>
         Effect.gen(function* () {
           yield* create(id, "d")
-          expect((yield* post(id, "act", { action: "approve" })).status).toBe(202)
+          expect((yield* post(id, "act", yield* gated(id, { action: "approve" }))).status).toBe(202)
           const turn = yield* turnInFlight(id)
 
           const tags = yield* drove(id, "file", {})
           expect(tags.slice(-3)).toStrictEqual(["FilingAsked", "AgentReturned", "ChecksPassed"])
-          expect((yield* detailOf(yield* get(`/${id}`))).state).toStrictEqual({
+          expect((yield* detailOf(yield* get(`/${id}`))).state).toMatchObject({
             _tag: "AwaitingHuman",
             step: 1,
             kind: "approval",
@@ -1369,9 +1369,9 @@ describe("asking the step to file what it has", () => {
       (id, agentLog) =>
         Effect.gen(function* () {
           yield* create(id, "d")
-          const parked = yield* drove(id, "act", { action: "approve" })
+          const parked = yield* drove(id, "act", yield* gated(id, { action: "approve" }))
           expect(parked.at(-1)).toBe("AgentReturned")
-          expect((yield* detailOf(yield* get(`/${id}`))).state).toStrictEqual({
+          expect((yield* detailOf(yield* get(`/${id}`))).state).toMatchObject({
             _tag: "AwaitingHuman",
             step: 1,
             kind: "conversation",
@@ -1379,7 +1379,7 @@ describe("asking the step to file what it has", () => {
 
           const tags = yield* drove(id, "file", {})
           expect(tags.slice(-3)).toStrictEqual(["FilingAsked", "AgentReturned", "ChecksPassed"])
-          expect((yield* detailOf(yield* get(`/${id}`))).state).toStrictEqual({
+          expect((yield* detailOf(yield* get(`/${id}`))).state).toMatchObject({
             _tag: "AwaitingHuman",
             step: 1,
             kind: "approval",
@@ -1431,7 +1431,7 @@ describe("asking the step to file what it has", () => {
     await runFlow([composer("plan"), step(1, "plan", reply.artifact("the work"))], (id) =>
       Effect.gen(function* () {
         yield* create(id, "d")
-        yield* drove(id, "act", { action: "approve" })
+        yield* drove(id, "act", yield* gated(id, { action: "approve" }))
         const response = yield* post(id, "file", {})
         expect([response.status, response.statusText]).toStrictEqual([409, "NothingToStop"])
       }),
@@ -1501,7 +1501,7 @@ describe("what a stop refuses, and what it leaves running", () => {
         expect(yield* stopsOn(id)).toStrictEqual([
           { ...Events.stopRequested(undefined, 1), at: undefined },
         ])
-        expect((yield* detailOf(yield* get(`/${id}`))).state).toStrictEqual({
+        expect((yield* detailOf(yield* get(`/${id}`))).state).toMatchObject({
           _tag: "AwaitingHuman",
           step: 1,
           kind: "conversation",
@@ -1517,7 +1517,7 @@ describe("what a stop refuses, and what it leaves running", () => {
     await runFlow(ONE_HANGS, (id) =>
       Effect.gen(function* () {
         yield* createAndStart(id, "Rate-limit the public API")
-        yield* drove(id, "act", { action: "approve" })
+        yield* drove(id, "act", yield* gated(id, { action: "approve" }))
         const [security, performance] = yield* childrenOf(id)
         if (security === undefined || performance === undefined) {
           return yield* Effect.die("a spawn of two spawned otherwise")
@@ -1535,7 +1535,7 @@ describe("what a stop refuses, and what it leaves running", () => {
           "StopRequested",
           "Stopped",
         ])
-        expect((yield* detailOf(yield* get(`/${security}`))).state).toStrictEqual({
+        expect((yield* detailOf(yield* get(`/${security}`))).state).toMatchObject({
           _tag: "AwaitingHuman",
           step: 0,
           kind: "conversation",
@@ -1558,7 +1558,7 @@ describe("changing how a trak is run, part-way through", () => {
     await runFlow([composer("plan"), stepHangs(1, "plan")], (id) =>
       Effect.gen(function* () {
         yield* create(id, "d")
-        expect((yield* post(id, "act", { action: "approve" })).status).toBe(202)
+        expect((yield* post(id, "act", yield* gated(id, { action: "approve" }))).status).toBe(202)
         yield* logged(id, hasHumanActed)
         yield* turnInFlight(id)
 
@@ -1824,7 +1824,9 @@ describe("starting a trak with one agent rather than a plan", () => {
         // The plan runs out after the entry it was born with, so approving is the
         // whole of the trak. Nothing here is agent-first behaviour — it is the
         // ordinary end of an ordinary plan, which is the claim worth pinning.
-        expect(yield* drove(id, "act", { action: "approve" })).toContain("WorkCommitted")
+        expect(yield* drove(id, "act", yield* gated(id, { action: "approve" }))).toContain(
+          "WorkCommitted",
+        )
         expect((yield* detailOf(yield* get(`/${id}`))).state._tag).toBe("Finished")
       }),
     )
@@ -2275,7 +2277,7 @@ describe("the rest of what a command line needs", () => {
       Effect.gen(function* () {
         const store = yield* Store
         yield* create(id, "d")
-        yield* post(id, "act", { action: "approve" })
+        yield* post(id, "act", yield* gated(id, { action: "approve" }))
         yield* logged(id, hasHumanActed)
 
         const response = yield* del(`/${id}`)
@@ -2426,7 +2428,7 @@ describe("the check a step ran", () => {
       (id) =>
         Effect.gen(function* () {
           yield* create(id, "Add a --json flag")
-          expect((yield* post(id, "act", { action: "approve" })).status).toBe(202)
+          expect((yield* post(id, "act", yield* gated(id, { action: "approve" }))).status).toBe(202)
           yield* logged(id, hasHumanActed)
           const detail = yield* detailOf(yield* get(`/${id}`))
           expect([detail.state._tag, detail.nextChecks]).toStrictEqual(["AgentWorking", ["verify"]])
@@ -2439,7 +2441,7 @@ describe("the check a step ran", () => {
       (id) =>
         Effect.gen(function* () {
           yield* create(id, "Add a --json flag")
-          expect((yield* post(id, "act", { action: "approve" })).status).toBe(202)
+          expect((yield* post(id, "act", yield* gated(id, { action: "approve" }))).status).toBe(202)
           yield* logged(id, hasHumanActed)
           expect((yield* detailOf(yield* get(`/${id}`))).nextChecks).toStrictEqual([])
         }),
@@ -2590,7 +2592,7 @@ describe("the list — the archive", () => {
     await runFlow(FAN_OUT, (id) =>
       Effect.gen(function* () {
         yield* createAndStart(id, "Rate-limit the public API")
-        yield* drove(id, "act", { action: "approve" })
+        yield* drove(id, "act", yield* gated(id, { action: "approve" }))
         const [security, performance] = yield* childrenOf(id)
         if (security === undefined || performance === undefined) {
           return yield* Effect.die("a spawn of two spawned otherwise")
@@ -2683,7 +2685,7 @@ describe("what a turn in flight has reported", () => {
     await runFlow([composer("plan"), { ...stepHangs(1, "plan"), reads: midTurnReading }], (id) =>
       Effect.gen(function* () {
         yield* create(id, "d")
-        expect((yield* post(id, "act", { action: "approve" })).status).toBe(202)
+        expect((yield* post(id, "act", yield* gated(id, { action: "approve" }))).status).toBe(202)
         const held = yield* readOn(id)
         expect(held.cacheReadTokens).toBe(83_327)
 
@@ -2705,7 +2707,7 @@ describe("what a turn in flight has reported", () => {
           yield* create(id, "d")
           const response = yield* openStream()
           const reading = yield* Effect.fork(sseEvents(response, 1, isInFlight))
-          expect((yield* post(id, "act", { action: "approve" })).status).toBe(202)
+          expect((yield* post(id, "act", yield* gated(id, { action: "approve" }))).status).toBe(202)
           const frames = yield* Fiber.join(reading).pipe(Effect.timeout("20 seconds"), Effect.orDie)
           expect(frames).toMatchObject([
             {
@@ -3663,7 +3665,7 @@ describe("acting on a trak that does not exist", () => {
   it("is a 404 on every action route — an empty log and no such id are one fact", async () => {
     await runFlow([], () =>
       Effect.gen(function* () {
-        const acted = yield* post("no-such-trak", "act", { action: "approve" })
+        const acted = yield* post("no-such-trak", "act", { action: "approve", gate: 0 })
         const resumed = yield* post("no-such-trak", "resume", {})
         const closed = yield* post("no-such-trak", "close", {})
         expect([acted.status, resumed.status, closed.status]).toStrictEqual([404, 404, 404])
@@ -3691,7 +3693,7 @@ describe("acting at a real gate", () => {
         // outlives the request now — which is the point of the change, and is why
         // the assertion this file used to make (the response carries the log the
         // drive produced) has moved to the stream.
-        expect(yield* drove(id, "act", { action: "approve" })).toStrictEqual([
+        expect(yield* drove(id, "act", yield* gated(id, { action: "approve" }))).toStrictEqual([
           "TrakCreated",
           "WorktreeReady",
           "ComposerReturned",
@@ -3701,7 +3703,7 @@ describe("acting at a real gate", () => {
           "ChecksPassed",
         ])
         const detail = yield* detailOf(yield* get(`/${id}`))
-        expect(detail.state).toStrictEqual({ _tag: "AwaitingHuman", step: 1, kind: "approval" })
+        expect(detail.state).toMatchObject({ _tag: "AwaitingHuman", step: 1, kind: "approval" })
       }),
     )
   })
@@ -3718,9 +3720,13 @@ describe("acting at a real gate", () => {
           yield* create(id, "d")
           yield* act(id, 0, human.approve())
 
-          const tags = yield* drove(id, "act", { action: "skip", message: "docs only" })
+          const tags = yield* drove(
+            id,
+            "act",
+            yield* gated(id, { action: "skip", message: "docs only" }),
+          )
           const detail = yield* detailOf(yield* get(`/${id}`))
-          expect(detail.state).toStrictEqual({ _tag: "AwaitingHuman", step: 2, kind: "approval" })
+          expect(detail.state).toMatchObject({ _tag: "AwaitingHuman", step: 2, kind: "approval" })
           expect(tags).toStrictEqual([
             "TrakCreated",
             "WorktreeReady",
@@ -3757,7 +3763,9 @@ describe("acting at a real gate", () => {
         yield* create(id, "d")
         yield* act(id, 0, human.approve())
 
-        expect(yield* drove(id, "act", { action: "skip" })).not.toContain("WorkCommitted")
+        expect(yield* drove(id, "act", yield* gated(id, { action: "skip" }))).not.toContain(
+          "WorkCommitted",
+        )
         expect((yield* detailOf(yield* get(`/${id}`))).state._tag).toBe("Failed")
       }),
     )
@@ -3769,7 +3777,7 @@ describe("acting at a real gate", () => {
     await runFlow([composer("plan"), step(1, "plan", reply.artifact("the work"))], (id) =>
       Effect.gen(function* () {
         yield* create(id, "d")
-        yield* drove(id, "act", { action: "approve" })
+        yield* drove(id, "act", yield* gated(id, { action: "approve" }))
         expect(yield* jsonOf(yield* get(`/${id}`))).not.toHaveProperty("gate")
       }),
     )
@@ -3791,7 +3799,7 @@ describe("a spawn gate approved over HTTP", () => {
       Effect.gen(function* () {
         yield* createAndStart(id, "Rate-limit the public API")
 
-        expect(yield* drove(id, "act", { action: "approve" })).toStrictEqual([
+        expect(yield* drove(id, "act", yield* gated(id, { action: "approve" }))).toStrictEqual([
           "TrakCreated",
           "WorktreeReady",
           "ComposerReturned",
@@ -3851,7 +3859,7 @@ describe("a spawn gate approved over HTTP", () => {
     await runFlow(FAN_OUT, (id) =>
       Effect.gen(function* () {
         yield* createAndStart(id, "Rate-limit the public API")
-        yield* drove(id, "act", { action: "approve" })
+        yield* drove(id, "act", yield* gated(id, { action: "approve" }))
         const [security, performance] = yield* childrenOf(id)
         if (security === undefined || performance === undefined) {
           return yield* Effect.die("a spawn of two spawned otherwise")
@@ -3863,9 +3871,9 @@ describe("a spawn gate approved over HTTP", () => {
         // that move it are the ones that move any other. Nothing about these four
         // requests knows it is addressing a child. One is kept and one is dropped,
         // which is the whole of what a verdict is — both land, only one carries a sha.
-        yield* drove(security, "act", { action: "approve" })
+        yield* drove(security, "act", yield* gated(security, { action: "approve" }))
         yield* drove(security, "merge", {})
-        yield* drove(performance, "act", { action: "approve" })
+        yield* drove(performance, "act", yield* gated(performance, { action: "approve" }))
         yield* drove(performance, "close", {})
 
         // **No wait on the parent, and that is the point.** `landOnParent` runs on the
@@ -3886,7 +3894,7 @@ describe("a spawn gate approved over HTTP", () => {
           "AgentReturned",
           "ChecksPassed",
         ])
-        expect((yield* detailOf(yield* get(`/${id}`))).state).toStrictEqual({
+        expect((yield* detailOf(yield* get(`/${id}`))).state).toMatchObject({
           _tag: "AwaitingHuman",
           step: 3,
           kind: "approval",
@@ -3950,12 +3958,12 @@ const replayed = (id: TrakId) =>
 const finishedChild = (id: TrakId) =>
   Effect.gen(function* () {
     yield* createAndStart(id, "Rate-limit the public API")
-    yield* drove(id, "act", { action: "approve" })
+    yield* drove(id, "act", yield* gated(id, { action: "approve" }))
     const [security] = yield* childrenOf(id)
     if (security === undefined) return yield* Effect.die("a spawn of two spawned otherwise")
     yield* daemonDrove(security, hasChecksPassed)
     writeWork(worktreeOf(yield* replayed(security)), "shared.md", "the child's copy\n")
-    yield* drove(security, "act", { action: "approve" })
+    yield* drove(security, "act", yield* gated(security, { action: "approve" }))
     expect((yield* replayed(security)).state._tag).toBe("Finished")
     return security
   })
@@ -4058,7 +4066,7 @@ describe("merging a child into a parent whose checkout is dirty", () => {
     await runFlow(FAN_OUT, (id) =>
       Effect.gen(function* () {
         yield* createAndStart(id, "Rate-limit the public API")
-        yield* drove(id, "act", { action: "approve" })
+        yield* drove(id, "act", yield* gated(id, { action: "approve" }))
         const [security] = yield* childrenOf(id)
         if (security === undefined) return yield* Effect.die("a spawn of two spawned otherwise")
         yield* daemonDrove(security, hasChecksPassed)
@@ -4118,7 +4126,7 @@ describe("a second driver for a child the daemon is already driving", () => {
     await runFlow(ONE_HANGS, (id) =>
       Effect.gen(function* () {
         yield* createAndStart(id, "Rate-limit the public API")
-        yield* drove(id, "act", { action: "approve" })
+        yield* drove(id, "act", yield* gated(id, { action: "approve" }))
         const [security, performance] = yield* childrenOf(id)
         if (security === undefined || performance === undefined) {
           return yield* Effect.die("a spawn of two spawned otherwise")
@@ -4161,7 +4169,7 @@ describe("a second driver for a child the daemon is already driving", () => {
     await runFlow(ONE_HANGS, (id) =>
       Effect.gen(function* () {
         yield* createAndStart(id, "Rate-limit the public API")
-        yield* drove(id, "act", { action: "approve" })
+        yield* drove(id, "act", yield* gated(id, { action: "approve" }))
         const [security, performance] = yield* childrenOf(id)
         if (security === undefined || performance === undefined) {
           return yield* Effect.die("a spawn of two spawned otherwise")
@@ -4501,13 +4509,13 @@ describe("ending the check a trak has in flight", () => {
       (id) =>
         Effect.gen(function* () {
           yield* create(id, "Add a --json flag")
-          expect((yield* post(id, "act", { action: "approve" })).status).toBe(202)
+          expect((yield* post(id, "act", yield* gated(id, { action: "approve" }))).status).toBe(202)
           yield* checkInFlight(id)
 
           const tags = yield* drove(id, "stop", {})
           expect(tags.slice(-2)).toStrictEqual(["AgentReturned", "ChecksCancelled"])
           const detail = yield* detailOf(yield* get(`/${id}`))
-          expect(detail.state).toStrictEqual({ _tag: "AwaitingHuman", step: 1, kind: "checks" })
+          expect(detail.state).toMatchObject({ _tag: "AwaitingHuman", step: 1, kind: "checks" })
           // Named off the daemon's memory before the kill, and that memory is settled
           // rather than left running for every reload to draw.
           expect(detail.log.at(-1)).toMatchObject({
@@ -4541,7 +4549,7 @@ describe("ending the check a trak has in flight", () => {
       (id) =>
         Effect.gen(function* () {
           yield* create(id, "Add a --json flag")
-          expect((yield* post(id, "act", { action: "approve" })).status).toBe(202)
+          expect((yield* post(id, "act", yield* gated(id, { action: "approve" }))).status).toBe(202)
           const turn = yield* turnInFlight(id)
 
           yield* intend(id, Events.stopRequested(turn.sessionId, turn.step))
@@ -4561,7 +4569,7 @@ describe("ending the check a trak has in flight", () => {
             "Restarted",
             "ChecksPassed",
           ])
-          expect((yield* detailOf(yield* get(`/${id}`))).state).toStrictEqual({
+          expect((yield* detailOf(yield* get(`/${id}`))).state).toMatchObject({
             _tag: "AwaitingHuman",
             step: 1,
             kind: "approval",
@@ -4598,7 +4606,7 @@ describe("a note for the composer, left part-way through", () => {
     await runFlow([composer("plan"), stepHangs(1, "plan")], (id) =>
       Effect.gen(function* () {
         yield* create(id, "d")
-        expect((yield* post(id, "act", { action: "approve" })).status).toBe(202)
+        expect((yield* post(id, "act", yield* gated(id, { action: "approve" }))).status).toBe(202)
         yield* logged(id, hasHumanActed)
 
         expect((yield* post(id, "note", { step: 1, note: "then cut scope" })).status).toBe(204)
@@ -4652,7 +4660,7 @@ describe("skipping the next step's checks, part-way through", () => {
     await runFlow([composer("plan"), stepHangs(1, "plan")], (id) =>
       Effect.gen(function* () {
         yield* create(id, "d")
-        expect((yield* post(id, "act", { action: "approve" })).status).toBe(202)
+        expect((yield* post(id, "act", yield* gated(id, { action: "approve" }))).status).toBe(202)
         yield* logged(id, hasHumanActed)
 
         const response = yield* post(id, "skip-checks", { skipping: true })
@@ -4810,11 +4818,11 @@ describe("a parent a child's landing is carrying", () => {
     await runFlow(LANDING_HANGS, (id) =>
       Effect.gen(function* () {
         yield* createAndStart(id, "Rate-limit the public API")
-        yield* drove(id, "act", { action: "approve" })
+        yield* drove(id, "act", yield* gated(id, { action: "approve" }))
         const children = yield* childrenOf(id)
         for (const lens of children) {
           yield* daemonDrove(lens, hasChecksPassed)
-          yield* drove(lens, "act", { action: "approve" })
+          yield* drove(lens, "act", yield* gated(lens, { action: "approve" }))
           expect(yield* post(lens, "merge", {})).toMatchObject({ status: 202 })
         }
         // The last merge's landing has entered step 3, whose turn never answers.

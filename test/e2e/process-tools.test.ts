@@ -22,7 +22,7 @@ import { HostedProcesses } from "../../src/workflow/ports/hosted-processes.js"
 import { Store } from "../../src/workflow/ports/store.js"
 import { TurnTools } from "../../src/workflow/ports/turn-tools.js"
 import { composer, type FlowDeps, runFlowWithAgentLog } from "../support/flow.js"
-import { mount } from "../support/http.js"
+import { gated, mount } from "../support/http.js"
 import { actionRoutes } from "../../src/app/routes/actions.js"
 import { trakToolRoutes } from "../../src/app/trak-tools.js"
 import { create, idle, READ_TOOL_NAMES, trakToolsServer } from "../support/scenario.js"
@@ -86,7 +86,7 @@ const tool = (id: TrakId, name: string, args: unknown) =>
 const intoTurn = (id: TrakId) =>
   Effect.gen(function* () {
     yield* create(id, "Add a --json flag")
-    expect((yield* post(id, "act", { action: "approve" })).status).toBe(202)
+    expect((yield* post(id, "act", yield* gated(id, { action: "approve" }))).status).toBe(202)
     yield* (yield* TurnTools)
       .current(id)
       .pipe(Effect.repeat({ until: (t) => t !== undefined, schedule: Schedule.spaced("1 millis") }))

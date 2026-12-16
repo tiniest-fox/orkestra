@@ -31,7 +31,7 @@ import {
   step,
   stepRuns,
 } from "../support/flow.js"
-import { mount } from "../support/http.js"
+import { gated, mount } from "../support/http.js"
 import { actionRoutes } from "../../src/app/routes/actions.js"
 import { trakRoutes } from "../../src/app/routes/trak.js"
 import { create, idle, logged } from "../support/scenario.js"
@@ -49,10 +49,6 @@ const THREE = composer("plan", "work", {
 
 const eventsOf = (id: TrakId) => Effect.flatMap(Store, (store) => store.events(id))
 
-/** The index of the proposal on the table — what the press names. */
-const proposalAt = (id: TrakId) =>
-  Effect.map(eventsOf(id), (events) => events.findLastIndex((e) => e._tag === "ComposerReturned"))
-
 /** The first event of one kind in a log. */
 const firstOf = <T extends Event["_tag"]>(
   events: readonly Event[],
@@ -60,8 +56,11 @@ const firstOf = <T extends Event["_tag"]>(
 ): Extract<Event, { readonly _tag: T }> | undefined =>
   events.find((e): e is Extract<Event, { readonly _tag: T }> => e._tag === tag)
 
-const approveWith = (id: TrakId, edits: PlanEditsDto) =>
-  post(id, "act", { action: "approve", edits })
+/** An approval with edits, at the gate the trak stands at now unless `at` names another. */
+const approveWith = (id: TrakId, steps: PlanEditsDto["steps"], at?: number) =>
+  Effect.flatMap(gated(id, { action: "approve", edits: { steps } }), (body) =>
+    post(id, "act", at === undefined ? body : { ...body, gate: at }),
+  )
 
 const bodyOf = (response: HttpServerResponse) =>
   Effect.promise(async (): Promise<unknown> => {
@@ -76,10 +75,7 @@ const bodyOf = (response: HttpServerResponse) =>
 const refused = (id: TrakId, steps: PlanEditsDto["steps"], over?: number) =>
   Effect.gen(function* () {
     const before = (yield* eventsOf(id)).length
-    const response = yield* approveWith(id, {
-      proposal: over ?? (yield* proposalAt(id)),
-      steps,
-    })
+    const response = yield* approveWith(id, steps, over)
     expect((yield* eventsOf(id)).length).toBe(before)
     const refusal = Schema.decodeUnknownSync(RefusalDto)(yield* bodyOf(response))
     return {
@@ -96,13 +92,10 @@ describe("approving a plan with edits", () => {
       (id, agentLog) =>
         Effect.gen(function* () {
           yield* create(id, "d")
-          const response = yield* approveWith(id, {
-            proposal: yield* proposalAt(id),
-            steps: [
-              { edit: "remove", at: 1 },
-              { edit: "instruction", at: 2, instruction: "Do the smaller change." },
-            ],
-          })
+          const response = yield* approveWith(id, [
+            { edit: "remove", at: 1 },
+            { edit: "instruction", at: 2, instruction: "Do the smaller change." },
+          ])
           expect(response.status).toBe(202)
           yield* idle(id)
 
@@ -155,13 +148,10 @@ describe("approving a plan with agents and models changed", () => {
       (id, agentLog) =>
         Effect.gen(function* () {
           yield* create(id, "d")
-          const response = yield* approveWith(id, {
-            proposal: yield* proposalAt(id),
-            steps: [{ edit: "agent", at: 1, agent: "plan" }],
-          })
+          const response = yield* approveWith(id, [{ edit: "agent", at: 1, agent: "plan" }])
           expect(response.status).toBe(202)
           yield* idle(id)
-          expect((yield* post(id, "act", { action: "approve" })).status).toBe(202)
+          expect((yield* post(id, "act", yield* gated(id, { action: "approve" }))).status).toBe(202)
           yield* idle(id)
 
           const detail = Schema.decodeUnknownSync(TrakDetailDto)(
@@ -189,10 +179,7 @@ describe("approving a plan with agents and models changed", () => {
       (id, agentLog) =>
         Effect.gen(function* () {
           yield* create(id, "d")
-          const response = yield* approveWith(id, {
-            proposal: yield* proposalAt(id),
-            steps: [{ edit: "model", at: 1, model: "haiku" }],
-          })
+          const response = yield* approveWith(id, [{ edit: "model", at: 1, model: "haiku" }])
           expect(response.status).toBe(202)
           yield* idle(id)
           const [run] = stepRuns(yield* agentLog)
@@ -283,10 +270,10 @@ describe("swaps and picks the act route refuses", () => {
     await runFlow([THREE, step(1, "plan", reply.artifact("the plan"))], (id) =>
       Effect.gen(function* () {
         yield* create(id, "d")
-        yield* post(id, "act", { action: "approve" })
+        yield* post(id, "act", yield* gated(id, { action: "approve" }))
         yield* idle(id)
         const answer = yield* refused(id, [{ edit: "agent", at: 2, agent: "design" }])
-        expect(answer).toStrictEqual({ status: 409, refusal: "ProposalMoved", reason: "" })
+        expect(answer).toStrictEqual({ status: 409, refusal: "GateMoved", reason: "" })
       }),
     )
   })
@@ -360,7 +347,7 @@ describe("edits the act route refuses", () => {
           [{ edit: "instruction", at: 1, instruction: "Plan it smaller." }],
           2,
         )
-        expect(answer).toStrictEqual({ status: 409, refusal: "ProposalMoved", reason: "" })
+        expect(answer).toStrictEqual({ status: 409, refusal: "GateMoved", reason: "" })
       }),
     )
   })
@@ -385,21 +372,18 @@ describe("approving a spawn with its pieces edited", () => {
       (id, agentLog) =>
         Effect.gen(function* () {
           yield* create(id, "d")
-          const response = yield* approveWith(id, {
-            proposal: yield* proposalAt(id),
-            steps: [
-              {
-                edit: "pieceInstruction",
-                at: 1,
-                piece: 0,
-                step: 0,
-                instruction: "Produce the plan for security.",
-              },
-              { edit: "pieceAgent", at: 1, piece: 0, step: 0, agent: "plan" },
-              { edit: "pieceModel", at: 1, piece: 0, step: 0, model: "haiku" },
-              { edit: "pieceRemove", at: 1, piece: 0, step: 1 },
-            ],
-          })
+          const response = yield* approveWith(id, [
+            {
+              edit: "pieceInstruction",
+              at: 1,
+              piece: 0,
+              step: 0,
+              instruction: "Produce the plan for security.",
+            },
+            { edit: "pieceAgent", at: 1, piece: 0, step: 0, agent: "plan" },
+            { edit: "pieceModel", at: 1, piece: 0, step: 0, model: "haiku" },
+            { edit: "pieceRemove", at: 1, piece: 0, step: 1 },
+          ])
           expect(response.status).toBe(202)
           yield* idle(id)
           const spawned = firstOf(yield* eventsOf(id), "ChildrenSpawned")
@@ -426,10 +410,9 @@ describe("approving a spawn with its pieces edited", () => {
         // A pick is the person's, so the composer's decode of the edited plan does not
         // read it as the composer's.
         expect(
-          (yield* approveWith(id, {
-            proposal: yield* proposalAt(id),
-            steps: [{ edit: "pieceModel", at: 1, piece: 1, step: 0, model: "haiku" }],
-          })).status,
+          (yield* approveWith(id, [
+            { edit: "pieceModel", at: 1, piece: 1, step: 0, model: "haiku" },
+          ])).status,
         ).toBe(202)
       }),
     )

@@ -14,8 +14,8 @@ const project = (over: Partial<RailProjectDto>): RailProjectDto => ({
 describe("a tile's count", () => {
   it("is the traks the list files under its top section", () => {
     const traks = [
-      makeTrak({ state: { _tag: "AwaitingHuman", step: 1, kind: "approval" } }),
-      makeTrak({ state: { _tag: "AwaitingProposal" } }),
+      makeTrak({ state: { _tag: "AwaitingHuman", gate: 3, step: 1, kind: "approval" } }),
+      makeTrak({ state: { _tag: "AwaitingProposal", gate: 3 } }),
       makeTrak({ state: { _tag: "AgentWorking", step: 0 }, running: true }),
       makeTrak({ state: { _tag: "Finished" } }),
     ]
@@ -24,8 +24,11 @@ describe("a tile's count", () => {
 
   it("leaves out idle traks, so a project with only idle ones waiting wears no count", () => {
     const traks = [
-      makeTrak({ state: { _tag: "AwaitingHuman", step: 1, kind: "approval" }, idle: true }),
-      makeTrak({ state: { _tag: "AwaitingProposal" }, idle: true }),
+      makeTrak({
+        state: { _tag: "AwaitingHuman", gate: 3, step: 1, kind: "approval" },
+        idle: true,
+      }),
+      makeTrak({ state: { _tag: "AwaitingProposal", gate: 3 }, idle: true }),
     ]
     expect(owedOf(traks)).toBe(0)
     expect(tileLabel(project({ traks }))).toBe("harbor-web")
@@ -33,10 +36,13 @@ describe("a tile's count", () => {
 
   it("counts only the trak that needs attention beside five idle ones", () => {
     const idle = Array.from({ length: 5 }, () =>
-      makeTrak({ state: { _tag: "AwaitingHuman", step: 1, kind: "approval" }, idle: true }),
+      makeTrak({
+        state: { _tag: "AwaitingHuman", gate: 3, step: 1, kind: "approval" },
+        idle: true,
+      }),
     )
     const traks = [
-      makeTrak({ state: { _tag: "AwaitingHuman", step: 1, kind: "approval" } }),
+      makeTrak({ state: { _tag: "AwaitingHuman", gate: 3, step: 1, kind: "approval" } }),
       ...idle,
     ]
     expect(owedOf(traks)).toBe(1)
@@ -91,7 +97,7 @@ describe("what a tile is called", () => {
       tileLabel(
         project({
           traks: [
-            makeTrak({ state: { _tag: "AwaitingHuman", step: 1, kind: "approval" } }),
+            makeTrak({ state: { _tag: "AwaitingHuman", gate: 3, step: 1, kind: "approval" } }),
             makeTrak({ running: true }),
           ],
         }),

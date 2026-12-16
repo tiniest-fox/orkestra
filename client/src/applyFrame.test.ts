@@ -139,7 +139,7 @@ describe("applyFrame", () => {
     expect(next?.log.map((e) => e._tag)).toStrictEqual(["TrakCreated", "WorktreeReady"])
     // From the frame, never derived: working the state out from the event would be a
     // second copy of the engine's state machine living in the client.
-    expect(next?.state).toStrictEqual({ _tag: "AwaitingProposal" })
+    expect(next?.state).toStrictEqual({ _tag: "AwaitingProposal", gate: 3 })
   })
 
   it("refuses a log line that is not the next one", () => {

@@ -30,7 +30,7 @@ import { Lib } from "../../src/library/ports/library.js"
 import { runners } from "../support/library.js"
 import { composer, type FlowDeps, onGit } from "../support/flow.js"
 import { seedLog } from "../support/seed.js"
-import { mount } from "../support/http.js"
+import { gated, mount } from "../support/http.js"
 import { actionRoutes } from "../../src/app/routes/actions.js"
 import { trakToolRoutes } from "../../src/app/trak-tools.js"
 import { trakMcpRoutes } from "../../src/app/trak-mcp.js"
@@ -93,7 +93,7 @@ const intoTurn = (id: TrakId, agent: string) =>
     const turn = agent === GENERIC ? yield* startChat : id
     if (agent !== GENERIC) {
       yield* create(id, "Add a --json flag")
-      expect((yield* post(id, "act", { action: "approve" })).status).toBe(202)
+      expect((yield* post(id, "act", yield* gated(id, { action: "approve" }))).status).toBe(202)
     }
     yield* (yield* TurnTools)
       .current(turn)

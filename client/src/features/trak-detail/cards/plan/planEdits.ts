@@ -424,15 +424,14 @@ export const withoutEdit = (edits: PlanEdits, i: number, field: keyof TileEdit):
 }
 
 /**
- * The edits as the press sends them, over the proposal at log index `proposal` — or
- * `undefined` where nothing differs, which is taking the plan as proposed.
+ * The edits as the press sends them — or `undefined` where nothing differs, which is taking
+ * the plan as proposed. Which proposal they are over is the press's `gate`.
  *
  * A removed tile sends its removal alone: whatever else was done to it goes with it. An
  * instruction or a `continues` set back to what was proposed sends nothing, and neither
  * does a pick on a tile a later `continues` choice locked.
  */
 export const editsDto = (
-  proposal: number,
   tiles: readonly Tile[],
   from: number,
   edits: PlanEdits,
@@ -463,7 +462,7 @@ export const editsDto = (
     ]
   })
   const [first, ...rest] = steps
-  return first === undefined ? undefined : { proposal, steps: [first, ...rest] }
+  return first === undefined ? undefined : { steps: [first, ...rest] }
 }
 
 /** What one piece step sends: its removal alone, or each edit that differs from the proposal. */
@@ -486,18 +485,17 @@ const cellEdits = (
       ]
 
 /**
- * The proposal at a trak's plan gate: its place in the log, which the press names, and the
- * plan's entries before it — the ones that ran. `undefined` where the newest thing the
- * composer returned is not a proposal, which at the plan gate is a finish handing work off.
+ * The plan's entries before the proposal at a trak's plan gate — the ones that ran.
+ * `undefined` where the newest thing the composer returned is not a proposal, which at the
+ * plan gate is a finish handing work off.
  *
  * The proposal is the plan's tail, so what precedes it is everything but its length.
  */
 export const proposalAtGate = (
   trak: TrakDetailDto,
-): { readonly proposal: number; readonly head: readonly EntryDto[] } | undefined => {
-  const proposal = trak.log.findLastIndex((e) => e._tag === "ComposerReturned")
-  const returned = trak.log[proposal]
+): { readonly head: readonly EntryDto[] } | undefined => {
+  const returned = trak.log.findLast((e) => e._tag === "ComposerReturned")
   if (returned?._tag !== "ComposerReturned" || returned.output.type !== "proposal") return undefined
   const steps = trak.plan?.steps ?? []
-  return { proposal, head: steps.slice(0, steps.length - returned.output.steps.length) }
+  return { head: steps.slice(0, steps.length - returned.output.steps.length) }
 }

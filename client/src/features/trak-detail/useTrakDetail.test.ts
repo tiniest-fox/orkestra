@@ -174,7 +174,7 @@ describe("a plan approved while its detail is being re-read", () => {
     // held until the test lets it go, which is what puts it on the wire behind a frame.
     let engine = makeDetail({
       id: ID,
-      state: { _tag: "AwaitingProposal" },
+      state: { _tag: "AwaitingProposal", gate: 3 },
       log: [created, composed],
     })
     const answers: (() => void)[] = []

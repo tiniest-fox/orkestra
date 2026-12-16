@@ -43,7 +43,7 @@ export const gated: TrakDetailDto = {
   skippingChecks: false,
   messages: [],
   returned: [],
-  state: { _tag: "AwaitingHuman", step: 1, kind: "answers" },
+  state: { _tag: "AwaitingHuman", gate: 3, step: 1, kind: "answers" },
   plan: {
     title: "Measure the phone layout",
     steps: [
@@ -85,7 +85,7 @@ export const gated: TrakDetailDto = {
 export const MANY: TrakSummaryDto[] = Array.from({ length: 30 }, (_, i) => ({
   id: `e2e0e2e0-aaaa-4bbb-8ccc-${String(i).padStart(12, "0")}`,
   description: `a trak long enough to fill the phone's list, number ${String(i + 1)}`,
-  state: { _tag: "AwaitingHuman", step: 1, kind: "answers" },
+  state: { _tag: "AwaitingHuman", gate: 3, step: 1, kind: "answers" },
   running: false,
   mode: "manual",
   branchMoved: false,

@@ -11,7 +11,7 @@ import { toWeb, type HttpServerResponse } from "@effect/platform/HttpServerRespo
 import { describe, expect, it } from "vitest"
 import { composer, onGit, runFlowWithAgentLog, step, stepHangs } from "../support/flow.js"
 import { git } from "../support/git.js"
-import { mount } from "../support/http.js"
+import { gated, mount } from "../support/http.js"
 import { act, create, human, idle } from "../support/scenario.js"
 import { type AgentLog, failsToStartOn, reply, type Turn } from "../support/scripted-agent.js"
 import { ComposerDrives, holdComposerMessage } from "../../src/app/composer-drives.js"
@@ -373,7 +373,11 @@ describe("Approve on the act route, with no user named", () => {
           const waiting = waitingPlan(yield* current(id))
           if (waiting === undefined) return expect.fail("no plan waiting")
 
-          const pressed = yield* post(id, "act", { action: "approve", midStep: waiting.id })
+          const pressed = yield* post(
+            id,
+            "act",
+            yield* gated(id, { action: "approve", midStep: waiting.id }),
+          )
           expect(pressed.status).toBe(202)
           if (running.fate === "stop") yield* idle(id)
           const log = yield* events(id)
@@ -404,9 +408,9 @@ const refusalOf = (response: HttpServerResponse) =>
 const approvedTooLate = (id: TrakId, plan: string) =>
   Effect.gen(function* () {
     const before = yield* events(id)
-    const response = yield* post(id, "act", { action: "approve", midStep: plan })
+    const response = yield* post(id, "act", yield* gated(id, { action: "approve", midStep: plan }))
     expect(response.status).toBe(409)
-    expect(yield* refusalOf(response)).toStrictEqual({ _tag: "ProposalMoved" })
+    expect(yield* refusalOf(response)).toStrictEqual({ _tag: "GateMoved" })
     const after = yield* events(id)
     expect(after).toHaveLength(before.length)
     expect([tagged(after, "HumanActed"), tagged(after, "MidStepApproved")]).toStrictEqual([

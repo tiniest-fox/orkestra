@@ -58,7 +58,9 @@ describe("answerMutationOptions", () => {
   })
 
   it("sends nothing until the mutation runs — no answer fires on construction", () => {
-    const send = vi.fn<(sent: Sent) => Promise<void>>(() => Promise.resolve())
+    const send = vi.fn<(sent: Sent & { readonly gate: number }) => Promise<void>>(() =>
+      Promise.resolve(),
+    )
     answerMutationOptions(ID, spyCache(), send)
     expect(send).not.toHaveBeenCalled()
   })
@@ -70,14 +72,21 @@ describe("answerMutationOptions", () => {
    * the first, reported by nothing.
    */
   it("hands the answers on in the order they were given, which is the whole mapping", () => {
-    const send = vi.fn<(sent: Sent) => Promise<void>>(() => Promise.resolve())
+    const send = vi.fn<(sent: Sent & { readonly gate: number }) => Promise<void>>(() =>
+      Promise.resolve(),
+    )
     const { mutationFn } = answerMutationOptions(ID, spyCache(), send)
 
-    void mutationFn({ answers: ["list only", "yes, behind the flag"], note: "we ship Friday" })
+    void mutationFn({
+      gate: 5,
+      answers: ["list only", "yes, behind the flag"],
+      note: "we ship Friday",
+    })
 
     // The note rides in the same payload and stays out of the list — it answers no
     // question, and a mutation that folded it in would number it against one.
     expect(send).toHaveBeenCalledWith({
+      gate: 5,
       answers: ["list only", "yes, behind the flag"],
       note: "we ship Friday",
     })

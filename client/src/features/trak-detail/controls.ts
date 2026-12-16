@@ -661,6 +661,13 @@ const atStepGate = (state: TrakStateDto): boolean => {
  * accepts an answer and refuses an approval, which is exactly the one-state-too-wide
  * mistake above.
  */
+/**
+ * The gate a press at `state` answers — the log index of the event that parked the trak
+ * there, which every press answering it names — or `undefined` off a gate.
+ */
+export const gateIndex = (state: TrakStateDto | undefined): number | undefined =>
+  state !== undefined && "gate" in state ? state.gate : undefined
+
 export const planAwaitsApproval = (state: TrakStateDto): boolean => {
   switch (state._tag) {
     case "AwaitingProposal":

@@ -205,13 +205,12 @@ export const GoalForbidsAutoMergeDto = Schema.TaggedStruct("GoalForbidsAutoMerge
  */
 export const PlanRefusedDto = Schema.TaggedStruct("PlanRefused", { reason: Schema.String })
 /**
- * The press was made against a plan that is no longer the one it names: edits over a
- * proposal no longer at the gate, or an approval of a mid-step plan no longer waiting
- * beside the running step. The composer has answered again since, or the trak has moved
- * on. Nothing that moves the trak was appended: an approval that lost the race to the log
- * is recorded and ignored.
+ * The press was made against something that no longer waits: a gate the trak has left
+ * since the event its `gate` names parked it there, or a mid-step plan no longer waiting
+ * beside the running step. Nothing that moves the trak was appended: an approval of a
+ * mid-step plan that lost the race to the log is recorded and ignored.
  */
-export const ProposalMovedDto = Schema.TaggedStruct("ProposalMoved", {})
+export const GateMovedDto = Schema.TaggedStruct("GateMoved", {})
 
 /**
  * A view's press named a tool its own server does not open to views — one marked for
@@ -298,7 +297,7 @@ export const RefusalDto = Schema.Union(
   ChildTrakDto,
   GoalForbidsAutoMergeDto,
   PlanRefusedDto,
-  ProposalMovedDto,
+  GateMovedDto,
   DetachedHeadDto,
   NoOriginDto,
   NoUpstreamDto,

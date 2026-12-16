@@ -13,6 +13,9 @@ import * as ServerRequest from "@effect/platform/HttpServerRequest"
 import { clientRoute } from "../../src/app/client-bundle.js"
 import { trakGate } from "../../src/app/routes/common.js"
 import { withProjectFiles } from "../../src/workflow/ports/project-files.js"
+import { replayHistory } from "../../src/workflow/domain/replay.js"
+import type { TrakId } from "../../src/workflow/domain/trak.js"
+import { Store } from "../../src/workflow/ports/store.js"
 
 type Group = Router.HttpRouter<unknown, unknown>
 type ErrorOf<G> = G extends Router.HttpRouter<infer E, infer _R> ? E : never
@@ -69,3 +72,17 @@ export const mount = <const G extends ReadonlyArray<Group>>(...groups: G) => {
   // oxlint-disable-next-line typescript/consistent-type-assertions -- see above
   return serving(router as Router.HttpRouter<ErrorOf<G[number]>, ContextOf<G[number]>>)
 }
+
+/**
+ * `body` with the `gate` a press at the gate the trak stands at now names, off its log —
+ * what a surface reads off the parked state it drew. Off a gate it names the next index,
+ * which no gate holds, so the press is refused for not being parked rather than for this.
+ */
+export const gated = <B extends object>(id: TrakId, body: B) =>
+  Effect.map(
+    Effect.flatMap(Store, (store) => store.events(id)),
+    (events) => {
+      const trak = replayHistory(id, events)
+      return { ...body, gate: trak.gateId ?? trak.logged }
+    },
+  )

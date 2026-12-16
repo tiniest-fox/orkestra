@@ -507,18 +507,25 @@ const sharedWithField = (shares: ReadonlyMap<string, unknown>) =>
 const wireGate = (kind: HumanGate): (typeof AwaitingHumanDto.Type)["kind"] =>
   kind === "server" ? "answers" : kind
 
-export const toStateDto = (state: TrakState, failedFrom?: TrakState): TrakStateDto => {
+/**
+ * `gate` is what a parked state carries — `Trak.gateId` — and every other state ignores it.
+ */
+export const toStateDto = (
+  state: TrakState,
+  gate: number,
+  failedFrom?: TrakState,
+): TrakStateDto => {
   switch (state._tag) {
     case "Preparing":
       return PreparingDto.make({})
     case "Composing":
       return ComposingDto.make({})
     case "AwaitingProposal":
-      return AwaitingProposalDto.make({})
+      return AwaitingProposalDto.make({ gate })
     case "AwaitingComposerAnswers":
-      return AwaitingComposerAnswersDto.make({})
+      return AwaitingComposerAnswersDto.make({ gate })
     case "AwaitingComposerChat":
-      return AwaitingComposerChatDto.make({})
+      return AwaitingComposerChatDto.make({ gate })
     case "AgentWorking":
       return AgentWorkingDto.make({ step: state.step })
     case "Stopping":
@@ -528,7 +535,7 @@ export const toStateDto = (state: TrakState, failedFrom?: TrakState): TrakStateD
     case "ConditionRunning":
       return ConditionRunningDto.make({ step: state.step })
     case "AwaitingHuman":
-      return AwaitingHumanDto.make({ step: state.step, kind: wireGate(state.kind) })
+      return AwaitingHumanDto.make({ gate, step: state.step, kind: wireGate(state.kind) })
     case "Spawning":
       return SpawningDto.make({ step: state.step })
     case "HandingOff":
@@ -585,6 +592,13 @@ export const toStateDto = (state: TrakState, failedFrom?: TrakState): TrakStateD
     }
   }
 }
+
+/**
+ * The gate a trak's parked state names. `gateId` is set whenever the state is a gate; the
+ * fallback is for the preview's position of a failed trak, which no press answers, and
+ * names the index the retry's event takes.
+ */
+const gateOf = (trak: Trak): number => trak.gateId ?? trak.logged
 
 /** Which recompose a failed trak offers, as the wire names it — nothing where it offers none. */
 const recomposeField = (
@@ -2100,7 +2114,7 @@ export const toSummaryDto = ({
   return {
     id: trak.id,
     description: trak.description,
-    state: toStateDto(trak.state, trak.failedFrom),
+    state: toStateDto(trak.state, gateOf(trak), trak.failedFrom),
     running,
     mode: trak.mode,
     branchMoved: branchMoved(history),
@@ -2393,7 +2407,7 @@ const toProjectionDto = (trak: Trak, lib: Library): TrakProjectionDto => ({
     ? {}
     : { handOffProposals: trak.handOffProposals.map(toHandOffProposalDto) }),
   returned: [...trak.returned],
-  state: toStateDto(trak.state, trak.failedFrom),
+  state: toStateDto(trak.state, gateOf(trak), trak.failedFrom),
   ...toWaitingDto(trak),
   ...(trak.landed === undefined ? {} : { landed: LandedDto.make({ sha: trak.landed.sha }) }),
   ...(trak.handedOffFrom === undefined ? {} : { handedOffFrom: trak.handedOffFrom }),
@@ -2737,7 +2751,7 @@ export const toResumePreviewDto = (
     // Interrupted means nothing is driving it *and* it is neither parked nor settled.
     // A trak somebody is driving right now is not interrupted, it is busy.
     interrupted: holder === undefined && failed === undefined && !parked && !atRest(trak.state),
-    ...(position === undefined ? {} : { position: toStateDto(position) }),
+    ...(position === undefined ? {} : { position: toStateDto(position, gateOf(trak)) }),
     ...(failed === undefined ? {} : { failure: { error: failed.error, kind: failed.kind } }),
   }
 }
@@ -2996,7 +3010,9 @@ export const actFromDto = (req: GateRequestDto): HumanAction => {
   switch (req.action) {
     case "approve":
       return Actions.approve(
-        req.edits === undefined ? undefined : Arr.map(req.edits.steps, editFromDto),
+        "edits" in req && req.edits !== undefined
+          ? Arr.map(req.edits.steps, editFromDto)
+          : undefined,
       )
     case "replan":
       return Actions.replan(req.reason)

@@ -41,7 +41,12 @@ describe("useTraks", () => {
       // Nothing running, on every answer. The old predicate would have armed no
       // interval at all here and this test would have read one call, forever.
       return {
-        traks: [makeTrak({ id: "a", state: { _tag: "AwaitingHuman", step: 2, kind: "approval" } })],
+        traks: [
+          makeTrak({
+            id: "a",
+            state: { _tag: "AwaitingHuman", gate: 3, step: 2, kind: "approval" },
+          }),
+        ],
         archived: 0,
       }
     }

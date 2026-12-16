@@ -27,10 +27,16 @@ import { TranscriptEntryDto, WaitingMessageDto } from "./transcript.js"
 
 export const PreparingDto = Schema.TaggedStruct("Preparing", {})
 export const ComposingDto = Schema.TaggedStruct("Composing", {})
-export const AwaitingProposalDto = Schema.TaggedStruct("AwaitingProposal", {})
-export const AwaitingComposerAnswersDto = Schema.TaggedStruct("AwaitingComposerAnswers", {})
+/**
+ * The log index of the event that parked the trak at this gate, on each of the four parked
+ * states. A press that answers the gate sends it back as `gate`, and the engine refuses it
+ * `GateMoved` where the trak no longer stands at the gate that event parked it at.
+ */
+const GATE = { gate: Schema.Int }
+export const AwaitingProposalDto = Schema.TaggedStruct("AwaitingProposal", GATE)
+export const AwaitingComposerAnswersDto = Schema.TaggedStruct("AwaitingComposerAnswers", GATE)
 /** The composer answered in prose and waits for the person's next words. */
-export const AwaitingComposerChatDto = Schema.TaggedStruct("AwaitingComposerChat", {})
+export const AwaitingComposerChatDto = Schema.TaggedStruct("AwaitingComposerChat", GATE)
 export const AgentWorkingDto = Schema.TaggedStruct("AgentWorking", { step: Schema.Number })
 export const CheckRunningDto = Schema.TaggedStruct("CheckRunning", { step: Schema.Number })
 /**
@@ -50,6 +56,7 @@ export const ConditionRunningDto = Schema.TaggedStruct("ConditionRunning", {
   step: Schema.Number,
 })
 export const AwaitingHumanDto = Schema.TaggedStruct("AwaitingHuman", {
+  ...GATE,
   step: Schema.Number,
   kind: Schema.Literal("approval", "answers", "checks", "stuck", "conversation", "permission"),
 })

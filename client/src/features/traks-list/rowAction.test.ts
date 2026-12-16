@@ -10,14 +10,14 @@ type StateSamples = { [K in TrakStateDto["_tag"]]: Extract<TrakStateDto, { reado
 const states: StateSamples = {
   Preparing: { _tag: "Preparing" },
   Composing: { _tag: "Composing" },
-  AwaitingProposal: { _tag: "AwaitingProposal" },
-  AwaitingComposerChat: { _tag: "AwaitingComposerChat" },
+  AwaitingProposal: { _tag: "AwaitingProposal", gate: 3 },
+  AwaitingComposerChat: { _tag: "AwaitingComposerChat", gate: 3 },
   AgentWorking: { _tag: "AgentWorking", step: 2 },
   Stopping: { _tag: "Stopping", step: 2 },
   CheckRunning: { _tag: "CheckRunning", step: 2 },
   ConditionRunning: { _tag: "ConditionRunning", step: 2 },
-  AwaitingHuman: { _tag: "AwaitingHuman", step: 2, kind: "approval" },
-  AwaitingComposerAnswers: { _tag: "AwaitingComposerAnswers" },
+  AwaitingHuman: { _tag: "AwaitingHuman", gate: 3, step: 2, kind: "approval" },
+  AwaitingComposerAnswers: { _tag: "AwaitingComposerAnswers", gate: 3 },
   Spawning: { _tag: "Spawning", step: 2 },
   HandingOff: { _tag: "HandingOff", step: 2 },
   AwaitingChildren: { _tag: "AwaitingChildren", step: 2 },
@@ -62,11 +62,11 @@ describe("rowAction", () => {
 
   it("distinguishes the five human gates, which share a state", () => {
     const kinds: readonly TrakStateDto[] = [
-      { _tag: "AwaitingHuman", step: 0, kind: "approval" },
-      { _tag: "AwaitingHuman", step: 0, kind: "answers" },
-      { _tag: "AwaitingHuman", step: 0, kind: "checks" },
-      { _tag: "AwaitingHuman", step: 0, kind: "stuck" },
-      { _tag: "AwaitingHuman", step: 0, kind: "conversation" },
+      { _tag: "AwaitingHuman", gate: 3, step: 0, kind: "approval" },
+      { _tag: "AwaitingHuman", gate: 3, step: 0, kind: "answers" },
+      { _tag: "AwaitingHuman", gate: 3, step: 0, kind: "checks" },
+      { _tag: "AwaitingHuman", gate: 3, step: 0, kind: "stuck" },
+      { _tag: "AwaitingHuman", gate: 3, step: 0, kind: "conversation" },
     ]
     // Checks and stuck share `Decide`: both put a judgement rather than a
     // document in front of a person.

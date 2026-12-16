@@ -171,7 +171,7 @@ describe("TrakDetailPage", () => {
 /** At the plan gate, with the composer's proposal as the only thing that has run. */
 const parked = (over: Partial<TrakDetailDto> = {}): TrakDetailDto =>
   detail({
-    state: { _tag: "AwaitingProposal" },
+    state: { _tag: "AwaitingProposal", gate: 3 },
     log: [
       makeTrakCreated({ description: "add a client" }),
       makeComposerReturned({
@@ -473,7 +473,7 @@ describe("the plan gate", () => {
 /** The composer's other gate, with a question as the only thing that has run. */
 const asked = (over: Partial<TrakDetailDto> = {}): TrakDetailDto =>
   detail({
-    state: { _tag: "AwaitingComposerAnswers" },
+    state: { _tag: "AwaitingComposerAnswers", gate: 3 },
     log: [
       makeTrakCreated({ description: "add a client" }),
       makeComposerReturned({
@@ -563,7 +563,7 @@ describe("the composer's question gate", () => {
     })
     fireEvent.click(send)
 
-    expect(sent).toEqual([{ action: "answer", answers: ["list only"] }])
+    expect(sent).toEqual([{ action: "answer", gate: 3, answers: ["list only"] }])
     flight.release()
   })
 
@@ -658,7 +658,7 @@ describe("the step gate", () => {
   it("takes work a declared check disagrees with, which is what that gate is for", async () => {
     server.use(
       emptyList,
-      answers(filed({ state: { _tag: "AwaitingHuman", step: 2, kind: "checks" } })),
+      answers(filed({ state: { _tag: "AwaitingHuman", gate: 3, step: 2, kind: "checks" } })),
     )
     renderDetail()
 
@@ -672,7 +672,7 @@ describe("the step gate", () => {
         emptyList,
         answers(
           filed({
-            state: { _tag: "AwaitingHuman", step: 2, kind },
+            state: { _tag: "AwaitingHuman", gate: 3, step: 2, kind },
             log: [
               makeTrakCreated({ description: "add a client" }),
               makeAgentReturned({ step: 2, sessionId: "s-1", output }),
@@ -1357,7 +1357,7 @@ describe("a step asking its owner to connect a server", () => {
   /** Step 2 ended its turn by asking; the owner's detail carries the request. */
   const requested = (over: Partial<TrakDetailDto> = {}): TrakDetailDto =>
     detail({
-      state: { _tag: "AwaitingHuman", step: 2, kind: "answers" },
+      state: { _tag: "AwaitingHuman", gate: 3, step: 2, kind: "answers" },
       log: [
         makeTrakCreated(),
         makeComposerReturned({ sessionId: "s-plan", output: makeProposal({ title: TITLE }) }),
@@ -1401,7 +1401,7 @@ describe("a step asking its owner to connect a server", () => {
     })
     fireEvent.click(carryOn)
 
-    expect(sent).toEqual([{ action: "server", connected: false }])
+    expect(sent).toEqual([{ action: "server", gate: 3, connected: false }])
     flight.release()
   })
 

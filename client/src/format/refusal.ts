@@ -78,8 +78,8 @@ export const refusalSaid = (refusal: RefusalDto): string => {
     // breaks the same rule — it names the step and the rule, which no word here could.
     case "PlanRefused":
       return `That plan can't run as edited: ${refusal.reason}.`
-    case "ProposalMoved":
-      return "The plan has changed since you looked at it. Look at what is there now."
+    case "GateMoved":
+      return "This trak has moved on since you looked at it. Look at what it asks now."
     case "DetachedHead":
       return "The checkout is on no branch, so there is nothing to pull into or push from."
     case "NoOrigin":

@@ -1,7 +1,6 @@
 // logic: jobs, processes and tools seen as one set of units — the rules that hold across
 // the three kinds, and the one list the scheduler and the shim writer read.
 
-import { Either } from "effect"
 import { LoadFailed } from "../types/errors.js"
 import type { Job } from "../types/job.js"
 import type { HostedProcess } from "../types/process.js"
@@ -50,59 +49,66 @@ export const cycleFrom = (
   return undefined
 }
 
-const refused = (path: string, reason: string) => Either.left(new LoadFailed({ path, reason }))
-
 /**
- * One name space across the three kinds, one owner for each trigger, every name under
- * `needs:` declared, and no `needs:` that comes back round. `shown` is the file a person
- * would open for a unit, which a refusal names.
+ * Every break of the rules that hold across the three kinds: one name space, one owner for
+ * each trigger, every name under `needs:` declared, and no `needs:` that comes back round.
+ * Empty where they hold. `shown` is the file a person would open for a unit, which each
+ * problem names. `unparsed` are names a file declares whose header could not be read: a
+ * need naming one is not called unknown, since that file's own problem says what is wrong.
+ * A cycle is reported once, at the first unit on it.
  */
-export const unitRules = (
+export const unitProblems = (
   src: UnitSources,
   shown: (kind: UnitKind, name: string) => string | undefined,
-): Either.Either<void, LoadFailed> => {
+  unparsed: ReadonlySet<string> = new Set(),
+): readonly LoadFailed[] => {
   const units = unitsOf(src)
   const shownOf = (u: UnitOf): string => shown(u.kind, u.name) ?? `${DIRS[u.kind]}/${u.name}.sh`
+  const problems: LoadFailed[] = []
+  const refused = (u: UnitOf, reason: string) =>
+    problems.push(new LoadFailed({ path: shownOf(u), reason }))
   const byName = new Map<string, UnitOf>()
   const byTrigger = new Map<string, UnitOf>()
   for (const u of units) {
     const taken = byName.get(u.name)
     if (taken !== undefined) {
-      return refused(
-        shownOf(u),
+      refused(
+        u,
         `\`${u.name}\` is also declared as a ${taken.kind} (${shownOf(taken)}). A unit's \`needs:\` names another by its filename alone, so a job, a process and a tool cannot share one.`,
       )
+      continue
     }
     byName.set(u.name, u)
     for (const t of u.triggers) {
       const owner = byTrigger.get(t)
-      if (owner !== undefined) {
-        return refused(
-          shownOf(u),
+      if (owner === undefined) byTrigger.set(t, u)
+      else
+        refused(
+          u,
           `\`triggers:\` names \`${t}\`, which \`${owner.name}\` (${shownOf(owner)}) already triggers. A call of \`${t}\` runs one shim, which can wait for one unit — list the other under this one's \`needs:\` instead.`,
         )
-      }
-      byTrigger.set(t, u)
     }
   }
-  for (const u of units) {
-    const missing = u.needs.filter((n) => !byName.has(n))
+  for (const u of byName.values()) {
+    const missing = u.needs.filter((n) => !byName.has(n) && !unparsed.has(n))
     if (missing.length > 0) {
-      return refused(
-        shownOf(u),
+      refused(
+        u,
         `unknown \`needs:\` entr(ies): ${missing.join(", ")} — a needed unit is a script under \`.orkestra/jobs/\`, \`.orkestra/processes/\` or \`.orkestra/tools/\`. Declared: ${[...byName.keys()].join(", ") || "none"}.`,
       )
     }
   }
   const needsOf = (name: string) => byName.get(name)?.needs ?? []
-  for (const u of units) {
+  const onCycle = new Set<string>()
+  for (const u of byName.values()) {
+    if (onCycle.has(u.name)) continue
     const cycle = cycleFrom(u.name, [u.name], needsOf)
-    if (cycle !== undefined) {
-      return refused(
-        shownOf(u),
-        `\`needs:\` goes round in a circle: ${cycle.join(" → ")}. Each unit waits for the one it needs to be ready first, so none of them could ever start.`,
-      )
-    }
+    if (cycle === undefined) continue
+    for (const n of cycle) onCycle.add(n)
+    refused(
+      u,
+      `\`needs:\` goes round in a circle: ${cycle.join(" → ")}. Each unit waits for the one it needs to be ready first, so none of them could ever start.`,
+    )
   }
-  return Either.void
+  return problems
 }

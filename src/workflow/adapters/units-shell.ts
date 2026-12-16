@@ -32,18 +32,17 @@ import {
   type UnitCheckout,
   Units,
   type UnitsShape,
+  type UnitStanding,
 } from "../ports/units.js"
 
 /** How many units run at once in one checkout. Fixed: a key for it would be one more to learn. */
 export const UNITS_AT_ONCE = 2
 
-type Standing = "lazy" | "queued" | "running" | "passed" | "failed"
-
 /** One checkout this engine holds, and where each of its units stands. */
 interface Held {
   readonly checkout: UnitCheckout
   readonly units: ReadonlyMap<string, UnitOf>
-  readonly standing: Map<string, Standing>
+  readonly standing: Map<string, UnitStanding>
   /** Names waiting for a slot, the next to start first. */
   queue: string[]
   running: number
@@ -246,7 +245,13 @@ const toolDir = (options: UnitsOptions, tool: SandboxTool, sandboxed: boolean): 
     ? `"$HOME/.orkestra/tools/${tool.name}/${tool.version}"`
     : quoted(join(options.toolsRoot, tool.name, tool.version))
 
-const statusWritten = (ctx: Ctx, cwd: string, name: string, status: Standing, output?: string) =>
+const statusWritten = (
+  ctx: Ctx,
+  cwd: string,
+  name: string,
+  status: UnitStanding,
+  output?: string,
+) =>
   ctx
     .sh(
       cwd,
@@ -269,7 +274,7 @@ const layOut = (
   ctx: Ctx,
   checkout: UnitCheckout,
   units: readonly UnitOf[],
-  standing: ReadonlyMap<string, Standing>,
+  standing: ReadonlyMap<string, UnitStanding>,
 ) =>
   Effect.gen(function* () {
     const { cwd, trak, sources } = checkout
@@ -461,6 +466,14 @@ const request =
       }),
     )
 
+const standings =
+  (ctx: Ctx): UnitsShape["standings"] =>
+  (trak) =>
+    Effect.map(Ref.get(ctx.held), (all) => {
+      const h = all.get(trak)
+      return h === undefined ? undefined : new Map(h.standing)
+    })
+
 const stop =
   (ctx: Ctx): UnitsShape["stop"] =>
   (trak) =>
@@ -495,7 +508,12 @@ export const ShellUnitsLayer = (
         fibers,
         fork: yield* FiberMap.runtime(fibers)(),
       }
-      return { prepare: prepare(ctx), request: request(ctx), stop: stop(ctx) } satisfies UnitsShape
+      return {
+        prepare: prepare(ctx),
+        request: request(ctx),
+        standings: standings(ctx),
+        stop: stop(ctx),
+      } satisfies UnitsShape
     }),
   )
 

@@ -127,6 +127,8 @@ const listedAndHanded: HeldBody = (id, release, agentLog) =>
       "restart_process",
       "stop_process",
       "process_logs",
+      "units_status",
+      "check_units",
       ...READ_TOOL_NAMES,
     ])
     yield* finish(id, release)

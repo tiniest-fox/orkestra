@@ -14,14 +14,13 @@ import { type Check, ENGINE_CONDITIONS, engineCondition, WAIT_UNTIL } from "../t
 import { LoadFailed } from "../types/errors.js"
 import type { Library, ModelRegistry } from "../types/library.js"
 import type { CheckoutProcesses, HostedProcess, UnreadableProcess } from "../types/process.js"
-import type { SandboxTool } from "../types/tool.js"
-import type { Job } from "../types/job.js"
+import type { UnitKind } from "../types/unit.js"
 import { type AgentLayer, fieldsSet, readLayer, resolveAgent, shippedLayer } from "./agent-file.js"
 import { parseCheck } from "./check-file.js"
 import { parseProcess } from "./process-file.js"
 import { parseTool } from "./tool-file.js"
 import { parseJob } from "./job-file.js"
-import { cycleFrom, unitRules } from "./units.js"
+import { cycleFrom, unitProblems, type UnitSources } from "./units.js"
 import { parseYaml } from "./yaml.js"
 
 /**
@@ -762,74 +761,80 @@ const assembleRole = (
     }
   })
 
-/** Every sandbox tool declaration, parsed, in name order. */
-const readTools = (
-  files: ReadonlyMap<string, ScriptSource>,
-): Either.Either<ReadonlyMap<string, SandboxTool>, LoadFailed> =>
-  Either.map(
-    Either.all(
-      [...files]
-        .sort(([a], [b]) => a.localeCompare(b))
-        .map(([name, script]) =>
-          Either.map(
-            parseTool(script.shown, name, script.path, script.text),
-            (t): [string, SandboxTool] => [name, t],
-          ),
-        ),
-    ),
-    (parsed) => new Map(parsed),
-  )
+/** The script files of the three unit kinds, by name — what `readUnitFiles` judges. */
+export interface UnitFiles {
+  readonly jobs: ReadonlyMap<string, ScriptSource>
+  readonly processes: ReadonlyMap<string, ScriptSource>
+  readonly tools: ReadonlyMap<string, ScriptSource>
+}
 
-/** Every job, process and tool, parsed, and held to the rules across the three kinds. */
-const readUnits = (src: LibrarySource) =>
-  Either.gen(function* () {
-    const processes = yield* readProcesses(src.processes)
-    const tools = yield* readTools(src.tools)
-    const jobs = yield* readJobs(src.jobs)
-    yield* unitRules(
-      { jobs, processes, tools },
-      (kind, name) =>
-        (kind === "job" ? src.jobs : kind === "process" ? src.processes : src.tools).get(name)
-          ?.shown,
-    )
-    return { processes, tools, jobs }
-  })
+/** The units that parsed, and every problem with the files: empty where all of them load. */
+export interface UnitsRead {
+  readonly sources: UnitSources
+  readonly problems: readonly LoadFailed[]
+}
 
-/** Every job declaration, parsed, in name order. */
-const readJobs = (
+/** Every file of one kind parsed, in name order: the ones that parsed, and each refusal. */
+const parsedAll = <A>(
   files: ReadonlyMap<string, ScriptSource>,
-): Either.Either<ReadonlyMap<string, Job>, LoadFailed> =>
-  Either.map(
-    Either.all(
-      [...files]
-        .sort(([a], [b]) => a.localeCompare(b))
-        .map(([name, script]) =>
-          Either.map(parseJob(script.shown, name, script.path, script.text), (j): [string, Job] => [
-            name,
-            j,
-          ]),
-        ),
-    ),
-    (parsed) => new Map(parsed),
-  )
+  parse: (shown: string, name: string, path: string, text: string) => Either.Either<A, LoadFailed>,
+  problems: LoadFailed[],
+): ReadonlyMap<string, A> => {
+  const parsed = new Map<string, A>()
+  for (const [name, script] of [...files].sort(([a], [b]) => a.localeCompare(b))) {
+    Either.match(parse(script.shown, name, script.path, script.text), {
+      onLeft: (e) => problems.push(e),
+      onRight: (unit) => parsed.set(name, unit),
+    })
+  }
+  return parsed
+}
 
-/** Every hosted process declaration, parsed, in name order. */
-const readProcesses = (
-  files: ReadonlyMap<string, ScriptSource>,
-): Either.Either<ReadonlyMap<string, HostedProcess>, LoadFailed> =>
-  Either.map(
-    Either.all(
-      [...files]
-        .sort(([a], [b]) => a.localeCompare(b))
-        .map(([name, script]) =>
-          Either.map(
-            parseProcess(script.shown, name, script.path, script.text),
-            (p): [string, HostedProcess] => [name, p],
-          ),
-        ),
-    ),
-    (parsed) => new Map(parsed),
+/**
+ * Every job, process and tool parsed, and held to the rules across the three kinds,
+ * collecting every problem rather than stopping at the first: a header that does not
+ * parse, then what `unitProblems` finds among the units that did.
+ */
+export const readUnitFiles = (files: UnitFiles): UnitsRead => {
+  const problems: LoadFailed[] = []
+  const processes = parsedAll(files.processes, parseProcess, problems)
+  const tools = parsedAll(files.tools, parseTool, problems)
+  const jobs = parsedAll(files.jobs, parseJob, problems)
+  const sources = { jobs, processes, tools }
+  const unparsed = new Set<string>()
+  const pairs: readonly (readonly [ReadonlyMap<string, unknown>, ReadonlyMap<string, unknown>])[] =
+    [
+      [files.jobs, jobs],
+      [files.processes, processes],
+      [files.tools, tools],
+    ]
+  for (const [all, parsed] of pairs) {
+    for (const name of all.keys()) if (!parsed.has(name)) unparsed.add(name)
+  }
+  const shown = (kind: UnitKind, name: string) =>
+    (kind === "job" ? files.jobs : kind === "process" ? files.processes : files.tools).get(name)
+      ?.shown
+  return {
+    sources,
+    problems: [...problems, ...unitProblems(sources, shown, unparsed)],
+  }
+}
+
+/**
+ * The project's units, refused where any file has a problem — the first problem's file
+ * and reason, then every other problem on a line of its own.
+ */
+const readUnits = (src: LibrarySource): Either.Either<UnitSources, LoadFailed> => {
+  const { sources, problems } = readUnitFiles(src)
+  const [first, ...rest] = problems
+  if (first === undefined) return Either.right(sources)
+  return Either.left(
+    new LoadFailed({
+      path: first.path,
+      reason: [first.reason, ...rest.map((p) => p.message)].join("\n"),
+    }),
   )
+}
 
 /**
  * A trak's checkout's declarations over the project's, by name. Unlike `assembleLibrary`,

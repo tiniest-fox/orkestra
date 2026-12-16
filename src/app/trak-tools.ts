@@ -1,7 +1,7 @@
 // The engine's tools for a step's turn, as routes: what `orkestra trak-tools` lists and
 // forwards. `run_check`, for every step where the project has a check that keeps a pass,
 // whose work is `runCheckForTurn`'s; the process tools, for every turn, over the trak's
-// `HostedProcesses`; the read tools, for every turn, which `read-tools.ts` answers; and
+// `HostedProcesses`; the unit tools, for every turn, which `unit-tools.ts` answers; the read tools, for every turn, which `read-tools.ts` answers; and
 // `open_goal` and `name_chat`, for the agent `offersEngineTools` names; and `request_server`, for a turn
 // whose owner has an offered server to connect. This file reads the call and words the
 // answer.
@@ -55,6 +55,7 @@ import { composerToolCall, composerToolList } from "./composer-tools.js"
 import { goalOpenedBy, startGoal } from "./goals.js"
 import { isReadTool, READ_TOOLS, readCall, type ReadTool, readToolNames } from "./read-tools.js"
 import { type Answer, did, hidingAnswers, inputSchemaOf, refused, withArgs } from "./tool-answer.js"
+import { isUnitTool, unitCall, UNIT_TOOLS, type UnitTool, unitToolNames } from "./unit-tools.js"
 
 const pathTrak = Effect.gen(function* () {
   const raw = (yield* Router.params)["id"]
@@ -140,7 +141,13 @@ const requestArguments = (requestable: readonly string[]) =>
     reason: Schema.NonEmptyTrimmedString,
   })
 
-type ToolName = EngineTool | ProcessTool | ReadTool | typeof RUN_CHECK | typeof REQUEST_SERVER
+type ToolName =
+  | EngineTool
+  | ProcessTool
+  | UnitTool
+  | ReadTool
+  | typeof RUN_CHECK
+  | typeof REQUEST_SERVER
 
 const descriptionOf = (name: ToolName): TemplateName => `trak/tool-${name}`
 
@@ -167,6 +174,8 @@ export const trakToolList = (id: TrakId) =>
         : []
     const processes: McpToolListDto["tools"] =
       now === undefined ? [] : processToolNames().map((name) => tool(name, PROCESS_TOOLS[name]))
+    const units: McpToolListDto["tools"] =
+      now === undefined ? [] : unitToolNames().map((name) => tool(name, UNIT_TOOLS[name]))
     const reads: McpToolListDto["tools"] =
       now === undefined ? [] : readToolNames().map((name) => tool(name, READ_TOOLS[name]))
     const asks: McpToolListDto["tools"] =
@@ -174,7 +183,7 @@ export const trakToolList = (id: TrakId) =>
         ? []
         : [tool(REQUEST_SERVER, requestArguments(now.requestable))]
     const list: McpToolListDto = {
-      tools: [...checks, ...processes, ...reads, ...engine, ...asks],
+      tools: [...checks, ...processes, ...units, ...reads, ...engine, ...asks],
     }
     return list
   })
@@ -407,6 +416,7 @@ export const trakToolCall = (id: TrakId, name: string, request: McpToolCallDto) 
       name !== REQUEST_SERVER &&
       !isEngineTool(name) &&
       !isProcessTool(name) &&
+      !isUnitTool(name) &&
       !isReadTool(name)
     )
       return undefined
@@ -421,6 +431,7 @@ export const trakToolCall = (id: TrakId, name: string, request: McpToolCallDto) 
     const now = yield* turnNow(id)
     if (now === undefined) return answer(refused({ noTurn: true }))
     if (isProcessTool(name)) return answer(yield* processCall(now.trak, name, request.arguments))
+    if (isUnitTool(name)) return answer(yield* unitCall(now.trak, name, request.arguments))
     if (isReadTool(name))
       return answer(
         yield* readCall({ kind: "trak", trak: now.trak }, name, request.arguments, hide),

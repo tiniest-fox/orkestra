@@ -76,6 +76,24 @@ The filename, without `.sh`, is the job's name, in lowercase kebab case. Another
 - **A job runs with `ORKESTRA_UNIT` set**, so a trigger it calls runs the real command
   rather than waiting on a unit.
 
+## Checking units during a turn
+
+A turn is handed two tools for units on its `orkestra-trak` server. Neither changes what the
+engine has loaded or runs: nothing is reloaded, no shim is written, and no unit is queued
+or stopped.
+
+- **`units_status`** lists every job, process and tool the engine runs for the trak, each
+  with its kind, where it stands in the checkout — not started, queued, running, ready or
+  failed — and its triggers, whether it starts warm, and its needs. These are the
+  project's units as the engine loaded them, not the checkout's.
+- **`check_units`** reads the checkout's own `.orkestra/jobs/`, `.orkestra/processes/` and
+  `.orkestra/tools/` as one set, by the rules the project's load uses, and answers every
+  problem at once, each with its file: a header that does not parse, a name two files
+  declare, a trigger two units claim, a `needs:` entry nothing declares, or a `needs:`
+  cycle. Files a turn writes there run only once the branch merges, so this is how a turn
+  learns before then that they would not load. The project's own load reports every
+  problem too, the first on its first line.
+
 ## The shim directory
 
 The engine writes one executable per trigger into `<checkout>/.orkestra/.shims/`, a

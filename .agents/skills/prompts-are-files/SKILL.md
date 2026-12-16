@@ -190,8 +190,9 @@ that has landed, or whose parent has, it runs read-only rather than being refuse
 one declaration `SpawnStep` reads down instead of obeying.
 
 **Every step's session is handed the `orkestra-trak` server** wherever an engine is
-listening, and three groups of tools on it are every agent's: `run_check`, wherever the
-project has a check that keeps a pass; the process tools; and the read tools —
+listening, and four groups of tools on it are every agent's: `run_check`, wherever the
+project has a check that keeps a pass; the process tools; the unit tools, `units_status`
+and `check_units`, which `src/app/unit-tools.ts` answers; and the read tools —
 `turn_status`, `list_traks`, `read_trak`, `read_artifact`, `list_goals`, `read_goal`,
 `read_transcript`, `read_events`, `engine_log` and `snapshot_logs` — which
 `src/app/read-tools.ts` answers. A goal's composer is offered every read tool but

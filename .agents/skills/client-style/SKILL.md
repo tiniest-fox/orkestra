@@ -699,7 +699,8 @@ own answer and needs no such guard; a door added without one owes it.
 `TrakStateDto` alone.** `decide` settles an action a gate does not accept as
 `Failed{kind:"engine"}`, so a control drawn one state too wide does not get refused: it
 ends the trak. Too wide means _at another gate_ — a control drawn where there is no gate
-at all is the case `/act` catches first, `409 NotParked` and nothing appended.
+at all is the case `/act` catches first, and appends nothing: `409 GateMoved` for a press
+that names a gate, `409 NotParked` for one that names none.
 `planAwaitsApproval` is the pattern — one exhaustive switch per control, `true` for the
 states that accept it and an explicit `false` for every other.
 

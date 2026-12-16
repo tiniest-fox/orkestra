@@ -129,16 +129,19 @@ const priorityNeeds = (dir: string, checkout: string) =>
   Effect.gen(function* () {
     const warm = ["a1", "a2"].map((n) => job(dir, n, { warm: true, gated: true }))
     const gems = job(dir, "gems", { gated: true })
-    const ruby = job(dir, "z-ruby", { warm: true, priority: true, needs: ["gems"] })
+    const ruby = job(dir, "z-ruby", { warm: true, priority: true, needs: ["gems"], gated: true })
     yield* prepared(checkout, sources({ jobs: new Map([...warm, gems, ruby]) }))
     yield* until(() => order(dir).length === 2)
     // `gems` took a slot; `z-ruby` waits on it, so `a1` took the other.
     expect([...order(dir)].sort()).toEqual(["a1", "gems"])
     expect([statusOf(checkout, "z-ruby"), statusOf(checkout, "a2")]).toEqual(["queued", "queued"])
     release(dir, "gems")
-    yield* until(() => statusOf(checkout, "z-ruby") === "passed")
-    // `z-ruby` took the slot `gems` freed, ahead of `a2`.
-    expect(statusOf(checkout, "a2")).toBe("running")
+    // `z-ruby` took the slot `gems` freed, ahead of `a2`. Gated, it holds that slot while
+    // this is read: an ungated one frees it soon after its `passed` is written, and `a2`'s
+    // `running` lands only once the next pump takes the lock.
+    yield* until(() => order(dir).length === 3)
+    expect([statusOf(checkout, "z-ruby"), statusOf(checkout, "a2")]).toEqual(["running", "queued"])
+    release(dir, "z-ruby")
     // The status is written before the script logs its start.
     yield* until(() => order(dir).length === 4)
     for (const n of ["a1", "a2"]) release(dir, n)

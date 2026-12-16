@@ -22,7 +22,9 @@ export interface SeedsShape {
   /**
    * Fork `run` for this trak, outliving the caller, in place of a run here that has
    * settled. Nothing where one here has not: two never run at once. `run` reports its
-   * outcome through `settle`.
+   * outcome through `settle`. **It appends with the caller's lease fence**, so one started
+   * by a drive is refused once another copy takes the trak, and one a press started
+   * appends with none.
    */
   readonly start: (id: TrakId, run: Effect.Effect<void>) => Effect.Effect<void>
   /** Whether a run was started here for this trak, settled or not. */

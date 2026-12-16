@@ -1,7 +1,10 @@
 // A new sandbox's seed running in the background, held in this engine's memory — see
-// `Seeds`. A run is forked on the runtime this layer was built with rather than the
-// caller's fiber, so it outlives the drive that started it. `stop` ends one, and closing
-// the layer ends every run still going.
+// `Seeds`. A run is forked off the caller's fiber, detached from it, so it outlives the
+// drive that started it and carries that drive's fiber state — the lease fence `Locks`
+// hands its appends among it. Forked on the runtime this layer was built with instead, a
+// run's appends were a press's, and a copy that lost the trak still wrote the times of the
+// seed it was made to stop. `stop` ends one, and closing the layer ends every run still
+// going.
 
 import { Deferred, Effect, FiberMap, Layer, Ref } from "effect"
 import type { TrakId } from "../domain/trak.js"
@@ -18,7 +21,6 @@ export const MemorySeedsLayer = Layer.scoped(
   Effect.gen(function* () {
     const runs = yield* Ref.make<ReadonlyMap<TrakId, Run>>(new Map())
     const fibers = yield* FiberMap.make<TrakId>()
-    const fork = yield* FiberMap.runtime(fibers)()
 
     const start = (id: TrakId, run: Effect.Effect<void>) =>
       Effect.gen(function* () {
@@ -29,7 +31,7 @@ export const MemorySeedsLayer = Layer.scoped(
           reporting: yield* Ref.make(0),
         }
         yield* Ref.update(runs, (all) => new Map(all).set(id, next))
-        fork(id, run)
+        yield* FiberMap.run(fibers, id, run)
       })
 
     const settle = (id: TrakId, outcome: SeedOutcome) =>

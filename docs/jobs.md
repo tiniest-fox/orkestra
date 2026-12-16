@@ -103,7 +103,7 @@ Once the job has passed, its directories come before the rest of `PATH` in two p
   what the job just installed.
 - **Every turn and check that starts afterward** has them on `PATH` directly after the
   shim directory, on this machine and under a runner. A turn or check that started before
-  the job passed does not get them; its shims still do.
+  the job passed is not promised them on `PATH`; its shims still find them.
 
 The directories of a job that failed are never used. A job that runs again starts from an
 empty file, and a checkout made again has none, so nothing an earlier run named is left.

@@ -106,8 +106,8 @@ place still starts there in two cases:
 
 - something names it — a person's press, a turn's `start_process` or an agent's
   `processes:`;
-- a process that `needs:` it starts, whether by name or as a warm unit. The process that
-  needs it starts every process it needs, whatever their `place:`.
+- a process that `needs:` it starts, whether by name, as a warm unit or on a trigger. The
+  process that needs it starts every process it needs, whatever their `place:`.
 
 ```bash
 #!/bin/bash

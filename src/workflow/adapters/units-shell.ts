@@ -3,10 +3,11 @@
 // that checkout, so a checkout in a sandbox is handled as one on this machine is.
 //
 // **The shims are the contract a host relies on.** One per trigger, in
-// `<checkout>/.orkestra/.shims/`, each a POSIX `sh` script that reads its unit's status
-// file, asks the engine to start the unit where the checkout's `engine` file says one
-// listens, waits, and then runs the real program: a tool's own install, then one in a
-// directory a passed job named, then the next further down PATH. Nothing in a shim calls
+// `<checkout>/.orkestra/.shims/`, each a POSIX `sh` script that reads the status file of
+// every unit listing the trigger, asks the engine to start each one where the checkout's
+// `engine` file says one listens, waits for all of them, and then runs the real program: a
+// tool's own install, then one in a directory a passed job named, then the next further
+// down PATH. Nothing in a shim calls
 // a program a project could make a trigger without passing `ORKESTRA_UNIT`, so a shim never
 // waits on a shim.
 //
@@ -90,52 +91,77 @@ const quoted = (word: string): string => `'${word.replaceAll("'", `'\\''`)}'`
 const JOB_PATH = "path"
 
 /**
- * A shim's text. `installed` is the directory a tool's install lands in — a shell word,
- * since in a sandbox it is under `$HOME` — and empty for a job or a process. The `path`
- * files of passed jobs are read as the shim runs, so one that waited sees the job that
- * just passed.
+ * A shim's text: `trigger` waits for every unit in `units`, in that order. `installed` is
+ * the directory the one tool among them installs into — a shell word, since in a sandbox
+ * it is under `$HOME` — and empty where none of them is a tool. The `path` files of passed
+ * jobs are read as the shim runs, so one that waited sees the job that just passed.
+ *
+ * The units are one per line and split on newlines alone, so a name is never globbed or
+ * cut at a space. The first check that finds any unit failed ends the wait with every one
+ * failed by then: the command cannot succeed, and two units failing together are both shown.
  */
 export const shimText = (
   trigger: string,
-  unit: string,
+  units: readonly string[],
   checkout: string,
   installed: string,
 ): string => `#!/bin/sh
-# Written by Orkestra. \`${trigger}\` waits for the unit \`${unit}\` to be ready, then runs.
+# Written by Orkestra. \`${trigger}\` waits for ${units.map((u) => `\`${u}\``).join(", ")} to be ready, then runs.
 trigger=${quoted(trigger)}
-unit=${quoted(unit)}
+pending=${quoted(units.join("\n"))}
 checkout=${quoted(checkout)}
 shims=${quoted(join(checkout, SHIMS_DIR))}
 units=${quoted(join(checkout, UNITS_DIR))}
 installed=${installed}
 if [ -z "\${${UNIT_VARIABLE}:-}" ]; then
+  set -f
+  saved=$IFS
+  IFS='
+'
   waited=0
   while :; do
-    status=
-    [ -r "$units/$unit/status" ] && read -r status < "$units/$unit/status"
-    case "$status" in
-      passed) break ;;
-      failed)
+    left=
+    failed=
+    for unit in $pending; do
+      status=
+      [ -r "$units/$unit/status" ] && read -r status < "$units/$unit/status"
+      case "$status" in
+        passed) continue ;;
+        failed) failed="$failed$unit
+" ;;
+        queued | running) ;;
+        # Nobody has started it, or the engine forgot it: ask, and again each second until
+        # it moves, since a request the engine never heard leaves it here for good.
+        *)
+          if [ -r "$units/engine" ]; then
+            { read -r url; read -r token; } < "$units/engine"
+            if command -v curl >/dev/null 2>&1; then
+              ${UNIT_VARIABLE}=shim curl -fsS -o /dev/null -X POST -H "authorization: Bearer $token" "$url/$unit" 2>/dev/null
+            elif command -v wget >/dev/null 2>&1; then
+              ${UNIT_VARIABLE}=shim wget -q -O /dev/null --post-data= --header="authorization: Bearer $token" "$url/$unit" 2>/dev/null
+            fi
+          fi ;;
+      esac
+      left="$left$unit
+"
+    done
+    if [ -n "$failed" ]; then
+      for unit in $failed; do
         echo "$unit failed, so $trigger did not run:" >&2
         [ -r "$units/$unit/output" ] && while IFS= read -r line || [ -n "$line" ]; do printf '%s\\n' "$line"; done < "$units/$unit/output" >&2
-        exit 1 ;;
-      queued | running) ;;
-      # Nobody has started it, or the engine forgot it: ask, and again each second until
-      # it moves, since a request the engine never heard leaves it here for good.
-      *)
-        if [ -r "$units/engine" ]; then
-          { read -r url; read -r token; } < "$units/engine"
-          if command -v curl >/dev/null 2>&1; then
-            ${UNIT_VARIABLE}=shim curl -fsS -o /dev/null -X POST -H "authorization: Bearer $token" "$url/$unit" 2>/dev/null
-          elif command -v wget >/dev/null 2>&1; then
-            ${UNIT_VARIABLE}=shim wget -q -O /dev/null --post-data= --header="authorization: Bearer $token" "$url/$unit" 2>/dev/null
-          fi
-        fi ;;
-    esac
-    [ $((waited % 10)) -eq 0 ] && echo "waiting for $unit ($waited s so far)" >&2
+      done
+      exit 1
+    fi
+    pending=$left
+    [ -n "$pending" ] || break
+    if [ $((waited % 10)) -eq 0 ]; then
+      for unit in $pending; do echo "waiting for $unit ($waited s so far)" >&2; done
+    fi
     ${UNIT_VARIABLE}=shim sleep 1
     waited=$((waited + 1))
   done
+  IFS=$saved
+  set +f
 fi
 if [ -n "$installed" ] && [ -x "$installed/$trigger" ]; then exec "$installed/$trigger" "$@"; fi
 for listed in "$units"/*/${JOB_PATH}; do
@@ -332,13 +358,21 @@ const layOut = (ctx: Ctx, h: Held, units: readonly UnitOf[]) =>
     const { checkout, sandboxed, standing } = h
     const { cwd, trak, sources } = checkout
     const files: [string, string, string][] = []
+    // One shim per trigger, naming every unit that lists it in `unitsOf`'s order. The load
+    // lets at most one of them be a tool, whose installed program the shim runs.
+    const shims = new Map<string, { names: string[]; installed: string }>()
     for (const u of units) {
       const tool = u.kind === "tool" ? sources.tools.get(u.name) : undefined
-      const installed = tool === undefined ? "''" : toolDir(ctx.options, tool, sandboxed)
       for (const t of u.triggers) {
-        files.push([`${SHIMS_DIR}/${t}`, "755", shimText(t, u.name, cwd, installed)])
+        const shim = shims.get(t) ?? { names: [], installed: "''" }
+        shim.names.push(u.name)
+        if (tool !== undefined) shim.installed = toolDir(ctx.options, tool, sandboxed)
+        shims.set(t, shim)
       }
       files.push([`${UNITS_DIR}/${u.name}/status`, "644", `${standing.get(u.name) ?? "lazy"}\n`])
+    }
+    for (const [t, shim] of shims) {
+      files.push([`${SHIMS_DIR}/${t}`, "755", shimText(t, shim.names, cwd, shim.installed)])
     }
     files.push([`${UNITS_DIR}/path.sh`, "644", pathText(cwd)])
     const engine = ctx.options.engine?.(trak)

@@ -38,7 +38,7 @@ be empty.
 | Key                | Type                  | Default      | What it does                                                                                                                                                                                                                                   |
 | ------------------ | --------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `description:`     | string                | **required** | What the job prepares                                                                                                                                                                                                                          |
-| `triggers:`        | list of command names | `[]`         | The commands that wait for this job. Each is a name a shell runs, with no path: letters, digits, `.`, `_`, `+` and `-`. Two units naming the same trigger fail the load                                                                        |
+| `triggers:`        | list of command names | `[]`         | The commands that wait for this job. Each is a name a shell runs, with no path: letters, digits, `.`, `_`, `+` and `-`. Several units may list the same trigger, and a call of it waits for all of them                                                |
 | `warm:`            | boolean               | `true`       | Whether the job starts as soon as the checkout is made. `false` starts it on the first call of a trigger. A job with no triggers and `warm: false` runs only where another unit `needs:` it                                                    |
 | `priority:`        | boolean               | `false`      | Whether the job, with the units it `needs:`, queues ahead of the other units that start as the checkout is made. See [What the engine does with it](#what-the-engine-does-with-it)                                                             |
 | `needs:`           | list of unit names    | `[]`         | Jobs, processes or tools that must be ready first, or `setup` — see [Waiting for setup.sh](#waiting-for-setupsh). Starting this job starts them; a trigger of this job waits for them too. A name no file declares, or a cycle, fails the load |
@@ -206,27 +206,29 @@ or stopped.
 ## The shim directory
 
 The engine writes one executable per trigger into `<checkout>/.orkestra/.shims/`, a
-**shim**, and puts that directory first on `PATH` for every turn in the checkout, with the
-directories passed jobs named directly after it. A turn's coding agent is started by
-sourcing `.orkestra/.units/path.sh`, so the agent's own process has that `PATH`, on this
-machine and under a runner. Turns, checks and effects also get `BASH_ENV` naming
-`path.sh`, which bash sources before each command, to the same end. The engine keeps both directories out of git.
+**shim**, which waits for every unit that lists the trigger, and puts that directory first
+on `PATH` for every turn in the checkout, with the directories passed jobs named directly
+after it. A turn's coding agent is started by sourcing `.orkestra/.units/path.sh`, so the
+agent's own process has that `PATH`, on this machine and under a runner. Turns, checks and
+effects also get `BASH_ENV` naming `path.sh`, which bash sources before each command, to the
+same end. The engine keeps both directories out of git.
 
 A shim is a POSIX `sh` script. When it runs, it:
 
-1. runs the real command at once when `ORKESTRA_UNIT` is set, or when the unit's status
+1. runs the real command at once when `ORKESTRA_UNIT` is set, or when every unit's status
    is `passed`;
-2. otherwise checks `.orkestra/.units/<unit>/status` once a second, and prints
-   `waiting for <unit> (<n> s so far)` on stderr every ten seconds;
-3. while that status is `lazy` or missing, asks the engine to start the unit each second,
-   through the trak's own address, with `curl` or else `wget`, so a request the engine
-   never heard is made again;
-4. on `failed`, prints the unit's output from `.orkestra/.units/<unit>/output` on stderr
-   and exits 1;
-5. on `passed`, runs the first program of the same name it finds, with the same
-   arguments: in a [tool's](tools.md) install directory, when the unit is a tool; then in
-   the directories every passed job named, job by job in name order; then on `PATH` past
-   the shim directory. It exits 127 when there is none.
+2. otherwise checks each unit's `.orkestra/.units/<unit>/status` once a second, and every
+   ten seconds prints `waiting for <unit> (<n> s so far)` on stderr for each unit not yet
+   `passed`;
+3. while a unit's status is `lazy` or missing, asks the engine to start that unit each
+   second, through the trak's own address, with `curl` or else `wget`, so a request the
+   engine never heard is made again;
+4. as soon as any unit is `failed`, prints the output of every unit failed by then, each
+   from `.orkestra/.units/<unit>/output` after a line naming it, on stderr, and exits 1;
+5. once every unit is `passed`, runs the first program of the same name it finds, with the
+   same arguments: in a [tool's](tools.md) install directory, when a tool is among the
+   units; then in the directories every passed job named, job by job in name order; then on
+   `PATH` past the shim directory. It exits 127 when there is none.
 
 A script started through a `#!/usr/bin/env <trigger>` shebang goes through the shim the
 same way. A coding agent's shell rebuilds `PATH`: Claude Code's restores the `PATH` its

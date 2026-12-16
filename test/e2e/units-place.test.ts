@@ -203,6 +203,32 @@ describe.each(PLACES)("a checkout's units $where", ({ here, flag }) => {
       [0, "real theirs-tool", false],
     ])
   })
+
+  it(`waits for the unit that runs, not the one limited to the ${other(here)}, on a shared trigger`, async () => {
+    const dir = scratch("shared-")
+    const checkout = scratch("checkout-")
+    const real = scratch("real-")
+    executable(join(real, "fakerake"), '#!/bin/sh\necho "rake ran $1"\n')
+    const src = sources({
+      jobs: new Map([
+        job(dir, "theirs", { place: other(here), triggers: ["fakerake"] }),
+        job(dir, "mine", { place: here, triggers: ["fakerake"] }),
+      ]),
+    })
+    const ran = await unitsIn(
+      here,
+      Effect.gen(function* () {
+        yield* prepared(checkout, src)
+        yield* allPassed(checkout, ["theirs", "mine"])
+        return yield* bash(checkout, "fakerake db:migrate", {
+          PATH: `${shimmed(checkout)["PATH"] ?? ""}:${real}`,
+        })
+      }),
+    )
+    expect(statusOf(checkout, "theirs")).toBe("passed")
+    expect(order(dir)).toEqual(["mine"])
+    expect([ran.code, ran.stdout.trim()]).toEqual([0, "rake ran db:migrate"])
+  })
 })
 
 const CWD = "/checkout"

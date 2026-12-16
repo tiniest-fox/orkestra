@@ -100,6 +100,21 @@ export const tool = (dir: string, name: string): [string, SandboxTool] => {
   ]
 }
 
+/**
+ * A job script's lines installing `<checkout>/opt/<name>/bin/<program>`, which prints
+ * `pinned <program> ran <first argument>`, and naming that directory in `ORKESTRA_PATH` as
+ * a path relative to the checkout. With `<dir>/quiet-<name>` present they do neither.
+ */
+export const installing = (dir: string, name: string, program: string): string =>
+  [
+    `if [ ! -e ${dir}/quiet-${name} ]; then`,
+    `  mkdir -p opt/${name}/bin`,
+    `  printf '#!/bin/sh\\necho "pinned ${program} ran $1"\\n' > opt/${name}/bin/${program}`,
+    `  chmod 755 opt/${name}/bin/${program}`,
+    `  echo opt/${name}/bin >> "$ORKESTRA_PATH"`,
+    "fi",
+  ].join("\n")
+
 /** Release a gated job. */
 export const release = (dir: string, name: string): void =>
   writeFileSync(join(dir, `go-${name}`), "")

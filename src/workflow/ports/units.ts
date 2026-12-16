@@ -8,9 +8,9 @@ export const SHIMS_DIR = ".orkestra/.shims"
 export const UNITS_DIR = ".orkestra/.units"
 
 /**
- * The file `BASH_ENV` names for a shell that would otherwise move the shim directory down
- * PATH — a Codex turn's, and every check's. Sourced by bash before the command, it puts
- * the shim directory first again.
+ * The file `BASH_ENV` names for every turn and check in the checkout. Sourced by bash
+ * before the command, it puts the shim directory first on PATH, then every directory a
+ * passed job named in its `PATH_VARIABLE` file, whatever a profile or a snapshot left.
  */
 export const PATH_FILE = `${UNITS_DIR}/path.sh`
 
@@ -20,6 +20,14 @@ export const PATH_FILE = `${UNITS_DIR}/path.sh`
  * one of a unit it needs, would otherwise wait on itself or on a slot it holds.
  */
 export const UNIT_VARIABLE = "ORKESTRA_UNIT"
+
+/**
+ * The variable a job runs with, naming `<checkout>/UNITS_DIR/<job>/path`, emptied before
+ * each run. The job appends the directories it installed into, one per line, a relative
+ * one taken against the checkout. Once the job passed, every shim searches them after a
+ * tool's own directory, and `PATH_FILE` puts them directly after the shim directory.
+ */
+export const PATH_VARIABLE = "ORKESTRA_PATH"
 
 /**
  * Where `setup.sh` stands in a checkout, for a unit that `needs: [setup]`: it waits while
@@ -83,6 +91,12 @@ export interface UnitsShape {
    * queue. A unit that failed is queued again. Answers once its status file says queued.
    */
   readonly request: (trak: TrakId, name: string) => Effect.Effect<UnitAsked>
+  /**
+   * What a turn in the checkout at `cwd` finds first on PATH, in order: the shim
+   * directory, then every directory a job that passed there named — `PATH_FILE`'s order,
+   * read from the checkout as it stands.
+   */
+  readonly firstOnPath: (cwd: string) => Effect.Effect<readonly string[]>
   /**
    * Where setup now stands in the trak's checkout, told by every route that runs it — held
    * even for a checkout not yet prepared, since setup can end first. A failure fails each

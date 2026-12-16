@@ -84,9 +84,12 @@ export interface PromptImage {
   readonly data: string
 }
 
-/** A shim directory, and the file `BASH_ENV` names to move it to the front of PATH. */
+/**
+ * What a turn finds first on PATH — a shim directory, then the directories it names
+ * programs in — and the file `BASH_ENV` names to move them to the front again.
+ */
 export interface ShimPath {
-  readonly dir: string
+  readonly first: readonly string[]
   readonly pathFile: string
 }
 
@@ -185,9 +188,10 @@ export interface SessionRequest {
    */
   readonly seedGate?: SeedGate
   /**
-   * The checkout's shim directory, which the turn's shell finds first on PATH, and the file
-   * that puts it there for a shell that rebuilds PATH — see `CliProviderSpec.pathByBashEnv`.
-   * Left out where the checkout declares no unit.
+   * The checkout's shim directory and what passed jobs installed, which the turn's shell
+   * finds first on PATH, and the file that puts them there again for a shell that rebuilds
+   * PATH, which the turn is handed as `BASH_ENV`. Left out where the checkout declares no
+   * unit.
    */
   readonly shims?: ShimPath
   /**

@@ -52,7 +52,7 @@
     "@effect/platform-node": "^0.108.4",
     "@orkestra/shared": "workspace:*",
     "@types/mustache": "^4.2.6",
-    "effect": "^3.22.5",
+    "effect": "^3.22.6",
     "happy-dom": "^21.0.4",
     "mermaid": "^12.4.1",
     "mustache": "^4.2.0",

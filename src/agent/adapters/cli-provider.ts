@@ -918,10 +918,13 @@ const signedIn = (
   req: SessionRequest,
 ): Pick<ProcessSpec, "env" | "credentials" | "withhold" | "pathFirst"> => {
   const shims = req.shims
-  const pathFirst = shims === undefined ? {} : { pathFirst: shims.dir }
+  const pathFirst = shims === undefined ? {} : { pathFirst: shims.first }
+  // `BASH_ENV` as well, since a CLI's shell rebuilds PATH — Codex's from a snapshot with its
+  // own directory first, Claude's from a snapshot taken by a shell that sources `BASH_ENV`
+  // — and in a sandbox it is all that reorders the sandbox's own PATH.
   const env = {
     ...spec.env,
-    ...(shims !== undefined && spec.pathByBashEnv === true ? { BASH_ENV: shims.pathFile } : {}),
+    ...(shims === undefined ? {} : { BASH_ENV: shims.pathFile }),
     ...req.env,
   }
   if (req.signIn === undefined) {

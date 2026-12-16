@@ -60,20 +60,23 @@ version. A failure or a timeout fails the command it ran for, with its stderr.
 The engine writes these two directories in every checkout and keeps them out of git:
 `.shims/` holds one executable per trigger of a [job, process or tool](jobs.md), and
 `.units/` holds where each unit stands. Every turn in the checkout has `.shims/` first on
-`PATH`, ahead of what `env.sh` sets. **A host that runs commands in a checkout on its own
-— a terminal, a sandbox's login shell — puts `<checkout>/.orkestra/.shims/` first on
-`PATH`** to get the same waiting; without it, a trigger runs at once whether or not its
-unit is ready. [jobs.md](jobs.md#the-shim-directory) describes what a shim does.
+`PATH`, ahead of what `env.sh` sets, and directly after it the directories passed jobs
+[named](jobs.md#naming-what-a-job-installed). **A host that runs commands in a checkout on
+its own — a terminal, a sandbox's login shell — sources
+`<checkout>/.orkestra/.units/path.sh`, or puts `<checkout>/.orkestra/.shims/` first on
+`PATH`,** to get the same waiting; without either, a trigger runs at once whether or not
+its unit is ready. Only `path.sh` adds the jobs' directories. A turn under a runner needs
+neither: the engine hands it `BASH_ENV` naming `path.sh`. [jobs.md](jobs.md#the-shim-directory) describes what a shim does.
 
 ## Where a script runs: `ORKESTRA_SANDBOX`
 
 The engine sets `ORKESTRA_SANDBOX` for all three scripts, so a script that does different
 work on a developer's machine and in a sandbox can branch on it:
 
-| Value | Where the script runs |
-|---|---|
-| `1` | In the trak's sandbox, under the project's runner — or, for `env.sh`, in the project's own sandbox when the command it serves runs there |
-| `0` | On the engine's machine — with no runner, and for a trak kept on the engine's machine although the project has one |
+| Value | Where the script runs                                                                                                                    |
+| ----- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `1`   | In the trak's sandbox, under the project's runner — or, for `env.sh`, in the project's own sandbox when the command it serves runs there |
+| `0`   | On the engine's machine — with no runner, and for a trak kept on the engine's machine although the project has one                       |
 
 It is always `0` or `1`. An unset variable means an engine older than this contract.
 `env.sh` is told where the command it serves runs, every time it is sourced.
@@ -103,11 +106,11 @@ that needs the current default branch, or the history, fetches it first.
 All three take the header a check takes — see [checks.md](checks.md) for every key. The
 keys that matter here:
 
-| Key | Type | Default | What it does |
-|---|---|---|---|
-| `description:` | string | **required** | What the script prepares |
-| `timeout_seconds:` | positive number | `60` | Wall-clock limit. Raise it for an install |
-| `reaches:` | `local` or `external` | none | Only on `setup.sh` and `teardown.sh`. How far the script's work goes outside the checkout, read only when traks run in sandboxes. `local` work dies with the sandbox, so a `local` setup runs again on each sandbox a trak is given and a `local` teardown is skipped. `external` work outlives it, so that setup is not repeated and that teardown runs before the sandbox is released |
+| Key                | Type                  | Default      | What it does                                                                                                                                                                                                                                                                                                                                                                            |
+| ------------------ | --------------------- | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `description:`     | string                | **required** | What the script prepares                                                                                                                                                                                                                                                                                                                                                                |
+| `timeout_seconds:` | positive number       | `60`         | Wall-clock limit. Raise it for an install                                                                                                                                                                                                                                                                                                                                               |
+| `reaches:`         | `local` or `external` | none         | Only on `setup.sh` and `teardown.sh`. How far the script's work goes outside the checkout, read only when traks run in sandboxes. `local` work dies with the sandbox, so a `local` setup runs again on each sandbox a trak is given and a `local` teardown is skipped. `external` work outlives it, so that setup is not repeated and that teardown runs before the sandbox is released |
 
 `asked_every_seconds:` is refused on `setup.sh` and `teardown.sh`, which run once per
 worktree. `reaches:` is refused on `env.sh`.

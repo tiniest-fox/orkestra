@@ -3,8 +3,13 @@
 // stood in for by `bash -c` in that environment — as Claude's keeps the spawn's PATH, and
 // as Codex's rebuilds it, with a bundled directory of its own first and the spawn's own
 // directories after (`6-experiment` on codex-cli 0.177.1). Only `BASH_ENV` gets a shim first
-// there, and the Codex spec asks for it.
+// there, and every turn is handed it.
+//
+// Then a turn that starts after a job named the directory it installed a program into,
+// here and under a runner, where the spawn's PATH is the sandbox's own and Claude's shell
+// sources a snapshot of PATH taken by a shell that sourced `BASH_ENV`.
 
+import { writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { Deferred, Effect, Layer, Stream } from "effect"
 import { describe, expect, it } from "vitest"
@@ -16,21 +21,29 @@ import type { CliProviderSpec } from "../../src/agent/ports/provider.js"
 import { claudeSpec } from "../../src/agent/providers/claude/index.js"
 import { codexSpec } from "../../src/agent/providers/codex/index.js"
 import { SessionId, type SessionRequest } from "../../src/agent/types/session.js"
+import { Units } from "../../src/workflow/ports/units.js"
 import {
   bash,
   executable,
+  installing,
   job,
   order,
   prepared,
   scratch,
   sources,
+  statusOf,
+  until,
   withUnits,
 } from "../support/units.js"
 
 const STAND_IN = "stand-in-cli"
 
 /** What the provider adapter hands the CLI's spawn for a turn in `checkout`. */
-const spawnedFor = (spec: CliProviderSpec, checkout: string) =>
+const spawnedFor = (
+  spec: CliProviderSpec,
+  checkout: string,
+  first: readonly string[] = [join(checkout, ".orkestra", ".shims")],
+) =>
   Effect.gen(function* () {
     const handed = yield* Deferred.make<ProcessSpec>()
     const proc = {
@@ -62,7 +75,7 @@ const spawnedFor = (spec: CliProviderSpec, checkout: string) =>
       brief: undefined,
       env: {},
       shims: {
-        dir: join(checkout, ".orkestra", ".shims"),
+        first,
         pathFile: join(checkout, ".orkestra", ".units", "path.sh"),
       },
     }
@@ -118,7 +131,7 @@ const calledThroughShebang = (spec: CliProviderSpec) =>
 describe("a turn's command that calls a trigger", () => {
   it("under Claude, finds the shim first on the spawn's PATH, waits for the unit and runs", async () => {
     const turn = await withUnits(true, () => calledThroughShebang(claudeSpec))
-    expect(turn.bashEnv).toBeUndefined()
+    expect(turn.bashEnv).toMatch(/\.orkestra\/\.units\/path\.sh$/)
     expect(turn.order).toEqual(["ruby-ready"])
     expect(turn.ran).toMatchObject({ code: 0, stdout: "fakeruby ran ./bin/rspec\n" })
     expect(turn.ran.stderr).toContain("waiting for ruby-ready (0 s so far)")
@@ -135,5 +148,72 @@ describe("a turn's command that calls a trigger", () => {
     // with no wait at all.
     expect(turn.ran).toMatchObject({ code: 0, stdout: "the bundled one ran\n" })
     expect(turn.ran.stderr).toContain("waiting for ruby-ready (0 s so far)")
+  })
+})
+
+/** The first two directories of a PATH a command printed, and what else it printed. */
+const printed = (stdout: string) => {
+  const [line = "", ...rest] = stdout.split("\n")
+  return { first: line.split(":").slice(0, 2), rest: rest.join("\n") }
+}
+
+const COMMAND = 'echo "$PATH"; fakeruby turn'
+
+/**
+ * A turn under `spec` once `ruby` passed, having installed `fakeruby` where the image has
+ * one: here, with the spawn's PATH as the node `Process` builds it, and in a sandbox, with
+ * the sandbox's own PATH — the shim directory last — and only `BASH_ENV` handed.
+ */
+const afterInstall = (spec: CliProviderSpec) =>
+  Effect.gen(function* () {
+    const dir = scratch("units-")
+    const checkout = scratch("checkout-")
+    const image = scratch("image-")
+    const bundled = scratch("bundled-")
+    executable(join(image, "fakeruby"), '#!/bin/sh\necho "the image\'s fakeruby ran $1"\n')
+    yield* prepared(
+      checkout,
+      sources({
+        jobs: new Map([
+          job(dir, "ruby", { triggers: ["fakeruby"], body: installing(dir, "ruby", "fakeruby") }),
+        ]),
+      }),
+    )
+    yield* until(() => statusOf(checkout, "ruby") === "passed")
+    const handed = yield* spawnedFor(spec, checkout, yield* (yield* Units).firstOnPath(checkout))
+    const imagePath = `${image}:${process.env["PATH"] ?? ""}`
+    const here = shellOf(
+      spec,
+      childEnv({ ...handed, env: { ...handed.env, PATH: imagePath } }),
+      bundled,
+    )
+    const sandboxEnv = {
+      ...spawnEnv(process.env, handed.env, handed.withhold),
+      PATH: `${imagePath}:${join(checkout, ".orkestra", ".shims")}`,
+    }
+    // Claude's shell: a snapshot of PATH taken once by a non-interactive bash, which sources
+    // `BASH_ENV`, and sourced by every command after `BASH_ENV`.
+    const snapshot = join(scratch("snapshot-"), "snapshot.sh")
+    const taken = yield* bash(checkout, `printf 'export PATH=%q\\n' "$PATH"`, sandboxEnv)
+    writeFileSync(snapshot, taken.stdout)
+    const inSandbox = yield* bash(checkout, `. ${snapshot}; ${COMMAND}`, sandboxEnv)
+    return {
+      here: printed((yield* bash(checkout, COMMAND, here)).stdout),
+      inSandbox: printed(inSandbox.stdout),
+      dirs: [join(checkout, ".orkestra", ".shims"), join(checkout, "opt", "ruby", "bin")],
+    }
+  })
+
+describe("a turn that starts after a job named what it installed", () => {
+  it("under Claude, finds the installed program first behind the shims, here and in a sandbox", async () => {
+    const turn = await withUnits(false, () => afterInstall(claudeSpec))
+    expect(turn.here).toEqual({ first: turn.dirs, rest: "pinned fakeruby ran turn\n" })
+    expect(turn.inSandbox).toEqual({ first: turn.dirs, rest: "pinned fakeruby ran turn\n" })
+  })
+
+  it("under Codex, finds the installed program first behind the shims through `BASH_ENV`", async () => {
+    const turn = await withUnits(false, () => afterInstall(codexSpec))
+    expect(turn.here).toEqual({ first: turn.dirs, rest: "pinned fakeruby ran turn\n" })
+    expect(turn.inSandbox).toEqual({ first: turn.dirs, rest: "pinned fakeruby ran turn\n" })
   })
 })

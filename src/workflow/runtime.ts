@@ -46,6 +46,7 @@ import {
   type PromptImage,
   type SessionId,
   type SessionRequest,
+  type ShimPath,
   type SignIn,
   type SeedGate,
   type SetupGate,
@@ -1762,16 +1763,19 @@ const unitEnv = (lib: Library, trak: Trak): Readonly<Record<string, string>> =>
     ? {}
     : { BASH_ENV: `${trak.worktree.path}/${PATH_FILE}` }
 
-/** What a turn in the checkout is handed to find the shims first — see `SessionRequest.shims`. */
-const shimsOf = (lib: Library, trak: Trak) =>
-  trak.worktree === undefined || !declaresUnits(lib)
-    ? {}
-    : {
-        shims: {
-          dir: `${trak.worktree.path}/${SHIMS_DIR}`,
-          pathFile: `${trak.worktree.path}/${PATH_FILE}`,
-        },
-      }
+/**
+ * What a turn in the checkout is handed to find the shims first, and directly after them
+ * what passed jobs installed — see `SessionRequest.shims`. Read as the turn starts, so a
+ * job that passed since the last turn is on its PATH.
+ */
+const shimsOf = (lib: Library, trak: Trak): Effect.Effect<{ readonly shims?: ShimPath }> =>
+  Effect.gen(function* () {
+    const path = trak.worktree?.path
+    if (path === undefined || !declaresUnits(lib)) return {}
+    const units = Option.getOrUndefined(yield* Effect.serviceOption(Units))
+    const first = units === undefined ? [`${path}/${SHIMS_DIR}`] : yield* units.firstOnPath(path)
+    return { shims: { first, pathFile: `${path}/${PATH_FILE}` } }
+  })
 
 /**
  * The checkout's units made ready beside the work: its shims written and its warm units
@@ -2894,7 +2898,7 @@ const composeTurn = Effect.fn("composeTurn")(function* (
     inherited: false,
     // In the sandbox, under a host's GitHub App, the helper that asks the engine for a token.
     env: { ...ready.right.env, ...reached?.env },
-    ...shimsOf(lib, trak),
+    ...(yield* shimsOf(lib, trak)),
     ...servers,
     ...signInOf(ready.right.credential),
     ...(rejoin === undefined ? {} : { reattach: rejoin.execId }),
@@ -3113,7 +3117,7 @@ const carriedOver = (
   rejoin: Rejoin | undefined,
   gates: TurnGates,
   execId: string | undefined,
-  shims: ReturnType<typeof shimsOf>,
+  shims: { readonly shims?: ShimPath },
 ) => ({
   ...shims,
   ...(rejoin === undefined ? {} : { reattach: rejoin.execId }),
@@ -3228,7 +3232,7 @@ const SpawnStep = Effect.fn("SpawnStep")(function* (
     env: yield* stepEnv(ready.right.env, trak, reached),
     ...listed.field,
     ...signInOf(ready.right.credential),
-    ...carriedOver(rejoin, gates, execId, shimsOf(lib, trak)),
+    ...carriedOver(rejoin, gates, execId, yield* shimsOf(lib, trak)),
   }
   // Same rules as `Compose`: only the provider can say the session is real, and the usage is
   // fresh per turn, whatever the session did before.
@@ -5765,7 +5769,7 @@ export const ConverseComposer = Effect.fn("ConverseComposer")(function* (
     resumeFrom: trak.composerSession,
     inherited: false,
     env: { ...ready.right.env, ...reached?.env },
-    ...shimsOf(lib, trak),
+    ...(yield* shimsOf(lib, trak)),
     ...servers,
     ...signInOf(ready.right.credential),
     ...(inProject === undefined ? {} : { inProject: true as const }),

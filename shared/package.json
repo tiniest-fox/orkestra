@@ -23,6 +23,10 @@
       "types": "./src/variables.ts",
       "default": "./src/variables.ts"
     },
+    "./extract": {
+      "types": "./src/extract.ts",
+      "default": "./src/extract.ts"
+    },
     "./github": {
       "types": "./src/github.ts",
       "default": "./src/github.ts"

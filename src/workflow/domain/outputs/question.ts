@@ -30,8 +30,11 @@ export type QuestionOption = Schema.Schema.Type<typeof QuestionOption>
  * and nothing has to mint or reconcile identifiers. The mark rides on the option
  * for the same reason: nothing refers to an option from outside it.
  *
- * `options` may be empty for a genuinely open question, but the strong default is
- * to offer them: a caller UI adds its own "Other" escape hatch, so options
+ * `options` may be left out for a genuinely open question, and decodes as an empty
+ * array, so every reader still sees a list. The questions prompt tells an agent to
+ * ask without `options` where there is no real choice, and refusing the absent key
+ * would spend a paid retry on an agent that did as it was told. The strong default
+ * is still to offer them: a caller UI adds its own "Other" escape hatch, so options
  * narrow the answer space without closing it. This is the same shape as Claude
  * Code's own AskUserQuestion, which keeps the two systems interchangeable.
  *
@@ -44,7 +47,7 @@ export const Question = Schema.Struct({
   question: Schema.String,
   /** Extra detail to help answer it. */
   context: Schema.optional(Schema.String),
-  options: Schema.Array(QuestionOption),
+  options: Schema.optionalWith(Schema.Array(QuestionOption), { default: () => [] }),
 }).pipe(
   Schema.filter((q) =>
     q.options.filter((o) => o.recommended === true).length > 1

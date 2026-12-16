@@ -31,6 +31,7 @@ import type { StoppingJob } from "../useStopJob"
 import {
   lateFrom,
   groupEntries,
+  withoutClosingEnvelope,
   withoutEndedPauses,
   withoutEnvelopes,
   workOnly,
@@ -65,6 +66,47 @@ const AskedCard = ({
 /** What a filed card's header says: that the work was filed, or which attempt this is. */
 const attemptHead = (filed: Filed): string =>
   filed.of === 1 ? "Filed its work" : `Attempt ${String(filed.nth)} of ${String(filed.of)}`
+
+/**
+ * A turn's entries as the rows its log draws, every filter in its order.
+ *
+ * `withoutWorktree` is last of the entry filters, and over the smallest list: the others
+ * drop or trim entries, and it rewrites what is left. Before the grouping, so a call
+ * nested inside a delegation is shortened by the same rule as one on the turn's own log.
+ *
+ * `withoutEndedPauses` is the only one that runs *after* the grouping, because what it
+ * drops depends on where a row landed rather than on what it holds: the dots mean *it is
+ * thinking now*, so every pause but the live tail is a wait that is already over. It is
+ * also the only one that can leave a turn with fewer rows than it has stretches of work.
+ *
+ * `filing` is a live turn with nothing filed, which may be closing on an envelope the
+ * engine has not reported yet — so there is no slice to subtract, and
+ * `withoutClosingEnvelope` finds it.
+ */
+const turnRows = (
+  entries: readonly TranscriptEntryDto[],
+  on: {
+    readonly spoken: ReadonlySet<string>
+    readonly failure: string | undefined
+    readonly envelopes: ReadonlySet<string>
+    readonly filing: boolean
+    readonly worktree: string | undefined
+    readonly live: boolean
+  },
+) => {
+  const shown = withoutEnvelopes(
+    withoutFailure(withoutSpoken(workOnly(entries), on.spoken), on.failure),
+    on.envelopes,
+  )
+  return withoutEndedPauses(
+    groupEntries(
+      (on.filing ? withoutClosingEnvelope(shown) : shown).map((entry) =>
+        withoutWorktree(entry, on.worktree),
+      ),
+    ),
+    on.live,
+  )
+}
 
 const TurnSection = ({
   turn,
@@ -206,24 +248,15 @@ const TurnSection = ({
   /** Who is looking, for the face on the message that caused this turn — `WhyRan`. */
   readonly viewer: Viewer
 }): ReactNode => {
-  // Last of the five, and over the smallest list: the four above drop entries, and this
-  // one rewrites what is left. Before the grouping, so a call nested inside a delegation
-  // is shortened by the same rule as one on the turn's own log.
-  //
-  // The sixth filter is the only one that runs *after* the grouping, because what it drops
-  // depends on where a row landed rather than on what it holds: the dots mean *it is
-  // thinking now*, so every pause but the live tail is a wait that is already over. It is
-  // also the only one that can leave a turn with fewer rows than it has stretches of work.
   const rowsOf = (entries: readonly TranscriptEntryDto[]) =>
-    withoutEndedPauses(
-      groupEntries(
-        withoutEnvelopes(
-          withoutFailure(withoutSpoken(workOnly(entries), spoken), ending?.reason),
-          envelopes,
-        ).map((entry) => withoutWorktree(entry, worktree)),
-      ),
+    turnRows(entries, {
+      spoken,
+      failure: ending?.reason,
+      envelopes,
+      filing: live && filed === undefined,
+      worktree,
       live,
-    )
+    })
   // Two lists where a person spoke after the answer: what led to the document above it,
   // and the exchange that followed below — `lateFrom` carries why. One list everywhere
   // else, and always while nothing is filed, since there is no document to stand between.

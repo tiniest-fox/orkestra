@@ -22,6 +22,7 @@ import {
   makeFilingAsked,
   makeHumanActed,
   makeNote,
+  makeReask,
   makeRestarted,
   makeSession,
   makeSpawned,
@@ -858,6 +859,62 @@ describe("TurnsView, where the log and the output overlap", () => {
     expect(document.body.textContent).not.toContain('"type"')
     // What the agent said before filing is still the agent talking, and stays.
     expect(screen.getByText("Done — filing now.")).toBeDefined()
+  })
+
+  it("hides the envelope a live turn closed on before the engine has reported it", () => {
+    // The engine appends `AgentReturned` only once it has decoded the envelope and fetched
+    // the turn's work, seconds after the `Text` is on screen. Drawn in that gap, the JSON
+    // flashed as a code block and dropped out when the card arrived.
+    const envelope = '```json\n{ "type": "artifact", "sections": { "Summary": "pure" } }\n```'
+    drawn([...transcript, makeText({ text: "Done — filing now.\n\n" + envelope })], true)
+
+    expect(document.body.textContent).not.toContain('"type"')
+    expect(screen.getByText("Done — filing now.")).toBeDefined()
+  })
+
+  it("draws the same rows once `AgentReturned` lands, with the turn still running", () => {
+    const envelope =
+      "```json\n" +
+      JSON.stringify({
+        type: "artifact",
+        sections: { Summary: "the renderer is pure", Changes: "one file" },
+      }) +
+      "\n```"
+    const log = [filed("the renderer is pure", envelope)]
+    const entries = [...transcript, makeText({ text: "Done — filing now.\n\n" + envelope })]
+    render(
+      <TurnsView
+        handOffBase={undefined}
+        noted={undefined}
+        viewer={ALONE}
+        planning={undefined}
+        agents={[]}
+        row={rowOf(stepTurns(splitTurns(entries, log), 3), 3, "step")}
+        log={log}
+        worktree={undefined}
+        running
+        cancelling={undefined}
+      />,
+    )
+
+    expect(screen.getAllByText("the renderer is pure")).toHaveLength(1)
+    expect(document.body.textContent).not.toContain('"type"')
+    expect(screen.getByText("Done — filing now.")).toBeDefined()
+  })
+
+  it("keeps a live turn's envelope drawn once the engine has asked again about it", () => {
+    // A refused attempt is followed by a `Reask`, so it is not what the turn closes on.
+    const refused = '```json\n{ "type": "questions", "questions": [] }\n```'
+    drawn(
+      [
+        ...transcript,
+        makeText({ text: refused, position: 3 }),
+        makeReask({ reason: "questions: is empty", position: 3 }),
+      ],
+      true,
+    )
+
+    expect(document.body.textContent).toContain('"type"')
   })
 
   it("draws the JSON of a turn that reported no envelope, which is one worth reading", () => {

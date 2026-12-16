@@ -8,7 +8,7 @@
 
 import { Option } from "effect"
 import { describe, expect, it } from "vitest"
-import { extractJson, type Extracted, unparsedEnvelope } from "./extract.js"
+import { extractJson, type Extracted, unparsedEnvelope } from "@orkestra/shared/extract"
 
 const got = (o: Option.Option<Extracted>): unknown => (Option.isSome(o) ? o.value.value : undefined)
 

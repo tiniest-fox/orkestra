@@ -13,6 +13,7 @@ import {
   makeBackground,
   makeBackgroundStarted,
   makeNote,
+  makeReask,
   makeSession,
   makeSpawned,
   makeSubagent,
@@ -40,6 +41,7 @@ import {
   pauseRetry,
   pauseText,
   runningSince,
+  withoutClosingEnvelope,
   withoutEndedPauses,
   withoutEnvelopes,
   workOnly,
@@ -1267,6 +1269,41 @@ describe("withoutEnvelopes", () => {
   })
 })
 
+describe("withoutClosingEnvelope — a live turn the engine is still filing", () => {
+  const fenced = '```json\n{ "type": "artifact", "sections": { "Summary": "done" } }\n```'
+
+  it("takes the envelope the newest words close on, and keeps the words before it", () => {
+    const kept = withoutClosingEnvelope([
+      tool("Read", "Read", "a.ts"),
+      said("Filing.\n\n" + fenced),
+    ])
+    expect(kept).toHaveLength(2)
+    expect(kept[1]?._tag === "Text" ? kept[1].text.trim() : undefined).toBe("Filing.")
+  })
+
+  it("drops the row that held nothing but the envelope, past the CLI's closing lines", () => {
+    const hook = makeHook()
+    expect(withoutClosingEnvelope([said(fenced), hook])).toEqual([hook])
+  })
+
+  it("keeps an envelope the agent went on working after", () => {
+    const entries = [said(fenced), tool("Read", "Read", "a.ts")]
+    expect(withoutClosingEnvelope(entries)).toEqual(entries)
+  })
+
+  it("keeps an envelope the engine refused and asked again about", () => {
+    const entries = [said(fenced), makeReask({ reason: "questions: is empty" })]
+    expect(withoutClosingEnvelope(entries)).toEqual(entries)
+  })
+
+  it("keeps JSON with no `type`, and JSON the words go on past", () => {
+    const sample = [said('Add this:\n\n```json\n{ "strict": true }\n```')]
+    expect(withoutClosingEnvelope(sample)).toEqual(sample)
+    const quoted = [said(fenced + "\n\nThat is the shape I will file.")]
+    expect(withoutClosingEnvelope(quoted)).toEqual(quoted)
+  })
+})
+
 describe("latestActivity — the trak row's line", () => {
   // The row says what the live log's last row says, in the log's own words.
   it("names a run of calls the way the log's group row does", () => {
@@ -1321,6 +1358,16 @@ describe("latestActivity — the trak row's line", () => {
     const envelope = '```json\n{"type":"artifact"}\n```'
     expect(latestActivity([said("Now the mapper.")], undefined)).toBe("Now the mapper.")
     expect(latestActivity([said(envelope)], envelope)).toBeUndefined()
+  })
+
+  it("draws no JSON while the engine is still filing the envelope a turn closed on", () => {
+    // No envelope on the summary yet: the turn has written it and the engine has not
+    // reported it. Once it has, the line is the one the reported slice leaves.
+    const envelope = '```json\n{"type":"artifact"}\n```'
+    const entries = [said("Filing the summary.\n\n" + envelope)]
+    expect(latestActivity(entries, undefined)?.trim()).toBe("Filing the summary.")
+    expect(latestActivity([said(envelope)], undefined)).toBeUndefined()
+    expect(latestActivity(entries, envelope)?.trim()).toBe("Filing the summary.")
   })
 
   it("draws nothing for a turn that has only just started", () => {

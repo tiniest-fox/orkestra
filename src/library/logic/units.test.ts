@@ -140,26 +140,31 @@ describe("units across jobs, processes and tools", () => {
       rules(sources({ jobs: new Map([job("a", { needs: ["broken"] })]) }), new Set(["broken"])),
     ).toBe("ok")
   })
+})
 
+describe("the problems units report", () => {
   it("reports every problem at once, each naming its file", () => {
     const found = unitProblems(
       sources({
         jobs: new Map([
           job("db"),
-          job("gems", { triggers: ["ruby"] }),
+          job("gems"),
           job("lost", { needs: ["nowhere"] }),
           job("x", { needs: ["y"] }),
           job("y", { needs: ["x"] }),
         ]),
         processes: new Map([proc("db")]),
-        tools: new Map([tool("ruby")]),
+        tools: new Map([
+          tool("ruby", { triggers: ["rake"] }),
+          tool("jruby", { triggers: ["rake"] }),
+        ]),
       }),
       () => undefined,
     ).map((e) => e.message)
     expect(found).toEqual([
       expect.stringContaining("processes/db.sh: `db` is also declared as a job (jobs/db.sh)."),
       expect.stringContaining(
-        "tools/ruby.sh: `triggers:` names `ruby`, which `gems` (jobs/gems.sh)",
+        "tools/ruby.sh: `triggers:` names `rake`, which the tool `jruby` (tools/jruby.sh)",
       ),
       expect.stringContaining("jobs/lost.sh: unknown `needs:` entr(ies): nowhere"),
       expect.stringContaining("jobs/x.sh: `needs:` goes round in a circle: x → y → x."),

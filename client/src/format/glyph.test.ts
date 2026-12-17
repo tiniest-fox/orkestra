@@ -1,6 +1,6 @@
 /**
- * **The one test here that reads the repository**, and the reason is that nothing else
- * can check this.
+ * **One of the two tests here that read the repository** (`transcriptRows.test.ts` is the
+ * other), and the reason is that nothing else can check this.
  *
  * `.orkestra/agents/*.md` names the glyph each agent wears and the engine deliberately
  * refuses to know an icon set — `agent-file.ts` takes `icon:` as an opaque string, because

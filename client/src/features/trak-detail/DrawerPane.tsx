@@ -322,7 +322,11 @@ const DrawerPane = ({
       // inside it, and this pane is only ever inside one. Measured at a transcript's end
       // with 600 more wheeled in: the page holds at 0 either way. `Rail` carried the same
       // class on the same mistaken grounds and lost it in the same change.
-      className={`min-h-0 min-w-0 flex-1 overflow-y-auto bg-canvas [overflow-wrap:anywhere]${INSET[level]}`}
+      //
+      // **It is the `pane` container**, so the chat bubbles widen to their phone measure
+      // whenever the pane is narrower than the phone seam — beside the side panel the trak's
+      // column is 440px on any window, which the viewport's `max-sm:` never sees.
+      className={`@container/pane min-h-0 min-w-0 flex-1 overflow-y-auto bg-canvas [overflow-wrap:anywhere]${INSET[level]}`}
     >
       {/* Which of the four things this position gets, and in what order they are tried, is
           `StepPane`'s — everything here is built by the page and placed there. */}

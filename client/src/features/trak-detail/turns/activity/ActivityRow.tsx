@@ -87,7 +87,7 @@ const ActivityRow = ({ entry }: { readonly entry: TranscriptEntryDto }): ReactNo
     // read. Anchored right, as the message that started the turn is.
     case "Said":
       return (
-        <div className="flex min-w-0 justify-end pl-10 max-sm:pl-0">
+        <div className="flex min-w-0 justify-end pl-10 max-sm:pl-0 @max-[40rem]/pane:pl-0">
           <Said text={entry.text} />
         </div>
       )

@@ -37,7 +37,7 @@ const WaitingMessages = ({
       {messages.map((m) => (
         <li
           key={m.id}
-          className="flex w-full min-w-0 items-start justify-end gap-1.5 pl-10 max-sm:pl-0"
+          className="flex w-full min-w-0 items-start justify-end gap-1.5 pl-10 max-sm:pl-0 @max-[40rem]/pane:pl-0"
         >
           {/* Level with the bubble's first line: its padding and half a line down. */}
           <Clock size={11} aria-hidden className="mt-3 shrink-0 text-fg-subtle" />

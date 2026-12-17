@@ -33,7 +33,7 @@ import SentFileLine from "./SentFileLine"
 import SentThumbs from "./SentThumbs"
 import type { Face } from "../../viewer"
 
-const WIDTH = "min-w-0 max-w-[80%] max-sm:max-w-[90%]"
+const WIDTH = "min-w-0 max-w-[80%] max-sm:max-w-[90%] @max-[40rem]/pane:max-w-[90%]"
 
 const NONE: readonly AttachmentDto[] = []
 

@@ -56,7 +56,7 @@ const WhyRan = ({ why, viewer }: { readonly why: Why; readonly viewer: Viewer })
     return why.parts.map((part, i) => (
       // A chat's parts are fixed once written, so their order is their identity.
       // oxlint-disable-next-line react/no-array-index-key -- a written chat never reorders
-      <li key={i} className="flex min-w-0 justify-end pl-10 max-sm:pl-0">
+      <li key={i} className="flex min-w-0 justify-end pl-10 max-sm:pl-0 @max-[40rem]/pane:pl-0">
         <Said
           text={part.message}
           attachments={i === 0 ? why.attachments : []}
@@ -66,7 +66,7 @@ const WhyRan = ({ why, viewer }: { readonly why: Why; readonly viewer: Viewer })
     ))
   if (why._tag === "Said")
     return (
-      <li className="flex min-w-0 justify-end pl-10 max-sm:pl-0">
+      <li className="flex min-w-0 justify-end pl-10 max-sm:pl-0 @max-[40rem]/pane:pl-0">
         <Said text={why.text} attachments={why.attachments} face={faceFor(viewer, why)} />
       </li>
     )

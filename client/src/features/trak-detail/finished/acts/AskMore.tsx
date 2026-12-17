@@ -14,10 +14,15 @@
  * **The sheet is mounted in the band**, beside the confirmations `ArchiveActs` and
  * `MergeSplit` raise there — `FinishedFoot` says why nothing outranks it. A send that lands
  * takes the trak out of rest, which unmounts the band and the sheet with it.
+ *
+ * **A remove hands focus to the sheet's content before its own line goes.** The press it
+ * was on unmounts, and focus on a removed node falls to `body` — outside the dialog, whose
+ * Escape is a handler on its own node, so the sheet would stop shutting on it. The content
+ * rather than the field, because focusing a field opens a phone's keyboard.
  */
 
 import type { ReactNode } from "react"
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { MessageSquarePlus } from "lucide-react"
 import Button from "../../../../components/Button"
 import Field from "../../../../components/Field"
@@ -42,6 +47,7 @@ const AskMore = ({
   readonly onRemove: (key: string) => void
 }): ReactNode => {
   const [open, setOpen] = useState(false)
+  const content = useRef<HTMLDivElement>(null)
   const words = REENTRY_WORDS
   const body = reentryBody(picked, changes.what)
   return (
@@ -72,13 +78,20 @@ const AskMore = ({
             setOpen(false)
           }}
         >
-          <div className="flex flex-col gap-3">
+          <div ref={content} tabIndex={-1} className="flex flex-col gap-3 outline-none">
             <label className="text-base font-medium text-fg" htmlFor={FIELD}>
               {words.label}
             </label>
             {picked.length > 0 && (
               <div className="flex flex-col">
-                <PickedLines picked={picked} disabled={changes.disabled} onRemove={onRemove} />
+                <PickedLines
+                  picked={picked}
+                  disabled={changes.disabled}
+                  onRemove={(key) => {
+                    content.current?.focus()
+                    onRemove(key)
+                  }}
+                />
               </div>
             )}
             <Field

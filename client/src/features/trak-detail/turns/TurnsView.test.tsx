@@ -22,6 +22,7 @@ import {
   makeFilingAsked,
   makeHumanActed,
   makeNote,
+  makeProposal,
   makeRestarted,
   makeSession,
   makeReask,
@@ -33,6 +34,7 @@ import {
   makeUsage,
   makeTurnFailed,
 } from "../../../fixtures"
+import { composeRuns, composerEntries } from "../family/composeRuns"
 import { composeRow, stepRow } from "../family/map.fixtures"
 import type { MapRow } from "../family/rows"
 import { splitTurns, stepTurns, type Turn } from "./turns"
@@ -1722,5 +1724,114 @@ describe("who wrote and who approved, on a shared trak", () => {
     cleanup()
     view([filed("done"), makeHumanActed({ step: 3, action: { _tag: "Approve" }, by: "u-jun", at })])
     expect(screen.queryByText(/Approved by/)).toBeNull()
+  })
+})
+
+/** Where each string falls in the pane, top to bottom — `-1` for one not drawn. */
+const order = (text: string, ...said: string[]): number[] => said.map((x) => text.indexOf(x))
+
+/**
+ * A person talking to the composer, as the engine records it today: a chat at the plan
+ * gate and at the conversation gate is a `HumanActed` with a nominal `step: 0`, a message
+ * typed while the composer works is a `MessageWaiting`, and the park that follows folds
+ * it into a `HumanActed` at the plan gate. Every transcript line is stamped `"composer"`.
+ *
+ * A step's row draws each chat as the heading of the turn it caused, and the newest as
+ * the pending line until that turn writes its first line. The composer's row drew none of
+ * them, which is the messages a person saw vanish. A log of this shape is on disk and
+ * stays there, so it has to draw whatever the backend stamps from now on.
+ */
+describe("TurnsView, on a person talking to the composer", () => {
+  const t0 = 1_786_400_000_000
+  const chat = (message: string, at: number): EventDto =>
+    makeHumanActed({ step: 0, at: t0 + at, action: { _tag: "Chat", message } })
+  const returned = (
+    output: Extract<EventDto, { _tag: "ComposerReturned" }>["output"],
+    at: number,
+  ): EventDto => makeComposerReturned({ sessionId: "s-plan", entry: 0, at: t0 + at, output })
+  /** One compose turn: its spawn, its session and one line of what it said. */
+  const turn = (said: string, at: number): TranscriptEntryDto[] => [
+    makeSpawned({ pid: 1, position: "composer", at: t0 + at }),
+    makeSession({ id: "s-plan", position: "composer", at: t0 + at }),
+    makeText({ text: said, position: "composer", at: t0 + at + 1 }),
+  ]
+
+  const log: EventDto[] = [
+    returned(makeProposal({ title: "Export a transcript" }), 10),
+    // At the plan gate.
+    chat("Split the export into two steps", 20),
+    returned({ type: "message", text: "Two steps would each redo the read. Sure?" }, 40),
+    // At the conversation gate.
+    chat("Keep it one step, then", 50),
+    // Typed while the third turn composes; the turn returns without hearing it.
+    {
+      _tag: "MessageWaiting",
+      id: "m-1",
+      message: "Also cover the CLI",
+      at: t0 + 65,
+    },
+    returned(makeProposal({ title: "Export a transcript, one step" }), 80),
+    // `heldChat` at the plan gate the third turn parked at. The fourth turn has not
+    // written a line yet.
+    chat("Also cover the CLI", 81),
+  ]
+  const entries: TranscriptEntryDto[] = [
+    ...turn("Reading the transcript writer.", 1),
+    ...turn("Weighing a split.", 30),
+    ...turn("Folding it back into one step.", 60),
+  ]
+
+  /** The compose row as `rows.ts` attributes it: runs by entry, joined by stamps. */
+  const draw = (): string => {
+    const run = composeRuns(
+      splitTurns(entries, log),
+      log,
+      undefined,
+      composerEntries(log, undefined),
+    ).get(0)
+    expect(run?.turns).toHaveLength(3)
+    expect(run?.ends).toEqual([0, 2, 5])
+    const { container } = render(
+      <TurnsView
+        handOffBase={undefined}
+        noted={undefined}
+        viewer={ALONE}
+        planning={undefined}
+        agents={[]}
+        row={{ ...rowOf(run?.turns ?? [], 0, "compose"), ends: run?.ends ?? [] }}
+        log={log}
+        worktree={undefined}
+        running={false}
+        cancelling={undefined}
+      />,
+    )
+    return container.textContent
+  }
+
+  it("heads the turn a chat at the plan gate caused with that chat", () => {
+    const [before, said, after] = order(
+      draw(),
+      "Reading the transcript writer.",
+      "Split the export into two steps",
+      "Weighing a split.",
+    )
+    expect(said).toBeGreaterThan(before ?? Infinity)
+    expect(said).toBeLessThan(after ?? -1)
+  })
+
+  it("heads the turn a chat at the conversation gate caused with that chat", () => {
+    const [before, said, after] = order(
+      draw(),
+      "Weighing a split.",
+      "Keep it one step, then",
+      "Folding it back into one step.",
+    )
+    expect(said).toBeGreaterThan(before ?? Infinity)
+    expect(said).toBeLessThan(after ?? -1)
+  })
+
+  it("keeps a message typed while it composed on screen as the pending line", () => {
+    const [last, pending] = order(draw(), "Folding it back into one step.", "Also cover the CLI")
+    expect(pending).toBeGreaterThan(last ?? Infinity)
   })
 })

@@ -277,8 +277,8 @@ describe("a trak shared with others", () => {
     expect(await screen.findByRole("button", { name: "Approve" })).toBeDefined()
     expect(screen.queryByRole("button", { name: "Who is in" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Share" })).toBeNull()
-    expect(screen.queryByText(/You’re watching/)).toBeNull()
-    expect(screen.queryByText(/A driver approves this/)).toBeNull()
+    expect(screen.queryByText(/You’re a Watcher/)).toBeNull()
+    expect(screen.queryByText(/Waiting on @/)).toBeNull()
     expect(screen.getByRole("textbox")).toBeDefined()
   })
 
@@ -296,9 +296,9 @@ describe("a trak shared with others", () => {
     server.use(emptyList, answers(parked()), accessIs(sharedAt("watch")))
     renderDetail()
 
-    const band = await screen.findByText(/You’re watching/)
+    const band = await screen.findByText(/You’re a Watcher/)
     expect(band.textContent).toBe(
-      "You’re watching @maya’s trak. To chat with the agent, ask them to let you ask.",
+      "You’re a Watcher on @maya’s trak. To chat with the agent, ask them to make you Can ask.",
     )
     expect(within(band).getByText("@maya’s").tagName).toBe("STRONG")
     expect(screen.queryByRole("textbox")).toBeNull()
@@ -308,11 +308,11 @@ describe("a trak shared with others", () => {
     expect(screen.queryByRole("button", { name: "Share" })).toBeNull()
   })
 
-  it("draws an ask holder the drivers in Approve's place, and keeps the chat bar", async () => {
+  it("draws an ask holder who the plan waits on in Approve's place, and keeps the chat bar", async () => {
     server.use(emptyList, answers(parked()), accessIs(sharedAt("ask")))
     renderDetail()
 
-    expect(await screen.findByText("A driver approves this — @maya or @jun.")).toBeDefined()
+    expect(await screen.findByText("Waiting on @maya to approve the plan")).toBeDefined()
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull()
     expect(screen.getByRole("textbox")).toBeDefined()
   })

@@ -11,12 +11,12 @@
  * pixels inside the first — close enough to read as a mistake rather than as an indent.
  * Alignment is a property of the layout here, not a number matched by eye.
  *
- * **Two renderings, off one fact.** `answering` says an answer is owed *and* this surface is
- * where it is given, and those stopped being two questions when the drawer began acting for
- * whichever trak owns the position on screen: there is no longer anywhere an ask is live and
- * unanswerable.
+ * **Three renderings, off two facts.** `answering` says an answer is owed *and* this
+ * surface is where it is given. `waitingOn` says an answer is owed by somebody else — the
+ * viewer may not drive this trak — and is the foot naming who.
  *
- *   · owed — `AnswerForm`, a field per question and a press per option
+ *   · owed by the viewer — `AnswerForm`, a field per question and a press per option
+ *   · owed by somebody else — `ReadOnlyAsk`, the questions with nothing to press, then the foot
  *   · not owed — `SettledAsk`, the record of what was decided
  *
  * **There was a third, and what it was for is worth keeping.** `AskedElsewhere` drew a live
@@ -41,6 +41,7 @@ import { useState } from "react"
 import { ClipboardCheck, MessageCircleQuestion } from "lucide-react"
 import type { QuestionDto, StepOutputDto } from "../../../../api/types"
 import AnswerForm from "./AnswerForm"
+import ReadOnlyAsk from "./ReadOnlyAsk"
 import CardShell from "../CardShell"
 import type { Answered } from "../../filed"
 import type { Answering } from "../../useAnswer"
@@ -183,6 +184,7 @@ const QuestionsCard = ({
   head,
   actions,
   answering,
+  waitingOn,
 }: {
   readonly questions: Questions
   /**
@@ -206,11 +208,21 @@ const QuestionsCard = ({
    * fact. See the file docstring for the shape that broke when they were not.
    */
   readonly answering?: Answering
+  /**
+   * Who the ask waits on, for a viewer who may not answer it — and, like `answering`, a
+   * statement that the ask is still on the table, so the card never reads as unanswered.
+   */
+  readonly waitingOn?: ReactNode
 }): ReactNode =>
   // The form first, so a surface offering one always draws it: `answering` arrives only
   // from a page that read the gate off `state`, and a card holding a second opinion about
   // that would drop the one rendering a person can act on.
-  answering === undefined ? (
+  answering === undefined && waitingOn !== undefined ? (
+    <CardShell icon={MessageCircleQuestion} head={head}>
+      <ReadOnlyAsk questions={questions.questions} />
+      {waitingOn}
+    </CardShell>
+  ) : answering === undefined ? (
     <SettledAsk
       questions={questions.questions}
       answers={answered?.answers ?? []}

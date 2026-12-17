@@ -45,6 +45,7 @@ const ArtifactCard = ({
   uncovered,
   head,
   actions,
+  waitingOn,
   atGate,
   approved,
   superseded = false,
@@ -61,6 +62,11 @@ const ArtifactCard = ({
   readonly head: string
   /** The gate's presses, when this document is the one a person is standing at. */
   readonly actions?: ReactNode
+  /**
+   * Who this document's gate waits on, for a viewer who may not approve it — drawn at the
+   * foot of the body, where nothing else says the gate is still open.
+   */
+  readonly waitingOn?: ReactNode
   /**
    * What happened at this document's gate. The other half of `actions`: one is the press
    * being offered, this is the press that was never made — or, on a `Held` atGate, the
@@ -144,7 +150,10 @@ const ArtifactCard = ({
       {!open ? undefined : run !== undefined && face === "gate" ? (
         // The sentence under a failing console belongs to the gate rather than to the run,
         // and a press being on the table is the whole of what says this is one.
-        <GateFace run={run} asked={actions !== undefined} />
+        <>
+          <GateFace run={run} asked={actions !== undefined} />
+          {waitingOn}
+        </>
       ) : (
         <div className="flex min-w-0 flex-col gap-3">
           {/* The absence said a second time, in the body, where the strip's line is read
@@ -157,6 +166,7 @@ const ArtifactCard = ({
             corrections={corrections}
             uncovered={uncovered}
           />
+          {waitingOn}
         </div>
       )}
     </CardShell>

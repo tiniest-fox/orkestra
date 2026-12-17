@@ -40,17 +40,23 @@ const Verdict = ({ granted }: { readonly granted: boolean }): ReactNode =>
 const PermissionCard = ({
   permission,
   actions,
+  waitingOn,
   permitted,
 }: {
   readonly permission: Permission
   /** Allow and Refuse, at the gate this parks. Built by the page. */
   readonly actions: ReactNode
+  /**
+   * Who may allow it, for a viewer who may not — the card stays open but neutral, and this
+   * ends it in place of the presses.
+   */
+  readonly waitingOn?: ReactNode
   /** What a person answered, once somebody has: `true` allowed, `false` refused. */
   readonly permitted: boolean | undefined
 }): ReactNode => (
   <CardShell
     icon={KeyRound}
-    tone={permitted === undefined ? "waiting" : "neutral"}
+    tone={permitted === undefined && waitingOn === undefined ? "waiting" : "neutral"}
     head={permitted === undefined ? "Asks to run a command" : "Asked to run a command"}
   >
     <Figure label="command">
@@ -82,6 +88,7 @@ const PermissionCard = ({
         )}
       </div>
     )}
+    {permitted === undefined ? waitingOn : undefined}
   </CardShell>
 )
 

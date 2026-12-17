@@ -221,9 +221,9 @@ import { useHoldWideDrawer } from "../../hooks/useWideDrawer"
 import { type SidePanel, useSidePanel } from "./processes/useSidePanel"
 import ShareControl, { sharesHere } from "../../components/ShareControl"
 import ShareSheet from "../../components/ShareSheet"
-import { sharingDrawn } from "../../format/sharing"
+import { sharedLevel, sharingDrawn } from "../../format/sharing"
 import ChatWithheld from "./chat-bar/ChatWithheld"
-import DriverLine from "./cards/gate/DriverLine"
+import WaitingFoot from "./cards/gate/WaitingFoot"
 import type { Viewer } from "./viewer"
 import { type Viewing, useViewer } from "./useViewer"
 
@@ -1009,23 +1009,39 @@ const gateOf = (
 /** The gate's three slots, empty: what a viewer who may not drive is handed. */
 const NO_GATE = { actions: undefined, answering: undefined, planning: undefined } as const
 
+/** What the owner is to do at the gate `state` stands at, as the waiting foot says it. */
+const waitedTo = (state: TrakDetailDto["state"]): string | undefined => {
+  if (planAwaitsApproval(state)) return "approve the plan"
+  if (workAwaitsPermission(state)) return "allow it"
+  if (composerAwaitsAnswers(state) || workAwaitsAnswers(state)) return "answer"
+  if (workAwaitsApproval(state)) return "approve"
+  return undefined
+}
+
 /**
- * The gate's slots for this viewer, and the line standing in their place for one who may
+ * The gate's slots for this viewer, and the foot standing in their place for one who may
  * not drive: the presses and the form are a driver's, and the engine refuses them to anyone
- * else. The line is drawn only where a driver would have had something to press.
+ * else. The foot is handed down only where a driver would have had something to press, and
+ * the card it reaches draws the gate live but read-only — its absence of a form must not
+ * read as an ask nobody answered.
  */
 const gateFor = (
   slots: Pick<ReturnType<typeof chatSlots>, "actions" | "answering" | "planning">,
   models: ModelsDto | undefined,
   viewer: Viewer,
+  state: TrakDetailDto["state"],
 ) => {
   const gate = gateOf(slots, models)
-  if (viewer.drives) return { ...gate, gateLine: undefined }
+  if (viewer.drives) return { ...gate, waitingOn: undefined }
   const asked =
     gate.actions !== undefined || gate.answering !== undefined || gate.planning !== undefined
+  const to = waitedTo(state)
   return {
     ...NO_GATE,
-    gateLine: asked ? <DriverLine drivers={viewer.drivers} /> : undefined,
+    waitingOn:
+      !asked || to === undefined || viewer.owner === undefined ? undefined : (
+        <WaitingFoot owner={viewer.owner} also={viewer.alsoDrive} to={to} />
+      ),
   }
 }
 
@@ -1086,7 +1102,7 @@ const finishFor = (
  * The header's faces and Share press, or nothing on an engine that serves one person:
  * `ScreenHeader`'s `action`, left of the `⋯` below `@6xl` and before the side panel's opener
  * at it. On a phone the faces stay there, the press is Share… in the `⋯` and the list is the
- * page's sheet — `shareSheetFor`.
+ * page's sheet — `shareSheetFor`. A viewer who does not own the trak is told their role there.
  */
 const shareFor = ({ access, acts, open, setOpen }: Viewing, phone: boolean): ReactNode =>
   !sharingDrawn(access) ? undefined : (
@@ -1094,6 +1110,7 @@ const shareFor = ({ access, acts, open, setOpen }: Viewing, phone: boolean): Rea
       access={access}
       kind="trak"
       phone={phone}
+      role={sharedLevel(access)}
       open={open}
       onOpen={() => {
         setOpen(true)
@@ -1624,7 +1641,7 @@ const TrakDetailPage = (): ReactNode => {
             <DrawerPane
               trak={data}
               {...{ level, bands, spot, failure, engine, viewer }}
-              {...gateFor(slots, models.data, viewer)}
+              {...gateFor(slots, models.data, viewer, here.state)}
               // And the page's trak's, where it is resting on a position it does not own.
               // Withheld where it does: `here` is `data` there, so the two questions have the
               // same answer and drawing both would be one notice twice. Where it goes once it

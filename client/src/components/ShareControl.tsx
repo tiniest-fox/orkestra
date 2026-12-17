@@ -16,15 +16,21 @@
  * Its `top` is left unset either way, so it opens straight under the presses' row: the
  * static position.
  *
+ * **A viewer in somebody else's trak is told their role** — `role`. On a desk it is a chip
+ * beside the faces, opening a card; on a phone the chip would cut the title, so the faces
+ * press carries it instead: a dot with the role's icon in the viewer's own face's place.
+ *
  * **Draws nothing on an engine that serves one person** — `sharingDrawn`.
  */
 
 import type { KeyboardEvent, ReactNode } from "react"
 import { UserPlus } from "lucide-react"
 import type { TrakAccessDto } from "../api/types"
-import { sharingDrawn } from "../format/sharing"
+import { ownerOf, roleOf, sharingDrawn, type SharedLevel } from "../format/sharing"
 import Button from "./Button"
 import FaceStack from "./FaceStack"
+import RoleChip from "./RoleChip"
+import RoleFaces from "./RoleFaces"
 import type { ShareActs } from "./SharePanel"
 import SharePanel from "./SharePanel"
 
@@ -40,6 +46,7 @@ const ShareControl = ({
   onOpen,
   onClose,
   acts,
+  role,
 }: {
   readonly access: TrakAccessDto | undefined
   readonly kind: "trak" | "goal"
@@ -49,9 +56,12 @@ const ShareControl = ({
   readonly onOpen: () => void
   readonly onClose: () => void
   readonly acts: ShareActs
+  /** The viewer's level where somebody else owns the item: the chip, or the phone's dot. */
+  readonly role?: SharedLevel | undefined
 }): ReactNode => {
   if (access === undefined || !sharingDrawn(access)) return null
   const owns = sharesHere(access)
+  const dotted = phone && role !== undefined
   return (
     <span
       className="block @6xl:relative"
@@ -60,16 +70,33 @@ const ShareControl = ({
       }}
     >
       <span className="flex items-center gap-2">
-        <button
-          type="button"
-          aria-label="Who is in"
-          aria-expanded={open}
-          aria-haspopup="dialog"
-          onClick={open ? onClose : onOpen}
-          className="flex items-center rounded-control px-1 py-1 hover:bg-hover-bare max-sm:min-h-11"
-        >
-          <FaceStack logins={access.people.map((p) => p.login)} max={phone ? 3 : 4} />
-        </button>
+        {dotted ? (
+          <button
+            type="button"
+            aria-label={`Who is in — your role: ${roleOf(role).noun}`}
+            aria-expanded={open}
+            aria-haspopup="dialog"
+            onClick={open ? onClose : onOpen}
+            className="flex min-h-11 items-center gap-1 rounded-control px-1"
+          >
+            <RoleFaces
+              level={role}
+              others={access.people.filter((p) => p.user !== access.user).map((p) => p.login)}
+            />
+          </button>
+        ) : (
+          <button
+            type="button"
+            aria-label="Who is in"
+            aria-expanded={open}
+            aria-haspopup="dialog"
+            onClick={open ? onClose : onOpen}
+            className="flex items-center rounded-control px-1 py-1 hover:bg-hover-bare max-sm:min-h-11"
+          >
+            <FaceStack logins={access.people.map((p) => p.login)} max={phone ? 3 : 4} />
+          </button>
+        )}
+        {role !== undefined && !phone && <RoleChip level={role} owner={ownerOf(access)?.login} />}
         {owns && !phone && (
           <Button variant="quiet" size="md" icon={UserPlus} onClick={open ? onClose : onOpen}>
             Share

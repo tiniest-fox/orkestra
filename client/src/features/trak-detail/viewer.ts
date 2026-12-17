@@ -30,6 +30,8 @@ export interface Viewer {
   readonly owner: string | undefined
   /** Everyone who may approve, as a line names them: `@maya or @jun`. */
   readonly drivers: string
+  /** The logins of everyone but the owner who may approve — whom a gate also waits on. */
+  readonly alsoDrive: readonly string[]
   /** Who spoke, once the root was shared — `TrakDetailDto.speakers`. `undefined` draws no face. */
   readonly speakers: SpeakersDto | undefined
 }
@@ -43,6 +45,12 @@ export const viewerOf = (
   user: access?.user,
   owner: access === undefined || access.level === "owner" ? undefined : ownerOf(access)?.login,
   drivers: access === undefined ? "" : named(driversOf(access)),
+  alsoDrive:
+    access === undefined
+      ? []
+      : driversOf(access)
+          .filter((p) => p.level !== "owner")
+          .map((p) => p.login),
   speakers,
 })
 

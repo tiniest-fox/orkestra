@@ -667,9 +667,10 @@ the "What next?" box at rest.
 **The compose row is drawn through a step row's paths, not beside them.** Its turns'
 sections, the chat heading each turn and the pending line are read as a step's are —
 `composerWhyIn` reads `whyRan`'s window, `causeIn`, with the composer's test for whose
-event is whose — and each turn keeps its own card (`composerFiledByTurn`). A press is the composer's by `HumanActed.toComposer`,
-never by its `step`: that is the compose entry's position on a new log and a nominal 0 on
-an old one, so either can name a step's position too. Where a control or a card needs the
+event is whose — and each turn keeps its own card (`composerFiledByTurn`). A press is the
+composer's by `HumanActed.toComposer`, never by its `step`: that is the compose entry's
+position on a new log and a nominal 0 on an old one, so either can name a step's position
+too. Where a control or a card needs the
 kind of gate the composer stands at, it asks `gateKindOf` rather than listing the
 composer's tags.
 

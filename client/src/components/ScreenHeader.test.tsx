@@ -1,5 +1,5 @@
 /**
- * Tier 2 (`testing-tiers`): RTL, no network — what each of the header's cells holds.
+ * Tier 2 (`testing-tiers`): RTL, no network — what each of the header's parts holds.
  *
  * **The failure worth a render test is a press in the wrong cell**, or an empty actions
  * cell drawn where a screen has nothing for it: the title cell holds the way back and the
@@ -32,10 +32,14 @@ const inRouter = (element: ReactElement): void => {
   render(<RouterProvider router={router} />)
 }
 
-/** The header's grid cells, in source order: title, actions where given, presses. */
+/** The header's parts, in source order: title, then the presses' parts that are given. */
 const cells = async (): Promise<readonly Element[]> => [
   ...((await screen.findByRole("banner")).firstElementChild?.children ?? []),
 ]
+
+/** The header part holding the press named `name` — `ScreenHeader`'s `data-slot`. */
+const slot = (name: string): string | null | undefined =>
+  screen.getByRole("button", { name }).closest("[data-slot]")?.getAttribute("data-slot")
 
 describe("the screen header", () => {
   it("draws no actions cell where there are no actions, with Close at desk", async () => {
@@ -49,7 +53,7 @@ describe("the screen header", () => {
     )
   })
 
-  it("holds the action and the menu with Close, and the actions in a cell of their own", async () => {
+  it("holds the action, the actions and the last press in parts of their own, in that order after the actions", async () => {
     inRouter(
       <ScreenHeader
         title="A trak"
@@ -58,13 +62,22 @@ describe("the screen header", () => {
         action={<Button aria-label="Search">Search</Button>}
         menu={<Button aria-label="More options" />}
         actions={<Button>Run mode</Button>}
+        last={<Button>Side panel</Button>}
       />,
     )
-    const [, actions, presses] = await cells()
-    expect(presses).toContainElement(screen.getByRole("button", { name: "Search" }))
-    expect(presses).toContainElement(screen.getByRole("button", { name: "More options" }))
-    expect(presses).not.toContainElement(screen.getByRole("button", { name: "Run mode" }))
-    expect(actions).toContainElement(screen.getByRole("button", { name: "Run mode" }))
+    await screen.findByRole("banner")
+    // jsdom evaluates no container query, so the parts are what say where each press sits.
+    expect(slot("Run mode")).toBe("actions")
+    expect(slot("Search")).toBe("action")
+    expect(slot("Side panel")).toBe("last")
+    expect(slot("More options")).toBe("menu")
+    expect(screen.getByRole("link", { name: "Close" }).closest("[data-slot]")).toBe(
+      screen.getByRole("button", { name: "More options" }).closest("[data-slot]"),
+    )
+    // Focus order is the one-row header's: actions, action, last, then the menu.
+    expect(
+      screen.getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent),
+    ).toEqual(["Run mode", "Search", "Side panel", "More options"])
   })
 
   it("goes back on the left on a phone, with no Close", async () => {

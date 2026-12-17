@@ -5,17 +5,25 @@
  *
  * **The title row is fixed slots.** The way out, the title over one mono metadata row, then
  * at most one `action` and at most one `menu` — the ghost `⋯`. The actions row holds any
- * number, hung from the right edge. **Every action is one 30px bordered press**, `Button`
- * quiet at `md` or a control already that size, and 44px on a phone through the touch
- * floor each one carries; this file places them and sizes none of them.
+ * number, hung from the right edge, and at most one `last` press after them. **Every action
+ * is one 30px bordered press**, `Button` quiet at `md` or a control already that size, and
+ * 44px on a phone through the touch floor each one carries; this file places them and sizes
+ * none of them.
  *
  * **On a wide header the actions row folds up into the title row**, between the title and
- * the `action`, `⋯` and way out, in the same order — a drawer on a wide screen has the room,
- * and a second row there spends height on nothing. It is a container query on the header's
- * own width, `@6xl`, never the window's: the same trak is the whole drawer or the 440px
- * column beside the side panel, and only the header knows which. An 820px drawer stays two
- * rows. One grid either way, so nothing is drawn twice and focus order is
- * the same at every width: title, actions, then the title row's presses.
+ * the `⋯` and way out — a drawer on a wide screen has the room, and a second row there spends
+ * height on nothing. **Folded, the `action` joins it**, between the actions and `last`, so a
+ * press that must stay at the row's end stays there: the trak's side panel opener after the
+ * faces and Share. It is a container query on the header's own width, `@6xl`, never the
+ * window's: the same trak is the whole drawer or the 440px column beside the side panel, and
+ * only the header knows which. An 820px drawer stays two rows.
+ *
+ * **One wrapping flex row, so nothing is drawn twice** and focus order is the same at every
+ * width: title, actions, `action`, `last`, then the `⋯` and way out. Below `@6xl` each part
+ * takes an `order` and a zero-height break starts the actions row; at `@6xl` the order is
+ * dropped, the break is hidden and the row stops wrapping. Each part carries a `data-slot`
+ * naming it, since a test cannot evaluate the container query and asks which part holds a
+ * press instead.
  *
  * **Being a container makes the header a containing block**, as layout containment does,
  * so nothing `fixed` may be drawn inside it — it would be placed against the header rather
@@ -32,9 +40,9 @@
  * keeps the back stack and middle-click a route change is owed; `onClose` is for a drawer
  * that closes by state rather than by route — Files.
  *
- * **The title is the only elastic thing in the row, and the control group does not shrink**:
- * `flex-1` on the title and `shrink-0` on the group, so a long title truncates rather than
- * dragging the presses past the group's edge.
+ * **The title is the only elastic thing in the title row, and nothing beside it shrinks**:
+ * `flex-1` on the title and `shrink-0` on the rest, so a long title truncates rather than
+ * dragging the presses past the header's edge.
  *
  * **`z-20`, because the panels in it hang below its edge** — the run-mode picker's and the
  * ending's reach down over a card's pinned `z-10` header. The rank goes on the band and
@@ -62,6 +70,7 @@ const ScreenHeader = ({
   action,
   menu,
   actions,
+  last,
 }: {
   /** The heading's content — a string, or a skeleton while it loads. */
   readonly title: ReactNode
@@ -76,22 +85,25 @@ const ScreenHeader = ({
   /** Close by state rather than by a route to `/`. Desk only: a phone always goes back. */
   readonly onClose?: () => void
   readonly closeLabel?: string
-  /** The title row's one action, left of its menu. */
+  /** The title row's one action, left of its menu; at `@6xl`, between `actions` and `last`. */
   readonly action?: ReactNode
   /** The title row's one ghost `⋯`. */
   readonly menu?: ReactNode
-  /** The actions row, right-aligned; `undefined` draws no row at all. */
+  /** The actions row, right-aligned; with `last`, `undefined` draws no row at all. */
   readonly actions?: ReactNode
+  /** The actions row's last press, kept last when the row folds up and `action` joins it. */
+  readonly last?: ReactNode
 }): ReactNode => {
   const close = phone ? undefined : onClose === undefined ? (
     <Button to="/" aria-label={closeLabel} variant="ghost" size="md" icon={X} />
   ) : (
     <Button aria-label={closeLabel} variant="ghost" size="md" icon={X} onClick={onClose} />
   )
+  const row = actions !== undefined || last !== undefined
   return (
     <header className="@container relative z-20 shrink-0">
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 px-4 pt-3 @6xl:grid-cols-[minmax(0,1fr)_auto_auto]">
-        <div className="col-start-1 row-start-1 flex min-w-0 items-start gap-2 pb-2">
+      <div className="flex flex-wrap items-start gap-x-2 px-4 pt-3 @6xl:flex-nowrap">
+        <div className="flex min-w-0 flex-1 items-start gap-2 pb-2">
           {phone && (
             <Button to="/" aria-label="Back" variant="ghost" size="md" icon={ChevronLeft} />
           )}
@@ -112,15 +124,37 @@ const ScreenHeader = ({
           </div>
         </div>
         {actions !== undefined && (
-          <div className="col-span-full row-start-2 flex min-w-0 items-center justify-end gap-2 pb-1.5 @6xl:col-span-1 @6xl:col-start-2 @6xl:row-start-1 @6xl:pb-2">
+          <div
+            data-slot="actions"
+            className="order-4 flex min-w-0 flex-1 items-center justify-end gap-2 pb-1.5 @6xl:order-none @6xl:flex-none @6xl:pb-2"
+          >
             {actions}
           </div>
         )}
-        <div className="col-start-2 row-start-1 flex shrink-0 items-center gap-1.5 pb-2 @6xl:col-start-3">
-          {action}
+        {action !== undefined && (
+          <div
+            data-slot="action"
+            className="order-1 flex shrink-0 items-center gap-2 pb-2 @6xl:order-none"
+          >
+            {action}
+          </div>
+        )}
+        {last !== undefined && (
+          <div
+            data-slot="last"
+            className="order-5 ml-auto flex shrink-0 items-center pb-1.5 @6xl:order-none @6xl:pb-2"
+          >
+            {last}
+          </div>
+        )}
+        <div
+          data-slot="menu"
+          className="order-2 flex shrink-0 items-center gap-1.5 pb-2 @6xl:order-none"
+        >
           {menu}
           {close}
         </div>
+        {row && <div aria-hidden className="order-3 basis-full @6xl:hidden" />}
       </div>
     </header>
   )

@@ -501,7 +501,8 @@ press** and the menu is a ghost `⋯` at that height; it places them and sizes n
 **No status chip and no state words in it**: the pane says what a thing is doing. **Once the
 header itself is `@6xl` wide the actions row folds up into the title row** — a container
 query on its own width, so the 440px column beside the side panel keeps two rows on any
-screen — and being a container, it may hold nothing `fixed`.
+screen — and being a container, it may hold nothing `fixed`. Folded, the `action` joins
+the actions row before its `last` press, so a press that ends the row ends it at every width.
 
 ## Lightbox
 

@@ -6,9 +6,9 @@
  */
 
 import { describe, expect, it } from "vitest"
-import { fireEvent, screen, waitFor } from "@testing-library/react"
+import { fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { http, HttpResponse } from "msw"
-import { makeOpeners, makeWorktree } from "../../fixtures"
+import { makeHostedProcess, makeOpeners, makeWorktree } from "../../fixtures"
 import {
   server,
   ID,
@@ -21,6 +21,8 @@ import {
   finished,
   previews,
   modes,
+  accessIs,
+  sharedAt,
 } from "./TrakDetailPage.support"
 
 const holds = (sent: unknown[]) =>
@@ -601,5 +603,105 @@ describe("the Rebuild on a sandboxed trak", () => {
     fireEvent.click(screen.getByRole("button", { name: "More options" }))
     expect(screen.queryByRole("menuitem", { name: "Rebuild sandbox" })).toBeNull()
     expect(screen.getByRole("menuitem", { name: "Archive this trak" })).toBeDefined()
+  })
+})
+
+const button = (name: string | RegExp): HTMLElement => screen.getByRole("button", { name })
+const slotOf = (element: HTMLElement): string | null | undefined =>
+  element.closest("[data-slot]")?.getAttribute("data-slot")
+/** Each element is before the next in the document, which is the order focus takes. */
+const inOrder = (elements: readonly HTMLElement[]): boolean =>
+  elements
+    .slice(1)
+    .every((element, i) =>
+      Boolean(
+        (elements[i]?.compareDocumentPosition(element) ?? 0) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ),
+    )
+
+/**
+ * The faces and Share against the side panel's opener. jsdom evaluates no container query,
+ * so these ask which of `ScreenHeader`'s parts holds each press, and in what order they
+ * come: one order is the one-row header's, and the parts say where each sits below `@6xl`.
+ */
+describe("the share group in the header", () => {
+  const listed = http.get("*/api/openers", () => HttpResponse.json(makeOpeners()))
+  const processes = http.get("*/api/traks/:id/processes", () =>
+    HttpResponse.json({ processes: [makeHostedProcess({ name: "dev" })] }),
+  )
+  const sharedAs = (level: "owner" | "drive") => {
+    server.use(
+      emptyList,
+      listed,
+      processes,
+      answers(detail({ mode: "smart", worktree: makeWorktree() })),
+      accessIs(sharedAt(level)),
+    )
+    renderDetail()
+  }
+  const TOOLS = [
+    /^Run mode/,
+    "Open Zed at this trak's checkout",
+    "Open Ghostty at this trak's checkout",
+  ] as const
+
+  it("runs tools, faces, Share, then the side panel's opener, before the ⋯, for the owner", async () => {
+    sharedAs("owner")
+
+    await screen.findByRole("button", { name: "Side panel" })
+    await screen.findByRole("button", { name: TOOLS[2] })
+    expect(
+      inOrder([
+        ...TOOLS.map(button),
+        button("Who is in"),
+        button("Share"),
+        button("Side panel"),
+        button("More options"),
+      ]),
+    ).toBe(true)
+  })
+
+  it("runs tools, faces, then the side panel's opener for a driver, who has no Share", async () => {
+    sharedAs("drive")
+
+    await screen.findByRole("button", { name: "Side panel" })
+    await screen.findByRole("button", { name: TOOLS[2] })
+    expect(screen.queryByRole("button", { name: "Share" })).toBeNull()
+    expect(
+      inOrder([
+        ...TOOLS.map(button),
+        button("Who is in"),
+        button("Side panel"),
+        button("More options"),
+      ]),
+    ).toBe(true)
+  })
+
+  it("puts the faces and Share in the title row's action, and the opener last in the actions row", async () => {
+    sharedAs("owner")
+
+    const opener = await screen.findByRole("button", { name: "Side panel" })
+    await screen.findByRole("button", { name: TOOLS[2] })
+    expect(slotOf(button("Who is in"))).toBe("action")
+    expect(slotOf(button("Share"))).toBe("action")
+    expect(TOOLS.map((name) => slotOf(button(name)))).toEqual(["actions", "actions", "actions"])
+    const last = opener.closest<HTMLElement>("[data-slot]")
+    expect(last?.getAttribute("data-slot")).toBe("last")
+    expect(within(last ?? document.body).getAllByRole("button")).toEqual([opener])
+    expect(inOrder([button("Who is in"), button("More options")])).toBe(true)
+  })
+
+  it("draws one faces press and one Share press, and either opens one list", async () => {
+    sharedAs("owner")
+
+    await screen.findByRole("button", { name: "Side panel" })
+    expect(screen.getAllByRole("button", { name: "Who is in" })).toHaveLength(1)
+    expect(screen.getAllByRole("button", { name: "Share" })).toHaveLength(1)
+    fireEvent.click(button("Who is in"))
+    expect(screen.getAllByRole("dialog")).toHaveLength(1)
+    fireEvent.click(button("Who is in"))
+    expect(screen.queryByRole("dialog")).toBeNull()
+    fireEvent.click(button("Share"))
+    expect(screen.getAllByRole("dialog", { name: "Share this trak" })).toHaveLength(1)
   })
 })

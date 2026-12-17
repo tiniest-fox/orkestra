@@ -15,8 +15,10 @@
  * **The one band that is on screen at every altitude**, which is what makes it the right
  * place for a press about the whole trak rather than about a position. Whether a control
  * exists is `controls.ts` reading `state`, and a press that spends belongs to the page that
- * holds the hook. Placement is all this owns: the ending's `⋯` on the title row, and the
- * run-mode picker, the openers and the side panel's opener in the actions row.
+ * holds the hook. Placement is all this owns: the ending's `⋯` on the title row, the
+ * faces and Share left of it, and the run-mode picker, the openers and the side panel's
+ * opener in the actions row — the opener `ScreenHeader`'s `last`, so it stays the row's end
+ * when the faces and Share join the folded row.
  *
  * **The metadata row is the id and the goal the trak belongs to**, and nothing else. The
  * model and effort the step runs on is not here: it sits under the chat box at the head of
@@ -36,7 +38,9 @@ const TrakHeader = ({
   id,
   goal,
   menu,
+  share,
   actions,
+  panel,
   back,
 }: {
   readonly name: string
@@ -45,8 +49,12 @@ const TrakHeader = ({
   readonly goal: ReactNode
   /** The trak's ending `⋯`, or nothing where the state offers none. */
   readonly menu: ReactNode
-  /** The actions row, or `undefined` where nothing is drawn in it — so no empty row. */
+  /** The faces and the owner's Share press — `ScreenHeader`'s `action` — or `undefined`. */
+  readonly share: ReactNode
+  /** The actions row but its last press, or `undefined` where nothing is drawn in it. */
   readonly actions: ReactNode
+  /** The side panel's opener, the actions row's last press, or `undefined`. */
+  readonly panel: ReactNode
   /** Below the breakpoint — `ScreenHeader`'s way out. */
   readonly back: boolean
 }): ReactNode => (
@@ -55,7 +63,9 @@ const TrakHeader = ({
     meta={goal === undefined ? [id] : [id, goal]}
     phone={back}
     menu={menu}
+    action={share}
     actions={actions}
+    last={panel}
   />
 )
 

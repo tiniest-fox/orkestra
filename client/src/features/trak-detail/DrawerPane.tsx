@@ -297,6 +297,13 @@ const DrawerPane = ({
       // unbroken token in a transcript line sets the flex base of that column and pushes
       // the rail off, which is the one way a fixed-width sibling can be made to move.
       //
+      // **`overflow-wrap: anywhere`, inherited by everything in the pane**, so a URL in an
+      // answer or a message breaks where it must rather than scrolling the drawer sideways.
+      // `anywhere` and not `break-word`: only `anywhere` lowers an element's min-content
+      // width, which is what lets a flex or grid child without its own `min-w-0` shrink
+      // past the long word instead of being held open by it. A code block keeps its own
+      // scroll, because a `pre` does not wrap at all and so has nothing to break.
+      //
       // **Every altitude has exactly one payer of the home-indicator inset**, or a phone's
       // last row ends under the indicator — the inset is 0 everywhere else, so nothing
       // here moves on desktop. At `step` the chat bar below the pane pays it (`pb-foot`,
@@ -312,7 +319,7 @@ const DrawerPane = ({
       // inside it, and this pane is only ever inside one. Measured at a transcript's end
       // with 600 more wheeled in: the page holds at 0 either way. `Rail` carried the same
       // class on the same mistaken grounds and lost it in the same change.
-      className={`min-h-0 min-w-0 flex-1 overflow-y-auto bg-canvas${INSET[level]}`}
+      className={`min-h-0 min-w-0 flex-1 overflow-y-auto bg-canvas [overflow-wrap:anywhere]${INSET[level]}`}
     >
       {/* Which of the four things this position gets, and in what order they are tried, is
           `StepPane`'s — everything here is built by the page and placed there. */}

@@ -1127,6 +1127,91 @@ test("keeps the Approve press inside the viewport when a tall document opens at 
   await pressable()
 })
 
+/**
+ * One unbroken token — a URL with no hyphen to break at — everywhere a person or an agent
+ * writes into a step's pane: a question and its answer, a chat message and the reply, the
+ * agent's own line, a message sent mid-turn, one still waiting, and a filed document's
+ * prose, list and inline code. Any one of them once held the
+ * pane open past the phone's width and scrolled the drawer sideways. A code block keeps its
+ * own scroll, so it is measured as overflowing inside its own box.
+ */
+const LONG = `https://example.com/${"0123456789abcdef".repeat(16)}`
+
+const LONG_ID = "e2e0e2e0-7777-4888-8999-bbbbbbbbbbbb"
+
+const longWord: TrakDetailDto = {
+  ...approving,
+  id: LONG_ID,
+  messages: [{ id: "m-long", message: LONG }],
+  log: [
+    { _tag: "TrakCreated", description: "file a document with a long URL" },
+    {
+      _tag: "AgentReturned",
+      step: 1,
+      sessionId: "s-approve",
+      output: {
+        type: "questions",
+        questions: [{ question: `Is ${LONG} the one?`, context: LONG, options: [{ label: LONG }] }],
+      },
+    },
+    {
+      _tag: "HumanActed",
+      step: 1,
+      action: { _tag: "AnswerQuestions", answers: [LONG], note: LONG },
+    },
+    { _tag: "HumanActed", step: 1, action: { _tag: "Chat", message: `try ${LONG}` } },
+    {
+      _tag: "AgentReturned",
+      step: 1,
+      sessionId: "s-approve",
+      output: { type: "message", text: `Look at ${LONG} and **${LONG}**` },
+    },
+    {
+      _tag: "AgentReturned",
+      step: 1,
+      sessionId: "s-approve",
+      output: {
+        type: "artifact",
+        sections: {
+          Summary: `See ${LONG} for the log.\n\n- ${LONG}\n- \`${LONG}\``,
+          Changes: `\`\`\`ts\nconst url = "${LONG}"\n\`\`\``,
+        },
+      },
+    },
+  ],
+  transcript: [
+    { _tag: "Session", id: "s-approve", position: 1 },
+    { _tag: "Text", text: `Reading ${LONG} now.`, position: 1 },
+    { _tag: "Said", text: LONG, position: 1 },
+  ],
+}
+
+test("wraps a long unbroken word in the drawer's pane rather than scrolling it sideways", async ({
+  page,
+}) => {
+  await page.route("**/api/traks**", async (route) => {
+    const path = new URL(route.request().url()).pathname
+    if (path === `/api/traks/${LONG_ID}`) return route.fulfill({ json: longWord })
+    if (path === "/api/traks") return route.fulfill({ json: { traks: [], archived: 0 } })
+    return route.continue()
+  })
+  await page.goto(`/traks/${LONG_ID}`)
+  const code = page.locator("pre", { hasText: "const url" })
+  await expect(code).toBeVisible()
+
+  const overrun = await code.evaluate((el) => {
+    const pane = el.closest(".overflow-y-auto")
+    return {
+      pane: pane === null ? -1 : pane.scrollWidth - pane.clientWidth,
+      page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      code: el.scrollWidth - el.clientWidth,
+    }
+  })
+  expect(overrun.pane).toBe(0)
+  expect(overrun.page).toBe(0)
+  expect(overrun.code).toBeGreaterThan(0)
+})
+
 test("the list's first load fits the screen, with nothing to scroll sideways to", async ({
   page,
 }) => {

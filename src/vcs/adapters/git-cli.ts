@@ -1142,14 +1142,17 @@ const followMergedSubmodules = (
       if (!status.startsWith("-")) populated.push(path)
     }
     if (populated.length === 0) return
-    const args = ["submodule", "update", "--recursive", "--", ...populated]
+    // `--checkout` over the submodule's own `update` mode: under `none` git skips it and
+    // exits 0, and under `merge` or `rebase` lands on a commit the gitlink never named —
+    // either way `add -A` stages something other than what the merge recorded.
+    const args = ["submodule", "update", "--checkout", "--recursive", "--", ...populated]
     const exit = yield* runGit(proc, cwd, "update merged submodules", args, NO_PROMPT)
     if (exit.code === 0) return
     return yield* Effect.fail(
       new GitFailed({
         op: "update merged submodules",
         reason: credentialsStripped(
-          `${branch} merged into ${cwd}, but ${populated.join(", ")} could not be checked out at the commit the merge recorded, so the next step commit would put the old one back. Merge again once it can be fetched: git ${args.join(" ")} exited ${exit.code ?? exit.signal ?? "?"}: ${exit.stderr.trim()}`,
+          `${branch} merged into ${cwd}, but ${populated.join(", ")} could not be checked out at the commit the merge recorded, so the next step commit would put the old one back. Merge again once its commit can be fetched and its checkout holds no changes of its own: git ${args.join(" ")} exited ${exit.code ?? exit.signal ?? "?"}: ${exit.stderr.trim()}`,
         ),
       }),
     )

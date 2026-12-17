@@ -117,6 +117,21 @@ describe("a submodule bump merged into a trak's checkout", () => {
     })
   })
 
+  it("survives the next step commit where the submodule is configured not to update", async () => {
+    await withSubmodule(async (s) => {
+      const { parent, child } = await childBumped(s)
+      // `update = none` makes a plain `submodule update` skip it and exit 0. Set after the
+      // checkouts are populated, which the same setting would skip too.
+      git(s.repo, "config", "submodule.pub.update", "none")
+
+      await s.run(s.vcs.merge(MergeInto.Checkout({ worktree: parent }), child.branch, "join child"))
+      writeFileSync(join(parent.path, "notes.md"), "the parent's own step\n")
+      await s.run(s.vcs.commitWork(parent, "the parent's step"))
+
+      expect(gitlinkAt(s.repo, parent.branch)).toBe(s.b)
+    })
+  })
+
   it("is checked out again by a re-run, which reports the same merge", async () => {
     await withSubmodule(async (s) => {
       const { parent, child } = await childBumped(s)

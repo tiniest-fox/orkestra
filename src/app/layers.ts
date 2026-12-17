@@ -579,9 +579,9 @@ export const engineLayers = (cwd: string, options: EngineOptions = {}) => {
   // The sweep sits over it, because a re-ask is a drive. The deploy memory sits under
   // it, because a re-ask of `deployed` is what fills it.
   // The detail's memory of each trak's files sits beside it: it reads the store and
-  // nothing drives through it. So does the diff's memory of the slices it last read. So does the git bar's, which reads only `Vcs`, and who sees,
-  // presses and reads each item, whose host implementation reads the stores and follows the
-  // feed.
+  // nothing drives through it. So does the diff's memory of the slices it last read. So
+  // does the git bar's, which reads only `Vcs`, and who sees, presses and reads each item,
+  // whose host implementation reads the stores and follows the feed.
   const remembering = Layer.mergeAll(
     DeploysLayer,
     DetailsLayer,

@@ -9,11 +9,12 @@
  * new deleted file folds it, while a card the reader opened by hand stays open. Holding the
  * folded set directly would get exactly one of those right.
  *
- * Two effects. One is the landing: a change map's Open in Changes asks for a file before
- * this list exists, so the jump can only happen once the cards have mounted. The other
- * watches which cards have come within a screen of the scroller's view — `near` — which is
- * what lets a card ask for its lines and colour them only once someone is about to read
- * it. Everything else fires from a scroll or a press the caller wires up.
+ * Three effects. One is the landing: a change map's Open in Changes asks for a file before
+ * this list exists, so the jump can only happen once the cards have mounted. One watches
+ * which cards have come within a screen of the scroller's view — `near` — which is what
+ * lets a card ask for its lines and colour them only once someone is about to read it.
+ * The third holds a jump in place — `usePin`. Everything else fires from a scroll or a
+ * press the caller wires up.
  */
 
 import type { RefObject } from "react"
@@ -38,6 +39,51 @@ const jump = (scroller: HTMLDivElement | null, card: HTMLElement | undefined): b
   if (scroller === null || card === undefined) return false
   scroller.scrollTop += card.getBoundingClientRect().top - scroller.getBoundingClientRect().top
   return true
+}
+
+/** What a reader does to move the diff themselves, as opposed to a jump moving it. */
+const BY_HAND = ["wheel", "touchstart", "pointerdown", "keydown"] as const
+
+/**
+ * The file a jump went to, held at the top of the scroller until the reader moves it by
+ * hand.
+ *
+ * **A jump lands before the cards around it have their lines.** Cards the summary deferred
+ * are short until their lines arrive, so a jump near the end stops wherever the short list
+ * runs out of room, and every card that fills in above or below it afterwards moves the
+ * picked file again — down past the view, as the cards above it grow. So the jump is made
+ * again each time a card changes size, until the reader scrolls, presses or types in the
+ * diff. A scroll event cannot be what releases it: the jump's own scrolling fires one.
+ *
+ * `observe` and `unobserve` are what `hold` hands each card's node to.
+ */
+const usePin = (
+  box: RefObject<HTMLDivElement | null>,
+  cards: RefObject<Map<string, HTMLElement>>,
+): {
+  readonly pinnedRef: RefObject<string | undefined>
+  readonly sizesRef: RefObject<ResizeObserver | undefined>
+} => {
+  const pinned = useRef<string | undefined>(undefined)
+  const sizes = useRef<ResizeObserver | undefined>(undefined)
+  useEffect(() => {
+    const scroller = box.current
+    const follow = new ResizeObserver(() => {
+      if (pinned.current !== undefined) jump(box.current, cards.current.get(pinned.current))
+    })
+    for (const card of cards.current.values()) follow.observe(card)
+    sizes.current = follow
+    const release = (): void => {
+      pinned.current = undefined
+    }
+    for (const name of BY_HAND) scroller?.addEventListener(name, release, { passive: true })
+    return () => {
+      follow.disconnect()
+      sizes.current = undefined
+      for (const name of BY_HAND) scroller?.removeEventListener(name, release)
+    }
+  }, [box, cards])
+  return { pinnedRef: pinned, sizesRef: sizes }
 }
 
 interface ChangeReading {
@@ -79,6 +125,7 @@ export const useChangeReading = (
   const [nearby, setNearby] = useState<ReadonlySet<string>>(new Set())
   const watcher = useRef<IntersectionObserver | undefined>(undefined)
   const pathOf = useRef(new WeakMap<Element, string>())
+  const { pinnedRef, sizesRef } = usePin(box, cards)
 
   // Rooted at the scroller rather than the viewport: a margin on the viewport does not reach
   // past the scroller's own clipping, so a card just below the fold would never be near.
@@ -106,7 +153,9 @@ export const useChangeReading = (
   const folds = initiallyFolded(files)
 
   const go = (path: string): void => {
-    if (jump(box.current, cards.current.get(path))) setSeen(path)
+    if (!jump(box.current, cards.current.get(path))) return
+    pinnedRef.current = path
+    setSeen(path)
   }
 
   // Layout rather than passive, so the first frame painted is already at the file. The
@@ -118,9 +167,12 @@ export const useChangeReading = (
   })
   useLayoutEffect(() => {
     if (landing === undefined) return
-    if (jump(box.current, cards.current.get(landing))) setSeen(landing)
+    if (jump(box.current, cards.current.get(landing))) {
+      pinnedRef.current = landing
+      setSeen(landing)
+    }
     landed.current()
-  }, [landing])
+  }, [landing, pinnedRef])
 
   return {
     at: seen ?? files[0]?.path,
@@ -128,17 +180,24 @@ export const useChangeReading = (
     hold: (path, node) => {
       const was = cards.current.get(path)
       if (was === node) return
-      if (was !== undefined) watcher.current?.unobserve(was)
+      if (was !== undefined) {
+        watcher.current?.unobserve(was)
+        sizesRef.current?.unobserve(was)
+      }
       if (node === null) cards.current.delete(path)
       else {
         cards.current.set(path, node)
         pathOf.current.set(node, path)
         watcher.current?.observe(node)
+        sizesRef.current?.observe(node)
       }
     },
     /** The last card whose top has reached the top of the scroller — which is the one
-     *  whose lines fill it, rather than the first one merely still visible. */
+     *  whose lines fill it, rather than the first one merely still visible. **Not while a
+     *  jump is held**: the picked file is the one being read, even where the scroller ran
+     *  out of room and stopped it below the top, and the index and the pill name it. */
     measure: (scroller) => {
+      if (pinnedRef.current !== undefined) return
       const edge = scroller.getBoundingClientRect().top + AT_TOP_PX
       let here: string | undefined
       for (const file of files) {

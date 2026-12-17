@@ -55,7 +55,7 @@ import {
 import { Feed, type Framed } from "../workflow/ports/feed.js"
 import { heldJob, Locks } from "../workflow/ports/locks.js"
 import { Store, type StoreShape } from "../workflow/ports/store.js"
-import { type Item, People } from "./people.js"
+import { type Item, People, reaches } from "./people.js"
 
 /**
  * What the service worker draws: a title, one sentence, and where a tap goes.
@@ -87,13 +87,16 @@ export interface PushShape {
   /**
    * One payload to each subscription whose user `whose` admits — handed the stored user,
    * `undefined` for one kept with none. Best effort by design: a push service that refuses
-   * is a log line, never a failure — nothing upstream may stall on a phone. A trak's or a
-   * goal's goes through `sendToSeers`, so it reaches only the users who see the item.
+   * is a log line, never a failure — nothing upstream may stall on a phone. A goal's
+   * goes through `sendToSeers`, so it reaches only the users who see the goal; a
+   * trak's goes through `sendToDrivers`, so it reaches only the users who can drive it.
    */
   readonly sendTo: (
     payload: PushPayload,
     whose: (user: string | undefined) => boolean,
   ) => Effect.Effect<void>
+  /** Each user a kept subscription names, once — `undefined` for one kept with none. */
+  readonly subscribers: Effect.Effect<readonly (string | undefined)[]>
   /** `TEST_PAYLOAD` to every subscription, and what each push service answered. */
   readonly sendTest: Effect.Effect<readonly PushTried[]>
 }
@@ -354,6 +357,9 @@ export const pushLayerOver = (
           ]),
         unsubscribe: drop,
         sendTo: (payload, whose) => Effect.asVoid(sendWhere(payload, whose)),
+        subscribers: Effect.map(SynchronizedRef.get(held), (subscriptions) => [
+          ...new Set(subscriptions.map((s) => s.user)),
+        ]),
         sendTest: sendWhere(TEST_PAYLOAD, () => true),
       }
     }),
@@ -392,6 +398,36 @@ export const sendToSeers = (payload: PushPayload, item: Item) =>
       ),
     ),
   )
+
+/**
+ * `payload` about trak `id` to the subscriptions of the users who can drive it — its owner
+ * and its drive shares — with `People.levels` asked once per subscribed user. **A watcher
+ * or an asker is told nothing**: every trak notification is a gate, an ending or a failure,
+ * and none of them is theirs to act on. A subscription kept with no user is asked as the
+ * viewer nobody names, which is what reaches it on an engine that serves one person. Where
+ * a level cannot be read the payload goes to nobody, as in `sendToSeers`.
+ */
+export const sendToDrivers = (payload: PushPayload, id: TrakId) =>
+  Effect.gen(function* () {
+    const people = yield* People
+    const push = yield* Push
+    const drivers = new Set<string | undefined>()
+    for (const user of yield* push.subscribers) {
+      const viewer = user === undefined ? undefined : Option.getOrUndefined(decodeUserId(user))
+      if (user !== undefined && viewer === undefined) continue
+      const levelOf = yield* people.levels(viewer)
+      if (reaches(yield* levelOf({ trak: id }), "drive")) drivers.add(user)
+    }
+    yield* push.sendTo(payload, (user) => drivers.has(user))
+  }).pipe(
+    Effect.catchTag("StoreFailed", (e) =>
+      Effect.logWarning(
+        `push: "${payload.body}" (${payload.tag}) went to nobody, since who drives it could not be read: ${e.reason}`,
+      ),
+    ),
+  )
+
+const decodeUserId = Schema.decodeUnknownOption(UserId)
 
 /**
  * What a send that threw comes to. A dead endpoint (`GONE`) is dropped by `drop`; anything
@@ -605,7 +641,7 @@ const reached = (
     if (previous === phase) return
     const told = Effect.flatMap(name, (called) => {
       const payload = notificationFor(id, state, called, wait)
-      return payload === undefined ? Effect.void : sendToSeers(payload, { trak: id })
+      return payload === undefined ? Effect.void : sendToDrivers(payload, id)
     })
     yield* FiberSet.run(
       sends,

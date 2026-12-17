@@ -60,6 +60,9 @@ export const memoryPush: Effect.Effect<MemoryPush> = Effect.gen(function* () {
           Queue.offer(sent, payload),
         ),
       ),
+    subscribers: Effect.map(Ref.get(held), (subscriptions) => [
+      ...new Set(subscriptions.map((s) => s.user)),
+    ]),
     // Every push service accepts, as every send above lands.
     sendTest: Effect.flatMap(Queue.offer(sent, TEST_PAYLOAD), () =>
       Effect.map(Ref.get(held), (subscriptions) =>

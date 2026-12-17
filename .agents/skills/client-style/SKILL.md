@@ -1169,10 +1169,12 @@ the raw media query at the foot of `styles.css`. A component the hook removes wh
 stylesheet, so a phone layout merely hidden by CSS is _visible_ to every tier-2 query, and
 the page's controls are found twice.
 
-**A figure keys on its own width instead**, and figures and `ScreenHeader` are the only
-things in the client that do. `ScreenHeader` folds its actions row into its title row at
+**A figure keys on its own width instead**, and figures, `ScreenHeader` and the trak's chat
+bubbles are the only things in the client that do. `ScreenHeader` folds its actions row into its title row at
 `@6xl` (1152px), because the same trak header is the whole drawer or the 440px column
-beside the side panel, and the window cannot tell which. `MarkedTable`, `ArchitectureMap`, `Walkthrough` and `ChangeMap` are each a
+beside the side panel, and the window cannot tell which. The chat bubbles take their phone
+measure below `@max-[40rem]/pane` — `DrawerPane` is the `pane` container — beside
+`max-sm:`, for the same reason. `MarkedTable`, `ArchitectureMap`, `Walkthrough` and `ChangeMap` are each a
 `@container` and switch at `@xl:` (576px), because each is drawn inside a drawer as narrow as 570px on a
 desk and inside a message bubble narrower still, where the viewport says nothing about the
 box. `ChangeMap` also swaps one structure — a file's lines nested under its row, or a

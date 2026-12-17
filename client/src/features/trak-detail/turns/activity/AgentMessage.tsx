@@ -53,17 +53,19 @@
  * edge and its own `py-2`, all of which are inside it. The margin buys separation, not
  * prominence.
  *
- * **On a phone the bubble is 90% of the pane and the 40px indent goes.** At 375px the
- * indent and 80% together left it about two thirds of the screen. `Said`'s rows drop
- * their indent at the same seam, so the two sides stay matched.
+ * **On a phone the bubble is 90% of the pane and the 40px indent goes**, and so in any pane
+ * narrower than the phone seam — the trak's column beside the side panel is one, on any
+ * window. At 375px the indent and 80% together left it about two thirds of the screen.
+ * `Said`'s rows drop their indent at the same seam, so the two sides stay matched. The pane
+ * is `DrawerPane`'s `pane` container; a goal's thread has none and keeps `max-sm:` alone.
  */
 
 import type { ReactNode } from "react"
 import Markdown from "../../../../components/Markdown"
 
 const AgentMessage = ({ text }: { readonly text: string }): ReactNode => (
-  <div className="my-1 flex min-w-0 justify-start pr-10 max-sm:pr-0">
-    <div className="min-w-0 max-w-[80%] max-sm:max-w-[90%] rounded-surface bg-surface px-4 py-2 text-fg ring-1 ring-border">
+  <div className="my-1 flex min-w-0 justify-start pr-10 max-sm:pr-0 @max-[40rem]/pane:pr-0">
+    <div className="min-w-0 max-w-[80%] max-sm:max-w-[90%] @max-[40rem]/pane:max-w-[90%] rounded-surface bg-surface px-4 py-2 text-fg ring-1 ring-border">
       <Markdown>{text}</Markdown>
     </div>
   </div>

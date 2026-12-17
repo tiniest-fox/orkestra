@@ -608,7 +608,9 @@ const StageTimed = Schema.TaggedStruct("StageTimed", {
  * accepted only while git is in flight: setup ends on its own schedule, at a gate as
  * readily as mid-turn. A turn it was running beside is killed first, and `sessionId`,
  * `step` and `usage` are `Stopped`'s three for that turn — read off the run record before
- * the kill, filed so a retry resumes the conversation, and absent where no turn ran.
+ * the kill, filed so a retry resumes the conversation. `sessionId` is absent where no turn
+ * ran, and where the turn was killed before its provider announced the session: the CLI
+ * never wrote it, so the retry has nothing to resume. Older logs may carry one anyway.
  */
 const SetupFailed = Schema.TaggedStruct("SetupFailed", {
   ...recorded,
@@ -638,8 +640,8 @@ const SeedPassed = Schema.TaggedStruct("SeedPassed", { ...recorded })
  *
  * **Accepted in any state after `WorktreeReady`**, as `SetupFailed` is, for its reason. A
  * turn it was running beside is killed first, and `sessionId`, `step` and `usage` are
- * `Stopped`'s three for that turn — filed so a retry resumes the conversation, and absent
- * where no turn ran.
+ * `Stopped`'s three for that turn — filed so a retry resumes the conversation, and
+ * `sessionId` absent where `SetupFailed`'s is.
  */
 const SeedFailed = Schema.TaggedStruct("SeedFailed", {
   ...recorded,
@@ -2079,13 +2081,14 @@ export const Events = {
       ...(time.verb === undefined ? {} : { verb: time.verb }),
       ...(time.failed === true ? { failed: true } : {}),
     }),
-  // The killed turn's three are `stopped`'s, read off the run record before the kill.
+  // The killed turn's three are `stopped`'s, read off the run record before the kill —
+  // its session only where the provider announced it, which the caller decides.
   // `outcome` is the script's: what it printed, and what readying its spawn left beside it.
   setupFailed: (
     reason: string,
     outcome: Omit<FailedBeside, "runner"> & { readonly output: string },
     turn?: {
-      readonly sessionId: SessionId
+      readonly sessionId?: SessionId | undefined
       readonly step?: number | undefined
       readonly usage?: Usage | undefined
     },
@@ -2094,7 +2097,7 @@ export const Events = {
       reason,
       output: outcome.output,
       ...besideOf(outcome),
-      ...(turn === undefined ? {} : { sessionId: turn.sessionId }),
+      ...(turn?.sessionId === undefined ? {} : { sessionId: turn.sessionId }),
       ...(turn?.step === undefined ? {} : { step: turn.step }),
       ...(turn?.usage === undefined ? {} : { usage: turn.usage }),
     }),
@@ -2105,7 +2108,7 @@ export const Events = {
     reason: string,
     beside?: FailedBeside,
     turn?: {
-      readonly sessionId: SessionId
+      readonly sessionId?: SessionId | undefined
       readonly step?: number | undefined
       readonly usage?: Usage | undefined
     },
@@ -2114,7 +2117,7 @@ export const Events = {
       reason,
       ...(beside?.runner === undefined ? {} : { runner: beside.runner }),
       ...(beside?.runnersOnly === undefined ? {} : { runnersOnly: beside.runnersOnly }),
-      ...(turn === undefined ? {} : { sessionId: turn.sessionId }),
+      ...(turn?.sessionId === undefined ? {} : { sessionId: turn.sessionId }),
       ...(turn?.step === undefined ? {} : { step: turn.step }),
       ...(turn?.usage === undefined ? {} : { usage: turn.usage }),
     }),

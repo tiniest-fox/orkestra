@@ -25,10 +25,12 @@ import { GitFailed } from "../../src/vcs/types/errors.js"
 import { replayHistory } from "../../src/workflow/domain/replay.js"
 import type { TrakId } from "../../src/workflow/domain/trak.js"
 import { Store } from "../../src/workflow/ports/store.js"
-import { composer, composerRuns, onGit } from "../support/flow.js"
+import { composer, composerHangs, composerRuns, onGit } from "../support/flow.js"
 import type { AgentLog } from "../support/scripted-agent.js"
 import { library } from "../support/library.js"
 import { create, expectAwaitingProposal, logged, logTags } from "../support/scenario.js"
+import { Events } from "../../src/workflow/domain/event.js"
+import { advance } from "../../src/workflow/runtime.js"
 
 const unused = Effect.die("not reached by a start")
 
@@ -87,11 +89,19 @@ const runnerHere = (state: Ref.Ref<SandboxState>): SandboxesShape => ({
 const firstSeedExec = (spec: ProcessSpec): boolean =>
   spec.command === "sh" && spec.args[0] === "-c" && spec.args[3] === "init"
 
-/** What the seed's first exec is made to do: run, wait for a release, or fail as a full disk does. */
+/**
+ * What the seed's first exec is made to do: run, wait for a release, fail as a full disk
+ * does, or fail so once released and run on the retry.
+ */
 type SeedExec =
   | { readonly _tag: "Runs" }
   | { readonly _tag: "Held"; readonly release: Deferred.Deferred<void> }
   | { readonly _tag: "Fails" }
+  | {
+      readonly _tag: "FailsOnceHeld"
+      readonly release: Deferred.Deferred<void>
+      readonly failed: Ref.Ref<boolean>
+    }
 
 /** The real `Process`, with the seed's first exec held or failing as `exec` says. */
 const seedProcess = (exec: SeedExec) =>
@@ -103,16 +113,22 @@ const seedProcess = (exec: SeedExec) =>
         if (exec._tag === "Runs" || !firstSeedExec(spec)) return real.spawn(spec)
         if (exec._tag === "Held")
           return Effect.andThen(Deferred.await(exec.release), real.spawn(spec))
-        return real.spawn({
-          ...spec,
-          args: [
-            "-c",
-            "printf 'failed start sandbox checkout\\nno space left on device\\n'; exit 1",
-          ],
-        })
+        if (exec._tag === "FailsOnceHeld")
+          return Effect.flatMap(Ref.getAndSet(exec.failed, true), (failed) =>
+            failed
+              ? real.spawn(spec)
+              : Effect.andThen(Deferred.await(exec.release), real.spawn(failing(spec))),
+          )
+        return real.spawn(failing(spec))
       },
     })),
   ).pipe(Layer.provide(NodeProcessLayer))
+
+/** `spec` made to fail as a full disk does. */
+const failing = (spec: ProcessSpec): ProcessSpec => ({
+  ...spec,
+  args: ["-c", "printf 'failed start sandbox checkout\\nno space left on device\\n'; exit 1"],
+})
 
 /** Git over `repoDir` with every checkout in a sandbox on this disk, starting at `state`. */
 const sandboxed = (repoDir: string, exec: SeedExec, state: SandboxState = "absent") =>
@@ -305,6 +321,34 @@ describe("a seed that fails beside the first turn", () => {
           expect(refused.err).toContain("the trak branch could not be cloned into this sandbox")
           expect(refused.err).toContain("start sandbox checkout: no space left on device")
         }).pipe(Effect.provide(sandboxed(repoDir, { _tag: "Fails" }))),
+      library(),
+    )
+  }, 30_000)
+
+  it("files no session for the composer's turn killed before its CLI announced one, and the retry starts a new one", async () => {
+    const release = Effect.runSync(Deferred.make<void>())
+    const failed = Effect.runSync(Ref.make(false))
+    await onGit.runFlowWithAgentLog(
+      [composerHangs(), composer("work")],
+      (id, agentLog, _checks, repoDir) =>
+        Effect.gen(function* () {
+          const created = yield* Effect.fork(holdingCalls(create(id, "Add a --json flag")))
+          yield* composerAsked(agentLog, 1)
+          yield* Deferred.succeed(release, undefined)
+          const trak = yield* Fiber.join(created)
+          expect(trak.state).toMatchObject({ _tag: "Failed", kind: "worktree" })
+          expect(trak.failedFrom?._tag).toBe("Composing")
+          expect(trak.composerSession).toBeUndefined()
+          const last = (yield* (yield* Store).events(id)).at(-1)
+          expect(last?._tag).toBe("SeedFailed")
+          expect(last).not.toHaveProperty("sessionId")
+
+          const retried = yield* holdingCalls(advance(id, Events.restarted(undefined)))
+          expectAwaitingProposal(retried)
+          const runs = composerRuns(yield* agentLog)
+          expect(runs).toHaveLength(2)
+          expect(runs[1]?.resumeFrom).toBeUndefined()
+        }).pipe(Effect.provide(sandboxed(repoDir, { _tag: "FailsOnceHeld", release, failed }))),
       library(),
     )
   }, 30_000)

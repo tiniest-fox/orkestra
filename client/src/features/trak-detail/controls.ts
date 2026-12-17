@@ -267,7 +267,7 @@ export const serverRequestAsked = (
  *
  * **Three closings, and the order is the order they are worth hearing.** Custody first:
  * *something is driving this* is true of a turn this tab started, a second tab, and a
- * `pnpm ork` in a terminal, and it is the only one of the four that will clear on its
+ * `pnpm ork` in a terminal, and it is the only one of the three that will clear on its
  * own — **and it closes nothing where `messageKept` holds**, which is a turn or a check
  * running: the bar is open there, and what is sent waits for the agent. **Nor at a gate**,
  * where custody is held across the moment a drive lets go: the engine appends the gate

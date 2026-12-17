@@ -3,7 +3,15 @@
 // front of it, so the agent can tell the people apart; before that, the message is bare and
 // the prompt is what it always was.
 
-import { type UserId, type Voice, type Writer, writerOf } from "./trak.js"
+import { SaidEntry, type TranscriptEntry } from "../../agent/types/transcript-entry.js"
+import {
+  type UserId,
+  type Voice,
+  type WaitingMessage,
+  type Writer,
+  writerOf,
+  writtenBy,
+} from "./trak.js"
 
 /**
  * The people a prompt can name, read for one turn whose root has been shared: the root's
@@ -44,3 +52,19 @@ export const voicesView = (
         said: v.message,
         gap: i > 0,
       }))
+
+/**
+ * The transcript's line for `said`, a waiting message the model has just received: the
+ * words and files as the person sent them, rather than the text the `steered` template
+ * framed for the CLI, and its writer where `speakers` says the root has been shared — the
+ * owner where the message names nobody, as `loginOf` reads it.
+ */
+export const saidAsWritten = (
+  said: WaitingMessage,
+  speakers: Speakers | undefined,
+): TranscriptEntry =>
+  SaidEntry.make({
+    text: said.message,
+    ...(speakers === undefined ? {} : writtenBy(writerOf(said) ?? speakers.owner)),
+    ...(said.attachments.length === 0 ? {} : { attachments: said.attachments }),
+  })

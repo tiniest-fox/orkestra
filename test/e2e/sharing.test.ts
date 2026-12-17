@@ -453,6 +453,12 @@ const heardOn = (id: TrakId) =>
     Effect.map(store.transcript(id), (lines) => lines.filter(isSaid).map((l) => l.text)),
   )
 
+/** The `Said` lines on trak `id`'s transcript. */
+const saidOn = (id: TrakId) =>
+  Effect.flatMap(Store, (store) =>
+    Effect.map(store.transcript(id), (lines) => lines.filter(isSaid)),
+  )
+
 /** What the composer turns of goal `id` were steered, as each heard it. */
 const goalHeard = (id: GoalId) =>
   Effect.flatMap(GoalStore, (store) =>
@@ -501,7 +507,7 @@ const goalLib = () => library({ root: mkdtempSync(join(tmpdir(), "orkestra-voice
 describe("a message steered into a running turn", () => {
   it("starts with its writer's login once the root has been shared", async () => {
     const release = Effect.runSync(Deferred.make<void>())
-    await runFlow([composer("work"), hearing(release)], (id) =>
+    await runFlowWithAgentLog([composer("work"), hearing(release)], (id, agentLog) =>
       hosted(
         Effect.gen(function* () {
           yield* runningFor(id, Events.trakCreated("d", undefined, "manual", false, ALICE))
@@ -512,9 +518,13 @@ describe("a message steered into a running turn", () => {
           ).toBe(202)
           yield* Deferred.succeed(release, undefined)
           yield* idle(id)
-          const heard = yield* heardOn(id)
-          expect(heard).toHaveLength(1)
-          expect(heard[0]).toMatch(new RegExp(`^@${BOB_LOGIN}: ${SAID}`))
+          const { steered } = yield* agentLog
+          expect(steered).toHaveLength(1)
+          expect(steered[0]).toMatch(new RegExp(`^@${BOB_LOGIN}: ${SAID}`))
+          // The transcript keeps what Bob wrote, and that he wrote it, not the framing.
+          expect(yield* saidOn(id)).toStrictEqual([
+            expect.objectContaining({ text: SAID, by: BOB }),
+          ])
         }),
       ),
     )
@@ -533,6 +543,9 @@ describe("a message steered into a running turn", () => {
           yield* Deferred.succeed(release, undefined)
           yield* idle(id)
           expect(yield* heardOn(id)).toEqual([SAID])
+          const said = yield* saidOn(id)
+          expect(said).toHaveLength(1)
+          expect(said[0]).not.toHaveProperty("by")
         }),
       ),
     )

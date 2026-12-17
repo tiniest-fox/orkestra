@@ -8,6 +8,7 @@ import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 import {
   Clock,
+  type Context,
   Data,
   Effect,
   Either,
@@ -176,11 +177,12 @@ import {
   type UserId,
   type TrakState,
   type Voice,
+  type WaitingMessage,
   waitUntilAt,
   type Writer,
   writerOf,
 } from "./domain/trak.js"
-import { loginOf, type Speakers } from "./domain/voices.js"
+import { loginOf, saidAsWritten, type Speakers } from "./domain/voices.js"
 import type { ResolvedServers } from "./domain/mcp-servers.js"
 import { spellLocal } from "./domain/wait-until.js"
 import { type CheckOutcome, type CheckUnits, Checks } from "./ports/checks.js"
@@ -309,6 +311,28 @@ export const appendObserved = (
       )
       .pipe(Effect.ignoreLogged)
   })
+
+/**
+ * `e` as the line trak `id`'s transcript keeps. A delivered message is the one `waiting`
+ * still holds under its key, as its writer wrote it — `saidAsWritten` — so read before the
+ * delivery marks it heard; where the log no longer holds it, the line is what the CLI
+ * received.
+ */
+const lineOf = (
+  told: Context.Context<Store | GoalStore | Environment>,
+  id: TrakId,
+  e: ProviderEvent,
+  waiting: (trak: Trak) => readonly WaitingMessage[],
+): Effect.Effect<TranscriptEntry> =>
+  Effect.gen(function* () {
+    if (e._tag !== "MessageDelivered" || e.key === undefined) return entryOf(e)
+    const key = e.key
+    const log = yield* (yield* Store).events(id).pipe(Effect.orElseSucceed(() => []))
+    const trak = replayHistory(id, log)
+    const said = waiting(trak).find((m) => m.id === key)
+    if (said === undefined) return entryOf(e)
+    return saidAsWritten(said, yield* speakersOf(rootOf(trak), [said.by]))
+  }).pipe(Effect.provide(told))
 
 /**
  * `agent/` requires a Transcript but knows nothing about traks. Workflow closes
@@ -453,7 +477,7 @@ const withTranscript = <A, E, R>(
         const reading = e._tag === "Occupancy" || e._tag === "ContextWindow"
         let unsaid = replaying
         if (!repeat && !reading) {
-          const line = entryOf(e)
+          const line = yield* lineOf(told, id, e, (t) => t.messages)
           const against = rejoinedLine(rejoined, yield* Ref.get(matched), line)
           yield* Ref.set(matched, against.matched)
           unsaid = against.skip
@@ -5730,6 +5754,8 @@ const conversationRecorder = Effect.fn("conversationRecorder")(function* (
   heard: Ref.Ref<readonly string[]>,
 ) {
   const store = yield* Store
+  // What naming a delivered message's writer reads, held for `kept`, which takes none.
+  const told = yield* Effect.context<Store | GoalStore | Environment>()
   const usage = yield* Ref.make(unmetered)
   const thought = yield* Ref.make<string | undefined>(undefined)
   const live = yield* Ref.make<LiveHeard>(() => Effect.void)
@@ -5747,8 +5773,9 @@ const conversationRecorder = Effect.fn("conversationRecorder")(function* (
       if (e._tag === "Occupancy" || e._tag === "ContextWindow") return
       const last = yield* Ref.getAndSet(thought, e._tag === "Thinking" ? (e.text ?? "") : undefined)
       if (e._tag === "Thinking" && last === (e.text ?? "")) return
+      const line = yield* lineOf(told, id, e, (t) => t.composerMessages)
       const now = yield* Clock.currentTimeMillis
-      yield* store.appendTranscript(id, carried(entryOf(e), "composer", now)).pipe(Effect.ignore)
+      yield* store.appendTranscript(id, carried(line, "composer", now)).pipe(Effect.ignore)
     })
   return { usage, live, record: kept }
 })

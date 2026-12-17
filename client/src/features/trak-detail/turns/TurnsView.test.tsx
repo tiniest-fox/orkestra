@@ -1700,6 +1700,29 @@ describe("who wrote and who approved, on a shared trak", () => {
     expect(screen.getByText("You")).toBeDefined()
   })
 
+  /** `second` with a message Jun steered into its turn, recorded `as` the engine wrote it. */
+  const steered = (as: Partial<Extract<TranscriptEntryDto, { _tag: "Said" }>>) => [
+    ...second.slice(0, 2),
+    { _tag: "Said" as const, text: "and the readme", position: 3, ...as },
+    ...second.slice(2),
+  ]
+
+  it("puts the writer's face on a message steered into a running turn", () => {
+    view([filed("first go"), chatBy("u-sam"), filed("second go")], steered({ by: "u-jun" }), SHARED)
+    expect(screen.getByText("and the readme")).toBeDefined()
+    expect(screen.getByText("@jun")).toBeDefined()
+    expect(screen.getByRole("img", { name: "jun" })).toBeDefined()
+  })
+
+  it("draws a steered message recorded with no writer as a bare bubble", () => {
+    // Every `Said` from before writers were kept: its words, and nobody named — not the
+    // owner, whom a writer naming nobody would read as.
+    view([filed("first go"), chatBy("u-sam"), filed("second go")], steered({}), SHARED)
+    expect(screen.getByText("and the readme")).toBeDefined()
+    expect(screen.queryByText("@maya")).toBeNull()
+    expect(screen.queryByText("@jun")).toBeNull()
+  })
+
   it("draws no face on a trak never shared", () => {
     view([filed("first go"), chatBy("u-jun"), filed("second go")], second)
     expect(screen.getByText("use a copy instead")).toBeDefined()

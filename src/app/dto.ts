@@ -1687,6 +1687,15 @@ const outcomeDto = (entry: Extract<TranscriptEntry, { _tag: "Note" }>) => ({
   ...(entry.shared === undefined ? {} : { shared: entry.shared }),
 })
 
+const toSaidEntryDto = (entry: Extract<TranscriptEntry, { _tag: "Said" }>) =>
+  SaidEntryDto.make({
+    text: entry.text,
+    ...(entry.by === undefined ? {} : { by: entry.by }),
+    ...(entry.composer === undefined ? {} : { composer: entry.composer }),
+    ...(entry.attachments === undefined ? {} : { attachments: entry.attachments }),
+    ...carriedDto(entry),
+  })
+
 /** One transcript line as its owner reads it, owner-only lines included. */
 export const toOwnersEntryDto = (entry: TranscriptEntry): TranscriptEntryDto => {
   switch (entry._tag) {
@@ -1717,7 +1726,7 @@ export const toOwnersEntryDto = (entry: TranscriptEntry): TranscriptEntryDto => 
         ...carriedDto(entry),
       })
     case "Said":
-      return SaidEntryDto.make({ text: entry.text, ...carriedDto(entry) })
+      return toSaidEntryDto(entry)
     case "View":
       return ViewEntryDto.make({
         call: entry.call,

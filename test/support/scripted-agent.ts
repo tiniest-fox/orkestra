@@ -502,6 +502,8 @@ export interface AgentLog {
   readonly replies: readonly string[]
   /** Every CLI started with no prompt, to answer a press on a view. */
   readonly attended: readonly SessionRequest[]
+  /** The text of each message a hearing turn took down its pipe, as the CLI is handed it. */
+  readonly steered: readonly string[]
 }
 
 /** Each scripted level as the event a provider emits for it — see `Turn.levels`. */
@@ -713,7 +715,8 @@ export const scriptedAgent = (
       matched: string[]
       replies: string[]
       attended: SessionRequest[]
-    }>({ requests: [], matched: [], replies: [], attended: [] })
+      steered: string[]
+    }>({ requests: [], matched: [], replies: [], attended: [], steered: [] })
     const used = yield* Ref.make<ReadonlySet<number>>(new Set())
     const pipes = yield* heldPipes
 
@@ -803,7 +806,12 @@ export const scriptedAgent = (
           // A line a person could type, so a handoff on the wire names the session.
           resumeLine: (sessionId) => `scripted --resume ${sessionId}`,
           credentials: ["SCRIPTED_TOKEN"],
-          steer: pipes.steer,
+          steer: (sessionId, message) =>
+            Effect.tap(pipes.steer(sessionId, message), (taken) =>
+              taken
+                ? Ref.update(seen, (s) => ({ ...s, steered: [...s.steered, message.text] }))
+                : Effect.void,
+            ),
           ...behind(turns, (req) =>
             Ref.update(seen, (s) => ({ ...s, attended: [...s.attended, req] })),
           ),

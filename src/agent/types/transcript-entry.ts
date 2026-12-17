@@ -198,6 +198,39 @@ export const TextEntry = Schema.TaggedStruct("Text", {
 })
 
 /**
+ * A file a person sent with a message — the log's record of it, never its bytes, with
+ * `path` relative to the checkout the turn ran in.
+ */
+const SentFile = Schema.Struct({
+  name: Schema.String,
+  type: Schema.String,
+  size: Schema.Number,
+  path: Schema.String,
+})
+
+/**
+ * A message a person sent while the turn ran, at the moment the model received it —
+ * `ProviderEvent.MessageDelivered`. The words whole, for `TextEntry`'s reason: this is
+ * the only place in the turn's own sequence that says what the agent was told, and
+ * where. Never inside a delegation: a person speaks to the turn's own agent.
+ *
+ * **Where the engine found the message it steered, `text` is the person's own words**,
+ * not the framing the CLI was handed, and the files sent with it are `attachments`.
+ * `by` and `composer` name its writer as the message on the log did, with `by` resolved
+ * to the owner where the message named nobody — recorded only once the root has been
+ * shared, so a root nobody else was let into draws no face. A line written before these
+ * fields existed has none of them, and its `text` is what the CLI received.
+ */
+export const SaidEntry = Schema.TaggedStruct("Said", {
+  text: Schema.String,
+  by: Schema.optional(Schema.String),
+  composer: Schema.optional(Schema.Literal(true)),
+  attachments: Schema.optional(Schema.Array(SentFile)),
+  ...ran,
+  ...stamped,
+})
+
+/**
  * A delegation, and the head everything a subagent did hangs off: `call` is the tool call
  * that handed the work over, and every line the subagent writes carries it as `parent`.
  *
@@ -212,18 +245,6 @@ export const TextEntry = Schema.TaggedStruct("Text", {
  * `agentType` and `description` are optional because the provider's bracket line is a
  * status broadcast; a delegation that says less is still a delegation.
  */
-/**
- * A message a person sent while the turn ran, at the moment the model received it —
- * `ProviderEvent.MessageDelivered`. The words whole, for `TextEntry`'s reason: this is
- * the only place in the turn's own sequence that says what the agent was told, and
- * where. Never inside a delegation: a person speaks to the turn's own agent.
- */
-export const SaidEntry = Schema.TaggedStruct("Said", {
-  text: Schema.String,
-  ...ran,
-  ...stamped,
-})
-
 export const SubagentEntry = Schema.TaggedStruct("Subagent", {
   call: Schema.String,
   agentType: Schema.optional(Schema.String),

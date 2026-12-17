@@ -286,7 +286,7 @@ const TurnSection = ({
         <ol className="flex min-w-0 flex-col gap-2">
           <TurnHead turn={turn} nth={nth} />
           {why === undefined ? undefined : <WhyRan why={why} viewer={viewer} />}
-          <TurnRows rows={rows} live={live} stopJob={stopJob} />
+          <TurnRows rows={rows} live={live} stopJob={stopJob} viewer={viewer} />
           {ended}
           {stamp}
         </ol>
@@ -315,7 +315,7 @@ const TurnSection = ({
 
       {late.length === 0 ? undefined : (
         <ol className="flex min-w-0 flex-col gap-2">
-          <TurnRows rows={late} live={live} stopJob={stopJob} />
+          <TurnRows rows={late} live={live} stopJob={stopJob} viewer={viewer} />
         </ol>
       )}
     </>

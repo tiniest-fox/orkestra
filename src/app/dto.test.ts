@@ -1309,6 +1309,34 @@ describe("toSummaryDto — when a person last touched the trak", () => {
   })
 })
 
+describe("toTranscriptEntryDto — a message steered into a running turn", () => {
+  it("decodes a line written before writers were kept, and draws it bare", () => {
+    // Every `Said` already on disk: the framed text the CLI received, and nobody named.
+    const old = Schema.decodeUnknownSync(TranscriptEntry)({
+      _tag: "Said",
+      text: "@gh:1: also the docs",
+      position: 1,
+    })
+    expect(toTranscriptEntryDto(old)).toStrictEqual({
+      _tag: "Said",
+      text: "@gh:1: also the docs",
+      position: 1,
+    })
+  })
+
+  it("carries the writer and the files, in the shape the turn's first message has", () => {
+    const file = { name: "a.png", type: "image/png", size: 3, path: ".orkestra/.attachments/a.png" }
+    expect(
+      toTranscriptEntryDto({
+        _tag: "Said",
+        text: "also the docs",
+        by: "gh:2",
+        attachments: [file],
+      }),
+    ).toStrictEqual({ _tag: "Said", text: "also the docs", by: "gh:2", attachments: [file] })
+  })
+})
+
 describe("toTranscriptEntryDto — the position its turn ran for", () => {
   it("carries a step index, the composer's marker, and omits the key for neither", () => {
     // Three states, because they are three facts: a position, the turn that has

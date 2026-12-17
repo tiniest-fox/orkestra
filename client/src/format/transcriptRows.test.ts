@@ -6,6 +6,8 @@
  * the live end — and the one line the trak row takes from the last of them.
  */
 
+import { readFileSync } from "node:fs"
+import { resolve } from "node:path"
 import { describe, expect, it } from "vitest"
 import type { NoteEntryDto, ToolEntryDto, TranscriptEntryDto } from "../api/types"
 import {
@@ -26,6 +28,7 @@ import {
   makeDenied,
 } from "../fixtures"
 import {
+  CATALOGUED_KINDS,
   lateFrom,
   latestActivity,
   recentActivity,
@@ -347,14 +350,37 @@ describe("workOnly", () => {
       makeNote({ text: "Unknown(tool_progress)" }),
       makeNote({ text: "Unknown(system/task_progress)" }),
       makeNote({ text: "Unknown(system/task_updated)" }),
-      makeNote({ text: "Unknown(system/background_tasks_changed)" }),
       makeNote({ text: "Unknown(system/commands_changed)" }),
       makeNote({ text: "Unknown(system/code_change_published)" }),
       makeNote({ text: "Unknown(system/vcs_state_changed)" }),
       makeNote({ text: "Unknown(system/informational)" }),
+      makeNote({ text: "Unknown(system/permission_check_status)" }),
+      makeNote({ text: "Unknown(system/hook_started)" }),
+      makeNote({ text: "Unknown(system/hook_response)" }),
       makeNote({ text: "Unknown(item.completed/error)" }),
     ]
     expect(workOnly(catalogued)).toEqual([])
+  })
+
+  it("hides exactly the kinds known-kinds.json gives a reason for", () => {
+    // The file is the argument and the set is its copy, so nothing else notices a key
+    // added to one and not the other — `system/background_tasks_changed` stayed in the set
+    // after the file dropped it. Keys starting `_` are the file's own notes; every other
+    // key is a provider, and the providers are named so a new one cannot be skipped.
+    const file: unknown = JSON.parse(
+      readFileSync(resolve(process.cwd(), "../test/smoke/known-kinds.json"), "utf8"),
+    )
+    const providers =
+      typeof file === "object" && file !== null
+        ? Object.entries(file).filter(([key]) => !key.startsWith("_"))
+        : []
+    expect(providers.map(([provider]) => provider).sort()).toEqual(["claude", "codex"])
+    const keys = providers.flatMap(([, kinds]: [string, unknown]) =>
+      typeof kinds === "object" && kinds !== null
+        ? Object.keys(kinds).map((kind) => `Unknown(${kind})`)
+        : [],
+    )
+    expect([...CATALOGUED_KINDS].sort()).toEqual(keys.sort())
   })
 
   it("keeps a kind nobody catalogued, which is what makes a new one visible", () => {

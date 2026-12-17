@@ -122,7 +122,8 @@ export const isEngineLine = (e: TranscriptEntryDto): boolean =>
  * this list: each entry there records why the kind carries nothing the transcript does not
  * already hold — a heartbeat whose elapsed is worse than the `at` on every row, a level
  * with no consumer, a slash-command list nothing here caches. The list is kept in step
- * with those keys and states no reason of its own.
+ * with those keys and states no reason of its own; `transcriptRows.test.ts` reads the file
+ * and fails when the two differ.
  *
  * **Matched whole**, so a subtype nobody has written a reason for is a different kind and
  * still draws.
@@ -135,15 +136,17 @@ export const isEngineLine = (e: TranscriptEntryDto): boolean =>
  * A rendering rule and nothing more: the kinds stay on the wire and in the transcript, so
  * a surface that finds a use for their counters still has them.
  */
-const CATALOGUED_KINDS = new Set([
+export const CATALOGUED_KINDS: ReadonlySet<string> = new Set([
   "Unknown(tool_progress)",
   "Unknown(system/task_progress)",
   "Unknown(system/task_updated)",
-  "Unknown(system/background_tasks_changed)",
   "Unknown(system/commands_changed)",
   "Unknown(system/code_change_published)",
   "Unknown(system/vcs_state_changed)",
   "Unknown(system/informational)",
+  "Unknown(system/permission_check_status)",
+  "Unknown(system/hook_started)",
+  "Unknown(system/hook_response)",
   "Unknown(item.completed/error)",
 ])
 

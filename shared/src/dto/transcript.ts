@@ -156,10 +156,16 @@ export type TextEntryDto = Schema.Schema.Type<typeof TextEntryDto>
 
 /**
  * A message a person sent while the turn ran, at the point in the turn where the model
- * received it. Drawn as a person's message is everywhere else.
+ * received it. Drawn as a person's message is everywhere else: `by` and `composer` are its
+ * writer in the shape the message that started the turn carries, and its files are
+ * `attachments`. A line recorded before these fields existed has none of them, and one on a
+ * root nobody else was let into has no writer; either draws a bare bubble.
  */
 export const SaidEntryDto = Schema.TaggedStruct("Said", {
   text: Schema.String,
+  by: Schema.optional(Schema.String),
+  composer: Schema.optional(Schema.Literal(true)),
+  attachments: Schema.optional(Schema.Array(AttachmentDto)),
   ...ran,
   ...stamped,
 })

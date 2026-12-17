@@ -21,8 +21,38 @@ import Said from "../output/Said"
 import Line from "./Line"
 import Thinking from "./Thinking"
 import { isPause, pauseText } from "../../../../format/transcriptRows"
+import { faceFor, type Viewer } from "../../viewer"
 
-const ActivityRow = ({ entry }: { readonly entry: TranscriptEntryDto }): ReactNode => {
+/**
+ * A person's message the turn read part-way through. Its face is asked only where the line
+ * names a user: `faceFor` reads a writer naming nobody as the owner, and a line with no
+ * `by` is one recorded before writers were kept, on a root never shared, or a goal's
+ * composer's.
+ */
+const SaidRow = ({
+  entry,
+  viewer,
+}: {
+  readonly entry: Extract<TranscriptEntryDto, { _tag: "Said" }>
+  readonly viewer: Viewer | undefined
+}): ReactNode => (
+  <div className="flex min-w-0 justify-end pl-10 max-sm:pl-0 @max-[40rem]/pane:pl-0">
+    <Said
+      text={entry.text}
+      attachments={entry.attachments}
+      face={viewer === undefined || entry.by === undefined ? undefined : faceFor(viewer, entry)}
+    />
+  </div>
+)
+
+const ActivityRow = ({
+  entry,
+  viewer,
+}: {
+  readonly entry: TranscriptEntryDto
+  /** Who is looking, for a `Said` line's face — absent where nobody spoke, as in a delegation. */
+  readonly viewer?: Viewer | undefined
+}): ReactNode => {
   switch (entry._tag) {
     // **Nothing reaches this arm any more, and it stays because the switch is total over
     // the wire's union rather than over what one caller happens to send.** A `Tool` entry
@@ -84,13 +114,10 @@ const ActivityRow = ({ entry }: { readonly entry: TranscriptEntryDto }): ReactNo
       return <AgentMessage text={entry.text} />
     // The other entry that leaves the two columns, and for the mirrored reason: a person
     // said this to the agent while the turn ran, and this is where in the turn it was
-    // read. Anchored right, as the message that started the turn is.
+    // read. Anchored right, as the message that started the turn is, and wearing its
+    // writer's face as that one does.
     case "Said":
-      return (
-        <div className="flex min-w-0 justify-end pl-10 max-sm:pl-0 @max-[40rem]/pane:pl-0">
-          <Said text={entry.text} />
-        </div>
-      )
+      return <SaidRow entry={entry} viewer={viewer} />
     // **Nothing reaches this arm, and it stays for the reason the `Tool` one does.** A
     // `Subagent` entry always opens a delegation in `nest`, answered or not, and
     // `SubagentGroup` is what draws one — a transcript cut off mid-delegation is a card

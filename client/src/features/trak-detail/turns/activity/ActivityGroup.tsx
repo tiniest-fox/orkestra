@@ -73,6 +73,7 @@ import Line from "./Line"
 import McpMark from "./McpMark"
 import RunningCall from "./RunningCall"
 import Thinking from "./Thinking"
+import type { Viewer } from "../../viewer"
 import {
   groupCalls,
   groupFailures,
@@ -139,8 +140,11 @@ const ActivityGroup = ({
   group,
   live = false,
   driving = false,
+  viewer,
 }: {
   readonly group: readonly TranscriptEntryDto[]
+  /** Who is looking, which a person's message mid-turn draws its face for. */
+  readonly viewer?: Viewer | undefined
   /**
    * Whether this group is the live end of a turn something is still driving.
    *
@@ -199,7 +203,7 @@ const ActivityGroup = ({
     return group.map((entry, i) => (
       // oxlint-disable-next-line react/no-array-index-key -- append-only transcript
       <li key={i} className="min-w-0">
-        <ActivityRow entry={entry} />
+        <ActivityRow entry={entry} viewer={viewer} />
       </li>
     ))
   }

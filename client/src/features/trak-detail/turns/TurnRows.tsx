@@ -19,6 +19,7 @@ import {
   runningSince,
 } from "../../../format/transcriptRows"
 import type { StoppingJob } from "../useStopJob"
+import type { Viewer } from "../viewer"
 import ActivityGroup from "./activity/ActivityGroup"
 import SubagentGroup from "./activity/SubagentGroup"
 import JobCard from "./jobs/JobCard"
@@ -29,11 +30,14 @@ const TurnRows = ({
   rows,
   live,
   stopJob,
+  viewer,
 }: {
   readonly rows: ReturnType<typeof groupEntries>
   /** Whether something is driving the turn these rows belong to. */
   readonly live: boolean
   readonly stopJob: StoppingJob | undefined
+  /** Who is looking, for the face a person's message wears; absent draws none. */
+  readonly viewer?: Viewer | undefined
 }): ReactNode =>
   rows.map((row, j) => (
     // oxlint-disable-next-line react/no-array-index-key -- append-only transcript
@@ -70,6 +74,7 @@ const TurnRows = ({
           // The turn's own custody, which is a different question and the one a
           // retry pause's dots are asked: that row draws wherever it sits.
           driving={live}
+          viewer={viewer}
         />
       )}
     </Fragment>

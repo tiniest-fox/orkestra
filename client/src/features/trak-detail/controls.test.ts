@@ -209,7 +209,7 @@ describe("runInterrupted", () => {
 
 describe("stopOffered", () => {
   it("offers the stop at the two positions an agent turn runs in, and nowhere else", () => {
-    const offered = EVERY_STATE.filter((s) => stopOffered(s, true, true)).map((s) => s._tag)
+    const offered = EVERY_STATE.filter((s) => stopOffered(s, true)).map((s) => s._tag)
     expect(offered).toEqual(["Composing", "AgentWorking"])
   })
 
@@ -243,7 +243,7 @@ describe("stopOffered", () => {
       "Abandoning",
     ] as const) {
       const state = EVERY_STATE.find((s) => s._tag === tag)
-      expect({ tag, offered: state !== undefined && stopOffered(state, true, true) }).toEqual({
+      expect({ tag, offered: state !== undefined && stopOffered(state, true) }).toEqual({
         tag,
         offered: false,
       })
@@ -256,20 +256,15 @@ describe("stopOffered", () => {
    * was not stuck. You stop a piece on the piece.
    */
   it("offers it at no parent waiting on its children", () => {
-    expect(stopOffered({ _tag: "AwaitingChildren", step: 1 }, true, true)).toBe(false)
+    expect(stopOffered({ _tag: "AwaitingChildren", step: 1 }, true)).toBe(false)
   })
 
   /**
-   * The plan gate's whole meaning is *a plan is on the table*, so a composer writing a
-   * trak's first one has nowhere for a stop to leave it. Abandoning is the way out of
-   * that, and the route refuses this too.
+   * A composer writing a trak's first plan parks at its conversation gate when stopped, so
+   * it is stoppable with no plan behind it, as it is with one.
    */
-  it("offers it to a composer only once there is a plan to wait beside", () => {
-    expect(stopOffered({ _tag: "Composing" }, true, false)).toBe(false)
-    expect(stopOffered({ _tag: "Composing" }, true, true)).toBe(true)
-    // A step's turn does not ask: it has a plan by construction, and the question is
-    // about where the trak parks rather than about what is running.
-    expect(stopOffered({ _tag: "AgentWorking", step: 1 }, true, false)).toBe(true)
+  it("offers it to a composer whether or not a plan stands behind it", () => {
+    expect(stopOffered({ _tag: "Composing" }, true)).toBe(true)
   })
 
   /**
@@ -279,13 +274,13 @@ describe("stopOffered", () => {
    * no turn to interrupt and `runInterrupted` is what offers the way out instead.
    */
   it("offers it at no state at all while nothing is driving the trak", () => {
-    expect(EVERY_STATE.filter((s) => stopOffered(s, false, true))).toEqual([])
+    expect(EVERY_STATE.filter((s) => stopOffered(s, false))).toEqual([])
   })
 
   it("never agrees with runInterrupted, which is the same pair read the other way", () => {
     for (const state of EVERY_STATE) {
       for (const running of [true, false]) {
-        expect(stopOffered(state, running, true) && runInterrupted(state, running)).toBe(false)
+        expect(stopOffered(state, running) && runInterrupted(state, running)).toBe(false)
       }
     }
   })
@@ -302,7 +297,7 @@ describe("stopTaken", () => {
     expect(taken).toEqual(["Stopping"])
     expect(stopTaken({ _tag: "Stopping" }, true)).toBe(true)
     expect(EVERY_STATE.filter((s) => stopTaken(s, false))).toEqual([])
-    expect(EVERY_STATE.filter((s) => stopTaken(s, true) && stopOffered(s, true, true))).toEqual([])
+    expect(EVERY_STATE.filter((s) => stopTaken(s, true) && stopOffered(s, true))).toEqual([])
   })
 })
 
@@ -499,9 +494,16 @@ describe("modelSwitchOffered", () => {
 })
 
 describe("chatAccepted", () => {
-  it("takes words at the plan gate and at every step gate, and nowhere else", () => {
+  it("takes words at every gate, the composer's three included, and nowhere else", () => {
     const offered = EVERY_STATE.filter((s) => chatAccepted(s)).map((s) => s._tag)
-    expect(offered).toEqual(["AwaitingProposal", "AwaitingHuman"])
+    expect(offered.toSorted()).toEqual(
+      [
+        "AwaitingComposerAnswers",
+        "AwaitingComposerChat",
+        "AwaitingHuman",
+        "AwaitingProposal",
+      ].filter((tag) => EVERY_STATE.some((s) => s._tag === tag)),
+    )
   })
 
   /**
@@ -517,13 +519,11 @@ describe("chatAccepted", () => {
   })
 
   /**
-   * The near-miss, asserted on its own because the group test above would pass with it
-   * either way round the day a twenty-second state is added and someone re-sorts the list.
-   * `onComposerAnswers` takes `AnswerQuestions` and nothing else; a `Chat` there is
-   * `Failed{engine}`, which ends the trak.
+   * The composer's question gate takes a chat as a step's `answers` gate does: the words
+   * re-run the composer, and the questions stay on the table.
    */
-  it("refuses the composer's other gate, which looks exactly like the one it takes", () => {
-    expect(chatAccepted({ _tag: "AwaitingComposerAnswers", gate: 3 })).toBe(false)
+  it("takes them at the composer's question gate too", () => {
+    expect(chatAccepted({ _tag: "AwaitingComposerAnswers", gate: 3 })).toBe(true)
   })
 })
 
@@ -789,22 +789,9 @@ describe("chatClosed", () => {
     expect(chatClosed(GATE, false, false)).toBe("The trak is not waiting here")
   })
 
-  /**
-   * The sentence this state used to get was *Nothing is being asked here*, on the one
-   * screen with a question card directly above the bar. It is the only closing with a
-   * remedy on the same surface, and it names it.
-   */
-  it("sends the composer's question gate to the form instead of denying the ask", () => {
-    expect(chatClosed({ _tag: "AwaitingComposerAnswers", gate: 3 }, true, false)).toBe(
-      "Answer the questions above",
-    )
-  })
-
-  /** Custody still wins: the form is disabled there too, so neither is a way in. */
-  it("still leads with custody at that gate, which is the closing that clears itself", () => {
-    expect(chatClosed({ _tag: "AwaitingComposerAnswers", gate: 3 }, true, true)).toBe(
-      "Something is driving this trak",
-    )
+  /** The bar is open at the composer's question gate, as at a step's: a chat there is heard. */
+  it("stays open at the composer's question gate", () => {
+    expect(chatClosed({ _tag: "AwaitingComposerAnswers", gate: 3 }, true, false)).toBeUndefined()
   })
 })
 

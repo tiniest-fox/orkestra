@@ -877,8 +877,9 @@ export const HumanActedDto = Schema.TaggedStruct("HumanActed", {
   by: Schema.optional(Schema.String),
   /**
    * `true` where the press was made at one of the composer's own gates, and absent
-   * elsewhere. `step` is nominal there, so this — projected from the state the trak stood
-   * in as the press landed — is what says the person was speaking to the composer.
+   * elsewhere. `step` there is the compose entry's position, or a nominal 0 on a log
+   * written before it was, so this — projected from the state the trak stood in as the
+   * press landed — is what says the person was speaking to the composer.
    */
   toComposer: Schema.optional(Schema.Literal(true)),
 })

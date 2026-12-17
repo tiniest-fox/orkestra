@@ -40,6 +40,7 @@ import {
   lastFiledAt,
   settledByTurn,
   whyRan,
+  composerWhyIn,
 } from "./filed"
 
 // Positional, because what every case here is about is which step filed what — the
@@ -373,6 +374,33 @@ describe("the server a turn asked its owner for", () => {
 
   it("places nothing where the detail names neither a request nor an owner", () => {
     expect(askedByTurn([makeOwnerAsked({ step: 3 })], 3, 1, {}, true)).toEqual([undefined])
+  })
+})
+
+/** A person's chat, recorded at `step`. */
+const chat = (step: number, message: string) =>
+  makeHumanActed({ step, action: { _tag: "Chat", message } })
+
+describe("composerWhyIn", () => {
+  const plan = makeComposerReturned({ sessionId: "s-plan", entry: 0 })
+
+  it("names a chat at the run's gate, whatever step a log recorded it at", () => {
+    const log = [plan, chat(0, "split it"), makeComposerReturned({ sessionId: "s-plan", entry: 0 })]
+    expect(composerWhyIn(log, [0, 2], 1)).toEqual({
+      _tag: "Said",
+      text: "split it",
+      attachments: [],
+    })
+  })
+
+  it("draws no step's chat as the run's pending line once its plan was approved", () => {
+    const log = [
+      plan,
+      makeHumanActed({ step: 0, action: { _tag: "Approve" } }),
+      makeAgentReturned({ step: 1, sessionId: "s-1" }),
+      chat(1, "to the step"),
+    ]
+    expect(composerWhyIn(log, [0], 1)).toBeUndefined()
   })
 })
 

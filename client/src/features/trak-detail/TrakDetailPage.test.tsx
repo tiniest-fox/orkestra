@@ -525,18 +525,13 @@ describe("the composer's question gate", () => {
     expect(screen.queryByText("Nothing has run here yet")).toBeNull()
   })
 
-  /**
-   * The sentence that used to read *Nothing is being asked here*, on the one screen with a
-   * question card above the bar. The bar still shuts — a `Chat` here ends the trak — and
-   * what changed is that it names the form instead of denying the ask.
-   */
-  it("shuts the chat bar with the reason, rather than claiming nothing was asked", async () => {
+  /** The bar is open beside the form, as at a step's question gate: a chat re-runs the composer. */
+  it("keeps the chat bar open beside the form", async () => {
     server.use(emptyList, answers(asked()))
     renderDetail()
 
     const bar = await screen.findByRole("textbox", { name: "Say something to the agent" })
-    expect(bar.hasAttribute("disabled")).toBe(true)
-    expect(bar.getAttribute("placeholder")).toBe("Answer the questions above")
+    expect(bar.hasAttribute("disabled")).toBe(false)
   })
 
   it("sends one answer per question, positionally, and refuses the second click", async () => {

@@ -618,7 +618,7 @@ describe("the read tools on a trak and a goal", () => {
         const transcript = yield* tool(id, "read_transcript", { trak: OTHER })
         expect(transcript.isError).toBe(false)
         expect(transcript.text).toContain("trak `other-trak`'s transcript")
-        expect(transcript.text).toContain('"position":"composer"')
+        expect(transcript.text).toContain('"position":0')
 
         const listedGoals = yield* tool(id, "list_goals", {})
         expect(listedGoals.text).toContain(`- \`${goal.id}\` — JSON on every command`)

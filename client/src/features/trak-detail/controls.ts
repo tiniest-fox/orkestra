@@ -46,6 +46,7 @@
  */
 
 import type { ServerRequestDto, TrakDetailDto, TrakStateDto } from "../../api/types"
+import { gateKindOf } from "../../api/trak"
 
 /**
  * The six kinds `AwaitingHuman` carries. Narrowed out of the state rather than named on
@@ -55,52 +56,15 @@ import type { ServerRequestDto, TrakDetailDto, TrakStateDto } from "../../api/ty
 type Gate = Extract<TrakStateDto, { readonly _tag: "AwaitingHuman" }>["kind"]
 
 /**
- * Whether `decide` accepts somebody saying something here.
+ * Whether `decide` accepts somebody saying something here: at every gate, the composer's
+ * three included — `gateKindOf`.
  *
- * **Two tags, and six gate kinds inside one of them.** `AwaitingProposal` takes `Chat`
- * and re-runs the composer on its own session; every `AwaitingHuman` kind takes it, all
- * six, because `onHumanAction` does not branch on the kind — whatever you say resumes
- * the session of whoever just spoke, which is the one rule the whole gate vocabulary is
- * built on.
- *
- * **`AwaitingComposerAnswers` is the near-miss, and it is the `false` this function
- * exists for.** It is a human standing in front of the composer, one state over from the
- * plan gate, and it is drawn on the same row by the same component — but
- * `onComposerAnswers` takes `AnswerQuestions` and nothing else, so a `Chat` there is
- * settled as `Failed{kind:"engine"}`. It ends the trak rather than being refused.
+ * `onHumanAction` does not branch on a step gate's kind — whatever you say resumes the
+ * session of whoever just spoke, which is the one rule the whole gate vocabulary is built
+ * on — and the composer's gates follow it: a chat at any of them re-runs the composer with
+ * the words.
  */
-export const chatAccepted = (state: TrakStateDto): boolean => {
-  switch (state._tag) {
-    case "AwaitingProposal":
-    case "AwaitingComposerChat":
-    case "AwaitingHuman":
-      return true
-
-    case "Preparing":
-    case "Composing":
-    case "AwaitingComposerAnswers":
-    case "AgentWorking":
-    case "Stopping":
-    case "CheckRunning":
-    case "HandingOff":
-    case "Spawning":
-    case "AwaitingChildren":
-    case "Joining":
-    case "Committing":
-    case "Effecting":
-    case "ConditionRunning":
-    case "Integrating":
-    case "Abandoning":
-    case "Finished":
-    case "Merging":
-    case "Closing":
-    case "Closed":
-    case "Merged":
-    case "Abandoned":
-    case "Failed":
-      return false
-  }
-}
+export const chatAccepted = (state: TrakStateDto): boolean => gateKindOf(state) !== undefined
 
 /**
  * Whether a message sent now is kept for the agent — the states the engine is carrying
@@ -166,46 +130,12 @@ export const sendBlocked = (state: TrakStateDto | undefined, running: boolean): 
   running && !(state !== undefined && messageKept(state))
 
 /**
- * Whether the composer is standing on a question it asked.
- *
- * `AwaitingComposerAnswers` and nothing else, which makes this the exact inverse of the
- * near-miss `chatAccepted` documents: the one state that refuses a `Chat` is the one state
- * this offers. `onComposerAnswers` takes `AnswerQuestions` alone, so nothing else on this
- * switch may be `true` — a `Chat` there ends the trak and an `AnswerQuestions` anywhere
- * else is the same mistake with the actions swapped.
+ * Whether the composer is standing on a question it asked: its own gate of the `answers`
+ * kind. Its own predicate beside `workAwaitsAnswers` because the two route differently —
+ * these answers re-run the composer, a step's resume the step.
  */
-export const composerAwaitsAnswers = (state: TrakStateDto): boolean => {
-  switch (state._tag) {
-    case "AwaitingComposerAnswers":
-      return true
-
-    case "Preparing":
-    case "Composing":
-    case "AwaitingProposal":
-    case "AwaitingComposerChat":
-    case "AgentWorking":
-    case "Stopping":
-    case "CheckRunning":
-    case "AwaitingHuman":
-    case "HandingOff":
-    case "Spawning":
-    case "AwaitingChildren":
-    case "Joining":
-    case "Committing":
-    case "Effecting":
-    case "ConditionRunning":
-    case "Integrating":
-    case "Abandoning":
-    case "Finished":
-    case "Merging":
-    case "Closing":
-    case "Closed":
-    case "Merged":
-    case "Abandoned":
-    case "Failed":
-      return false
-  }
-}
+export const composerAwaitsAnswers = (state: TrakStateDto): boolean =>
+  state._tag !== "AwaitingHuman" && gateKindOf(state) === "answers"
 
 /**
  * The one gate where a step has questions on the table.
@@ -335,7 +265,7 @@ export const serverRequestAsked = (
  * question; the bar is chrome, on screen at every state, so somebody who cannot type in
  * it is owed the reason. The placeholder is where a field says things about itself.
  *
- * **Four closings, and the order is the order they are worth hearing.** Custody first:
+ * **Three closings, and the order is the order they are worth hearing.** Custody first:
  * *something is driving this* is true of a turn this tab started, a second tab, and a
  * `pnpm ork` in a terminal, and it is the only one of the four that will clear on its
  * own — **and it closes nothing where `messageKept` holds**, which is a turn or a check
@@ -345,19 +275,12 @@ export const serverRequestAsked = (
  * a disabled textarea, which a browser blurs — the cursor of somebody typing through the
  * turn, gone and never given back. The send is still refused there; `sendBlocked` is
  * the half that answers that, and the bar disables the button alone on it. Then the
- * composer's question gate, which is the one closing that has somewhere
- * to send you. Then the rest of the states, which is the answer for a trak that is
+ * rest of the states, which is the answer for a trak that is
  * finished or failed — and for a run that crashed, where nobody holds custody and the
  * state still reads `AgentWorking`. Then where you are standing, which is the only one
  * that is about the reader rather than the trak: the message would land at the position
  * the *engine* is at, never at the one on screen, so the bar closes rather than sending
  * somewhere else.
- *
- * **`AwaitingComposerAnswers` is split out of *nothing is being asked here*, which is
- * the one sentence in this file that was false.** It is the state with a question card
- * on screen directly above the bar, so the generic closing read as the surface
- * contradicting itself — and it is the only closing with a remedy, because the form on
- * that card is what the gate accepts.
  */
 export const chatClosed = (
   state: TrakStateDto,
@@ -368,7 +291,6 @@ export const chatClosed = (
 ): string | undefined => {
   if (running && messageKept(state)) return undefined
   if (running && !chatAccepted(state)) return "Something is driving this trak"
-  if (composerAwaitsAnswers(state)) return "Answer the questions above"
   if (!chatAccepted(state)) return "Nothing is being asked here"
   if (!atGate) return "The trak is not waiting here"
   return undefined
@@ -427,22 +349,16 @@ const turnInFlight = (state: TrakStateDto): boolean => {
  * Whether a person is being offered the stop — kill the turn in flight and park the trak
  * where they can say what they want instead.
  *
- * **Three facts, and none of them is enough alone**, which is why the switch stays a
+ * **Two facts, and neither is enough alone**, which is why the switch stays a
  * question about the wire union and the composition sits here:
  *
  *   · the state is one an agent turn runs in — `turnInFlight` above;
  *   · **something is actually driving it.** A crashed run stays `AgentWorking` with
  *     nobody holding it, and there is no turn there to interrupt; what that wants is
  *     `runInterrupted`'s press, and the two are exactly complementary at that state;
- *   · **a composer has a plan behind it.** The trak parks at the plan gate, whose whole
- *     meaning is *a plan is on the table* — so a trak whose *first* plan is being written
- *     has nowhere for a stop to leave it, and the route refuses one. Abandoning is the
- *     way out of that.
  *
- * Read `hasPlan` off `TrakDetailDto.plan`, which is a fact about the trak rather than
- * about the state — the same shape `chatClosed` and `runInterrupted` take custody in, and
- * for the same reason: putting it inside the switch would make the exhaustive half stop
- * being a statement about the union.
+ * A stopped composer parks at the plan gate, or — writing the trak's first plan — at its
+ * conversation gate, so a composer is stoppable whether or not a plan stands behind it.
  *
  * **Whether the turn has spawned yet is not one of them.** The engine accepts a press
  * before the run record exists and cancels the pending spawn, which under a sandbox can
@@ -455,9 +371,7 @@ export const stopOffered = (
   state: TrakStateDto,
   /** `custody.holder !== undefined` — asked by the caller, for `planAwaitsApproval`'s reason. */
   running: boolean,
-  /** `trak.plan !== undefined`, for the trak the press would act on. */
-  hasPlan: boolean,
-): boolean => running && turnInFlight(state) && (state._tag !== "Composing" || hasPlan)
+): boolean => running && turnInFlight(state)
 
 /**
  * Whether a stop was pressed and the engine is still ending the turn — where the press is

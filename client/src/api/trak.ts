@@ -11,8 +11,12 @@ import {
   TrakListDto as TrakListSchema,
   ViewDto as ViewSchema,
   ViewResultDto as ViewResultSchema,
+  gateKindOf,
 } from "@orkestra/shared/dto/trak"
 import { get, post, trakPath, url } from "./http"
+
+/** The gate kind a state stands at, the composer's own gates included — the wire's own answer. */
+export { gateKindOf }
 import type {
   ArchivedTrakListDto,
   DeployDto,

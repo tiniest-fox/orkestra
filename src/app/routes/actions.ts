@@ -47,10 +47,12 @@ import {
 } from "../../workflow/domain/plan-edit.js"
 import {
   asGate,
+  atComposerGate,
   atRest,
   effectFailedAt,
   firstUnrun,
   modelAt,
+  pressedAt,
   recomposeAt,
   switchModelAt,
   type Trak,
@@ -243,9 +245,8 @@ const planEditsRefused = (
  * and refuses everything else `Failed{kind:"engine"}`, so reading the remembered
  * gate either loses the press silently or ends a healthy trak.
  *
- * `step` comes from the same gate: only `AwaitingHuman` stands at one, and the
- * composer's two gates record 0 because nothing has an index there — the same
- * nominal the CLI writes.
+ * `step` comes from the same gate — `pressedAt`: the step's at `AwaitingHuman`, and at the
+ * composer's gates the compose entry the press re-runs.
  *
  * **A recompose pressed while a step's turn runs is the one action that lands off a
  * gate**, and it takes the drive over rather than being refused — the shape `fileRoute`
@@ -359,7 +360,7 @@ const actRoute = Router.post(
     if (pressRefused(state, action._tag)) {
       return yield* refuse(409, NotParkedDto.make({}))
     }
-    const step = gate._tag === "AwaitingHuman" ? gate.step : 0
+    const step = pressedAt(trak, gate)
     const edits = action._tag === "Approve" ? action.edits : undefined
     if (edits !== undefined) {
       const refused = yield* planEditsRefused(trak, events, edits)
@@ -465,14 +466,13 @@ const composerAct = (
  * A person's word to the composer, routed by where the trak stands — the one action the
  * bar on the composer's thread sends, whatever the state.
  *
- * - **At the composer's own conversation gate, or its plan gate**: a chat there, which
- *   runs `Compose` on the trak's drive — the press the act route makes at either gate.
+ * - **At any of the composer's own gates**: a chat there, which runs `Compose` on the
+ *   trak's drive — the press the act route makes at each of them.
  * - **At rest**: a re-entry to the composer, as `reenterRoute` makes with no agent, so it
  *   needs `drive`. `Reentered` carries no files, so one sent here is refused before
  *   anything is claimed.
  * - **Anywhere else**: kept for a conversation turn of the composer's own, beside whatever
- *   the trak is doing — `holdComposerMessage`. The composer's question gate is among
- *   them: it takes answers, and a chat there would settle the trak `Failed{engine}`.
+ *   the trak is doing — `holdComposerMessage`.
  */
 const composeAct = (
   trak: Trak,
@@ -499,8 +499,7 @@ const composeAct = (
     if (typeof unheld === "string") {
       return yield* refuse(422, AttachmentRefusedDto.make({ reason: unheld }))
     }
-    const atGate =
-      trak.state._tag === "AwaitingComposerChat" || trak.state._tag === "AwaitingProposal"
+    const atGate = atComposerGate(trak.state)
     // Asked before the files are written, for the act route's reason.
     if (atGate && ids.length > 0 && (yield* (yield* Drives).running(id))) {
       return yield* refuse(409, DrivingDto.make({}))
@@ -509,10 +508,11 @@ const composeAct = (
     if (typeof files === "string") {
       return yield* refuse(422, AttachmentRefusedDto.make({ reason: files }))
     }
-    if (atGate) {
+    const gate = asGate(trak.state)
+    if (atGate && gate !== undefined) {
       const said = chatWith(trak, req.message, files.attachments, by)
       const answer = yield* startDrive(id, () =>
-        Events.humanActed(0, said, undefined, undefined, by),
+        Events.humanActed(pressedAt(trak, gate), said, undefined, undefined, by),
       )
       if (answer.status === 202) yield* files.release
       return answer

@@ -9,6 +9,10 @@
  * no return has answered yet — the one running, and one that failed with nothing since.
  * Everything here places a turn or an ending against those two.
  *
+ * **A compose turn's transcript lines carry its entry's plan position**, the stamp a step's
+ * lines carry, so a turn stamped with a number is placed by it outright. A turn stamped
+ * `"composer"` is from a log written before that, and is placed by the ending it met.
+ *
  * **A log written before `entry` was recorded ran one session per compose entry**, so a
  * return there is placed by the rule that held then: the k-th session to land an entry is
  * the k-th compose entry's.
@@ -126,8 +130,8 @@ const endingOf = (
 
 /**
  * The composer's planning turns as runs, by the plan position of the compose entry each
- * ran for. `turns` is every composer turn but the conversation turns, which plan nothing
- * and belong to no entry. `entries` is `composerEntries` of the same log and plan.
+ * ran for. `turns` is the transcript's turns but the conversation turns, which plan nothing
+ * and belong to no entry; a step's are passed over. `entries` is `composerEntries` of the same log and plan.
  */
 export const composeRuns = (
   turns: readonly Turn[],
@@ -152,9 +156,23 @@ export const composeRuns = (
     if (e?._tag === "ComposerReturned" && landedEntry(e.output)) run.landed = true
   }
   for (const turn of turns) {
+    if (typeof turn.at === "number") {
+      if (composesAt(plan, turn.at)) runAt(turn.at).turns.push(turn)
+      continue
+    }
     if (turn.at !== "composer") continue
     const end = endingOf(turn, log, endings)
     runAt(end === undefined ? now : (entries.get(end) ?? now)).turns.push(turn)
   }
   return runs
+}
+
+/**
+ * Whether a turn stamped `at` is the composer's: the plan holds a compose entry there, or
+ * no entry yet — a first plan, or a landing that will write the entry past the plan's end.
+ * Any other entry there is a step, whose own row draws the turn.
+ */
+const composesAt = (plan: PlanDto | undefined, at: number): boolean => {
+  const entry = plan?.steps[at]
+  return entry === undefined || entry.type === "compose"
 }

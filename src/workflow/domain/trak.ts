@@ -815,8 +815,8 @@ export const sameGate = (a: Gate, b: Gate): boolean =>
 
 /**
  * Whether a press made in `state` was made to the composer: at one of its three gates. A
- * press records a step, and at these gates that step is nominal — the state is the only
- * thing that says who was spoken to.
+ * press there records the compose entry's position, which a log written before it did
+ * records as a nominal 0 — so the state is what says who was spoken to.
  */
 export const atComposerGate = (state: TrakState): boolean =>
   state._tag === "AwaitingProposal" ||
@@ -1921,6 +1921,16 @@ export const composingAt = (t: Trak, session: SessionId | undefined): number => 
   const mine = session === undefined ? -1 : composeAt(t, session)
   return mine >= 0 && at === mine + 1 ? mine : at
 }
+
+/**
+ * The plan position a press at `gate` is recorded at, as `HumanActed.step`: the step's own
+ * at a step's gate, and at the composer's the compose entry the press answers — the one
+ * its next turn runs for, `composingAt`, which is the position that turn's transcript
+ * lines and its `ComposerReturned.entry` carry. So a surface places a chat to the composer
+ * against the run it caused exactly as it places one to a step.
+ */
+export const pressedAt = (t: Trak, gate: Gate): number =>
+  gate._tag === "AwaitingHuman" ? gate.step : composingAt(t, t.composerSession)
 
 /** What the trak holds at `position`. Total — see `Slot`. */
 export const slotAt = (t: Trak, position: number): Slot => t.slots.get(position) ?? noSlot

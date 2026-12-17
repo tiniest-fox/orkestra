@@ -31,7 +31,6 @@ import type { ComponentProps, ReactNode } from "react"
 import type {
   AgentDto,
   CheckRunDto,
-  ComposerOutputDto,
   EventDto,
   TrakDetailDto,
   StepOutputDto,
@@ -46,10 +45,11 @@ import {
   approvedAt,
   askedByTurn,
   atStep,
-  composerAnswersIn,
+  type ComposerFiled,
   composerEndedIn,
   composerEnvelopesIn,
-  composerFiledIn,
+  composerFiledByTurn,
+  composerWhyIn,
   effectsAt,
   endedAt,
   envelopesAt,
@@ -62,7 +62,7 @@ import {
 } from "../filed"
 import QuestionsCard from "../cards/questions/QuestionsCard"
 import type { MapRow } from "../family/rows"
-import { countedSections, type Section, spokenBelow, stepSections } from "./turns"
+import { type Section, spokenBelow, stepSections } from "./turns"
 import type { Stopping } from "../useStop"
 import type { StoppingJob } from "../useStopJob"
 import TurnSection from "./TurnSection"
@@ -73,8 +73,10 @@ import NoteBand from "../cards/gate/NoteBand"
 import type { GateNote } from "../useNote"
 import { faceFor, type Viewer } from "../viewer"
 
-/** Narrows a filed output to a question the step asked — `findLast`'s guard for the foot form. */
-const isQuestions = (o: StepOutputDto): o is Extract<StepOutputDto, { type: "questions" }> =>
+type Questions = Extract<StepOutputDto, { type: "questions" }>
+
+/** Narrows a filed output to a question it asked — `findLast`'s guard for the foot form. */
+const isQuestions = <T extends { readonly type: string }>(o: T): o is T & Questions =>
   o.type === "questions"
 
 /**
@@ -83,16 +85,13 @@ const isQuestions = (o: StepOutputDto): o is Extract<StepOutputDto, { type: "que
  * the reply, so the thing a person acts on is the newest thing at the position.
  */
 const footForm = (
-  log: readonly EventDto[],
-  at: number,
-  proseNewest: boolean,
+  /** The newest question asked here, where a prose reply is newer than it. */
+  questions: Questions | undefined,
   answering: Answering | undefined,
-): ReactNode => {
-  const questions = proseNewest ? filedAt(log, at).findLast(isQuestions) : undefined
-  return answering !== undefined && questions !== undefined ? (
+): ReactNode =>
+  answering !== undefined && questions !== undefined ? (
     <QuestionsCard questions={questions} answering={answering} head="Your answers" />
   ) : undefined
-}
 
 /**
  * The index of the last section that filed something or asked the owner for a server, or
@@ -122,12 +121,50 @@ const endingsOf = (log: readonly EventDto[], { kind, at, turns, ends }: MapRow) 
 /** The words the cards below a position's log say, so the log does not say them again. */
 const spokenIn = (
   outputs: readonly (Filed | undefined)[],
-  composed: ComposerOutputDto | undefined,
+  composed: readonly (ComposerFiled | undefined)[],
 ): ReadonlySet<string> =>
   spokenBelow([
     ...outputs.flatMap((f) => (f === undefined ? [] : [f.output])),
-    ...(composed === undefined ? [] : [composed]),
+    ...composed.flatMap((c) => (c === undefined ? [] : [c.output])),
   ])
+
+/**
+ * What one turn of a run of the composer returned, as the card at the end of its section.
+ *
+ * The gate's slots and its mark reach the newest return alone, as a step's presses reach
+ * its newest document: every return above it is a turn the next one answered. So do the
+ * traks and goal the run opened, which only its last answer can have handed off.
+ */
+const composerCard = (
+  filed: ComposerFiled | undefined,
+  newest: boolean,
+  slots: Pick<
+    ComponentProps<typeof ComposerOutputView>,
+    "actions" | "answering" | "planning" | "atGate" | "agents" | "handOffBase"
+  > & { readonly opened: ReturnType<typeof openedOn> },
+): ReactNode => {
+  if (filed === undefined) return undefined
+  const { actions, answering, planning, atGate, agents, handOffBase, opened } = slots
+  return newest ? (
+    <ComposerOutputView
+      output={filed.output}
+      {...{ actions, answering, planning, atGate, agents, handOffBase }}
+      answered={filed.answered}
+      {...opened}
+    />
+  ) : (
+    <ComposerOutputView
+      output={filed.output}
+      planning={undefined}
+      atGate={undefined}
+      answered={filed.answered}
+      agents={agents}
+      handOffBase={handOffBase}
+      opened={undefined}
+      goalOpened={undefined}
+    />
+  )
+}
 
 /**
  * Who approved the document a step filed, as its card's band — nothing on a trak whose
@@ -186,38 +223,37 @@ const perSection = (
    * string arrived `undefined`, and both the fold and the notice went with it. The log
    * still knows, and knows which turn.
    *
-   * Keyed by the row's endings for a run of the composer, which has no position — the
-   * same split `composerFiledIn` takes and for the same reason.
+   * Keyed by the row's endings for a run of the composer — the same split
+   * `composerFiledByTurn` takes and for the same reason.
    *
    * And `spends`: what each turn spent and whether a person stopped it — the same list read a fourth
    * time, keyed exactly as `endings` is, so the stamp lands on the turn that earned it.
    */
   const [endedPerEnding, spentPerEnding] = [endingsOf(log, row), turnSpends(log, row)]
   /**
-   * Which turn, which ending and which cause each section draws. A step's are joined by
-   * the engine's stamps — `stepSections` — so a turn stopped before its CLI spawned is a
-   * section with no rows rather than the reason every later card sits one section off. A
-   * run of the composer is still paired by counting.
+   * Which turn, which ending and which cause each section draws, joined by the engine's
+   * stamps — `stepSections` — so a turn stopped before its CLI spawned is a section with no
+   * rows rather than the reason every later card sits one section off. A step's endings are
+   * read off its position; a run of the composer's are the ones `rows.ts` attributed to it.
    */
-  const ends = isStep ? turnEndings(log, atStep(at)) : []
-  const sections = isStep
-    ? stepSections(turns, log, ends)
-    : countedSections(Math.max(turns.length, endedPerEnding.length))
+  const ends = isStep ? turnEndings(log, atStep(at)) : row.ends
+  const sections = stepSections(turns, log, ends)
+  /** Why turn `n` ran — `whyRan` at a step, `composerWhyIn` over a run's endings. */
+  const why = (n: number) => (isStep ? whyRan(log, at, n) : composerWhyIn(log, row.ends, n))
   const outputs = bySection(sections, filed)
+  /** What each turn of a run of the composer returned, beside the answers it was given. */
+  const composed = bySection(sections, isStep ? [] : composerFiledByTurn(log, row.ends))
   const asked = bySection(sections, askedPerEnding)
   const endings = bySection(sections, endedPerEnding)
   const spends = bySection(sections, spentPerEnding)
   // The window after the last ending, unless a turn already draws its cause as a heading.
-  const pending =
-    isStep && !sections.some((s) => s.cause === ends.length)
-      ? whyRan(log, at, ends.length)
-      : undefined
+  const pending = sections.some((s) => s.cause === ends.length) ? undefined : why(ends.length)
   /**
    * How each turn's check came out, off the log — the account that outlives every restart,
    * and the only thing that can say which document the daemon's one run judged.
    */
   const settled = bySection(sections, isStep ? settledByTurn(log, at, turns.length) : [])
-  return { filed, sections, outputs, asked, endings, spends, settled, pending }
+  return { filed, sections, outputs, composed, asked, endings, spends, settled, pending, why }
 }
 
 /**
@@ -328,8 +364,8 @@ const TurnsView = ({
    * about.
    *
    * **One slot, offered to both ends, and only one of them can be drawn.** A position is
-   * either a step or a run of the composer: `composed` is `undefined` on a step and
-   * `outputs` is empty on a compose, so the press lands on whichever card exists. Deciding
+   * either a step or a run of the composer: `composed` is empty on a step and `outputs`
+   * on a compose, so the press lands on whichever card exists. Deciding
    * here which of the two to hand it to would be this view holding a second opinion about
    * a question `controls.ts` has already answered from the state.
    */
@@ -411,7 +447,6 @@ const TurnsView = ({
    * Only `Said`. A pending `CheckFailed` has the notice below saying the same thing with
    * its output attached, and a `Restarted` is not addressed to anyone.
    */
-  const composed = isStep ? undefined : composerFiledIn(log, row.ends)
   /**
    * What this position sent outside the checkout, once its work was committed.
    *
@@ -421,11 +456,8 @@ const TurnsView = ({
    * Which is also why it draws below every section rather than inside one.
    */
   const sent = isStep ? effectsAt(log, at) : undefined
-  const { filed, sections, outputs, asked, endings, spends, settled, pending } = perSection(
-    log,
-    row,
-    viewer,
-  )
+  const { filed, sections, outputs, composed, asked, endings, spends, settled, pending, why } =
+    perSection(log, row, viewer)
   /**
    * The section a gate's press and an unresolved check belong to: the one holding the
    * newest document.
@@ -438,10 +470,11 @@ const TurnsView = ({
    * gate that cannot be answered from this surface. Following the document rather than
    * the chronology is what those traks need and what this one already does.
    *
-   * Falls back to the last section where nothing was filed — a compose row, where the
-   * press goes to `ComposerOutputView` below instead.
+   * A run of the composer's newest document is its newest return, drawn by
+   * `ComposerOutputView` in that section. Falls back to the last section where nothing was
+   * filed.
    */
-  const pressAt = newestFiled(outputs, asked, sections.length - 1)
+  const pressAt = newestFiled(isStep ? outputs : composed, asked, sections.length - 1)
   /**
    * The daemon's run, where it is this position's. **Offered to the newest document
    * alone**, because a check in flight is over what a turn has just filed; whether a run
@@ -462,7 +495,14 @@ const TurnsView = ({
   const envelopes = isStep ? envelopesAt(log, at) : composerEnvelopesIn(log, row.ends)
   // Whether a prose reply is the newest thing this position filed — the case its card has
   // no slot for the gate's answer form, so `footForm` draws one at the foot below.
-  const proseNewest = isStep && outputs[pressAt]?.output.type === "message"
+  // The composer's question gate is the same case: a chat there that was answered in prose
+  // leaves the gate on the questions an earlier turn asked.
+  const proseNewest = (isStep ? outputs : composed)[pressAt]?.output.type === "message"
+  const asking = !proseNewest
+    ? undefined
+    : isStep
+      ? filedAt(log, at).findLast(isQuestions)
+      : composed.flatMap((c) => (c === undefined ? [] : [c.output])).findLast(isQuestions)
   // Who approved the newest document, which rides with the presses to its section — or,
   // before anyone has, the note waiting behind Recompose at its gate.
   const approved = bandOf(log, row, viewer, noted)
@@ -479,7 +519,7 @@ const TurnsView = ({
             <TurnSection
               turn={section.turn === undefined ? undefined : turns[section.turn]}
               nth={i + 1}
-              why={section.cause === undefined ? undefined : whyRan(log, at, section.cause)}
+              why={section.cause === undefined ? undefined : why(section.cause)}
               {...{ spoken, envelopes }}
               ending={endings[i]}
               spent={spends[i]}
@@ -516,28 +556,20 @@ const TurnsView = ({
               live={running && i === sections.length - 1}
               {...{ stopJob, viewer }}
             />
+            {composerCard(composed[i], i === pressAt, {
+              actions,
+              answering,
+              planning,
+              atGate,
+              agents,
+              handOffBase,
+              opened: openedOn(log, row.at),
+            })}
           </li>
         ))}
       </ol>
 
-      {composed === undefined ? undefined : (
-        <ComposerOutputView
-          output={composed}
-          // The gate's three slots and its mark, as the sections above are handed theirs.
-          {...{ actions, answering, planning, atGate }}
-          // Keyed by the row's endings like the output above it, and joined to the ask by log order
-          // rather than by `step` — a composer gate records a nominal `step: 0`, so a
-          // position-keyed read would show position zero's answers here.
-          answered={composerAnswersIn(log, row.ends)}
-          agents={agents}
-          handOffBase={handOffBase}
-          // Off this position's own log: the compose entry is the position the run
-          // landed on, and the `HandedOff` and `GoalOpened` written for it name it.
-          {...openedOn(log, row.at)}
-        />
-      )}
-
-      {footForm(log, at, proseNewest, answering)}
+      {footForm(asking, answering)}
 
       {/* Last, because it is the newest thing that happened: the card above is what the
           agent said and this is the answer to it. It moves up into the head of the turn

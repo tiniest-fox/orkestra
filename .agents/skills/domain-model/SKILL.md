@@ -575,8 +575,9 @@ attempt count, backoff and last error are progress: `SeamStatuses` holds them in
 memory, and no event carries them.
 
 **A stop is intent first, then the kill.** `StopRequested` — the session, step and spend
-`Stopped` used to carry — moves `AgentWorking`, or `Composing` with a plan, to `Stopping`
-and issues `StopTurn`; its `Stopped` opens the conversation gate or the plan gate. A
+`Stopped` used to carry — moves `AgentWorking` or `Composing` to `Stopping` and issues
+`StopTurn`; its `Stopped` opens the step's conversation gate, the plan gate, or — for a
+composer writing the trak's first plan — the composer's conversation gate. A
 restart in `Stopping` issues the kill again, never the turn, and a turn's own ending that
 lands there is decided as it would have been while running, with the step held so no mode
 takes the gate it opens (`stopHeld` in `replay.ts`). The route appends through `intend`,
@@ -593,6 +594,15 @@ approving a plan enters it at its resume point and answering the composer re-run
 `Compose` — neither of which `decide` can tell from a step's gate without reading a
 display hint. **Nothing routes backward**: a state whose approval routes to an earlier
 position is the signal that it should be its own state.
+
+**What a person is asked at the composer's three gates is a step's, so they are drawn and
+answered as the kinds `approval`, `answers` and `conversation`** — `gateKindOf` in
+`shared/src/dto/trak.ts` is the one map, and a surface asks it rather than listing the
+composer's tags. `Chat` is taken at all three and re-runs `Compose` with the words. A press
+at one records the compose entry it answers as `HumanActed.step` (`pressedAt`), and a
+compose turn's transcript lines carry the same position, which is what `ComposerReturned.entry`
+names. A log written before either holds a nominal step 0 and `"composer"` stamps there, and
+nothing replays it differently: every press at a composer gate is routed by the state.
 
 **`AwaitingComposerChat` is the composer's third gate: it answered in prose.** A turn the
 person started — `Initial`, `Message`, or a re-entry nobody else caused (`composerTalks`)
@@ -643,10 +653,8 @@ the session — none where the turn failed before its provider started one, whic
 in `decide` but one.
 
 **The `compose` act reaches the composer in every state**, and
-`composeAct` in `app/routes/actions.ts` routes it: a `Chat` at the composer's conversation
-or plan gate, a `Reentered` naming no agent at rest, and a conversation turn anywhere
-else — the composer's question gate included, where a `Chat` would fail the trak
-`Failed{engine}`. A surface that talks to the composer without standing at one of its
+`composeAct` in `app/routes/actions.ts` routes it: a `Chat` at any of the composer's three
+gates, a `Reentered` naming no agent at rest, and a conversation turn anywhere else. A surface that talks to the composer without standing at one of its
 gates sends `compose` and never picks the route itself; a step's chat bar sends `chat` to
 the gate on screen, the composer's own included. `POST /reenter` stays for the CLI and goals.
 

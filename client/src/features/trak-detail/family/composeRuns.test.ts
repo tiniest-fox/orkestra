@@ -24,6 +24,13 @@ const runsOf = (
   transcript = oneSessionTranscript,
 ) => composeRuns(splitTurns(transcript, log), log, plan, composerEntries(log, plan))
 
+/** One compose turn on the shared session, every line stamped with its entry's `position`. */
+const stamped = (pid: number, at: number, position: number, tool: string) => [
+  makeSpawned({ pid, position, at }),
+  makeSession({ id: "s-composer", position, at }),
+  makeTool({ name: tool, position, at: at + 1 }),
+]
+
 describe("composeRuns", () => {
   it("hands each compose entry its own turns, though all three share one session", () => {
     const runs = runsOf(oneSessionLog)
@@ -95,5 +102,21 @@ describe("composeRuns", () => {
     // The run a recompose sent back is folded into the one that answered the same ask.
     expect(runs.get(1)?.turns.map((t) => t.session)).toEqual(["s-b", "s-c"])
     expect(runs.get(1)?.ends).toEqual([1, 2])
+  })
+
+  it("places a compose turn stamped with its entry's position by that stamp", () => {
+    const transcript = [
+      ...stamped(1, 10, 0, "first"),
+      makeSpawned({ pid: 2, position: 1, at: 150 }),
+      makeTool({ name: "build", position: 1, at: 151 }),
+      ...stamped(3, 350, 2, "reconsult"),
+      ...stamped(4, 550, 4, "rework"),
+    ]
+    const runs = runsOf(oneSessionLog, oneSessionPlan, transcript)
+    expect(toolsOf(runs.get(0)?.turns ?? [])).toEqual(["first"])
+    expect(toolsOf(runs.get(2)?.turns ?? [])).toEqual(["reconsult"])
+    expect(toolsOf(runs.get(4)?.turns ?? [])).toEqual(["rework"])
+    // A step's turn is its own row's, never a run's.
+    expect(toolsOf([...runs.values()].flatMap((r) => r.turns))).not.toContain("build")
   })
 })

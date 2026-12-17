@@ -1835,3 +1835,116 @@ describe("TurnsView, on a person talking to the composer", () => {
     expect(pending).toBeGreaterThan(last ?? Infinity)
   })
 })
+
+/** One compose turn stamped with its entry's position `at`: its spawn, its session and one line. */
+const composeTurnAt = (at: number, said: string, when: number): TranscriptEntryDto[] => [
+  makeSpawned({ pid: 1, position: at, at: when }),
+  makeSession({ id: "s-plan", position: at, at: when }),
+  makeText({ text: said, position: at, at: when + 1 }),
+]
+
+/**
+ * A compose run that asked, was answered, was chatted at its question gate and then
+ * proposed — written as the engine writes it now: every line stamped with the compose
+ * entry's position, and every press at a composer gate recording that position.
+ */
+describe("TurnsView, on a compose run stamped with its entry", () => {
+  const t0 = 1_786_500_000_000
+  const at = 2
+  const asked: EventDto = makeComposerReturned({
+    sessionId: "s-plan",
+    entry: at,
+    at: t0 + 10,
+    output: { type: "questions", questions: [{ question: "Which format?", options: [] }] },
+  })
+  const log: EventDto[] = [
+    asked,
+    makeHumanActed({ step: at, at: t0 + 20, action: { _tag: "Chat", message: "Why ask?" } }),
+    makeComposerReturned({
+      sessionId: "s-plan",
+      entry: at,
+      at: t0 + 40,
+      output: { type: "message", text: "The format decides the second step." },
+    }),
+    makeHumanActed({
+      step: at,
+      at: t0 + 50,
+      action: { _tag: "AnswerQuestions", answers: ["JSON lines"] },
+    }),
+    makeComposerReturned({
+      sessionId: "s-plan",
+      entry: at,
+      at: t0 + 80,
+      output: makeProposal({ title: "Export as JSON lines" }),
+    }),
+  ]
+  const entries = [
+    ...composeTurnAt(at, "Reading the writer.", t0 + 1),
+    ...composeTurnAt(at, "Explaining the ask.", t0 + 30),
+    ...composeTurnAt(at, "Planning the export.", t0 + 60),
+  ]
+
+  const draw = (): string => {
+    const run = composeRuns(
+      splitTurns(entries, log),
+      log,
+      undefined,
+      composerEntries(log, undefined),
+    ).get(at)
+    expect(run?.turns).toHaveLength(3)
+    const { container } = render(
+      <TurnsView
+        handOffBase={undefined}
+        noted={undefined}
+        viewer={ALONE}
+        planning={undefined}
+        agents={[]}
+        row={{ ...rowOf(run?.turns ?? [], at, "compose"), ends: run?.ends ?? [] }}
+        log={log}
+        worktree={undefined}
+        running={false}
+        cancelling={undefined}
+      />,
+    )
+    return container.textContent
+  }
+
+  it("keeps the question and its answer on screen once the run has proposed", () => {
+    const text = draw()
+    const [question, answer, proposal] = order(
+      text,
+      "Which format?",
+      "JSON lines",
+      "Export as JSON lines",
+    )
+    expect(question).toBeGreaterThan(-1)
+    expect(answer).toBeGreaterThan(question ?? Infinity)
+    expect(proposal).toBeGreaterThan(answer ?? Infinity)
+  })
+
+  it("draws one card per turn, each after the turn that returned it", () => {
+    const [read, question, explained, reply, planned] = order(
+      draw(),
+      "Reading the writer.",
+      "Which format?",
+      "Explaining the ask.",
+      "The format decides the second step.",
+      "Planning the export.",
+    )
+    expect(question).toBeGreaterThan(read ?? Infinity)
+    expect(explained).toBeGreaterThan(question ?? Infinity)
+    expect(reply).toBeGreaterThan(explained ?? Infinity)
+    expect(planned).toBeGreaterThan(reply ?? Infinity)
+  })
+
+  it("heads the turn a chat at the question gate caused with that chat", () => {
+    const [question, said, explained] = order(
+      draw(),
+      "Which format?",
+      "Why ask?",
+      "Explaining the ask.",
+    )
+    expect(said).toBeGreaterThan(question ?? Infinity)
+    expect(said).toBeLessThan(explained ?? -1)
+  })
+})

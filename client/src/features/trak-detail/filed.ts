@@ -66,9 +66,9 @@ export interface Answered {
 /**
  * What came back to the ask filed at each index of the log, for one kind of ask.
  *
- * **The join is log order, and deliberately not `HumanActed.step`.** The server writes a
+ * **The join is log order, and deliberately not `HumanActed.step`.** An older log holds a
  * nominal `step: 0` at a composer gate, so keying on the position reads the composer's
- * answers as position zero's. What actually pairs the two is the gate: a reply is
+ * answers as position zero's there. What actually pairs the two is the gate: a reply is
  * submitted at the gate the newest ask opened, so an ask's reply is the one recorded
  * after it and before the next ask — the same windowing `whyRan` does for a cause.
  *
@@ -380,7 +380,8 @@ export const askedByTurn = (
 /**
  * Who approved what a step filed and when — the newest `Approve` at `step`, or `undefined`
  * where nobody pressed one there: a gate the mode took writes none. A composer gate records
- * a nominal `step: 0`, so this is asked of a step's position only.
+ * its compose entry's position, or a nominal 0 on an older log, so this is asked of a
+ * step's position only.
  */
 export const approvedAt = (
   log: readonly EventDto[],
@@ -422,6 +423,31 @@ export const composerAnswersIn = (
 ): Answered | undefined => {
   const last = returnsIn(log, ends).at(-1)
   return last === undefined ? undefined : answersByAsk(log).get(last[0])
+}
+
+/** What one turn of a run of the composer returned, and what a person answered it. */
+export interface ComposerFiled {
+  readonly output: ComposerOutputDto
+  readonly answered: Answered | undefined
+}
+
+/**
+ * What each turn of one run of the composer returned, by the run's endings — `undefined`
+ * for an ending that returned nothing, a failure or a stop. The composer's `filedByTurn`:
+ * one card per turn, so a question it asked and the answers it was given stay on screen
+ * once the turn they resumed proposes.
+ */
+export const composerFiledByTurn = (
+  log: readonly EventDto[],
+  ends: readonly number[],
+): readonly (ComposerFiled | undefined)[] => {
+  const answers = answersByAsk(log)
+  return ends.map((i) => {
+    const e = log[i]
+    return e?._tag === "ComposerReturned"
+      ? { output: e.output, answered: answers.get(i) }
+      : undefined
+  })
 }
 
 /**
@@ -522,13 +548,59 @@ export type Why =
  * `undefined` past that — a transcript holding turns the log has no endings for has no
  * window to read.
  */
-export const whyRan = (log: readonly EventDto[], step: number, turn: number): Why | undefined => {
+export const whyRan = (log: readonly EventDto[], step: number, turn: number): Why | undefined =>
+  causeIn(log, turnEndings(log, atStep(step)), atStep(step), turn, log.length)
+
+/**
+ * The same, for one run of the composer — its windows drawn by the run's endings
+ * (`MapRow.ends`), as every other question about a run is.
+ *
+ * **Every press in a run's window is at one of its own gates**: between two of a run's
+ * endings the trak stands at the composer's plan, answers or conversation gate and nowhere
+ * else. So a chat there is this run's whatever `step` it carries, which is what draws a log
+ * that recorded a nominal `step: 0` at those gates the same as one recording the entry.
+ *
+ * **The window after the last ending is cut where the trak moves on** — the first approval,
+ * or the first ending of any other turn — because past that point the presses belong to the
+ * steps the plan entered, and a step's chat would otherwise be drawn as this run's pending line.
+ */
+export const composerWhyIn = (
+  log: readonly EventDto[],
+  ends: readonly number[],
+  turn: number,
+): Why | undefined => {
+  const last = ends.at(-1)
+  const moved =
+    last === undefined
+      ? -1
+      : log.findIndex(
+          (e, i) =>
+            i > last &&
+            ((e._tag === "HumanActed" && e.action._tag === "Approve") ||
+              e._tag === "AgentReturned" ||
+              e._tag === "ComposerReturned" ||
+              e._tag === "ComposerConversed"),
+        )
+  return causeIn(log, ends, () => true, turn, moved < 0 ? log.length : moved)
+}
+
+/**
+ * Turn `n`'s cause, read from the window between `ends[n - 1]` and `ends[n]` — or `open`,
+ * where the window is the one still filling. `here` says which step-stamped events in it
+ * are this position's.
+ */
+const causeIn = (
+  log: readonly EventDto[],
+  ends: readonly number[],
+  here: (e: EventDto) => boolean,
+  turn: number,
+  open: number,
+): Why | undefined => {
   if (turn <= 0) return undefined
 
-  const ends = turnEndings(log, atStep(step))
   const from = ends[turn - 1]
   if (from === undefined) return undefined
-  const to = ends[turn] ?? log.length
+  const to = ends[turn] ?? open
 
   let pending: Why | undefined
   let cannotRun: TurnFailed["cannotRun"]
@@ -538,15 +610,15 @@ export const whyRan = (log: readonly EventDto[], step: number, turn: number): Wh
   // window is excluded for the mirror of that reason: where it is a `Restarted`, it belongs
   // to the next turn's heading.
   for (const e of log.slice(from, to)) {
-    if (e._tag === "CheckFailed" && e.step === step) pending = { _tag: "CheckFailed", name: e.name }
+    if (e._tag === "CheckFailed" && here(e)) pending = { _tag: "CheckFailed", name: e.name }
     if (e._tag === "Restarted") pending = { _tag: "Restarted" }
-    if (e._tag === "TurnFailed" && e.step === step) cannotRun = e.cannotRun
-    if (e._tag === "ModelSwitched" && e.step === step)
+    if (e._tag === "TurnFailed" && here(e)) cannotRun = e.cannotRun
+    if (e._tag === "ModelSwitched" && here(e))
       pending = { _tag: "Switched", from: e.from, to: e.model, cannotRun }
     // Both shapes: a turn killed for it is an ending and a cause, as a restart is; a
     // parked conversation asked to file is a cause alone.
-    if (e._tag === "FilingAsked" && e.step === step) pending = { _tag: "Filing" }
-    if (e._tag === "HumanActed" && e.step === step && e.action._tag === "Chat") {
+    if (e._tag === "FilingAsked" && here(e)) pending = { _tag: "Filing" }
+    if (e._tag === "HumanActed" && here(e) && e.action._tag === "Chat") {
       const voices = e.action.voices ?? []
       const first = voices[0]
       pending = {

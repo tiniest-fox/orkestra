@@ -620,7 +620,7 @@ describe("buildComposerPrompt — the time, and the one rule for a wait", () => 
   it("is absent from every resume body — a time on a resumed session is a stale one", () => {
     for (const trigger of [Triggers.message("more"), Triggers.answers(["yes"])]) {
       expect(
-        buildComposerPrompt(templates, { ...ctxFor("- build: does work"), trigger }),
+        buildComposerPrompt(templates, { ...ctxFor("- build: does work"), trigger, resumed: true }),
       ).not.toContain("It is now")
     }
   })
@@ -828,7 +828,12 @@ describe("what landed children handed up since", () => {
   })
 
   it("follows a chat as the one thing that may, and gives the words back their bareness", () => {
-    const p = of(owed, Triggers.message("why does review come last?"))
+    const p = buildComposerPrompt(templates, {
+      ...ctxFor("- build: does work"),
+      trak: owed,
+      trigger: Triggers.message("why does review come last?"),
+      resumed: true,
+    })
     expect(p.startsWith("why does review come last?\n\n## Handed up since")).toBe(true)
     expect(p).toContain("waiting to read what you say back")
   })
@@ -1588,8 +1593,19 @@ describe("buildComposerPrompt — resume after answering", () => {
     const p = buildComposerPrompt(templates, {
       ...ctxFor("- build: does work"),
       trigger: Triggers.message("why does review come last?"),
+      resumed: true,
     })
     expect(p).toBe("why does review come last?")
+  })
+
+  it("puts a message to a composer with no session after the full body, which carries the request", () => {
+    const p = buildComposerPrompt(templates, {
+      ...ctxFor("- build: does work"),
+      trigger: Triggers.message("why does review come last?"),
+      resumed: false,
+    })
+    expect(p).toContain(buildComposerPrompt(templates, ctxFor("- build: does work")))
+    expect(p.endsWith("why does review come last?")).toBe(true)
   })
 
   it("tells a resumed composer to continue, framed so it cannot read as a person", () => {
@@ -2140,7 +2156,11 @@ describe("a person's message — who wrote it, once the root has been shared", (
   it("is the bare message where the root was never shared, voices or not", () => {
     expect(buildStepPrompt(templates, { ...ctx, trigger: twoVoices })).toBe("first\n\nsecond")
     expect(
-      buildComposerPrompt(templates, { ...ctxFor("- build: does work"), trigger: twoVoices }),
+      buildComposerPrompt(templates, {
+        ...ctxFor("- build: does work"),
+        trigger: twoVoices,
+        resumed: true,
+      }),
     ).toBe("first\n\nsecond")
   })
 
@@ -2153,6 +2173,7 @@ describe("a person's message — who wrote it, once the root has been shared", (
         ...ctxFor("- build: does work"),
         trigger: twoVoices,
         speakers,
+        resumed: true,
       }),
     ).toBe("@alice: first\n\n@bob: second")
   })

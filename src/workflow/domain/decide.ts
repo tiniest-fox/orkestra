@@ -33,6 +33,7 @@ import {
   effectFailedAt,
   engineWait,
   firstUnrun,
+  pressedAt,
   goalProposalPending,
   handOffPending,
   pendingWait,
@@ -324,7 +325,7 @@ const unexpected = (e: Event, s: TrakState, detail?: string): Decision =>
  */
 const reenter = (gate: Gate | undefined): Decision => {
   if (gate === undefined) return fail("a reply arrived with no gate to return to", "engine")
-  if (gate._tag === "AwaitingComposerAnswers") return awaitHuman(gate, "AnswerQuestions")
+  if (gate._tag === "AwaitingComposerAnswers") return awaitHuman(gate, "AnswerQuestions", "Chat")
   if (gate._tag === "AwaitingProposal") return awaitHuman(gate, "Approve", "Chat")
   if (gate._tag === "AwaitingComposerChat") return awaitHuman(gate, "Chat")
   return stepGate(gate.step, gate.kind)
@@ -628,8 +629,8 @@ export const chatWith = (
  * not take `Chat`.
  *
  * **Both question gates are the exception** — the composer's and a step's `answers`
- * gate take `AnswerQuestions` and settle a `Chat` as `Failed{engine}`, so a message
- * keeps waiting there for the turn the answers start. A `permission` gate is the third,
+ * gate are waiting on answers, so a message keeps waiting there for the turn the answers
+ * start rather than taking the gate's chat in their place. A `permission` gate is the third,
  * and a `server` gate the fourth: a chat sent there would resume the step with no answer
  * to what it asked. The set is `stepGate`'s and
  * `reenter`'s, read the other way up.
@@ -641,7 +642,7 @@ export const chatWith = (
 export const heldChat = (t: Trak): Event | undefined => {
   if (t.messages.length === 0) return undefined
   const at = t.state
-  if (at._tag === "AwaitingProposal") return Events.humanActed(0, chatWith(t))
+  if (at._tag === "AwaitingProposal") return Events.humanActed(pressedAt(t, at), chatWith(t))
   if (at._tag === "AwaitingHuman" && speakAt(at.kind) === "Chat") {
     return Events.humanActed(at.step, chatWith(t))
   }
@@ -1112,16 +1113,13 @@ const onModelSwitched = (t: Trak, step: number): Decision =>
  *     carries on the conversation rather than minting a fresh one. `Skip` and `Replan`
  *     ride along because they are what this gate offers everywhere else.
  *   · a **composer** waits at the plan gate, holding the plan it already had. `Chat`
- *     there re-runs it on its own session, and `Approve` takes the standing plan.
+ *     there re-runs it on its own session, and `Approve` takes the standing plan. A
+ *     composer writing the trak's first plan has no plan to hold, so it waits at its
+ *     conversation gate instead, where `Chat` is the one press.
  *
  * **Neither arm reads the run mode, and that is the requirement rather than an
  * omission.** A trak set to run unattended approves gates on its person's behalf; it
  * must not approve past the one that person opened by interrupting it.
- *
- * **A composer with no plan behind it has nowhere to wait**, which is why the route
- * refuses it — the plan gate's whole meaning is *a plan is on the table*. Reached
- * anyway it falls through to the re-park below, leaving the trak where it was with
- * nothing driving it: the interrupted shape, which offers a resume.
  *
  * **Anything else re-parks or stands still**, because the press and the turn finishing
  * race: a stop can arrive at a trak that has already reached a gate, or moved on to its
@@ -1133,9 +1131,7 @@ const onStopped = (t: Trak, e: Extract<Event, { readonly _tag: "Stopped" }>): De
   const at = t.state
   // `StopTurn`'s ending: the gate the press asked for, opened once nothing runs.
   if (at._tag === "Stopping") {
-    return at.step === undefined
-      ? awaitHuman(TrakState.AwaitingProposal(), "Approve", "Chat")
-      : stepGate(at.step, "conversation")
+    return at.step === undefined ? composerStopped(t) : stepGate(at.step, "conversation")
   }
   if (at._tag === "AgentWorking") {
     return stepGate(at.step, "conversation")
@@ -1147,11 +1143,19 @@ const onStopped = (t: Trak, e: Extract<Event, { readonly _tag: "Stopped" }>): De
   if (at._tag === "ConditionRunning" && e.step !== undefined) {
     return stepGate(at.step, "conversation")
   }
-  if (at._tag === "Composing" && t.plan !== undefined) {
-    return awaitHuman(TrakState.AwaitingProposal(), "Approve", "Chat")
-  }
+  if (at._tag === "Composing") return composerStopped(t)
   return reparked(t)
 }
+
+/**
+ * Where a stopped composer waits: the plan gate, holding the plan it already had, or —
+ * writing the trak's first plan — its conversation gate, where a chat re-runs it with the
+ * person's words as a step's conversation gate resumes the step.
+ */
+const composerStopped = (t: Trak): Decision =>
+  t.plan === undefined
+    ? awaitHuman(TrakState.AwaitingComposerChat(), "Chat")
+    : awaitHuman(TrakState.AwaitingProposal(), "Approve", "Chat")
 
 /** End the turn at `step` — absent for the composer — and stand in `Stopping` while it ends. */
 const stopTurn = (step: number | undefined): Decision =>
@@ -1161,7 +1165,7 @@ const stopTurn = (step: number | undefined): Decision =>
  * A person pressed Stop, and this is the intent written before anything is killed.
  *
  * **The positions `onStopped` opens a gate from, and no others**: a step's turn, and a
- * composer revising a plan that stands. `StopTurn` kills what runs, and its `Stopped`
+ * composer's. `StopTurn` kills what runs, and its `Stopped`
  * opens the gate. Anywhere else re-parks or stands still, for `onStopped`'s reason —
  * the press raced the turn's own ending — and a second press in `Stopping` is the same
  * press again.
@@ -1169,7 +1173,7 @@ const stopTurn = (step: number | undefined): Decision =>
 const onStopRequested = (t: Trak): Decision => {
   const at = t.state
   if (at._tag === "AgentWorking") return stopTurn(at.step)
-  if (at._tag === "Composing" && t.plan !== undefined) return stopTurn(undefined)
+  if (at._tag === "Composing") return stopTurn(undefined)
   return reparked(t)
 }
 
@@ -1802,7 +1806,7 @@ const onComposerOutput = (t: Trak, out: ComposerOutput): Decision => {
       // before it had a plan is the one shape the mode cannot leave standing.
       return unanswered(t, firstUnrun(t))
         ? compose(t, Triggers.unanswered(recommendations(out)))
-        : awaitHuman(TrakState.AwaitingComposerAnswers(), "AnswerQuestions")
+        : awaitHuman(TrakState.AwaitingComposerAnswers(), "AnswerQuestions", "Chat")
 
     case "failed":
       return fail(out.error, "agent")
@@ -1826,18 +1830,25 @@ const talked = (t: Trak): Decision =>
     ? compose(t, Triggers.unread())
     : awaitHuman(TrakState.AwaitingComposerChat(), "Chat")
 
-/** A person talking with the composer at its conversation gate — re-compose with the words. */
+/**
+ * A person talking with the composer at one of its gates — re-compose with the words, on
+ * its own session, as a chat at a step's gate resumes the step.
+ */
+const composerHeard = (t: Trak, action: Extract<HumanAction, { readonly _tag: "Chat" }>) =>
+  Decision.Advance({
+    next: TrakState.Composing(),
+    commands: [
+      Command.Compose({
+        description: t.description,
+        trigger: Triggers.message(action.message, action.attachments, action.voices),
+      }),
+    ],
+  })
+
+/** At the composer's conversation gate — only a chat applies. */
 const onComposerChat = (t: Trak, action: HumanAction): Decision =>
   action._tag === "Chat"
-    ? Decision.Advance({
-        next: TrakState.Composing(),
-        commands: [
-          Command.Compose({
-            description: t.description,
-            trigger: Triggers.message(action.message, action.attachments, action.voices),
-          }),
-        ],
-      })
+    ? composerHeard(t, action)
     : fail(`${action._tag} at the composer's conversation — only a chat applies here`, "engine")
 
 /**
@@ -2001,8 +2012,9 @@ const onCheckFailed = (
 }
 
 /** A human answering the composer's own questions — re-compose with the answers. */
-const onComposerAnswers = (t: Trak, action: HumanAction): Decision =>
-  action._tag === "AnswerQuestions"
+const onComposerAnswers = (t: Trak, action: HumanAction): Decision => {
+  if (action._tag === "Chat") return composerHeard(t, action)
+  return action._tag === "AnswerQuestions"
     ? Decision.Advance({
         next: TrakState.Composing(),
         commands: [
@@ -2012,7 +2024,8 @@ const onComposerAnswers = (t: Trak, action: HumanAction): Decision =>
           }),
         ],
       })
-    : fail(`${action._tag} at a composer question — only answers apply here`, "engine")
+    : fail(`${action._tag} at a composer question — only answers or a chat apply here`, "engine")
+}
 
 const onOutput = (t: Trak, p: Plan, i: number, out: StepOutput): Decision => {
   switch (out.type) {

@@ -8,9 +8,10 @@
  * when a turn ran; that is a copy of the engine's splice arithmetic, and a label that
  * can be wrong. The engine writes the entry down now, so it cannot be.
  *
- * **A row carries its own turns.** Every composer turn stamps its transcript lines
- * `"composer"`, so anything asking for *the composer's* turns gets all of them at once;
- * handing each row its run when the row is built is what makes that unrepresentable.
+ * **A row carries its own turns.** A compose turn written before the engine stamped its
+ * entry is stamped `"composer"`, as a conversation turn still is, so anything asking for
+ * *the composer's* turns would get all of them at once; handing each row its run when the
+ * row is built is what makes that unrepresentable.
  *
  * **One row is not a plan entry at all.** Once the plan has run out the list gains a final
  * position with nothing behind it — the trak's own ending, as a row — so a person can
@@ -516,8 +517,9 @@ type Marks = ReadonlyMap<number, MarkDto>
  *   is the case that makes *a person touched this position* the wrong fact to ask for.
  * - **`Replan` is not one.** It sends the work back to the composer rather than taking it.
  *
- * **A composer gate records a nominal `step: 0`** (`filed.ts` says why), so `e.step` is
- * read only where the gate that is open belongs to a step. Which gate that is comes from
+ * **A composer gate records its compose entry, or a nominal `step: 0` on an older log**
+ * (`filed.ts` says why), so `e.step` is read only where the gate that is open belongs to a
+ * step. Which gate that is comes from
  * `opensGate`, shared with `failedAt` in `planView.ts` so the two cannot answer
  * differently — a stop opens a gate at either end, and a walk that missed it read a
  * stopped re-compose's plan gate as a step's. Which compose entry a plan gate belongs to

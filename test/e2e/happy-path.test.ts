@@ -161,9 +161,9 @@ describe("happy path", () => {
           // Every line says which turn wrote it, and the two turns say different
           // things. This is the only tier that can assert that: a unit test of
           // `carried` sees one value, and what could regress is the two *call
-          // sites* — `Compose` passing the composer's marker and `SpawnStep`
-          // passing its step — not the spread.
-          expect(positions(entries)).toStrictEqual(["composer", 1])
+          // sites* — `Compose` passing its compose entry's position and `SpawnStep`
+          // passing its step — not the spread. The first plan's compose entry is 0.
+          expect(positions(entries)).toStrictEqual([0, 1])
 
           // And every line says when it was written, which is what makes a duration a
           // stored fact rather than a provider heartbeat. Asserted here for the same

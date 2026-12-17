@@ -249,9 +249,9 @@ interface Gap {
  * log part-written before `at` existed reports what it can.
  *
  * A `HumanActed` closes a wait by definition: whatever came before it is what
- * parked the trak. The exception is a gate the composer put them at — `parkedAt`
- * records `step: 0` there because a plan has no index, and a human reading a plan
- * is the trak's overhead rather than its first step's.
+ * parked the trak. The exception is a gate the composer put them at — told by the
+ * `ComposerReturned` before it rather than by the step the press records, since a human
+ * reading a plan is the trak's overhead rather than any step's.
  *
  * **A finished trak waiting to be merged is waiting too.** The interval before a
  * `Merged`, a `Closed` or an `Abandoned` is a person deciding, and nothing else:

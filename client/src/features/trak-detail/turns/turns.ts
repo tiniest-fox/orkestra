@@ -240,9 +240,10 @@ const endsComposerTurn = (e: EventDto): boolean =>
  * The composer's turns that were conversation turns — a `compose` answered beside a
  * running step — rather than the composer planning.
  *
- * **Told apart by the ending each turn met, in time.** Every composer turn on a trak runs
- * on one session and stamps its lines `"composer"`, so neither the stamp nor the session
- * separates them. What does is that composer turns never overlap — one permit covers them
+ * **Told apart by the ending each turn met, in time.** A compose turn stamps its lines
+ * with its entry's position and is never one of these. But every composer turn on a trak
+ * runs on one session, and a compose turn written before that stamp is `"composer"` like
+ * a conversation's, so neither the stamp nor the session separates those. What does is that composer turns never overlap — one permit covers them
  * all — so the first composer ending stamped at or after a turn's last line is that
  * turn's, and only a conversation ends in `ComposerConversed`. A turn with no ending yet is
  * a conversation where the trak is not composing (`composing`), since a compose turn runs

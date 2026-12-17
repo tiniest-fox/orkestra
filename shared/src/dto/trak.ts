@@ -222,6 +222,52 @@ export const TrakStateDto = Schema.Union(
 )
 export type TrakStateDto = Schema.Schema.Type<typeof TrakStateDto>
 
+/**
+ * The gate kind a state stands at, or `undefined` off a gate.
+ *
+ * **The composer's three gates are a step's three kinds**: the plan gate is `approval`, its
+ * question gate `answers` and its conversation gate `conversation`. They stay states of their
+ * own because their presses re-run the composer where a step's resume the step; what a
+ * person is asked at each, and how a surface draws and answers it, is the kind's. A surface
+ * asks this rather than listing the composer's tags beside `AwaitingHuman`.
+ */
+export const gateKindOf = (
+  state: TrakStateDto,
+): Schema.Schema.Type<typeof AwaitingHumanDto>["kind"] | undefined => {
+  switch (state._tag) {
+    case "AwaitingHuman":
+      return state.kind
+    case "AwaitingProposal":
+      return "approval"
+    case "AwaitingComposerAnswers":
+      return "answers"
+    case "AwaitingComposerChat":
+      return "conversation"
+    case "Preparing":
+    case "Composing":
+    case "AgentWorking":
+    case "Stopping":
+    case "CheckRunning":
+    case "ConditionRunning":
+    case "HandingOff":
+    case "Spawning":
+    case "AwaitingChildren":
+    case "Joining":
+    case "Committing":
+    case "Effecting":
+    case "Integrating":
+    case "Abandoning":
+    case "Finished":
+    case "Merging":
+    case "Closing":
+    case "Closed":
+    case "Merged":
+    case "Abandoned":
+    case "Failed":
+      return undefined
+  }
+}
+
 // There is deliberately no `GateDto`. The three parked states are already
 // variants of `TrakStateDto` carrying every field a gate has, so "is this trak
 // parked, and at what step" is answered by switching on `state._tag` — the one

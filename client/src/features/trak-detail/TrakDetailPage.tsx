@@ -778,7 +778,7 @@ const footerFor = (
   return {
     closed: asked ? "Answer the request above" : chatClosed(trak.state, atGate, running),
     // Offered while a turn runs, and drawn taken once pressed until the trak parks.
-    stopping: stopOffered(trak.state, running, trak.plan !== undefined)
+    stopping: stopOffered(trak.state, running)
       ? presses.stopping
       : stopTaken(trak.state, running)
         ? stopPressTaken

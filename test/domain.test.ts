@@ -54,6 +54,7 @@ import {
   noSlot,
   noteableAt,
   pendingWait,
+  pressedAt,
   type RunMode,
   slotAt,
   waitingAt,
@@ -800,7 +801,7 @@ describe("a Restarted turn at a gate is the dead end it must not fall into", () 
       const kind = state._tag === "AwaitingHuman" ? state.kind : undefined
       expect(party(r.awaiting)).toEqual(
         state._tag === "AwaitingComposerAnswers"
-          ? ["AnswerQuestions"]
+          ? ["AnswerQuestions", "Chat"]
           : // The plan gate offers no `Replan`: the composer is who just spoke, so
             // asking it again for a plan it has given is `Chat` with the reason in it.
             state._tag === "AwaitingProposal"
@@ -855,14 +856,23 @@ describe("a Stopped turn parks where the person who stopped it can say what they
     )
   })
 
-  it("leaves a first compose where it is, because there is no plan to wait beside", () => {
-    // The route refuses this, and `decide` is the second line rather than the first:
-    // what it must not do is `unexpected`, which would settle a healthy trak
-    // `Failed{engine}`. Left in `Composing` with nothing driving it, the trak reads as
-    // interrupted and is offered a resume.
+  it("parks a first compose at the composer's conversation gate, with no plan to wait beside", () => {
     const trak: Trak = { ...emptyTrak(id), state: TrakState.Composing() }
     expect(decide(trak, Events.stopped(sid, undefined))).toStrictEqual(
-      Decision.Settle({ next: TrakState.Composing() }),
+      Decision.Await({
+        next: TrakState.AwaitingComposerChat(),
+        awaiting: AwaitReason.Human({ actions: ["Chat"] }),
+      }),
+    )
+  })
+
+  it("stops a first compose: the press is intent, then the kill, then the conversation gate", () => {
+    const trak: Trak = { ...emptyTrak(id), state: TrakState.Composing() }
+    const asked = decide(trak, Events.stopRequested(sid, undefined))
+    expect(asked.next).toStrictEqual(TrakState.Stopping({ step: undefined }))
+    const stopping: Trak = { ...trak, state: TrakState.Stopping({ step: undefined }) }
+    expect(decide(stopping, Events.stopped(sid, undefined)).next).toStrictEqual(
+      TrakState.AwaitingComposerChat(),
     )
   })
 
@@ -3504,24 +3514,25 @@ describe("a plan that said where it ends", () => {
   })
 })
 
+/** Two steps filed, the third stuck, the human agreed. */
+const stuckAtTwo = [
+  create,
+  ready,
+  accept(proposal(4)),
+  acted(1, Actions.approve()),
+  ...filed(1, artifact("v1")),
+  acted(1, Actions.approve()),
+  ...keptStep(1),
+  ...filed(2, artifact("v2")),
+  acted(2, Actions.approve()),
+  ...keptStep(2),
+  returned(3, stuck("timed out twice")),
+  acted(3, Actions.replan("try a smaller piece")),
+  // The stuck step's checkout is kept before the composer runs, as at every gate.
+  ...keptStep(3),
+]
+
 describe("a plan the composer revised", () => {
-  /** Two steps filed, the third stuck, the human agreed. */
-  const stuckAtTwo = [
-    create,
-    ready,
-    accept(proposal(4)),
-    acted(1, Actions.approve()),
-    ...filed(1, artifact("v1")),
-    acted(1, Actions.approve()),
-    ...keptStep(1),
-    ...filed(2, artifact("v2")),
-    acted(2, Actions.approve()),
-    ...keptStep(2),
-    returned(3, stuck("timed out twice")),
-    acted(3, Actions.replan("try a smaller piece")),
-    // The stuck step's checkout is kept before the composer runs, as at every gate.
-    ...keptStep(3),
-  ]
   const revision = makeProposal("re-cut", [
     { agent: "unblock", instruction: "pick it up" },
     { agent: "review", instruction: "check it" },
@@ -3628,6 +3639,59 @@ describe("a plan the composer revised", () => {
       _tag: "Advance",
       next: TrakState.Composing(),
       commands: [{ _tag: "Compose", trigger: Triggers.answers(["own PR"]) }],
+    })
+  })
+})
+
+describe("the composer's gates, answered as a step's", () => {
+  it("records a press at a composer gate at the compose entry its next turn runs for", () => {
+    const asked = replayHistory(id, [
+      ...stuckAtTwo,
+      Events.composerReturned(sid, askPlainly("own PR or not?")),
+    ])
+    const gate = asGate(asked.state)
+    expect(gate === undefined ? undefined : pressedAt(asked, gate)).toBe(
+      asked.plan?.steps.findLastIndex((e) => e.type === "compose"),
+    )
+    const proposed = replayHistory(id, [create, ready, accept(proposal(2))])
+    const plan = asGate(proposed.state)
+    expect(plan === undefined ? undefined : pressedAt(proposed, plan)).toBe(0)
+  })
+
+  /**
+   * A log written before presses at a composer gate recorded the entry holds a nominal
+   * `step: 0` there. Nothing replays it differently: every press the composer's gates take
+   * is routed by the state, never by the step it carries.
+   */
+  it("replays a composer-gate press recorded at a nominal step 0 as one recorded at the entry", () => {
+    const head = [...stuckAtTwo, Events.composerReturned(sid, askPlainly("own PR or not?"))]
+    const entry =
+      replayHistory(id, head).plan?.steps.findLastIndex((e) => e.type === "compose") ?? -1
+    expect(entry).toBeGreaterThan(0)
+    const tail = (at: number) => [
+      acted(at, Actions.chat("why does it matter?")),
+      Events.composerReturned(sid, message("It decides the branch.")),
+      acted(at, Actions.answer(["own PR"])),
+      Events.composerReturned(sid, proposal(2)),
+      acted(at, Actions.chat("one more step")),
+    ]
+    const old = replayHistory(id, [...head, ...tail(0)])
+    const now = replayHistory(id, [...head, ...tail(entry)])
+    expect(old.state).toEqual(now.state)
+    expect(old.plan).toEqual(now.plan)
+    expect(old.messages).toEqual(now.messages)
+  })
+
+  it("re-runs the composer with a chat at its question gate, as a step's question gate does", () => {
+    const asked = replayHistory(id, [
+      ...stuckAtTwo,
+      Events.composerReturned(sid, askPlainly("own PR or not?")),
+    ])
+    const r = decide(asked, acted(1, Actions.chat("why does it matter?")))
+    expect(r).toMatchObject({
+      _tag: "Advance",
+      next: TrakState.Composing(),
+      commands: [{ _tag: "Compose", trigger: Triggers.message("why does it matter?") }],
     })
   })
 })

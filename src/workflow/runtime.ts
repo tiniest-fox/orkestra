@@ -2987,8 +2987,11 @@ const composeTurn = Effect.fn("composeTurn")(function* (
       const returned = yield* orGiveUp(
         withTranscript(
           trak.id,
-          // The composer is not a step: it has no position and its own session.
-          "composer",
+          // Stamped with the compose entry's plan position, as a step's turn is with its
+          // own, and the same position its `ComposerReturned.entry` names — so a surface
+          // places a compose turn the way it places a step's. A conversation turn stays
+          // `"composer"`: it runs for no entry.
+          composingAt(trak, existing),
           request,
           announced,
           usage,

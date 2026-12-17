@@ -1177,6 +1177,42 @@ describe("stopping the turn a trak has in flight", () => {
   })
 })
 
+/** The step the newest press on a log records. */
+const lastPressAt = (events: readonly Event[]): number | undefined => {
+  const pressed = events.findLast((e) => e._tag === "HumanActed")
+  return pressed?._tag === "HumanActed" ? pressed.step : undefined
+}
+
+describe("stopping the composer before it has a plan", () => {
+  it("stops a composer writing the first plan, and a chat at the gate it parks at runs it again", async () => {
+    // No plan is on the table, so the stop parks at the composer's conversation gate —
+    // the step's conversation gate, for the composer — and what is typed there is heard.
+    await runFlow(
+      [onPrompt(/plan it in one step/, reply.prose("One step, then."), "heard"), hangsOn(/./)],
+      () =>
+        Effect.gen(function* () {
+          const id = yield* started(yield* start({ description: "Add a --json flag" }))
+          const turn = yield* turnInFlight(id)
+          expect(turn.step).toBeUndefined()
+
+          yield* stoppedBy(id)
+          expect((yield* detailOf(yield* get(`/${id}`))).state).toMatchObject({
+            _tag: "AwaitingComposerChat",
+          })
+
+          const tags = yield* drove(
+            id,
+            "act",
+            yield* gated(id, { action: "chat", message: "plan it in one step" }),
+          )
+          expect(tags.slice(-2)).toStrictEqual(["HumanActed", "ComposerReturned"])
+          // Recorded at the compose entry the turn ran for, the first plan's position.
+          expect(lastPressAt(yield* eventsOf(id))).toBe(0)
+        }),
+    )
+  })
+})
+
 describe("two stop presses on one turn", () => {
   it("lets a second press that re-parks in Stopping leave the first press's kill alone", async () => {
     // Two presses that both read `AgentWorking`: the first one's intent lands, and the
@@ -1447,18 +1483,14 @@ describe("asking the step to file what it has", () => {
  */
 describe("what a stop refuses, and what it leaves running", () => {
   it("refuses a position that is not an agent turn, and appends nothing", async () => {
-    // Two seeded shapes, for the reason every refusal case here is seeded: a log IS the
-    // fixture. A trak writing its *first* plan has no plan gate to wait beside, and a
-    // trak already at a gate has no turn to interrupt — and both would otherwise be
-    // killed mid-drive with nowhere to land. `controls.test.ts` is where the same
-    // refusal is asserted over every state at once.
+    // Seeded, for the reason every refusal case here is seeded: a log IS the fixture. A
+    // trak already at a gate has no turn to interrupt, and would otherwise be killed
+    // mid-drive with nowhere to land. `controls.test.ts` is where the same refusal is
+    // asserted over every state at once.
     await runFlow([], (id) =>
       Effect.gen(function* () {
         const store = yield* Store
-        const seeds: readonly (readonly Event[])[] = [
-          midTurnLog.slice(0, 2),
-          midTurnLog.slice(0, 3),
-        ]
+        const seeds: readonly (readonly Event[])[] = [midTurnLog.slice(0, 3)]
         for (const [i, seed] of seeds.entries()) {
           const at = TrakId.make(`${id}-${String(i)}`)
           yield* seedLog(store, at, seed)

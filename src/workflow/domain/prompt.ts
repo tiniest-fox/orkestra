@@ -1005,14 +1005,17 @@ export const buildComposerPrompt = (templates: Templates, ctx: ComposerContext):
           })
         : full(),
     ),
-    Match.tag("Message", (t) =>
-      render(templates, "composer-message", {
+    Match.tag("Message", (t) => {
+      const said = render(templates, "composer-message", {
         message: t.text,
         voices: voicesView(t.text, t.voices, ctx.speakers),
         ...attachedView(t.attachments ?? []),
         ...handUpsView(ctx.trak, "message"),
-      }),
-    ),
+      })
+      // A stop before the composer's first turn spawned leaves no session behind it, so
+      // the person's words follow the full body, which is what carries the request.
+      return ctx.resumed !== true ? `${full()}\n\n${said}` : said
+    }),
     Match.tag("Answers", (t) =>
       render(templates, "composer-answers", {
         answers: numbered(t.answers),

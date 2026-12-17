@@ -22,10 +22,8 @@ import { needs } from "../people.js"
  * Is there an agent turn here for an interruption to reach?
  *
  * **Two positions and no others**, which is the whole of what a stop applies to. A step's
- * turn parks at its own conversation gate, and a composer's parks at the plan gate — so a
- * composer writing a trak's *first* plan is excluded by the plan rather than by the state:
- * the plan gate's meaning is *a plan is on the table*, and there is nothing for a stop to
- * leave one at. Abandoning is the way out of that one.
+ * turn parks at its own conversation gate, and a composer's at the plan gate — or, writing
+ * the trak's first plan, at its own conversation gate, since no plan is on the table.
  *
  * Everything else is refused because interrupting it would leave the trak somewhere no
  * gate exists: the setup script is a shell script, every `Merging`, `Closing`,
@@ -36,7 +34,7 @@ import { needs } from "../people.js"
  * script that *does* have a gate to land at, and `stopRoute` takes it ahead of this.
  */
 const stoppable = (trak: Trak): boolean =>
-  trak.state._tag === "AgentWorking" || (trak.state._tag === "Composing" && trak.plan !== undefined)
+  trak.state._tag === "AgentWorking" || trak.state._tag === "Composing"
 
 /**
  * End the check that is running, and park the trak at the `checks` gate a failing one

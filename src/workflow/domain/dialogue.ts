@@ -10,8 +10,9 @@
  *
  * **Read off the log by replaying it**, because which step a press or a message reached is
  * the state the trak stood in when it landed — a gate's step, or the step running — and
- * nothing on the event says so. A chat at one of the composer's own gates records a
- * nominal step 0, and the state is what keeps it out.
+ * nothing on the event says so. A chat at one of the composer's own gates records the
+ * compose entry's position, or a nominal 0 on an older log, and the state is what keeps it
+ * out.
  */
 
 import type { Event } from "./event.js"

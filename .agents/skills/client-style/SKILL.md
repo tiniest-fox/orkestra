@@ -664,6 +664,16 @@ prose reply at its conversation gate draws there, and the chat bar there reaches
 step's chat bar sends `chat` to the gate on screen; the client sends `compose` only from
 the "What next?" box at rest.
 
+**The compose row is drawn through a step row's paths, not beside them.** Its turns'
+sections, the chat heading each turn and the pending line are read as a step's are —
+`composerWhyIn` reads `whyRan`'s window, `causeIn`, with the composer's test for whose
+event is whose — and each turn keeps its own card (`composerFiledByTurn`). A press is the
+composer's by `HumanActed.toComposer`, never by its `step`: that is the compose entry's
+position on a new log and a nominal 0 on an old one, so either can name a step's position
+too. Where a control or a card needs the
+kind of gate the composer stands at, it asks `gateKindOf` rather than listing the
+composer's tags.
+
 **A trak opens on its Step tab, at its active position** — the step running, or the one
 waiting at its gate — on desk and phone, and again whenever the page loads another trak
 (`useOpeningLevel`). No other surface is a trak's first screen.

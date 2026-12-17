@@ -21,13 +21,16 @@ import { PlaceDto } from "./log.js"
  * each surface makes, and the wire making it once would make the narrow surface win.
  */
 /**
- * The plan position whose turn wrote this line, `"composer"` for the turn that
- * has none, and absent on a line written before the engine stamped one.
+ * The plan position whose turn wrote this line — a compose turn's is its compose
+ * entry's — `"composer"` for a conversation turn of the composer, which runs for no
+ * entry, and absent on a line written before the engine stamped one.
  *
  * Three states rather than two, because they are three facts. A reader that
  * cannot tell "the composer" from "unstamped" would file the composer's work
  * under a guess; the client places an unstamped line by joining its session onto
- * the log instead, which is right for every turn that has ended.
+ * the log instead, which is right for every turn that has ended. A log written before
+ * compose turns carried their entry stamps them `"composer"` too, and the client
+ * places those by the ending each met.
  */
 const ran = { position: Schema.optional(Schema.Union(Schema.Number, Schema.Literal("composer"))) }
 

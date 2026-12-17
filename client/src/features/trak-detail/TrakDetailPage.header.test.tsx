@@ -704,4 +704,24 @@ describe("the share group in the header", () => {
     fireEvent.click(button("Share"))
     expect(screen.getAllByRole("dialog", { name: "Share this trak" })).toHaveLength(1)
   })
+
+  /*
+   * Below `@6xl` the faces sit left of the `⋯` and Close, so a list hung from them runs past
+   * the left edge of the 440px column. jsdom places nothing, so this asks for the classes
+   * that keep it in: the header, not the share group, is the nearest positioned box below
+   * `@6xl`, and the list is pinned to its padding and never wider than it.
+   */
+  it("hangs the open list from the header's right edge, no wider than the header", async () => {
+    sharedAs("owner")
+
+    fireEvent.click(await screen.findByRole("button", { name: "Who is in" }))
+    const list = screen.getByRole("dialog", { name: "Share this trak" })
+    const classes = [...list.classList]
+    expect(classes).toEqual(expect.arrayContaining(["absolute", "right-4", "@6xl:right-0"]))
+    expect(classes).toContain("max-w-[calc(100cqw-2rem)]")
+    expect(classes.some((name) => name.startsWith("top-"))).toBe(false)
+    const positioned = list.parentElement?.closest(".relative")
+    expect(positioned?.tagName).toBe("HEADER")
+    expect(positioned?.classList.contains("@container")).toBe(true)
+  })
 })

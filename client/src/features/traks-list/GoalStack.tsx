@@ -62,7 +62,7 @@ const GoalStack = ({
           goal={g}
           open={open === g.id}
           first={i === 0}
-          faces={sharedLogins(g.sharedWith, people)}
+          faces={sharedLogins(g.sharedWith, people, undefined)}
           phone={phone}
           tiles={<SubgoalTiles parent={g} goals={goals} phone={phone} />}
         />

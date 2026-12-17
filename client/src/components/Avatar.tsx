@@ -18,8 +18,12 @@
 import type { ReactNode } from "react"
 import { avatarHue, initials } from "../format/people"
 
-/** Three sizes: a face in a stack or on a bubble, the review stack, and a person in a list. */
-const BOX: Record<"sm" | "md" | "lg", string> = {
+/**
+ * Four sizes: a face on a list row's square, a face in a stack or on a bubble, the review
+ * stack, and a person in a list.
+ */
+const BOX: Record<"xs" | "sm" | "md" | "lg", string> = {
+  xs: "size-3.5 text-2xs",
   sm: "size-4 text-2xs",
   md: "size-5 text-2xs",
   lg: "size-7 text-xs",
@@ -31,7 +35,7 @@ const Avatar = ({
   monogram = false,
 }: {
   readonly who: string
-  readonly size?: "sm" | "md" | "lg"
+  readonly size?: "xs" | "sm" | "md" | "lg"
   /** One letter rather than two — for a face that overlaps its neighbor, which hides a second. */
   readonly monogram?: boolean
 }): ReactNode => {

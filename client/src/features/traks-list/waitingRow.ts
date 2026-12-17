@@ -55,7 +55,7 @@
  * other two: the pile a stopped deploy wait sits under was decided and is not a defect.
  */
 
-import type { DeployDto, TrakSummaryDto } from "../../api/types"
+import type { DeployDto, TrakStateDto, TrakSummaryDto } from "../../api/types"
 import { stoppedWords } from "../../format/failure"
 import { runInterrupted } from "../../format/interrupted"
 import { phaseWords } from "../../format/preparing"
@@ -73,6 +73,12 @@ const WAITING_ICON: StateIcon = { icon: "circleDashed", running: false }
 
 /** A command was in flight and nothing is carrying it — the detail page's stopped notice. */
 const STOPPED: TrakLabel = { label: stoppedWords.chip, tone: "bad" }
+
+/** An `ownersGate` row's words, naming who answers it. */
+const waitingOn = (owner: string | undefined): TrakLabel => ({
+  label: owner === undefined ? "Waiting on its owner" : `Waiting on @${owner}`,
+  tone: "neutral",
+})
 
 /**
  * Whether the trak's wait is the deploy's — `deployed` is the engine's own name, and the
@@ -143,6 +149,57 @@ const withPreparing = (
 }
 
 /**
+ * Whether the viewer may press this trak's gates: its owner, a driver, and every viewer of
+ * an engine that sends no level.
+ */
+const drives = (trak: TrakSummaryDto): boolean =>
+  trak.level === undefined || trak.level === "owner" || trak.level === "drive"
+
+/**
+ * Whether the trak stands at a gate a person answers — the states *Needs you* holds.
+ * Exhaustive, for `sectionOf`'s reason: a gate the engine grows would otherwise read as
+ * not one, and a viewer who cannot answer it would be told it needs them.
+ */
+const atGate = (state: TrakStateDto): boolean => {
+  switch (state._tag) {
+    case "AwaitingProposal":
+    case "AwaitingComposerAnswers":
+    case "AwaitingComposerChat":
+    case "AwaitingHuman":
+      return true
+    case "Preparing":
+    case "Composing":
+    case "AgentWorking":
+    case "Stopping":
+    case "CheckRunning":
+    case "HandingOff":
+    case "Spawning":
+    case "AwaitingChildren":
+    case "Joining":
+    case "Committing":
+    case "Effecting":
+    case "ConditionRunning":
+    case "Integrating":
+    case "Merging":
+    case "Finished":
+    case "Failed":
+    case "Abandoning":
+    case "Closing":
+    case "Merged":
+    case "Closed":
+    case "Abandoned":
+      return false
+  }
+}
+
+/**
+ * A gate on a trak the viewer cannot drive. It is its owner's to answer, so the row files
+ * under *Shared with you*, says who it waits on in `neutral`, and offers no press: a trak
+ * the viewer cannot drive never claims to need them.
+ */
+export const ownersGate = (trak: TrakSummaryDto): boolean => !drives(trak) && atGate(trak.state)
+
+/**
  * The status line, its tone, and whichever of the wait and the forge's answer was
  * displaced by the other.
  *
@@ -154,12 +211,17 @@ const withPreparing = (
  *
  * An interrupted trak is read before all of it, and can carry neither: a wait and a rung
  * are both `Finished`'s, and nothing at `Finished` has a command in flight.
+ *
+ * `owner` is the login an `ownersGate` row says it waits on — `ownerLogin`. A surface with
+ * no `people` leaves it out, and the row says *its owner* rather than a raw user id.
  */
 export const rowWords = (
   trak: TrakSummaryDto,
   rung: Rung | undefined,
+  owner?: string,
 ): TrakLabel & { readonly aside: string | undefined } => {
   if (runInterrupted(trak.state, trak.running)) return { ...STOPPED, aside: undefined }
+  if (ownersGate(trak)) return { ...waitingOn(owner), aside: undefined }
   const own = rung ?? trakLabel(trak.state, trak.branchMoved)
   const wait = waitWords(trak)
   if (wait === undefined) return withPreparing(trak, own)

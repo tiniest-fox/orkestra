@@ -2178,6 +2178,8 @@ export const toSummaryDto = ({
     ...(sandboxedIn(history) ? { sandboxed: true } : {}),
     // A child and a goal's trak are never shared on their own — their root's row says it.
     ...(trak.parent === undefined && trak.goal === undefined ? sharedWithField(trak.shares) : {}),
+    // Every trak carries its root's owner from `TrakCreated` on, so a child names it too.
+    ...(trak.owner === undefined ? {} : { owner: trak.owner }),
   }
 }
 

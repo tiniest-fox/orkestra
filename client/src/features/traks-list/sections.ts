@@ -1,5 +1,5 @@
 /**
- * What the list is: twelve sections in a fixed order, each holding the groups a state in
+ * What the list is: thirteen sections in a fixed order, each holding the groups a state in
  * it names, newest human touch first — and below them the section's idle groups, newest
  * activity first.
  *
@@ -52,13 +52,14 @@ import type { Rung, Rungs } from "./pullRung"
 import type { IconName } from "./stateIcon"
 import { activeOf, idleOf, newestOf } from "./idle"
 import { asTree, type TrakRow } from "./tree"
-import { onDeploy, waitFirst } from "./waitingRow"
+import { onDeploy, ownersGate, waitFirst } from "./waitingRow"
 
 export type SectionKey =
   | "attention"
   | "progress"
   | "deploying"
   | "waiting"
+  | "shared"
   | "ready"
   | "review"
   | "issues"
@@ -85,6 +86,10 @@ export type SectionKey =
  * row under *Waiting*, from the moment the wait starts. A deploy that failed
  * stays here in red rather than moving to *Has issues*: it is still the deploy wait it was,
  * and nothing about the branch is wrong.
+ *
+ * **`shared` sits beside `waiting`, and it is the same kind of pile.** It holds the gates
+ * on traks the viewer cannot drive: each waits on its owner, and nobody owes anything to
+ * the viewer, so it is `neutral` and never under *Needs you*.
  *
  * **`errors` sits above the four piles the forge decides.** Every failed row offers
  * `Retry`, which is a person's to press — the same kind of owed as a gate, and not the
@@ -136,6 +141,7 @@ export const SECTION_ORDER: readonly SectionKey[] = [
   "progress",
   "deploying",
   "waiting",
+  "shared",
   "errors",
   "ready",
   "review",
@@ -151,6 +157,7 @@ export const SECTION_TITLE: Record<SectionKey, string> = {
   progress: "In progress",
   deploying: "Waiting on deploy",
   waiting: "Waiting",
+  shared: "Shared with you",
   ready: "Ready to merge",
   review: "In review",
   issues: "Has issues",
@@ -195,6 +202,7 @@ export const SECTION_TONE: Record<SectionKey, Tone> = {
   progress: "working",
   deploying: "working",
   waiting: "working",
+  shared: "neutral",
   ready: "waiting",
   review: "neutral",
   issues: "bad",
@@ -215,6 +223,7 @@ export const SECTION_GLYPH: Record<SectionKey, IconName | undefined> = {
   progress: undefined,
   deploying: "rocket",
   waiting: undefined,
+  shared: undefined,
   ready: undefined,
   review: undefined,
   issues: undefined,
@@ -240,6 +249,7 @@ export const SECTION_SHUT: Record<SectionKey, boolean> = {
   progress: false,
   deploying: false,
   waiting: false,
+  shared: false,
   ready: false,
   review: false,
   issues: false,
@@ -364,9 +374,13 @@ const higher = (a: SectionKey, b: SectionKey): SectionKey =>
  * but nothing is carrying it, and it waits on a person pressing Resume as a failure waits
  * on Restart. `runInterrupted` is the detail page's own reading, so the row's pile and the
  * page's stopped notice cannot disagree.
+ *
+ * **A gate on a trak the viewer cannot drive files under *Shared with you*, next.** It is
+ * the owner's to answer, and `ownersGate` is the same read the row's words come off.
  */
 export const fileOf = (member: TrakSummaryDto, rung: Rung | undefined): SectionKey => {
   if (runInterrupted(member.state, member.running)) return "errors"
+  if (ownersGate(member)) return "shared"
   if (!waitFirst(member, rung)) return sectionOf(member.state, member.branchMoved, rung)
   return onDeploy(member) ? "deploying" : "waiting"
 }

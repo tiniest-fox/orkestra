@@ -49,6 +49,18 @@ describe("a tile's count", () => {
     expect(tileLabel(project({ traks }))).toBe("harbor-web, 1 waiting on you")
   })
 
+  it("leaves out a waiting trak the viewer cannot drive, and counts one they can", () => {
+    const gate = { _tag: "AwaitingHuman", gate: 3, step: 1, kind: "approval" } as const
+    const traks = [
+      makeTrak({ state: gate, owner: "gh:1", level: "watch" }),
+      makeTrak({ state: gate, owner: "gh:1", level: "ask" }),
+      makeTrak({ state: gate, owner: "gh:1", level: "drive" }),
+    ]
+    expect(owedOf(traks)).toBe(1)
+    expect(owedOf(traks.slice(0, 2))).toBe(0)
+    expect(tileLabel(project({ traks: traks.slice(0, 2) }))).toBe("harbor-web")
+  })
+
   it("is zero for a project with nothing waiting, and absent for one that has not said", () => {
     expect(owedOf([makeTrak({ state: { _tag: "Finished" } })])).toBe(0)
     expect(owedOf(undefined)).toBeUndefined()

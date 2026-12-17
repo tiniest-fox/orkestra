@@ -43,7 +43,7 @@ import { handoffFor, sandboxRebuildOf } from "../handoff.js"
 import { Reports } from "../reports.js"
 import { trakImage } from "../images.js"
 import { trakRecord, writeCorpus } from "../records.js"
-import { levelsHere, ownsHere } from "../people.js"
+import { type Level, levelsHere, ownsHere } from "../people.js"
 import { accessFor, listedPeople, speakersFor, writersOn } from "../sharing.js"
 import { rootOf } from "../drive.js"
 import { heldNow, pathId, reasonPhrase, refuse } from "./common.js"
@@ -63,7 +63,8 @@ const seamOf = (id: TrakId) =>
   )
 
 /**
- * One row, or nothing to show.
+ * One row, or nothing to show — as every viewer would see it, without the viewer's level,
+ * which `summaryFor` sets on it.
  *
  * **A trak that is put away is nothing to show, and its log is not opened for it.**
  * `liveTrak` answers off the `Archive` first, and classifies what it does read — so the
@@ -102,7 +103,7 @@ const seamOf = (id: TrakId) =>
  * not a trak that is fine to omit — a list that quietly shortened would be the
  * engine turning *I could not tell* into a count.
  */
-const summaryFor = (id: TrakId) =>
+const rowFor = (id: TrakId) =>
   Effect.gen(function* () {
     const store = yield* Store
     const drives = yield* Drives
@@ -145,6 +146,13 @@ const summaryFor = (id: TrakId) =>
     ),
   )
 
+/**
+ * `rowFor`'s row, with `level` — the viewer's on it — set. Set on each list rather than
+ * built into the row, because `Idle` keeps the row for every viewer alike.
+ */
+const summaryFor = (id: TrakId, level: Level) =>
+  Effect.map(rowFor(id), (row) => (row === undefined ? undefined : { ...row, level }))
+
 /** The traks this request's viewer holds `owner` on — every one, for a viewer who names nobody. */
 const ownedHere = Effect.gen(function* () {
   const levelOf = yield* levelsHere
@@ -164,12 +172,13 @@ const summaries = Effect.gen(function* () {
   const store = yield* Store
   const archive = yield* Archive
   const levelOf = yield* levelsHere
-  const ids = yield* Effect.filter(yield* store.list(), (id) =>
-    Effect.map(levelOf({ trak: id }), (level) => level !== undefined),
+  const seen = yield* Effect.forEach(yield* store.list(), (id) =>
+    Effect.map(levelOf({ trak: id }), (level) => ({ id, level })),
   )
   return Effect.gen(function* () {
-    // The lambda is load-bearing: `forEach` passes `(item, index)`.
-    const rows = yield* Effect.forEach(ids, (id) => summaryFor(id))
+    const rows = yield* Effect.forEach(seen, ({ id, level }) =>
+      level === undefined ? Effect.succeed(undefined) : summaryFor(id, level),
+    )
     // Read after the rows, so a trak the rows' own reads classified is in it.
     const archived = yield* Effect.filter(yield* archive.parentless, (id) =>
       Effect.map(levelOf({ trak: id }), (level) => level !== undefined),
@@ -177,7 +186,10 @@ const summaries = Effect.gen(function* () {
     const traks = rows.flatMap((row) => (row === undefined ? [] : [row]))
     // Asked of the host on every list, never kept on a row: an idle row is the row its
     // last read built, and a login is the host's to change.
-    const people = yield* listedPeople(traks.map((t) => t.sharedWith))
+    // The owner too, whose face a row the viewer does not own wears.
+    const people = yield* listedPeople(
+      traks.map((t) => [...(t.sharedWith ?? []), ...(t.owner === undefined ? [] : [t.owner])]),
+    )
     const list: TrakListDto = {
       traks,
       archived: archived.length,
@@ -206,7 +218,7 @@ const detailFor = (id: TrakId) =>
     const { trak, events, transcript } = yield* (yield* Details).files(id)
     if (events.length === 0) return undefined
     const holder = yield* heldNow(id)
-    // The turn on the record only while something drives the trak, for `summaryFor`'s
+    // The turn on the record only while something drives the trak, for `rowFor`'s
     // reason: a record a dead daemon left behind names a turn nobody is running.
     const inFlight = holder === undefined ? undefined : yield* runs.inFlight(id)
     // Daemon memory too: whether the engine is reaching for that turn's sandbox again.

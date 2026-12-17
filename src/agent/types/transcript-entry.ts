@@ -198,21 +198,6 @@ export const TextEntry = Schema.TaggedStruct("Text", {
 })
 
 /**
- * A delegation, and the head everything a subagent did hangs off: `call` is the tool call
- * that handed the work over, and every line the subagent writes carries it as `parent`.
- *
- * **A tag of its own for the reason `Text` is one.** A `Note` is the engine talking about
- * the turn and a surface folds it away by default, which here would take the group's
- * identity with it.
- *
- * `prompt` is the brief the subagent was given, kept here so it is attributed to the call
- * rather than stored as the parent agent's own narration — which is what it looked like
- * when the only record of it was the `user` line echoing it back.
- *
- * `agentType` and `description` are optional because the provider's bracket line is a
- * status broadcast; a delegation that says less is still a delegation.
- */
-/**
  * A file a person sent with a message — the log's record of it, never its bytes, with
  * `path` relative to the checkout the turn ran in.
  */
@@ -245,6 +230,21 @@ export const SaidEntry = Schema.TaggedStruct("Said", {
   ...stamped,
 })
 
+/**
+ * A delegation, and the head everything a subagent did hangs off: `call` is the tool call
+ * that handed the work over, and every line the subagent writes carries it as `parent`.
+ *
+ * **A tag of its own for the reason `Text` is one.** A `Note` is the engine talking about
+ * the turn and a surface folds it away by default, which here would take the group's
+ * identity with it.
+ *
+ * `prompt` is the brief the subagent was given, kept here so it is attributed to the call
+ * rather than stored as the parent agent's own narration — which is what it looked like
+ * when the only record of it was the `user` line echoing it back.
+ *
+ * `agentType` and `description` are optional because the provider's bracket line is a
+ * status broadcast; a delegation that says less is still a delegation.
+ */
 export const SubagentEntry = Schema.TaggedStruct("Subagent", {
   call: Schema.String,
   agentType: Schema.optional(Schema.String),

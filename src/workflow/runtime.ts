@@ -313,6 +313,28 @@ export const appendObserved = (
   })
 
 /**
+ * `e` as the line trak `id`'s transcript keeps. A delivered message is the one `waiting`
+ * still holds under its key, as its writer wrote it — `saidAsWritten` — so read before the
+ * delivery marks it heard; where the log no longer holds it, the line is what the CLI
+ * received.
+ */
+const lineOf = (
+  told: Context.Context<Store | GoalStore | Environment>,
+  id: TrakId,
+  e: ProviderEvent,
+  waiting: (trak: Trak) => readonly WaitingMessage[],
+): Effect.Effect<TranscriptEntry> =>
+  Effect.gen(function* () {
+    if (e._tag !== "MessageDelivered" || e.key === undefined) return entryOf(e)
+    const key = e.key
+    const log = yield* (yield* Store).events(id).pipe(Effect.orElseSucceed(() => []))
+    const trak = replayHistory(id, log)
+    const said = waiting(trak).find((m) => m.id === key)
+    if (said === undefined) return entryOf(e)
+    return saidAsWritten(said, yield* speakersOf(rootOf(trak), [said.by]))
+  }).pipe(Effect.provide(told))
+
+/**
  * `agent/` requires a Transcript but knows nothing about traks. Workflow closes
  * the gap by providing a per-trak implementation at the call site.
  *
@@ -347,28 +369,6 @@ export const appendObserved = (
  * attribute a line to a position without joining it back through a session id,
  * which is a join that cannot work for the turn currently running.
  */
-/**
- * `e` as the line trak `id`'s transcript keeps. A delivered message is the one `waiting`
- * still holds under its key, as its writer wrote it — `saidAsWritten` — so read before the
- * delivery marks it heard; where the log no longer holds it, the line is what the CLI
- * received.
- */
-const lineOf = (
-  told: Context.Context<Store | GoalStore | Environment>,
-  id: TrakId,
-  e: ProviderEvent,
-  waiting: (trak: Trak) => readonly WaitingMessage[],
-): Effect.Effect<TranscriptEntry> =>
-  Effect.gen(function* () {
-    if (e._tag !== "MessageDelivered" || e.key === undefined) return entryOf(e)
-    const key = e.key
-    const log = yield* (yield* Store).events(id).pipe(Effect.orElseSucceed(() => []))
-    const trak = replayHistory(id, log)
-    const said = waiting(trak).find((m) => m.id === key)
-    if (said === undefined) return entryOf(e)
-    return saidAsWritten(said, yield* speakersOf(rootOf(trak), [said.by]))
-  }).pipe(Effect.provide(told))
-
 const withTranscript = <A, E, R>(
   id: TrakId,
   position: TurnPosition,

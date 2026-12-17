@@ -134,11 +134,18 @@ const liveGate = (
     readonly actions: ReactNode
     readonly answering: Answering | undefined
     readonly planning: PlanGate | undefined
+    readonly waitingOn: ReactNode
   },
 ) =>
   spot.row.status === "gate"
     ? { ...slots, noted: gateNote(spot.trak) }
-    : { actions: undefined, answering: undefined, planning: undefined, noted: undefined }
+    : {
+        actions: undefined,
+        answering: undefined,
+        planning: undefined,
+        waitingOn: undefined,
+        noted: undefined,
+      }
 
 const StepPane = ({
   spot,
@@ -155,7 +162,7 @@ const StepPane = ({
   stopJob,
   waiting,
   viewer,
-  gateLine,
+  waitingOn,
   onPick,
 }: {
   /** The selected position. Its turns can be empty — see `DrawerPane`. */
@@ -194,10 +201,10 @@ const StepPane = ({
    */
   readonly viewer: Viewer
   /**
-   * Who can answer the gate, for a viewer who may not — `DriverLine`, in the presses' place
-   * and under the same row guard: drawn below the card at the live gate row alone.
+   * Who the gate waits on, for a viewer who may not answer it — `WaitingFoot`, under the
+   * same row guard as the presses, and drawn by the gate's own card.
    */
-  readonly gateLine: ReactNode
+  readonly waitingOn: ReactNode
   /** Where the continues notice sends a reader — the drawer's own pick, passed down. */
   readonly onPick: (key: string) => void
 }): ReactNode => {
@@ -302,11 +309,10 @@ const StepPane = ({
         // alone; `row.atGate` is why the row is already behind, so it belongs to the row
         // wherever the reader is standing. `rows.ts` has settled it.
         // The note waiting at this gate rides with them, for the same reason.
-        {...liveGate(spot, { actions, answering, planning })}
+        {...liveGate(spot, { actions, answering, planning, waitingOn })}
         cancelling={cancelling}
         stopJob={stopJob}
       />
-      {spot.row.status === "gate" ? gateLine : undefined}
       {/* After everything the position has drawn, in the column's own gap. */}
       <SeamLine {...seamAt(spot)} />
       <Reattaching reattaching={reattachingAt(spot)} />

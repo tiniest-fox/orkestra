@@ -222,8 +222,11 @@ interface DrawerPaneProps {
   readonly stopJob?: StoppingJob
   /** Who is looking and what they may press — the page's `viewerOf`, threaded to the turns. */
   readonly viewer: Viewer
-  /** Who can answer the gate, for a viewer who may not — built by the page, placed by `StepPane`. */
-  readonly gateLine: ReactNode
+  /**
+   * Who the gate waits on, for a viewer who may not answer it — `WaitingFoot`, built by the
+   * page and ending the gate's own card, which it turns read-only. `actions`' split again.
+   */
+  readonly waitingOn: ReactNode
 }
 
 const DrawerPane = ({
@@ -245,7 +248,7 @@ const DrawerPane = ({
   cancelling,
   stopJob,
   viewer,
-  gateLine,
+  waitingOn,
 }: DrawerPaneProps): ReactNode => {
   const box = useRef<HTMLDivElement>(null)
   /**
@@ -342,7 +345,7 @@ const DrawerPane = ({
           stopJob={stopJob}
           waiting={waitingAt(here, spot, bands)}
           viewer={viewer}
-          gateLine={gateLine}
+          waitingOn={waitingOn}
           onPick={onPick}
         />
       )}

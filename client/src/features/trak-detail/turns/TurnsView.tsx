@@ -88,9 +88,16 @@ const footForm = (
   /** The newest question asked here, where a prose reply is newer than it. */
   questions: Questions | undefined,
   answering: Answering | undefined,
+  /** Who the ask waits on, for a viewer who may not answer it — the same card, read-only. */
+  waitingOn: ReactNode,
 ): ReactNode =>
-  answering !== undefined && questions !== undefined ? (
-    <QuestionsCard questions={questions} answering={answering} head="Your answers" />
+  questions !== undefined && (answering !== undefined || waitingOn !== undefined) ? (
+    <QuestionsCard
+      questions={questions}
+      answering={answering}
+      waitingOn={waitingOn}
+      head="Your answers"
+    />
   ) : undefined
 
 /**
@@ -140,15 +147,15 @@ const composerCard = (
   newest: boolean,
   slots: Pick<
     ComponentProps<typeof ComposerOutputView>,
-    "actions" | "answering" | "planning" | "atGate" | "agents" | "handOffBase"
+    "actions" | "answering" | "planning" | "waitingOn" | "atGate" | "agents" | "handOffBase"
   > & { readonly opened: ReturnType<typeof openedOn> },
 ): ReactNode => {
   if (filed === undefined) return undefined
-  const { actions, answering, planning, atGate, agents, handOffBase, opened } = slots
+  const { actions, answering, planning, waitingOn, atGate, agents, handOffBase, opened } = slots
   return newest ? (
     <ComposerOutputView
       output={filed.output}
-      {...{ actions, answering, planning, atGate, agents, handOffBase }}
+      {...{ actions, answering, planning, waitingOn, atGate, agents, handOffBase }}
       answered={filed.answered}
       {...opened}
     />
@@ -265,11 +272,12 @@ const perSection = (
  */
 type Presses = Pick<
   ComponentProps<typeof TurnSection>,
-  "actions" | "answering" | "atGate" | "approved" | "cancelling"
+  "actions" | "answering" | "waitingOn" | "atGate" | "approved" | "cancelling"
 >
 const NO_PRESSES: Presses = {
   actions: undefined,
   answering: undefined,
+  waitingOn: undefined,
   atGate: undefined,
   approved: undefined,
   cancelling: undefined,
@@ -286,6 +294,7 @@ const TurnsView = ({
   actions,
   answering,
   planning,
+  waitingOn,
   failure,
   agents,
   handOffBase,
@@ -387,6 +396,12 @@ const TurnsView = ({
    * the only thing holding what its Approve sends. `undefined` on every step position.
    */
   readonly planning: PlanGate | undefined
+  /**
+   * Who the gate waits on, for a viewer who may not answer it — handed with `answering` to
+   * the card at the end of this position's log, which then draws the gate read-only and
+   * ends with it. Threaded as `actions` is, for the same reasons.
+   */
+  readonly waitingOn?: ReactNode
   /**
    * Why the trak stopped, drawn after everything else because it is the newest thing that
    * happened — the same slot rule the pending `Said` row below follows.
@@ -506,6 +521,8 @@ const TurnsView = ({
   // Who approved the newest document, which rides with the presses to its section — or,
   // before anyone has, the note waiting behind Recompose at its gate.
   const approved = bandOf(log, row, viewer, noted)
+  // What the newest document's section is handed, and its composer card with it.
+  const offered = { actions, answering, waitingOn, atGate, approved, cancelling }
 
   return (
     <div className="flex min-w-0 flex-col gap-2">
@@ -548,7 +565,7 @@ const TurnsView = ({
               // one difference that is the point of the thing: it is not about where the
               // trak is standing now, so it draws at a position the reader scrolled back
               // to. Handed as one group because one decision places all five — who approved it included.
-              {...pressesAt(i === pressAt, { actions, answering, atGate, approved, cancelling })}
+              {...pressesAt(i === pressAt, offered)}
               // The last section only: every turn above it has ended, and an unanswered
               // call at the end of one of those is a turn that died rather than one still
               // going. `sections` counts what the log knows as well as what the transcript
@@ -557,10 +574,8 @@ const TurnsView = ({
               {...{ stopJob, viewer }}
             />
             {composerCard(composed[i], i === pressAt, {
-              actions,
-              answering,
+              ...offered,
               planning,
-              atGate,
               agents,
               handOffBase,
               opened: openedOn(log, row.at),
@@ -569,7 +584,7 @@ const TurnsView = ({
         ))}
       </ol>
 
-      {footForm(asking, answering)}
+      {footForm(asking, answering, waitingOn)}
 
       {/* Last, because it is the newest thing that happened: the card above is what the
           agent said and this is the answer to it. It moves up into the head of the turn

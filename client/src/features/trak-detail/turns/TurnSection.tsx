@@ -123,6 +123,7 @@ const TurnSection = ({
   run,
   actions,
   answering,
+  waitingOn,
   atGate,
   approved,
   cancelling,
@@ -203,6 +204,11 @@ const TurnSection = ({
    * list the agent has already replaced.
    */
   readonly answering?: Answering
+  /**
+   * Who the gate waits on, for a viewer who may not answer it — handed to the last section
+   * with `answering`, for its reason, and ending the card that section filed.
+   */
+  readonly waitingOn?: ReactNode
   /**
    * What happened at the gate of what this turn filed.
    *
@@ -298,6 +304,7 @@ const TurnSection = ({
           run={run}
           actions={actions}
           answering={answering}
+          waitingOn={waitingOn}
           atGate={atGate}
           approved={approved}
           cancelling={cancelling}

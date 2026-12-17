@@ -8,6 +8,8 @@
  * face, Share press, band and line below it stays off — with no flag of its own to forget.
  */
 
+import type { LucideIcon } from "lucide-react"
+import { Eye, MessageSquare, ShipWheel } from "lucide-react"
 import type {
   AccessLevelDto,
   PersonDto,
@@ -32,6 +34,31 @@ export const mayChat = (level: AccessLevelDto | undefined): boolean => level !==
  */
 export const mayDrive = (level: AccessLevelDto | undefined): boolean =>
   level === undefined || level === "owner" || level === "drive"
+
+/** A level somebody other than the owner holds. */
+export type SharedLevel = Exclude<AccessLevelDto, "owner">
+
+/** What a shared level is called to the person holding it, its mark, and what it lets them do. */
+export interface Role {
+  readonly noun: string
+  readonly icon: LucideIcon
+  readonly allows: string
+}
+
+export const roleOf = (level: SharedLevel): Role => {
+  switch (level) {
+    case "watch":
+      return { noun: "Watcher", icon: Eye, allows: "Read the trak." }
+    case "ask":
+      return { noun: "Can ask", icon: MessageSquare, allows: "Read, and chat with the agent." }
+    case "drive":
+      return { noun: "Driver", icon: ShipWheel, allows: "Approve, answer, stop and merge." }
+  }
+}
+
+/** The viewer's level where somebody else owns the item, or `undefined` for the owner. */
+export const sharedLevel = (access: TrakAccessDto | undefined): SharedLevel | undefined =>
+  access === undefined || access.level === "owner" ? undefined : access.level
 
 /** The item's owner, who is first in `people`. */
 export const ownerOf = (access: TrakAccessDto): SharedPersonDto | undefined =>

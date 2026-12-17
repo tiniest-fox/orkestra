@@ -325,6 +325,7 @@ const gateBand = (atGate: MarkDto | undefined): ReactNode =>
 const ProposalCard = ({
   proposal,
   planning,
+  waitingOn,
   atGate,
   agents = NO_AGENTS,
   handOffBase,
@@ -333,6 +334,11 @@ const ProposalCard = ({
   readonly proposal: Proposal
   /** The gate, where this proposal is the one standing at it — and the edits with it. */
   readonly planning?: PlanGate
+  /**
+   * Who the plan waits on, where this proposal is at the gate and the viewer may not
+   * approve it — the plan drawn as proposed, ending with it.
+   */
+  readonly waitingOn?: ReactNode
   /**
    * The branch a hand-off on this plan would be cut from, while the gate is open —
    * `TrakDetailDto.handOffBase` — or the goal it goes to. Read by nothing where the plan
@@ -440,6 +446,7 @@ const ProposalCard = ({
           these are not steps, and a rule would draw the list as ending where the card's
           own padding already says so. */}
       <HandOffs texts={handOffs} base={handOffBase} opened={opened} />
+      {waitingOn}
     </CardShell>
   )
 }

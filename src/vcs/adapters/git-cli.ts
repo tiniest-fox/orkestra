@@ -1095,13 +1095,108 @@ const mergeInto = (
   })
 
 /**
- * The two destinations, and the one guard that separates them.
+ * The submodules a merge commit moved, checked out at the commits it recorded, in the
+ * checkout at `cwd`. `git merge` moves a gitlink in the index and in `HEAD` but leaves the
+ * submodule's checkout where it was, and the next step commit's `git add -A` stages the
+ * gitlink at the commit that checkout holds — reverting the bump the merge brought in,
+ * silently. With the checkout moved, `add -A` stages nothing for the submodule, and a step
+ * that moves it on purpose still commits the move.
  *
- * A checkout is confirmed to still be on its own branch first — merging from one
- * that has wandered puts the child's work on a branch nothing downstream reads.
- * The host has no such guard and must not grow one: where the human is standing
- * *is* the destination, and confirming it against anything would be this tool
- * having an opinion about somebody else's working copy.
+ * Read off the merged tip rather than off what this run changed, so a re-run whose merge
+ * reads *already up to date* checks them out again: a run that merged and then failed
+ * here is retried by merging again. A tip that is not a merge moved nothing, and a
+ * repository with no submodules runs two reads and nothing more. A submodule this
+ * checkout never populated is left alone — `add -A` stages nothing for it, and updating
+ * it would clone it. A commit `update` cannot fetch fails the merge, naming the
+ * submodule, because the merge standing over a stale checkout is the silent revert.
+ */
+const followMergedSubmodules = (
+  proc: ProcessShape,
+  cwd: string,
+  tip: CommitSha,
+  branch: BranchName,
+): Effect.Effect<void, GitFailed> =>
+  Effect.gen(function* () {
+    const parents = yield* git(proc, cwd, "read merge parents", [
+      "rev-list",
+      "--parents",
+      "-n",
+      "1",
+      tip,
+    ])
+    if (parents.split(" ").length < 3) return
+    const moved = movedGitlinks(
+      yield* nulListing(proc, cwd, "read merged gitlinks", [
+        "diff-tree",
+        "-r",
+        "-z",
+        "--no-commit-id",
+        `${tip}^1`,
+        tip,
+      ]),
+    )
+    const populated: string[] = []
+    for (const path of moved) {
+      const status = yield* git(proc, cwd, "read submodule", ["submodule", "status", "--", path])
+      // `-` is git's mark for a submodule with no checkout here.
+      if (!status.startsWith("-")) populated.push(path)
+    }
+    if (populated.length === 0) return
+    const args = ["submodule", "update", "--recursive", "--", ...populated]
+    const exit = yield* runGit(proc, cwd, "update merged submodules", args, NO_PROMPT)
+    if (exit.code === 0) return
+    return yield* Effect.fail(
+      new GitFailed({
+        op: "update merged submodules",
+        reason: credentialsStripped(
+          `${branch} merged into ${cwd}, but ${populated.join(", ")} could not be checked out at the commit the merge recorded, so the next step commit would put the old one back. Merge again once it can be fetched: git ${args.join(" ")} exited ${exit.code ?? exit.signal ?? "?"}: ${exit.stderr.trim()}`,
+        ),
+      }),
+    )
+  })
+
+/**
+ * The paths whose new entry is a gitlink, out of `diff-tree -r -z` without rename
+ * detection: each entry is its `:mode mode sha sha status` field, then its path.
+ */
+const movedGitlinks = (listing: string): readonly string[] => {
+  const fields = listing.split("\0")
+  const paths: string[] = []
+  for (let i = 0; i + 1 < fields.length; i += 2) {
+    const [, newMode] = (fields[i] ?? "").split(" ")
+    const path = fields[i + 1]
+    if (newMode === "160000" && path !== undefined) paths.push(path)
+  }
+  return paths
+}
+
+/**
+ * A merge into a trak's checkout, wherever the checkout is: confirmed on its own branch
+ * first — merging from one that has wandered puts the child's work on a branch nothing
+ * downstream reads — and its submodules moved to what the merge recorded after.
+ */
+const mergeIntoCheckout = (
+  proc: ProcessShape,
+  worktree: Worktree,
+  branch: BranchName,
+  message: string,
+): Effect.Effect<MergeOutcome, GitFailed> =>
+  Effect.gen(function* () {
+    yield* confirmOnItsBranch(proc, worktree)
+    const outcome = yield* mergeInto(proc, worktree.path, branch, message)
+    if (outcome._tag === "Merged") {
+      yield* followMergedSubmodules(proc, worktree.path, outcome.sha, branch)
+    }
+    return outcome
+  })
+
+/**
+ * The destinations, and what separates a trak's checkout from the host.
+ *
+ * A checkout is confirmed and has its submodules followed — see `mergeIntoCheckout`.
+ * The host has neither and must not grow them: where the human is standing *is* the
+ * destination, and confirming it against anything, or moving its submodules, would be
+ * this tool having an opinion about somebody else's working copy.
  */
 const merge = (
   proc: ProcessShape,
@@ -1112,10 +1207,7 @@ const merge = (
   message: string,
 ): Effect.Effect<MergeOutcome, GitFailed> =>
   MergeInto.$match(into, {
-    Checkout: (c) =>
-      confirmOnItsBranch(proc, c.worktree).pipe(
-        Effect.zipRight(mergeInto(proc, c.worktree.path, branch, message)),
-      ),
+    Checkout: (c) => mergeIntoCheckout(proc, c.worktree, branch, message),
     Host: () => mergeInto(proc, repoRoot, branch, message),
     Goal: (g) => permits(g.goal)(mergeIntoGoal(proc, repoRoot, g.goal, g.branch, branch, message)),
   })
@@ -4209,10 +4301,7 @@ const mergeSandboxed =
       const outcome = yield* sandboxes.retried(
         parent,
         "merge in parent sandbox",
-        Effect.zipRight(
-          confirmOnItsBranch(proc, into.worktree),
-          mergeInto(proc, into.worktree.path, branch, message),
-        ),
+        mergeIntoCheckout(proc, into.worktree, branch, message),
       )
       if (outcome._tag === "Merged") {
         yield* recordFromSandbox(

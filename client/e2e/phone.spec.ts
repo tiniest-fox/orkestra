@@ -1133,7 +1133,9 @@ test("keeps the Approve press inside the viewport when a tall document opens at 
  * agent's own line, a message sent mid-turn, one still waiting, and a filed document's
  * prose, list and inline code. Any one of them once held the
  * pane open past the phone's width and scrolled the drawer sideways. A code block keeps its
- * own scroll, so it is measured as overflowing inside its own box.
+ * own scroll, so it is measured as overflowing inside its own box — and so does the plain
+ * grid a markdown table draws where a cell holds a link: the pane's `anywhere` once took
+ * its columns' word-width floor and split `major` mid-letter rather than letting it scroll.
  */
 const LONG = `https://example.com/${"0123456789abcdef".repeat(16)}`
 
@@ -1175,6 +1177,11 @@ const longWord: TrakDetailDto = {
         sections: {
           Summary: `See ${LONG} for the log.\n\n- ${LONG}\n- \`${LONG}\``,
           Changes: `\`\`\`ts\nconst url = "${LONG}"\n\`\`\``,
+          Findings: [
+            "| # | Severity | Where | Status | Link |",
+            "|---|---|---|---|---|",
+            `| 1 | major | pane | open | ${LONG} |`,
+          ].join("\n"),
         },
       },
     },
@@ -1210,6 +1217,21 @@ test("wraps a long unbroken word in the drawer's pane rather than scrolling it s
   expect(overrun.pane).toBe(0)
   expect(overrun.page).toBe(0)
   expect(overrun.code).toBeGreaterThan(0)
+
+  // The plain grid keeps its words whole and scrolls in its own box instead.
+  const cell = page.locator("td", { hasText: /^major$/ })
+  await expect(cell).toBeAttached()
+  const grid = await cell.evaluate((el) => {
+    const words = document.createRange()
+    words.selectNodeContents(el)
+    const box = el.closest(".overflow-x-auto")
+    return {
+      lines: words.getClientRects().length,
+      scrolls: box === null ? -1 : box.scrollWidth - box.clientWidth,
+    }
+  })
+  expect(grid.lines).toBe(1)
+  expect(grid.scrolls).toBeGreaterThan(0)
 })
 
 test("the list's first load fits the screen, with nothing to scroll sideways to", async ({

@@ -302,7 +302,10 @@ const DrawerPane = ({
       // `anywhere` and not `break-word`: only `anywhere` lowers an element's min-content
       // width, which is what lets a flex or grid child without its own `min-w-0` shrink
       // past the long word instead of being held open by it. A code block keeps its own
-      // scroll, because a `pre` does not wrap at all and so has nothing to break.
+      // scroll, because a `pre` does not wrap at all and so has nothing to break. **It
+      // removes the word-width floor of everything in the pane**, short words included, so
+      // content that must keep that floor and scroll in its own box sets `break-word`
+      // itself — `Markdown`'s plain-grid table does.
       //
       // **Every altitude has exactly one payer of the home-indicator inset**, or a phone's
       // last row ends under the indicator — the inset is 0 everywhere else, so nothing

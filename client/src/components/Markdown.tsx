@@ -442,8 +442,13 @@ const COMPONENTS: Components = {
     if (config !== undefined) return <MarkedTable config={config} />
     return (
       <Figure label={undefined}>
+        {/* `break-word` against an inherited `anywhere` — the trak drawer's pane sets one —
+            which removes every word's width floor: a column of short words would shrink
+            and split mid-letter rather than the grid scrolling in this box. */}
         <div className="min-w-0 overflow-x-auto">
-          <table className="w-full border-collapse bg-surface text-left">{children}</table>
+          <table className="w-full border-collapse bg-surface text-left [overflow-wrap:break-word]">
+            {children}
+          </table>
         </div>
       </Figure>
     )

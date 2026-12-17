@@ -1735,6 +1735,7 @@ const order = (text: string, ...said: string[]): number[] => said.map((x) => tex
  * gate and at the conversation gate is a `HumanActed` with a nominal `step: 0`, a message
  * typed while the composer works is a `MessageWaiting`, and the park that follows folds
  * it into a `HumanActed` at the plan gate. Every transcript line is stamped `"composer"`.
+ * Each press wears `toComposer`, which the engine projects onto old logs and new alike.
  *
  * A step's row draws each chat as the heading of the turn it caused, and the newest as
  * the pending line until that turn writes its first line. The composer's row drew none of
@@ -1744,7 +1745,7 @@ const order = (text: string, ...said: string[]): number[] => said.map((x) => tex
 describe("TurnsView, on a person talking to the composer", () => {
   const t0 = 1_786_400_000_000
   const chat = (message: string, at: number): EventDto =>
-    makeHumanActed({ step: 0, at: t0 + at, action: { _tag: "Chat", message } })
+    makeHumanActed({ step: 0, at: t0 + at, action: { _tag: "Chat", message }, toComposer: true })
   const returned = (
     output: Extract<EventDto, { _tag: "ComposerReturned" }>["output"],
     at: number,
@@ -1848,6 +1849,13 @@ const composeTurnAt = (at: number, said: string, when: number): TranscriptEntryD
  * proposed — written as the engine writes it now: every line stamped with the compose
  * entry's position, and every press at a composer gate recording that position.
  */
+/** A press at one of the composer's gates, recorded at its compose entry `step`. */
+const toTheComposer = (
+  step: number,
+  at: number,
+  action: Extract<EventDto, { _tag: "HumanActed" }>["action"],
+): EventDto => makeHumanActed({ step, at, action, toComposer: true })
+
 describe("TurnsView, on a compose run stamped with its entry", () => {
   const t0 = 1_786_500_000_000
   const at = 2
@@ -1859,18 +1867,14 @@ describe("TurnsView, on a compose run stamped with its entry", () => {
   })
   const log: EventDto[] = [
     asked,
-    makeHumanActed({ step: at, at: t0 + 20, action: { _tag: "Chat", message: "Why ask?" } }),
+    toTheComposer(at, t0 + 20, { _tag: "Chat", message: "Why ask?" }),
     makeComposerReturned({
       sessionId: "s-plan",
       entry: at,
       at: t0 + 40,
       output: { type: "message", text: "The format decides the second step." },
     }),
-    makeHumanActed({
-      step: at,
-      at: t0 + 50,
-      action: { _tag: "AnswerQuestions", answers: ["JSON lines"] },
-    }),
+    toTheComposer(at, t0 + 50, { _tag: "AnswerQuestions", answers: ["JSON lines"] }),
     makeComposerReturned({
       sessionId: "s-plan",
       entry: at,

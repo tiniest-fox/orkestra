@@ -23,13 +23,14 @@ import {
   makeModelSwitched,
   makeOwnerAsked,
   makeRestarted,
+  makeStopRequested,
   makeStopped,
   makeTurnFailed,
   makeWorkCommitted,
 } from "../../fixtures"
 import {
   askedByTurn,
-  composerAnswersIn,
+  composerFiledByTurn,
   composerEndedIn,
   composerEnvelopesIn,
   effectsAt,
@@ -288,7 +289,10 @@ describe("the answers an ask got", () => {
     // The event says `step: 0`, which is the composer gate's nominal position and would
     // read as step zero's answers under a position-keyed join.
     const log = [composerAsked("s-plan", "which subcommands?"), answered(0, "list only")]
-    expect(composerAnswersIn(log, [0])).toEqual({ answers: ["list only"], note: undefined })
+    expect(composerFiledByTurn(log, [0])[0]?.answered).toEqual({
+      answers: ["list only"],
+      note: undefined,
+    })
   })
 
   it("does not let a step's answers land on a composer ask nobody answered", () => {
@@ -297,22 +301,24 @@ describe("the answers an ask got", () => {
       asked(3, "which port?"),
       answered(0, "8080"),
     ]
-    expect(composerAnswersIn(log, [0])).toBeUndefined()
+    expect(composerFiledByTurn(log, [0])[0]?.answered).toBeUndefined()
     expect(filedByTurn(log, 3, 1)[0]?.answered?.answers).toEqual(["8080"])
   })
 
-  it("says nothing for a run that ended on a proposal, whatever it asked earlier", () => {
+  it("keeps the answers on the turn that asked once a later turn proposed", () => {
     const log: EventDto[] = [
       composerAsked("s-plan", "which subcommands?"),
       answered(0, "list only"),
       makeComposerReturned({ sessionId: "s-plan" }),
     ]
-    expect(composerAnswersIn(log, [0, 2])).toBeUndefined()
+    const filed = composerFiledByTurn(log, [0, 2])
+    expect(filed[0]?.answered?.answers).toEqual(["list only"])
+    expect(filed[1]?.answered).toBeUndefined()
   })
 
   it("says nothing for a run with no endings", () => {
     const log = [composerAsked("s-plan", "which subcommands?"), answered(0, "list only")]
-    expect(composerAnswersIn(log, [])).toBeUndefined()
+    expect(composerFiledByTurn(log, [])).toEqual([])
   })
 })
 
@@ -378,19 +384,35 @@ describe("the server a turn asked its owner for", () => {
 })
 
 /** A person's chat, recorded at `step`. */
-const chat = (step: number, message: string) =>
-  makeHumanActed({ step, action: { _tag: "Chat", message } })
+const chat = (step: number, message: string, toComposer?: true) =>
+  makeHumanActed({ step, action: { _tag: "Chat", message }, ...(toComposer ? { toComposer } : {}) })
 
 describe("composerWhyIn", () => {
   const plan = makeComposerReturned({ sessionId: "s-plan", entry: 0 })
 
   it("names a chat at the run's gate, whatever step a log recorded it at", () => {
-    const log = [plan, chat(0, "split it"), makeComposerReturned({ sessionId: "s-plan", entry: 0 })]
+    const log = [
+      plan,
+      chat(0, "split it", true),
+      makeComposerReturned({ sessionId: "s-plan", entry: 0 }),
+    ]
     expect(composerWhyIn(log, [0, 2], 1)).toEqual({
       _tag: "Said",
       text: "split it",
       attachments: [],
     })
+  })
+
+  it("draws no step's chat as the run's pending line after a plan gate the mode took", () => {
+    // Unattended, nothing presses Approve, so the window after the run's last ending runs
+    // on into step 1 — stopped there, and chatted at.
+    const log: EventDto[] = [
+      plan,
+      makeStopRequested({ step: 1, sessionId: "s-1" }),
+      makeStopped({ step: 1, sessionId: "s-1" }),
+      chat(1, "to the step"),
+    ]
+    expect(composerWhyIn(log, [0], 1)).toBeUndefined()
   })
 
   it("draws no step's chat as the run's pending line once its plan was approved", () => {

@@ -409,22 +409,6 @@ export const composerFiledIn = (
   ends: readonly number[],
 ): ComposerOutputDto | undefined => returnsIn(log, ends).at(-1)?.[1].output
 
-/**
- * What a person answered the ask a compose run ended on, or `undefined` where the run
- * ended on something else or nobody answered.
- *
- * Keyed by the run's endings for the reason `composerFiledIn` is, and asked of the *last*
- * output in the run for the same reason: a run that asked and then, resumed, proposed has one
- * card on screen and it is the proposal's. Latest wins, and a proposal has no answers.
- */
-export const composerAnswersIn = (
-  log: readonly EventDto[],
-  ends: readonly number[],
-): Answered | undefined => {
-  const last = returnsIn(log, ends).at(-1)
-  return last === undefined ? undefined : answersByAsk(log).get(last[0])
-}
-
 /** What one turn of a run of the composer returned, and what a person answered it. */
 export interface ComposerFiled {
   readonly output: ComposerOutputDto
@@ -551,18 +535,25 @@ export type Why =
 export const whyRan = (log: readonly EventDto[], step: number, turn: number): Why | undefined =>
   causeIn(log, turnEndings(log, atStep(step)), atStep(step), turn, log.length)
 
+/** Whether an event in a compose run's window was the composer's — see `composerWhyIn`. */
+const toComposer = (e: EventDto): boolean =>
+  e._tag === "HumanActed" ? e.toComposer === true : !("step" in e) || e.step === undefined
+
 /**
  * The same, for one run of the composer — its windows drawn by the run's endings
  * (`MapRow.ends`), as every other question about a run is.
  *
- * **Every press in a run's window is at one of its own gates**: between two of a run's
- * endings the trak stands at the composer's plan, answers or conversation gate and nowhere
- * else. So a chat there is this run's whatever `step` it carries, which is what draws a log
- * that recorded a nominal `step: 0` at those gates the same as one recording the entry.
+ * **A chat is the run's where it was sent to the composer** — `toComposer`, which the
+ * engine projects from the state the trak stood in as the press landed, on every log old
+ * or new. Never by where it falls: a run mode that takes the plan gate writes no press, so
+ * the window after the run's last ending runs on into the steps, and a chat to a stopped
+ * step there would draw as this run's pending line. `step` cannot say it either: a log
+ * written before presses recorded the entry holds a nominal 0 at the composer's gates.
+ * Anything else is the run's only where it names no step.
  *
- * **The window after the last ending is cut where the trak moves on** — the first approval,
- * or the first ending of any other turn — because past that point the presses belong to the
- * steps the plan entered, and a step's chat would otherwise be drawn as this run's pending line.
+ * **The window after the last ending is also cut where the trak moves on** — the first
+ * approval, or the first ending of any other turn — so a pending line from before then is
+ * not drawn long after it was answered.
  */
 export const composerWhyIn = (
   log: readonly EventDto[],
@@ -581,7 +572,7 @@ export const composerWhyIn = (
               e._tag === "ComposerReturned" ||
               e._tag === "ComposerConversed"),
         )
-  return causeIn(log, ends, () => true, turn, moved < 0 ? log.length : moved)
+  return causeIn(log, ends, toComposer, turn, moved < 0 ? log.length : moved)
 }
 
 /**

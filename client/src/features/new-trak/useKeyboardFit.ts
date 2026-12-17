@@ -7,6 +7,13 @@
  * auto-merge row under it stay behind the keys. Each time the box changes, the kept node
  * is scrolled to the nearest edge of the pane that shows it whole.
  *
+ * **The layout viewport is `documentElement.clientHeight`, not `innerHeight`.** Safari on
+ * iOS reports `innerHeight` from the visual viewport, so it shrinks with the keyboard, the
+ * two heights agree, and no keyboard is ever seen. `clientHeight` on the root element is the
+ * initial containing block's height, which neither the keyboard nor a zoom changes on iOS.
+ * Where a browser does resize the layout viewport for the keyboard, the two heights agree,
+ * nothing is fitted, and that is right: the `fixed` drawer has already shrunk with it.
+ *
  * **No `visualViewport` means no keyboard**: happy-dom has none, and neither does a desk.
  *
  * **`keep` is a callback ref, not a `RefObject`**, so the scroll follows the node the page
@@ -30,7 +37,7 @@ export const useKeyboardFit = (phone: boolean): KeyboardFitting => {
     const viewport = window.visualViewport ?? null
     if (!phone || viewport === null) return undefined
     const read = (): void => {
-      const next = keyboardFit(viewport, window.innerHeight)
+      const next = keyboardFit(viewport, document.documentElement.clientHeight)
       // A fresh object per event would re-render on every scroll tick of the pan.
       setFit((now) => (now?.top === next?.top && now?.height === next?.height ? now : next))
     }

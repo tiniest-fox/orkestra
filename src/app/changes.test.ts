@@ -8,7 +8,17 @@ import { describe, expect, it } from "vitest"
 import { BranchName, CommitSha, Worktree, WorktreePath } from "../vcs/index.js"
 import { type Event, Events } from "../workflow/domain/event.js"
 import { emptyTrak, type Trak, TrakId } from "../workflow/domain/trak.js"
-import { rangeFor, requestedAt } from "./changes.js"
+import type { ChangesDto, FileChangeDto } from "@orkestra/shared/dto/changes"
+import {
+  ChangesForm,
+  countsOf,
+  pathsOf,
+  rangeFor,
+  requestedAt,
+  requestedForm,
+  summaryOf,
+  treeCompare,
+} from "./changes.js"
 
 const BASE = CommitSha.make("base0000")
 const sha = (s: string): CommitSha => CommitSha.make(s)
@@ -178,5 +188,124 @@ describe("one step's work, between the commits either side of it", () => {
     ])
     expect(rangeFor(trak, log, 1)).toBeUndefined()
     expect(rangeFor(trak, log, 7)).toBeUndefined()
+  })
+})
+
+describe("which form of the slice a request asks for", () => {
+  it("reads view and the repeated path", () => {
+    expect(requestedForm(undefined, [])).toStrictEqual(ChangesForm.Whole())
+    expect(requestedForm("summary", [])).toStrictEqual(ChangesForm.Summary())
+    expect(requestedForm("counts", [])).toStrictEqual(ChangesForm.Counts())
+    expect(requestedForm(undefined, ["a", "b"])).toStrictEqual(
+      ChangesForm.Paths({ paths: ["a", "b"] }),
+    )
+  })
+
+  it("refuses a view it does not know, and a view beside paths", () => {
+    expect(requestedForm("everything", [])).toBeUndefined()
+    expect(requestedForm("summary", ["a"])).toBeUndefined()
+  })
+})
+
+/** A file of `lines` added lines in one hunk. */
+const fileOf = (
+  path: string,
+  lines: number,
+  change: FileChangeDto["change"] = "modified",
+): FileChangeDto => ({
+  path,
+  change,
+  additions: lines,
+  deletions: 0,
+  binary: false,
+  hunks: [
+    {
+      oldStart: 0,
+      oldCount: 0,
+      newStart: 1,
+      newCount: lines,
+      heading: "",
+      lines: Array.from({ length: lines }, (_, i) => ({
+        kind: "add" as const,
+        text: `line ${String(i)}`,
+        newLine: i + 1,
+      })),
+    },
+  ],
+})
+
+const sliceOf = (files: readonly FileChangeDto[]): ChangesDto => ({
+  at: "all",
+  files,
+  omittedFiles: 3,
+})
+
+const sentLines = (changes: ChangesDto): Record<string, number | string> =>
+  Object.fromEntries(
+    changes.files.map((f) => [
+      f.path,
+      f.omitted ?? f.hunks.reduce((n, h) => n + h.lines.length, 0),
+    ]),
+  )
+
+describe("the summary", () => {
+  it("sends lines for the leading cards until the budget is spent, and defers the rest", () => {
+    const slice = sliceOf([fileOf("a.ts", 30), fileOf("b.ts", 30), fileOf("c.ts", 30)])
+    const summary = summaryOf(slice, 50)
+    // The second file crosses the budget and is still sent whole.
+    expect(sentLines(summary)).toStrictEqual({ "a.ts": 30, "b.ts": 30, "c.ts": "deferred" })
+    expect(summary.files.map((f) => [f.additions, f.deletions])).toStrictEqual([
+      [30, 0],
+      [30, 0],
+      [30, 0],
+    ])
+    expect(summary.omittedFiles).toBe(3)
+  })
+
+  it("spends the budget in card order, folders first, and nothing on a deleted file", () => {
+    // Wire order is by path, where `lib/a.ts` precedes `lib/b/c.ts`; the cards put `b/` first.
+    const slice = sliceOf([
+      fileOf("gone.ts", 5, "deleted"),
+      fileOf("lib/a.ts", 10),
+      fileOf("lib/b/c.ts", 10),
+    ])
+    expect(sentLines(summaryOf(slice, 10))).toStrictEqual({
+      "gone.ts": "deferred",
+      "lib/a.ts": "deferred",
+      "lib/b/c.ts": 10,
+    })
+  })
+
+  it("leaves a file with its own reason for no lines as it was", () => {
+    const big: FileChangeDto = { ...fileOf("big.ts", 0), omitted: "too-large", hunks: [] }
+    expect(summaryOf(sliceOf([big]), 0).files).toStrictEqual([big])
+  })
+})
+
+describe("the card order the summary follows", () => {
+  it("puts a folder before a file beside it, and keeps the wire's order otherwise", () => {
+    const paths = ["README.md", "lib/a.ts", "lib/b/c.ts", "lib/b-d/e.ts", "z/y.ts"]
+    expect(paths.toSorted(treeCompare)).toStrictEqual([
+      "lib/b-d/e.ts",
+      "lib/b/c.ts",
+      "lib/a.ts",
+      "z/y.ts",
+      "README.md",
+    ])
+  })
+})
+
+describe("the count and the named files", () => {
+  it("counts every file and sends no lines", () => {
+    const counted = countsOf(sliceOf([fileOf("a.ts", 3), fileOf("b.ts", 4)]))
+    expect(counted.files.every((f) => f.hunks.length === 0 && f.omitted === "deferred")).toBe(true)
+    expect(counted.files).toHaveLength(2)
+    expect(counted.omittedFiles).toBe(3)
+  })
+
+  it("answers only the named files, whole, and no count of the slice", () => {
+    const named = pathsOf(sliceOf([fileOf("a.ts", 3), fileOf("b.ts", 4)]), ["b.ts", "nope.ts"])
+    expect(sentLines(named)).toStrictEqual({ "b.ts": 4 })
+    expect(named.omittedFiles).toBeUndefined()
   })
 })

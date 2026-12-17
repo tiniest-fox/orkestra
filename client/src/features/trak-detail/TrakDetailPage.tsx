@@ -1262,6 +1262,8 @@ const diffFor = ({
       const file = files.find((f) => f.path === path)
       return file === undefined ? undefined : (
         <ChangeExcerpt
+          trak={slice.trak}
+          slice={slice.at}
           file={file}
           gutter={gutter}
           onOpen={() => {

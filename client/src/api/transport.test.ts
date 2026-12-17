@@ -64,7 +64,7 @@ import {
   setMode,
   stopTrak,
 } from "./actions"
-import { trakChanges } from "./changes"
+import { trakChangedFile, trakChanges } from "./changes"
 import { engineBuild } from "./engine"
 import { pullRequest, pullRequests } from "./forge"
 import { ApiError, RefusedError, login, session } from "./http"
@@ -590,26 +590,34 @@ describe("trakChanges", () => {
   it.each(["all", "uncommitted", "2"])("GETs the changes route asking for %s", async (at) => {
     const url = answers()
 
-    await trakChanges(ID, at)
+    await trakChanges(ID, at, "summary")
 
-    expect(url()).toBe(`${ORIGIN}/api/traks/${ID}/changes?at=${at}`)
+    expect(url()).toBe(`${ORIGIN}/api/traks/${ID}/changes?at=${at}&view=summary`)
+  })
+
+  it("asks for counts alone where a count is all it reads", async () => {
+    const url = answers()
+
+    await trakChanges(ID, "uncommitted", "counts")
+
+    expect(new URL(url()).searchParams.get("view")).toBe("counts")
   })
 
   it("escapes the slice rather than pasting it into the query string", async () => {
     const url = answers()
 
-    await trakChanges(ID, "a&at=b")
+    await trakChanges(ID, "a&at=b", "summary")
 
     // Pasted, this would reach the route as two `at` parameters and be answered about the
     // wrong slice — which is a wrong diff rather than a failure anybody would see.
-    expect(url()).toBe(`${ORIGIN}/api/traks/${ID}/changes?at=a%26at%3Db`)
+    expect(url()).toBe(`${ORIGIN}/api/traks/${ID}/changes?at=a%26at%3Db&view=summary`)
     expect(new URL(url()).searchParams.getAll("at")).toEqual(["a&at=b"])
   })
 
   it("leaves the file cap's count absent when the wire omitted it, not undefined", async () => {
     answers()
 
-    const changes = await trakChanges(ID, "2")
+    const changes = await trakChanges(ID, "2", "summary")
 
     // Absent, not `undefined`: `omittedFiles` is optional on the DTO because *no files
     // were dropped* has no number to report, and a decode that materialised the key would
@@ -621,8 +629,41 @@ describe("trakChanges", () => {
   it("rejects with a 404 ApiError for a trak the engine does not know", async () => {
     server.use(refuses(`/api/traks/nope/changes`, 404, "Not Found"))
 
-    await expect(trakChanges("nope", "all")).rejects.toBeInstanceOf(ApiError)
-    await expect(trakChanges("nope", "all")).rejects.toMatchObject({ status: 404 })
+    await expect(trakChanges("nope", "all", "summary")).rejects.toBeInstanceOf(ApiError)
+    await expect(trakChanges("nope", "all", "summary")).rejects.toMatchObject({ status: 404 })
+  })
+
+  it("asks for the files cards ask for together in one request, and hands each its own", async () => {
+    const urls: string[] = []
+    server.use(
+      http.get(`${ORIGIN}/api/traks/${ID}/changes`, ({ request }) => {
+        urls.push(request.url)
+        const asked = new URL(request.url).searchParams.getAll("path")
+        return HttpResponse.json({
+          at: "2",
+          files: asked.map((path) => Object.assign({}, CHANGES.files[0], { path })),
+        })
+      }),
+    )
+
+    const [one, two] = await Promise.all([
+      trakChangedFile(ID, "2", "a.ts"),
+      trakChangedFile(ID, "2", "b/c d.ts"),
+    ])
+
+    expect(urls).toHaveLength(1)
+    expect(new URL(urls[0] ?? "").searchParams.getAll("path")).toEqual(["a.ts", "b/c d.ts"])
+    expect(one.files.map((f) => f.path)).toEqual(["a.ts"])
+    expect(two.files.map((f) => f.path)).toEqual(["b/c d.ts"])
+  })
+
+  it("fails every file of a request that failed", async () => {
+    server.use(refuses(`/api/traks/nope/changes`, 500, "Internal Server Error"))
+
+    const asks = [trakChangedFile("nope", "2", "a.ts"), trakChangedFile("nope", "2", "b.ts")]
+
+    await expect(asks[0]).rejects.toBeInstanceOf(ApiError)
+    await expect(asks[1]).rejects.toBeInstanceOf(ApiError)
   })
 })
 

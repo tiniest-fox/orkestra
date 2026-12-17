@@ -65,7 +65,9 @@ export type ChangeHunkDto = Schema.Schema.Type<typeof ChangeHunkDto>
  * the file genuinely has none — a mode change, or a rename that moved the
  * content unaltered. `generated` is the one that has hunks and did not send them:
  * `.gitattributes` marks the file `linguist-generated`, and its patch is asked for on its
- * own — `GET /api/traks/:id/changes?at=&path=` — when a reader opens it.
+ * own — `GET /api/traks/:id/changes?at=&path=` — when a reader opens it. `deferred` is the
+ * same promise made for speed rather than by the project: the summary and the count forms
+ * send every file's counts and leave its lines to be asked for by path, as `generated`'s are.
  *
  * `oldPath` is present only on a rename, and `path` is always where the file is
  * now.
@@ -77,7 +79,7 @@ export const FileChangeDto = Schema.Struct({
   additions: Schema.Number,
   deletions: Schema.Number,
   binary: Schema.Boolean,
-  omitted: Schema.optional(Schema.Literal("binary", "too-large", "generated")),
+  omitted: Schema.optional(Schema.Literal("binary", "too-large", "generated", "deferred")),
   hunks: Schema.Array(ChangeHunkDto),
 })
 export type FileChangeDto = Schema.Schema.Type<typeof FileChangeDto>

@@ -168,7 +168,9 @@ through the engine's `run_check` tool during its turn; one that says
 append each unit it proved to and a file of the units already proven under that label on
 the same files, so a later check sharing the label can skip them — kept however the run
 ends, and never read by the engine. The diff view draws `linguist-generated` files
-folded, with their `+/−`, and reads a file's lines only when it is opened.
+folded, with their `+/−`, and reads a file's lines only when it is opened. Every other
+file past the first screen arrives as its `+/−` too, and its lines are read as its card
+nears the view.
 
 A checkout's slow dependencies are **units** — a **job** under `.orkestra/jobs/` that runs
 once, a hosted process, or a tool — each started **warm** as the checkout is made or

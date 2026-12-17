@@ -24,10 +24,16 @@
  * each time the tab opens — but not polled, since the tab being shown is when it is read.
  * Uncommitted can change under an agent while it is on screen, so it is the only one that
  * polls, and only while it is the row showing.
+ *
+ * **The answer is the slice's summary**: every file's counts, and lines only for the files a
+ * reader sees first. Every other card asks for its own lines as it nears the screen, and
+ * those asks never poll on their own — each card would poll on its own clock, one request
+ * apiece. Instead each new summary of the uncommitted slice marks every card's lines stale
+ * at once, so the cards on screen ask again together, in one request.
  */
 
-import { useState } from "react"
-import { useQuery } from "@tanstack/react-query"
+import { useEffect, useState } from "react"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { trakChangedFile, trakChanges } from "../../../api/changes"
 import type { ChangesDto, FileChangeDto } from "../../../api/types"
 import { POLL_MS, queryKeys } from "../../../queryCache"
@@ -44,7 +50,7 @@ export const changesQueryOptions = (
   id: string,
   at: string,
   enabled: boolean,
-  queryFn: () => Promise<ChangesDto> = () => trakChanges(id, at),
+  queryFn: () => Promise<ChangesDto> = () => trakChanges(id, at, "summary"),
 ) => ({
   queryKey: queryKeys.changes(id, at),
   queryFn,
@@ -60,8 +66,10 @@ export const changesQueryOptions = (
 })
 
 /**
- * One collapsed file's patch, asked for when the reader opens its card and not before.
- * Refreshed by the slice's own rules, since it is a piece of that answer.
+ * One file's lines, asked for when its card is open and near the screen and not before — a
+ * `generated` file the project said nobody reads, or a `deferred` one the summary left out.
+ * Stale by the slice's own rule, since it is a piece of that answer, but never polled:
+ * `useChanges` refreshes every card of the polled slice together.
  */
 export const changedFileQueryOptions = (
   id: string,
@@ -72,6 +80,7 @@ export const changedFileQueryOptions = (
 ) => ({
   ...changesQueryOptions(id, at, enabled, queryFn),
   queryKey: queryKeys.changedFile(id, at, path),
+  refetchInterval: NEVER,
 })
 
 /** The file with its hunks once they are in, and whether asking for them failed. */
@@ -93,7 +102,7 @@ export const useChangedFile = (
  * of forty discriminated ones — which would be testing TanStack.
  */
 export interface Changes {
-  /** The trak, which a collapsed file's card needs to ask for its own patch. */
+  /** The trak, which a card sent without its lines needs to ask for them. */
   readonly id: string
   readonly slices: readonly Slice[]
   readonly at: string
@@ -112,6 +121,11 @@ export const useChanges = (id: string, row: MapRow | undefined, enabled: boolean
   const [picked, pick] = useState<string | undefined>(undefined)
   const slices = slicesFor(row)
   const at = showing(slices, picked)
-  const { data, isError, error } = useQuery(changesQueryOptions(id, at, enabled))
+  const { data, isError, error, dataUpdatedAt } = useQuery(changesQueryOptions(id, at, enabled))
+  const cache = useQueryClient()
+  useEffect(() => {
+    if (at !== UNCOMMITTED || dataUpdatedAt === 0) return
+    void cache.invalidateQueries({ queryKey: [...queryKeys.changes(id, at), "file"] })
+  }, [cache, id, at, dataUpdatedAt])
   return { id, slices, at, pick, data, isError, error }
 }

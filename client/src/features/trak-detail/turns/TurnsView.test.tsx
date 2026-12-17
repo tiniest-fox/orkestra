@@ -1844,11 +1844,6 @@ const composeTurnAt = (at: number, said: string, when: number): TranscriptEntryD
   makeText({ text: said, position: at, at: when + 1 }),
 ]
 
-/**
- * A compose run that asked, was answered, was chatted at its question gate and then
- * proposed — written as the engine writes it now: every line stamped with the compose
- * entry's position, and every press at a composer gate recording that position.
- */
 /** A press at one of the composer's gates, recorded at its compose entry `step`. */
 const toTheComposer = (
   step: number,
@@ -1856,6 +1851,11 @@ const toTheComposer = (
   action: Extract<EventDto, { _tag: "HumanActed" }>["action"],
 ): EventDto => makeHumanActed({ step, at, action, toComposer: true })
 
+/**
+ * A compose run that asked, was answered, was chatted at its question gate and then
+ * proposed — written as the engine writes it now: every line stamped with the compose
+ * entry's position, and every press at a composer gate recording that position.
+ */
 describe("TurnsView, on a compose run stamped with its entry", () => {
   const t0 = 1_786_500_000_000
   const at = 2

@@ -409,10 +409,11 @@ describe("composerWhyIn", () => {
     const log: EventDto[] = [
       plan,
       makeStopRequested({ step: 1, sessionId: "s-1" }),
-      makeStopped({ step: 1, sessionId: "s-1" }),
+      makeStopped({ sessionId: undefined }),
       chat(1, "to the step"),
     ]
     expect(composerWhyIn(log, [0], 1)).toBeUndefined()
+    expect(whyRan(log, 1, 1)).toMatchObject({ _tag: "Said", text: "to the step" })
   })
 
   it("draws no step's chat as the run's pending line once its plan was approved", () => {

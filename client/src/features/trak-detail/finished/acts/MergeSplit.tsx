@@ -15,8 +15,9 @@
  * open like Archive's. While GitHub has not worked out whether it merges, the press is the
  * ghost *Checking GitHub…* with no caret.
  *
- * **`block` is the phone's own full-width line above the doors**, the full label and the
- * caret both, with the menu opening upward from that line. **`phone` asks in a
+ * **`block` fills its half of the phone's first line**, beside Ask more: the verb alone, since
+ * the method is the caret's to show and the confirmation's to name, with the menu opening
+ * upward from that line. **`phone` asks in a
  * `ConfirmSheet`** rather than the panel floated above the press; it closes on confirm, as
  * the panel does, and the press shows busy and any refusal.
  */
@@ -132,7 +133,7 @@ const MergeSplit = ({
             setConfirming(true)
           }}
         >
-          {merging.isPending ? "Merging…" : words.label}
+          {merging.isPending ? "Merging…" : block ? "Merge" : words.label}
         </Button>
         {choice && (
           <OverflowMenu up trigger={merging.isPending ? CARET_OFF : CARET_LIVE}>

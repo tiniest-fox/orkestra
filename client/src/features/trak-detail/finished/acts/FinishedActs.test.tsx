@@ -280,44 +280,106 @@ describe("what the box sends", () => {
 })
 
 /**
- * **On a phone the box says what is ticked as a count**: the chrome above the pane stays
- * pinned there, so the box has to leave the ticks above it room.
+ * **On a phone the box is a sheet behind Ask more**, which shares the band's first line with
+ * the ending and counts what is ticked in a chip: inline, the box cost the card the screen.
  */
-describe("the box on a phone", () => {
+describe("Ask more on a phone", () => {
   const TWO: readonly Picked[] = [
     { key: "c1", label: "reviewer-a on a.ts", said: "a", where: [], quote: "one" },
     { key: "c2", label: "reviewer-b on b.ts", said: "b", where: [], quote: "two" },
   ]
 
-  it("counts what is ticked on its label line, with no list and no remove", () => {
+  it("draws no box, and counts what is ticked on the press", () => {
     draw({ cell: "merge", picked: TWO, phone: true })
-    expect(screen.getByText("2 ticked")).toBeInTheDocument()
+    expect(screen.queryByRole("textbox")).toBeNull()
     expect(screen.queryByText("reviewer-a on a.ts")).toBeNull()
-    expect(screen.queryByRole("button", { name: /^Remove/ })).toBeNull()
+    expect(screen.getByRole("button", { name: /^Ask more/ }).textContent).toBe("Ask more2 ticked")
+    cleanup()
+
+    draw({ cell: "merge", picked: [], phone: true })
+    expect(screen.getByRole("button", { name: /^Ask more/ }).textContent).toBe("Ask more")
   })
 
-  it("keeps the ending under it", () => {
+  it("shares one pinned line with the ending", () => {
     draw({ cell: "merge", picked: TWO, phone: true })
-    expect(screen.getByRole("button", { name: "Merge" })).toBeInTheDocument()
+    const line = screen.getByRole("button", { name: /^Ask more/ }).parentElement?.parentElement
+    expect(line?.contains(screen.getByRole("button", { name: "Merge" }))).toBe(true)
+    expect(line?.closest(".sticky")).not.toBeNull()
   })
 
-  /** Pinned together, the box and an open pull request's row were taller than the pane. */
-  it("pins the row alone, with the box in the flow above it", () => {
-    draw({ cell: "merge", picked: TWO, phone: true })
-    expect(screen.getByRole("textbox", { name: "What next?" }).closest(".sticky")).toBeNull()
-    expect(screen.getByRole("button", { name: "Merge" }).closest(".sticky")).not.toBeNull()
-  })
-
-  it("draws the box with no band under it where the row is empty", () => {
+  it("stands alone in the band where the row is empty", () => {
     draw({ cell: "none", picked: [], phone: true })
-    expect(screen.getByRole("textbox", { name: "What next?" })).toBeInTheDocument()
-    expect(document.querySelector(".sticky")).toBeNull()
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Ask more"])
+    expect(document.querySelector(".sticky")).not.toBeNull()
   })
 
-  it("keeps the named lines and the row at desk", () => {
+  it("opens a sheet holding the named lines, the field and a loud send", () => {
+    const removed: string[] = []
+    render(
+      <FinishedActs
+        cell="merge"
+        doors
+        merged={false}
+        moved
+        waiting={false}
+        instead={undefined}
+        destination="main"
+        conflicts={false}
+        merge={MERGE}
+        pull={undefined}
+        pullMerging={PULL_MERGING}
+        methodPick={picker().methodPick}
+        autoMerge={undefined}
+        refusedAbove={false}
+        archiving={ARCHIVING}
+        changes={CHANGES}
+        picked={TWO}
+        onRemove={(key) => removed.push(key)}
+        onClear={() => {}}
+        phone
+      />,
+    )
+    fireEvent.click(screen.getByRole("button", { name: /^Ask more/ }))
+    const sheet = screen.getByRole("dialog", { name: "What next?" })
+    expect(isSheet(sheet)).toBe(true)
+    expect(within(sheet).getByRole("textbox", { name: "What next?" })).toBeInTheDocument()
+    expect(within(sheet).getByText("reviewer-a on a.ts")).toBeInTheDocument()
+    fireEvent.click(within(sheet).getByRole("button", { name: "Remove reviewer-b on b.ts" }))
+    expect(removed).toEqual(["c2"])
+    const send = within(sheet).getByRole("button", { name: "Send to the Orchestrator" })
+    expect(send.className.split(" ")).toContain("bg-accent")
+
+    fireEvent.keyDown(sheet, { key: "Escape" })
+    expect(screen.queryByRole("dialog")).toBeNull()
+  })
+
+  it("sends from the sheet, and keeps it open on a refusal", () => {
+    const sent: string[] = []
+    draw({
+      cell: "merge",
+      picked: [],
+      phone: true,
+      changes: {
+        ...CHANGES,
+        what: "why was the first attempt rejected?",
+        said: "That trak has already come to rest.",
+        send: (body) => sent.push(body),
+      },
+    })
+    expect(screen.queryByRole("alert")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: /^Ask more/ }))
+    const sheet = screen.getByRole("dialog", { name: "What next?" })
+    expect(within(sheet).getByRole("alert")).toHaveTextContent(
+      "That trak has already come to rest.",
+    )
+    fireEvent.click(within(sheet).getByRole("button", { name: "Send to the Orchestrator" }))
+    expect(sent).toEqual(["why was the first attempt rejected?"])
+  })
+
+  it("keeps the named lines in the box at desk, with no press", () => {
     draw({ cell: "merge", picked: TWO })
     expect(screen.getByText("reviewer-a on a.ts")).toBeInTheDocument()
-    expect(screen.queryByText("2 ticked")).toBeNull()
+    expect(screen.queryByRole("button", { name: /^Ask more/ })).toBeNull()
     expect(screen.getByRole("button", { name: "Merge into main" })).toBeInTheDocument()
   })
 })
@@ -355,10 +417,7 @@ describe("the row", () => {
 
   it("draws the short labels on a phone", () => {
     draw({ cell: "merge", picked: [], phone: true })
-    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual([
-      "Send to the Orchestrator",
-      "Merge",
-    ])
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Ask more", "Merge"])
     cleanup()
 
     draw({ cell: "checking", picked: [], phone: true })
@@ -534,17 +593,15 @@ describe("the pull request's merge", () => {
     )
   })
 
-  it("draws the full press on its own line above the row on a phone, the ⋯ in the row", () => {
+  /** With no auto-merge to offer there is no second line, so the `⋯` joins the first. */
+  it("shares one line with Ask more on a phone, the verb alone, the caret and the ⋯ beside", () => {
     draw({ cell: "mergePull", pull: { ...THREE, method: "rebase" }, picked: [], phone: true })
     const order = [...document.querySelectorAll("button")].map(
       (b) => b.getAttribute("aria-label") ?? b.textContent,
     )
-    expect(order).toEqual([
-      "Send to the Orchestrator",
-      "Rebase and merge",
-      "Merge method",
-      "More endings",
-    ])
+    expect(order).toEqual(["Ask more", "Merge", "Merge method", "More endings"])
+    const line = screen.getByRole("button", { name: "Ask more" }).parentElement?.parentElement
+    expect(line?.contains(screen.getByRole("button", { name: "More endings" }))).toBe(true)
   })
 })
 
@@ -782,7 +839,7 @@ describe("auto-merge beside the pull request's merge", () => {
 })
 
 describe("auto-merge on a phone", () => {
-  it("leaves the row for a full-width press above it", () => {
+  it("takes a second line under Ask more and Merge, with the ⋯ at its right", () => {
     const autoMerge: AutoMergeOffer = {
       value: { sentBack: 0, limit: 3 },
       setting: { set: () => {}, isPending: false, disabled: false, said: undefined },
@@ -792,8 +849,13 @@ describe("auto-merge on a phone", () => {
     const toggle = screen.getByRole("switch", { name: "Auto-merge" })
     expect(toggle.getAttribute("aria-checked")).toBe("true")
     expect(toggle.className.split(" ")).toContain("w-full")
-    const order = [...document.querySelectorAll("button")].map((b) => b.textContent)
-    expect(order.slice(0, 2)).toEqual(["Send to the Orchestrator", "Auto-merge"])
+    const order = [...document.querySelectorAll("button")].map(
+      (b) => b.getAttribute("aria-label") ?? b.textContent,
+    )
+    expect(order).toEqual(["Ask more", "Merge", "Auto-merge", "More endings"])
+    const second = toggle.parentElement?.parentElement
+    expect(second?.contains(screen.getByRole("button", { name: "More endings" }))).toBe(true)
+    expect(second?.contains(screen.getByRole("button", { name: "Merge" }))).toBe(false)
   })
 })
 
@@ -817,7 +879,7 @@ describe("the confirmations on a phone", () => {
       picked: [],
       phone: true,
     })
-    fireEvent.click(screen.getByRole("button", { name: "Squash and merge" }))
+    fireEvent.click(screen.getByRole("button", { name: "Merge" }))
     const sheet = screen.getByRole("dialog", { name: "Squash and merge #142?" })
     expect(isSheet(sheet)).toBe(true)
     fireEvent.click(within(sheet).getByRole("button", { name: "Squash" }))

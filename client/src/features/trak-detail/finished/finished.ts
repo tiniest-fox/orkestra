@@ -410,23 +410,18 @@ const archiveWords = (archiving: ArchiveFailedDto["archiving"]): ReturnType<type
  * The words of the box at the foot, which stays open at rest: what is typed there, with
  * whatever was ticked, goes to the Orchestrator.
  *
- * **Four strings: the label, the foot line, the send press and the placeholder.** The
- * placeholder is an instruction rather than a question because the Orchestrator plans what
- * it is told to change; a person asking something gets an answer instead.
+ * **Five strings: the label, the foot line, the send press, the placeholder, and the press
+ * that opens the box in a sheet on a phone.** The placeholder is an instruction rather than
+ * a question because the Orchestrator plans what it is told to change; a person asking
+ * something gets an answer instead.
  */
 export const REENTRY_WORDS = {
   label: "What next?",
   foot: "This goes to the Orchestrator, which answers or adds steps to the plan.",
   send: "Send to the Orchestrator",
   placeholder: "The commit message should name the step by its instruction, not its index.",
+  ask: "Ask more",
 } as const
-
-/**
- * What a phone's box says about what is ticked, at the right of its label line — a count in
- * place of the named lines the desk draws. `ChangeRequest` says why. *Ticked* rather than
- * *comments*, because a failing check and GitHub's refusal to merge are ticked into it too.
- */
-export const pickedCount = (n: number): string => `${String(n)} ticked`
 
 /**
  * What the row on the map and the segment in the bar are called.

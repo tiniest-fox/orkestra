@@ -2138,6 +2138,23 @@ describe("a setup that failed in the background", () => {
   })
 })
 
+describe("a setup or seed failure whose killed turn never announced a session", () => {
+  it("files no session for a turn killed before its CLI announced one, keeping the position's", () => {
+    // What a killed resume leaves: the conversation it was resuming is still the one to resume.
+    const resumed: Trak = {
+      ...emptyTrak(id),
+      plan: proposal(2),
+      state: TrakState.AgentWorking({ step: 0 }),
+      slots: new Map([[0, { ...slotAt(emptyTrak(id), 0), session: sid }]]),
+    }
+    const unannounced = Events.setupFailed("setup failed", { output: "" }, { step: 0 })
+    expect(slotAt(applyEvent(resumed, unannounced).trak, 0).session).toBe(sid)
+    const composing: Trak = { ...emptyTrak(id), state: TrakState.Composing() }
+    const seed = Events.seedFailed("clone: no space", undefined, {})
+    expect(applyEvent(composing, seed).trak.composerSession).toBeUndefined()
+  })
+})
+
 describe("a checkout's units on the log", () => {
   it("forgets every unit that passed once the checkout is found made again, and moves nothing", () => {
     const before = [

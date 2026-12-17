@@ -377,6 +377,9 @@ export const afterConflict = asked("The merge did not go in", "conflict")
  */
 export const key = (index: number, agent: string): string => `${index}-${agent}`
 
+/** The composer starts and never answers — `stepHangs` for the composer. */
+export const composerHangs = (): Turn => hangsOn(new RegExp(COMPOSER_MARKER), "compose hangs")
+
 /** The step at `index` starts and never answers — see `hangsOn`. */
 export const stepHangs = (index: number, agent: string): Turn =>
   hangsOn(new RegExp(`artifact named \`${key(index, agent)}\``), `hangs:${key(index, agent)}`)

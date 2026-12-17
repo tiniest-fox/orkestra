@@ -480,8 +480,11 @@ const settingChanged = (t: Trak, e: Setting): Trak => {
 }
 
 /**
- * Where setup stands — `recordFacts` for the three setup events. The turn a failure killed has its session filed as `TurnFailed`'s
- * is, so a retry resumes that conversation.
+ * Where setup stands — `recordFacts` for the three setup events. The turn a failure killed
+ * has its session filed as `TurnFailed`'s is, so a retry resumes that conversation. A
+ * failure with no session — a turn killed before its CLI announced one, which wrote
+ * nothing to resume — leaves whatever session the position already held, so the retry
+ * resumes that or, with none, starts a new one.
  */
 const setupRecorded = (t: Trak, e: SetupEvent): Trak => {
   if (e._tag === "SetupStarted") return { ...t, setup: "running" }
@@ -495,7 +498,8 @@ const setupRecorded = (t: Trak, e: SetupEvent): Trak => {
 
 /**
  * Where the seed stands — `recordFacts` for the three seed events. The turn a failure killed
- * has its session filed as `setupRecorded` files one.
+ * has its session filed as `setupRecorded` files one, and a failure with none keeps the
+ * position's as `setupRecorded` does.
  */
 const seedRecorded = (t: Trak, e: SeedEvent): Trak => {
   if (e._tag === "SeedStarted") return { ...t, seed: "running" }

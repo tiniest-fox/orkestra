@@ -202,7 +202,7 @@ import { Leaving } from "./ports/leaving.js"
 import { type SeamStatus, SeamStatuses } from "./ports/seam-status.js"
 import { Passes } from "./ports/passes.js"
 import { withProjectFiles } from "./ports/project-files.js"
-import { Runs, type RunsShape } from "./ports/runs.js"
+import { type InFlightTurn, Runs, type RunsShape } from "./ports/runs.js"
 import { Setups } from "./ports/setups.js"
 import { type SeedOutcome, Seeds } from "./ports/seeds.js"
 import { Uploads } from "./ports/uploads.js"
@@ -700,6 +700,9 @@ export const withSessionCopies =
           )
         // Said before the turn, so the person reads why it is about to fail before the CLI's
         // own error arrives. Nothing starts a new session here: that is a person's press.
+        // A setup or seed failure never lands here for a session its killed turn never
+        // wrote — `killedTurn` files none — so this is a conversation that existed and is
+        // gone, or an old log's `SetupFailed`/`SeedFailed` from before that rule.
         if (!held) {
           const missing = `The session ${from} has no file at ~/${resumed} on this machine or in the sandbox, so this turn has nothing to resume.`
           yield* Effect.logWarning(`${place.trak}: ${missing}`)
@@ -1938,10 +1941,28 @@ const turnGate = (beside: SetupBeside | undefined, model: string) =>
   })
 
 /**
+ * The turn a setup or seed failure killed, as the failure files it: its step and spend,
+ * and its session **only where the provider announced it** — `orRecordFailure`'s rule. The
+ * id is minted before the spawn, and a CLI killed before its first line never wrote the
+ * file, so filing it would have the retry `--resume` a conversation that does not exist.
+ * Left off, the retry resumes whatever session the position held before, or starts a new
+ * one. `minted` on the run record is what `Runs.announced` leaves, so it is the announcement.
+ */
+const killedTurn = (held: InFlightTurn | undefined) =>
+  held === undefined
+    ? undefined
+    : {
+        ...(held.minted === undefined ? {} : { sessionId: held.sessionId }),
+        step: held.step,
+        usage: held.usage,
+      }
+
+/**
  * A turn started beside a setup still running, raced against that setup failing: the
  * failure kills the turn — its scope closing is what ends the CLI, as a stop's does — and
- * is the turn's ending, carrying the session it held. That is read off the run record
- * before the kill, which destroys it. The turn as it is where no gate was handed out.
+ * is the turn's ending, carrying the session it held where it ever announced one —
+ * `killedTurn`. That is read off the run record before the kill, which destroys it. The
+ * turn as it is where no gate was handed out.
  */
 const raceSetup = <E, R>(
   id: TrakId,
@@ -1955,7 +1976,8 @@ const raceSetup = <E, R>(
       ? Effect.never
       : Effect.map(
           Effect.flatMap(Runs, (runs) => runs.inFlight(id)),
-          (held) => Events.setupFailed(setupReason(beside.worktree, outcome), outcome, held),
+          (held) =>
+            Events.setupFailed(setupReason(beside.worktree, outcome), outcome, killedTurn(held)),
         ),
   )
   return Effect.raceFirst(turn, failure)
@@ -2158,7 +2180,8 @@ const seedTurnGate = (beside: SeedBeside | undefined, model: string) =>
 
 /**
  * A turn started beside a seed still running, raced against that seed failing — `raceSetup`'s
- * rule, with the session read off the run record before the kill. **A turn that ends first
+ * rule, with the session read off the run record before the kill and filed only where it
+ * was announced — `killedTurn`. **A turn that ends first
  * waits for the seed before it answers**, since the work after it — fetching the branch,
  * committing — needs the checkout; where the seed then fails, the failure is the ending.
  */
@@ -2178,7 +2201,7 @@ const raceSeed = <E, R>(
       ? Effect.never
       : Effect.map(
           Effect.flatMap(Runs, (runs) => runs.inFlight(id)),
-          (held) => Events.seedFailed(seedReason(outcome.left), outcome.left, held),
+          (held) => Events.seedFailed(seedReason(outcome.left), outcome.left, killedTurn(held)),
         ),
   )
   return Effect.raceFirst(Effect.flatMap(turn, settled), failure)

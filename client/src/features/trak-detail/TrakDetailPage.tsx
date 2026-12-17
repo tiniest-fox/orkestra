@@ -683,6 +683,7 @@ const topBands = (args: {
       <TrakHeader
         name={args.trak.plan?.title ?? args.trak.description}
         id={args.trak.id}
+        owner={args.viewing.viewer.owner}
         goal={args.goal === undefined ? undefined : <GoalLink goal={args.goal} />}
         menu={args.endings.page}
         share={share}

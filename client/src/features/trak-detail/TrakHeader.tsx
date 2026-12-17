@@ -20,22 +20,36 @@
  * opener in the actions row — the opener `ScreenHeader`'s `last`, so it stays the row's end
  * when the faces and Share join the folded row.
  *
- * **The metadata row is the id and the goal the trak belongs to**, and nothing else. The
- * model and effort the step runs on is not here: it sits under the chat box at the head of
- * the spend row, beside the field it governs — `chat-bar/TrakChatBar`. A trak id is three
- * words a person types into `ork resume`, so it keeps its width and the goal's title is
- * what truncates.
+ * **The metadata row is the id, whose trak it is, and the goal the trak belongs to**, and
+ * nothing else. Whose it is — the owner's face and `@maya’s` — is drawn only for a viewer who
+ * is somebody else, and names the owner rather than the viewer's role: the role is the chip's
+ * to say, beside the faces. The model and effort the step runs on is not here: it sits under
+ * the chat box at the head of the spend row, beside the field it governs —
+ * `chat-bar/TrakChatBar`. A trak id is three words a person types into `ork resume`, so it
+ * keeps its width, and the goal's title and the owner's login are what truncate.
  *
  * **Beside the side panel it is the same two rows**: the 440px column takes the title row
  * and the actions row as they are, with no form of its own.
  */
 
 import type { ReactNode } from "react"
+import Avatar from "../../components/Avatar"
 import ScreenHeader from "../../components/ScreenHeader"
+
+/** Whose trak it is, in the metadata row's run but in body type: it names a person, not an id. */
+const Whose = ({ owner }: { readonly owner: string }): ReactNode => (
+  <span className="flex min-w-0 items-center gap-1.5 font-sans text-sm text-fg-muted">
+    <Avatar who={owner} size="sm" />
+    <span className="truncate">
+      <span className="text-fg">@{owner}</span>’s
+    </span>
+  </span>
+)
 
 const TrakHeader = ({
   name,
   id,
+  owner,
   goal,
   menu,
   share,
@@ -45,6 +59,8 @@ const TrakHeader = ({
 }: {
   readonly name: string
   readonly id: string
+  /** The owner's login where the viewer is somebody else, or `undefined` for the owner. */
+  readonly owner: string | undefined
   /** The link to the goal that opened this trak, or nothing where none did. */
   readonly goal: ReactNode
   /** The trak's ending `⋯`, or nothing where the state offers none. */
@@ -60,7 +76,11 @@ const TrakHeader = ({
 }): ReactNode => (
   <ScreenHeader
     title={name}
-    meta={goal === undefined ? [id] : [id, goal]}
+    meta={[
+      id,
+      ...(owner === undefined ? [] : [<Whose key="owner" owner={owner} />]),
+      ...(goal === undefined ? [] : [goal]),
+    ]}
     phone={back}
     menu={menu}
     action={share}

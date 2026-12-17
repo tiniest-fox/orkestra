@@ -162,3 +162,20 @@ describe("the role chip", () => {
     expect(screen.queryByRole("button", { name: /^Your role/ })).toBeNull()
   })
 })
+
+describe("the metadata row", () => {
+  it("names whose trak it is for a watcher", async () => {
+    at(filed, sharedAt("watch"))
+
+    const whose = await screen.findByText("@maya", { selector: "span.text-fg" })
+    expect(whose.parentElement?.textContent).toBe("@maya’s")
+    expect(screen.queryByText(/you watch|you ask/i)).toBeNull()
+  })
+
+  it("names nobody for the owner", async () => {
+    at(filed, sharedAt("owner"))
+
+    await screen.findByRole("button", { name: "Who is in" })
+    expect(screen.queryByText("’s", { exact: false })).toBeNull()
+  })
+})

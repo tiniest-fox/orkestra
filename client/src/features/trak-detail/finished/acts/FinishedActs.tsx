@@ -11,7 +11,8 @@
  * decides: a ghost *Checking GitHub…* while the forge's answer can still decide it, then
  * Merge, a loud Archive, the `⋯` holding Archive, or nothing.
  *
- * **Only the ending is loud** — the box's Send is quiet, because the box is always there. A
+ * **Only the ending is loud** — the box's Send is quiet, because at a desk the box is always
+ * there; in a phone's sheet the Send is the sheet's one act, and loud — `AskMore`. A
  * row whose cell is the `⋯` or empty has no loud press, because nothing on it is the next
  * step.
  *

@@ -411,8 +411,9 @@ const archiveWords = (archiving: ArchiveFailedDto["archiving"]): ReturnType<type
  * whatever was ticked, goes to the Orchestrator.
  *
  * **Five strings: the label, the foot line, the send press, the placeholder, and the press
- * that opens the box in a sheet on a phone.** The placeholder is an instruction rather than a question because the Orchestrator plans what
- * it is told to change; a person asking something gets an answer instead.
+ * that opens the box in a sheet on a phone.** The placeholder is an instruction rather than
+ * a question because the Orchestrator plans what it is told to change; a person asking
+ * something gets an answer instead.
  */
 export const REENTRY_WORDS = {
   label: "What next?",

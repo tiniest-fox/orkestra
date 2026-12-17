@@ -23,7 +23,7 @@
  * and carries its own gutter.
  *
  * **Grouped, not flat.** `TrakSections` owns what the rows are divided into and what
- * order they run in — twelve sections, top to bottom by what is owed, and inside each one
+ * order they run in — thirteen sections, top to bottom by what is owed, and inside each one
  * the trak a person touched most recently first.
  *
  * A spawn is one row, not one per piece: `asTree` gathers the children still out onto

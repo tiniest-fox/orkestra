@@ -225,6 +225,9 @@ describe("sectionOf", () => {
  * branch nothing was committed to files, and the two the wire's `waiting` files ahead of
  * the state and the rung — the second by the wait's name being the deploy's.
  */
+/** A gate a person answers, which files under *Needs you* for a viewer who can drive it. */
+const APPROVAL: TrakStateDto = { _tag: "AwaitingHuman", gate: 3, step: 1, kind: "approval" }
+
 const EVERY_PILE: readonly TrakSummaryDto[] = [
   ...EVERY_STATE.map((state, i) => trak(`t${i}`, state)),
   trak("out", { _tag: "Finished" }),
@@ -234,6 +237,7 @@ const EVERY_PILE: readonly TrakSummaryDto[] = [
   trak("nothing-landed", { _tag: "Finished" }, { branchMoved: false }),
   trak("held", { _tag: "Finished" }, { waiting: makeWaiting() }),
   trak("deploying", { _tag: "Finished" }, { waiting: makeWaiting({ name: "deployed" }) }),
+  trak("theirs", APPROVAL, { owner: "gh:1", level: "watch" }),
 ]
 
 describe("asSections", () => {
@@ -646,5 +650,56 @@ describe("asSections — idle groups", () => {
       trak("lone", gate, { idle: true, active: 1_000 }),
     ])
     expect(ids(whole[0])).toEqual(["p", "lone"])
+  })
+})
+
+/**
+ * A trak shared with the viewer below drive: its gates are the owner's to answer, so it
+ * never claims to need the viewer.
+ */
+describe("asSections — a gate on a trak the viewer cannot drive", () => {
+  it("files it under Shared with you, not Needs you, at watch and at ask", () => {
+    for (const level of ["watch", "ask"] as const) {
+      const sections = filed([trak("theirs", APPROVAL, { owner: "gh:1", level })])
+      expect(sections.map((s) => s.key)).toEqual(["shared"])
+    }
+  })
+
+  it("files every gate state there, the composer's included", () => {
+    const states: readonly TrakStateDto[] = [
+      APPROVAL,
+      { _tag: "AwaitingProposal", gate: 3 },
+      { _tag: "AwaitingHuman", gate: 3, step: 1, kind: "permission" },
+    ]
+    for (const state of states) {
+      expect(fileOf(trak("theirs", state, { owner: "gh:1", level: "watch" }), undefined)).toBe(
+        "shared",
+      )
+    }
+  })
+
+  it("keeps a driver's and the owner's waiting trak under Needs you", () => {
+    for (const level of ["drive", "owner"] as const) {
+      expect(fileOf(trak("t", APPROVAL, { owner: "gh:1", level }), undefined)).toBe("attention")
+    }
+  })
+
+  it("leaves a shared trak that is not at a gate where its state files it", () => {
+    const working = trak(
+      "w",
+      { _tag: "AgentWorking", step: 0 },
+      { running: true, owner: "gh:1", level: "watch" },
+    )
+    expect(fileOf(working, undefined)).toBe("progress")
+  })
+
+  it("says it waits on the owner, in neutral", () => {
+    const theirs = trak("theirs", APPROVAL, { owner: "gh:1", level: "watch" })
+    expect(rowWords(theirs, undefined, "maya")).toEqual({
+      label: "Waiting on @maya",
+      tone: "neutral",
+      aside: undefined,
+    })
+    expect(rowWords(theirs, undefined).label).toBe("Waiting on its owner")
   })
 })

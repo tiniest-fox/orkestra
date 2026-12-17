@@ -31,6 +31,10 @@ const NO_RUNGS: Rungs = new Map()
  * own `idleOf` — every member idle — so a group the list draws faded is one the rail
  * leaves out.
  *
+ * **A gate on a trak the viewer cannot drive is not counted** — nor, through this count,
+ * drawn on `WaitingStack`. The list files it under *Shared with you*: it is its owner's to
+ * answer, and a count of it would claim it needs the person.
+ *
  * The one import across features in `client/`: the sectioning is the list's, and a copy
  * of it here would be a second answer to which traks are waiting on a person.
  */

@@ -42,8 +42,8 @@
  * still-ticked row disagreeing about what would be sent.
  *
  * **The presses are the pane's last child, in a band that sticks to its bottom edge.**
- * `FinishedActs` draws the band and the request box, inside it at a desk and above it on a
- * phone; `FinishedFoot` carries why.
+ * `FinishedActs` draws the band and the request box — inside it at a desk, and in a sheet
+ * behind Ask more on a phone; `FinishedFoot` carries why.
  * What they need from here is to be last, which is why the hand-up and the
  * overridden-checks notice sit above them rather than under the row.
  *

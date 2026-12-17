@@ -4,8 +4,8 @@
  * mark, *Auto-merge* in both states and a `Switch` inside it, the word in the accent while
  * on. The word never changes, so the press keeps its width as it is turned.
  *
- * **On a phone it leaves the row** — three equal cells have no fourth — for a full-width
- * row above the doors, its word at the left and its switch at the right edge.
+ * **On a phone it takes the band's second line**, under Ask more · Merge and beside the `⋯`,
+ * its word at the left and its switch at the right — one tap away, in neither menu.
  *
  * Off while stopped, as in the picker, so pressing it is the fresh start; the line above
  * the row says why it stopped. Spends nothing and takes no custody — `useSetAutoMerge`.
@@ -26,7 +26,7 @@ const AutoMergePress = ({
   readonly disabled: boolean
   /** Asked for the other position than the one drawn. */
   readonly onToggle: (on: boolean) => void
-  /** The phone's full-width row rather than a press in the ending cell. */
+  /** The phone's second line, filled, rather than a press in the ending cell. */
   readonly block: boolean
 }): ReactNode => (
   <Button

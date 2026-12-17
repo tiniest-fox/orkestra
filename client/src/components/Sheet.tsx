@@ -7,8 +7,8 @@
  * **It is capped short of the top, and `tall` holds it there** — for a process's log, which
  * is a scroller of its own and would otherwise be as short as its first lines.
  *
- * Three callers: the git bar's card, its processes, and the project's file tree. `label` is
- * what each names its dialog.
+ * Four callers: the git bar's card, its processes, the project's file tree, and a finished
+ * trak's Ask more. `label` is what each names its dialog.
  *
  * **The 16px gutter is inside the scroller, never on the card.** `overflow-y-auto` clips
  * the x axis too, so a row that runs edge to edge with `-mx-4` against padding outside the

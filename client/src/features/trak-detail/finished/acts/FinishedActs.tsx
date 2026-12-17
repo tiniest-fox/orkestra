@@ -9,17 +9,22 @@
  *
  * **The row holds one press, the ending, at its right edge**, in one cell `endingCell`
  * decides: a ghost *Checking GitHub…* while the forge's answer can still decide it, then
- * Merge, a loud Archive, the `⋯` holding Archive, or nothing. On a phone it fills the row.
+ * Merge, a loud Archive, the `⋯` holding Archive, or nothing.
  *
  * **Only the ending is loud** — the box's Send is quiet, because the box is always there. A
  * row whose cell is the `⋯` or empty has no loud press, because nothing on it is the next
  * step.
  *
  * **The band sits on the pane's bottom edge, always** — `FinishedFoot` — with the box inside
- * it, above the row, and its Send at its own foot. **On a phone the box flows at the end of
- * the card instead**, and the band pins the row alone: pinned together, the box and an open
- * pull request's row made a band taller than a 375×667 pane, and no part of the card could
- * be reached.
+ * it, above the row, and its Send at its own foot.
+ *
+ * **On a phone the band is two lines at most, under its status lines.** The first holds
+ * *Ask more* — which opens the box in a sheet, `AskMore` — and the ending, each half the
+ * width; the `⋯` joins them where it is the ending, or where no second line is drawn. The
+ * second, only while a pull request is open on a trak that can take auto-merge, is the
+ * auto-merge switch filling the line, with the `⋯` at its right edge. Pinned, the inline box
+ * and an open pull request's row made a band taller than a 375×667 pane; flowed at the
+ * card's end, it cost the card a screen of scrolling.
  *
  * **Merge carries its destination in its label**, because a host merge goes into whatever
  * branch the daemon's machine is standing on. It is shown before it is honoured, and until
@@ -35,8 +40,7 @@
  * GitHub's own verdict, with the `⋯` holding Archive beside it. **The band says why GitHub
  * will not merge**, on a line above the row in GitHub's wording, and once the forge reports
  * the merge the cell is the loud Archive. GitHub's refusal of a press goes in the refusal
- * line above the row. On a phone the press stands on its own full-width line above the
- * row, and the cell keeps the `⋯`.
+ * line above the row.
  *
  * **Auto-merge's switch stands before that merge press**, on a trak that can take it —
  * `AutoMergePress`, with a line above the row naming the method it will merge by. The
@@ -79,6 +83,7 @@ import MenuItem from "../../../../components/MenuItem"
 import OverflowMenu from "../../../../components/OverflowMenu"
 import AutoMergePress from "./AutoMergePress"
 import MergeSplit, { CheckingPress } from "./MergeSplit"
+import AskMore from "./AskMore"
 import ChangeRequest from "./ChangeRequest"
 import FinishedFoot from "./FinishedFoot"
 import type { EndingCell } from "../finished"
@@ -138,8 +143,7 @@ const BlockedLine = ({ pull }: { readonly pull: PullMerge | undefined }): ReactN
  * What stands above the row while the forge merge is on offer, top to bottom: a refused
  * press or pick — a press GitHub refused as GitHub's own lines under its head — GitHub's reason it will not merge, then auto-merge — a refused switch, where
  * it stands, muted for sends spent and the waiting tone for a stop, and the method it will
- * merge by. On a phone the switch and the merge press follow, each on its own line, because
- * the row's cell holds only the `⋯`.
+ * merge by.
  */
 const PullMergeAbove = ({
   said,
@@ -147,14 +151,12 @@ const PullMergeAbove = ({
   merging,
   methodPick,
   autoMerge,
-  phone,
 }: {
   readonly said: string | undefined
   readonly pull: PullMerge | undefined
   readonly merging: PullMerging
   readonly methodPick: MergeMethodPick
   readonly autoMerge: AutoMergeOffer | undefined
-  readonly phone: boolean
 }): ReactNode => {
   const notice = autoMergeNotice(autoMerge?.value)
   const on = autoMerging(autoMerge?.value)
@@ -180,20 +182,6 @@ const PullMergeAbove = ({
           {`Auto-merge will ${pullMergeWords(pull.method).verb} #${String(pull.number)} once GitHub allows it.`}
         </p>
       )}
-      {phone && autoMerge !== undefined && (
-        <AutoMergePress
-          on={on}
-          disabled={autoMerge.setting.disabled}
-          onToggle={autoMerge.setting.set}
-          block
-        />
-      )}
-      {phone &&
-        (pull === undefined ? (
-          <CheckingPress block />
-        ) : (
-          <MergeSplit pull={pull} merging={merging} methodPick={methodPick} block phone />
-        ))}
     </>
   )
 }
@@ -369,7 +357,7 @@ const ArchiveActs = ({
 
 /**
  * The desk's ending cell while a pull request is open: auto-merge's switch, the split press,
- * then the `⋯` holding Archive. A phone draws the first two above the row and keeps the `⋯`.
+ * then the `⋯` holding Archive.
  */
 const PullMergeActs = ({
   pull,
@@ -377,7 +365,6 @@ const PullMergeActs = ({
   methodPick,
   archiving,
   scope,
-  phone,
   autoMerge,
 }: {
   readonly pull: PullMerge
@@ -385,11 +372,10 @@ const PullMergeActs = ({
   readonly methodPick: MergeMethodPick
   readonly archiving: Archiving
   readonly scope: string
-  readonly phone: boolean
   readonly autoMerge: AutoMergeOffer | undefined
 }): ReactNode => (
   <span className="flex min-w-0 items-center gap-2">
-    {!phone && autoMerge !== undefined && (
+    {autoMerge !== undefined && (
       <AutoMergePress
         on={autoMerging(autoMerge.value)}
         disabled={autoMerge.setting.disabled}
@@ -397,22 +383,14 @@ const PullMergeActs = ({
         block={false}
       />
     )}
-    {!phone && (
-      <MergeSplit
-        pull={pull}
-        merging={merging}
-        methodPick={methodPick}
-        block={false}
-        phone={false}
-      />
-    )}
+    <MergeSplit pull={pull} merging={merging} methodPick={methodPick} block={false} phone={false} />
     <span className="shrink-0">
       <ArchiveActs
         promoted={false}
         archiving={archiving}
         scope={scope}
         block={false}
-        phone={phone}
+        phone={false}
       />
     </span>
   </span>
@@ -458,20 +436,10 @@ const Ending = ({
     case "mergePull":
       // `endingCell` answers this only where `pullMergeOf` has an answer; `undefined` is the
       // moment the pane's answer is replaced, and draws what that moment is. On a phone the
-      // press stands above the row, so the cell is the `⋯` either way.
-      if (pull === undefined) {
-        return phone ? (
-          <ArchiveActs
-            promoted={false}
-            archiving={archiving}
-            scope={scope}
-            block={false}
-            phone={phone}
-          />
-        ) : (
-          <CheckingPress block={false} />
-        )
-      }
+      // cell is the split press alone, and `FinishedActs` places the switch and the `⋯`.
+      if (pull === undefined) return <CheckingPress block={phone} />
+      if (phone)
+        return <MergeSplit pull={pull} merging={pullMerging} methodPick={methodPick} block phone />
       return (
         <PullMergeActs
           pull={pull}
@@ -479,7 +447,6 @@ const Ending = ({
           methodPick={methodPick}
           archiving={archiving}
           scope={scope}
-          phone={phone}
           autoMerge={autoMerge}
         />
       )
@@ -512,6 +479,76 @@ const Ending = ({
     case "none":
       return null
   }
+}
+
+/**
+ * A phone's band: the status lines, then Ask more and the ending sharing the first line, then
+ * auto-merge's switch and the `⋯` on a second where the trak can take auto-merge. The `⋯`
+ * joins the first line where it is the ending, or where there is no second line.
+ */
+const PhoneRows = ({
+  above,
+  ended,
+  cell,
+  doors,
+  autoMerge,
+  archiving,
+  scope,
+  changes,
+  picked,
+  onRemove,
+}: {
+  readonly above: ReactNode
+  /** The ending cell as `Ending` draws it on a phone. */
+  readonly ended: ReactNode
+  readonly cell: EndingCell
+  readonly doors: boolean
+  /** Only while the pull request's merge is the ending: it is what draws the second line. */
+  readonly autoMerge: AutoMergeOffer | undefined
+  readonly archiving: Archiving
+  readonly scope: string
+  readonly changes: Changes
+  readonly picked: readonly Picked[]
+  readonly onRemove: (key: string) => void
+}): ReactNode => {
+  const more = (
+    <span className="shrink-0">
+      <ArchiveActs promoted={false} archiving={archiving} scope={scope} block={false} phone />
+    </span>
+  )
+  return (
+    <FinishedFoot>
+      <div className="flex flex-col gap-3">
+        {above}
+        {/* Each press takes half the line, and the `⋯` only what it needs. `relative` is the
+            loud Archive's confirmation's containing block. */}
+        <div className="relative flex items-center gap-2">
+          {doors && (
+            <span className="flex min-w-0 flex-1">
+              <AskMore changes={changes} picked={picked} onRemove={onRemove} />
+            </span>
+          )}
+          {cell === "menu"
+            ? more
+            : cell !== "none" && <span className="flex min-w-0 flex-1">{ended}</span>}
+          {cell === "mergePull" && autoMerge === undefined && more}
+        </div>
+        {autoMerge !== undefined && (
+          <div className="flex items-center gap-2">
+            <span className="flex min-w-0 flex-1">
+              <AutoMergePress
+                on={autoMerging(autoMerge.value)}
+                disabled={autoMerge.setting.disabled}
+                onToggle={autoMerge.setting.set}
+                block
+              />
+            </span>
+            {more}
+          </div>
+        )}
+      </div>
+    </FinishedFoot>
+  )
 }
 
 /** What the row and the box are drawn from. */
@@ -551,7 +588,8 @@ interface FinishedActsProps {
   readonly onRemove: (key: string) => void
   /** Removes every tick — the box's *Clear*. */
   readonly onClear: () => void
-  /** Below the seam: the ending fills the row, and the short labels. */
+  /** Below the seam: Ask more and the ending share a line, the box opens in a sheet, and
+   *  the short labels. */
   readonly phone: boolean
 }
 
@@ -587,14 +625,25 @@ const FinishedActs = ({
         changes={changes}
         picked={picked}
         onRemove={onRemove}
-        phone={phone}
         actions={<SendPress changes={changes} picked={picked} onClear={onClear} />}
       />
       <Refused said={changes.said} files={[]} />
     </>
   )
 
-  const row = (
+  const scope = archiveScope(merged, moved, waiting)
+  const ended = (
+    <Ending
+      {...ending}
+      cell={cell}
+      merge={merge}
+      pullMerging={pullMerging}
+      scope={scope}
+      phone={phone}
+    />
+  )
+
+  const above = (
     <>
       {cell === "merge" && !refusedAbove && <Refused said={merge.said} files={merge.files} />}
       {cell === "mergePull" && (
@@ -604,50 +653,39 @@ const FinishedActs = ({
           merging={pullMerging}
           methodPick={ending.methodPick}
           autoMerge={ending.autoMerge}
-          phone={phone}
         />
-      )}
-      {/* The ending holds the right edge at desk and fills the row on a phone.
-        `relative` is the loud Archive's confirmation's containing block. */}
-      {cell !== "none" && (
-        <div className="relative flex items-center justify-end">
-          <span className="flex min-w-0 justify-end max-sm:flex-1">
-            <Ending
-              {...ending}
-              cell={cell}
-              merge={merge}
-              pullMerging={pullMerging}
-              scope={archiveScope(merged, moved, waiting)}
-              phone={phone}
-            />
-          </span>
-        </div>
       )}
     </>
   )
 
-  // A phone's box flows at the end of the card, and the band pins the row alone: pinned
-  // with the box, the band was taller than a 375×667 pane and covered the whole card.
   if (phone)
     return (
-      <>
-        {/* With no band under it, the box pays the column's bottom padding itself. */}
-        {box !== false && (
-          <div className={`flex flex-col gap-3${cell === "none" ? " pb-4" : ""}`}>{box}</div>
-        )}
-        {cell !== "none" && (
-          <FinishedFoot>
-            <div className="flex flex-col gap-3">{row}</div>
-          </FinishedFoot>
-        )}
-      </>
+      <PhoneRows
+        above={above}
+        ended={ended}
+        cell={cell}
+        doors={doors}
+        autoMerge={cell === "mergePull" ? ending.autoMerge : undefined}
+        archiving={ending.archiving}
+        scope={scope}
+        changes={changes}
+        picked={picked}
+        onRemove={onRemove}
+      />
     )
 
   return (
     <FinishedFoot>
       <div className="flex flex-col gap-3">
         {box}
-        {row}
+        {above}
+        {/* The ending holds the right edge. `relative` is the loud Archive's confirmation's
+            containing block. */}
+        {cell !== "none" && (
+          <div className="relative flex items-center justify-end">
+            <span className="flex min-w-0 justify-end">{ended}</span>
+          </div>
+        )}
       </div>
     </FinishedFoot>
   )

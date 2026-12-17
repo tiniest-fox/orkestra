@@ -840,8 +840,8 @@ const approving: TrakDetailDto = {
  * The finished pane's presses under a long pull-request card. The band holding them is
  * sticky in the drawer's pane, which happy-dom cannot see and an atelier proof cannot hold —
  * so the claim that Archive is on screen whatever the card's length, and that the row's
- * three cells fit the width rather than running off its right edge, is measured here. The
- * box is not in the band on a phone: it flows at the card's end, on screen once scrolled to.
+ * cells fit the width rather than running off its right edge, is measured here. On a phone
+ * the box is a sheet behind Ask more, which shares the line with Archive.
  */
 test("keeps the finished pane's presses on screen under a long pull-request card", async ({
   page,
@@ -851,7 +851,7 @@ test("keeps the finished pane's presses on screen under a long pull-request card
   await openReview(page)
 
   const archive = page.getByRole("button", { name: "Archive", exact: true })
-  const send = page.getByRole("button", { name: "Send to the Orchestrator" })
+  const ask = page.getByRole("button", { name: /^Ask more/ })
   await expect(archive).toBeVisible()
   await expect(page.getByText(LAST_WORDS)).toBeAttached()
 
@@ -880,20 +880,23 @@ test("keeps the finished pane's presses on screen under a long pull-request card
   expect(last).not.toBeNull()
   expect(last?.y ?? 0).toBeGreaterThan(viewport.height)
   expect(await inside(archive)).toBe(true)
+  expect(await inside(ask)).toBe(true)
 
-  // And still on screen once the reader has scrolled to the end, with the box's send.
-  await send.scrollIntoViewIfNeeded()
+  // And still on screen once the reader has scrolled to the end.
+  await page.getByText(LAST_WORDS).scrollIntoViewIfNeeded()
   expect(await inside(archive)).toBe(true)
-  expect(await inside(send)).toBe(true)
+  expect(await inside(ask)).toBe(true)
 })
 
 /**
- * The request box with several things ticked, under the pinned chrome. On a phone the box
- * says what is ticked as a count rather than a list, so it is the same height at two ticks
- * as at more, and it flows at the card's end rather than in the band — so a ticked row
- * scrolled clear of the band can be read and unticked.
+ * Several things ticked, under the pinned chrome. On a phone the box is a sheet behind Ask
+ * more, and the band says what is ticked as a count on that press — so the band is the same
+ * height at two ticks as at more, and a ticked row scrolled clear of it can be read and
+ * unticked. The sheet names each ticked line with its remove, and its send is on screen.
  */
-test("keeps the card readable with several comments ticked and the box open", async ({ page }) => {
+test("keeps the card readable with several comments ticked, and names them in the sheet", async ({
+  page,
+}) => {
   await stubbed(page)
   await page.goto(`/traks/${ENDED_ID}`)
   await openReview(page)
@@ -913,24 +916,19 @@ test("keeps the card readable with several comments ticked and the box open", as
   }
 
   const boxes = page.getByRole("checkbox", { name: /^reviewer-/ })
-  const send = page.getByRole("button", { name: "Send to the Orchestrator" })
+  const ask = page.getByRole("button", { name: /^Ask more/ })
   const archive = page.getByRole("button", { name: "Archive", exact: true })
   const band = archive.locator("xpath=ancestor::div[contains(@class,'sticky')][1]")
-  const box = page
-    .getByRole("textbox", { name: "What next?" })
-    .locator("xpath=ancestor::div[contains(@class,'rounded-surface')][1]")
   await expect(boxes.first()).toBeVisible()
+  await expect(page.getByRole("textbox", { name: "What next?" })).toHaveCount(0)
   await boxes.nth(0).check()
   await boxes.nth(1).check()
-  await expect(page.getByText("What next?")).toBeAttached()
 
-  // A count on the label line, and no list and no remove.
-  await expect(box.getByText("2 ticked")).toBeAttached()
-  await expect(page.getByRole("button", { name: /^Remove/ })).toHaveCount(0)
-
-  const two = (await box.boundingBox())?.height
+  // A count on the press, and the band no taller for a third.
+  await expect(ask).toHaveText("Ask more2 ticked")
+  const two = (await band.boundingBox())?.height
   await boxes.nth(2).check()
-  expect((await box.boundingBox())?.height).toBe(two)
+  expect((await band.boundingBox())?.height).toBe(two)
   await boxes.nth(2).uncheck()
 
   // The ending stays pinned wherever the pane is scrolled.
@@ -957,25 +955,28 @@ test("keeps the card readable with several comments ticked and the box open", as
   expect(await uncovered(boxes.nth(0))).toBe(true)
   expect(await uncovered(boxes.nth(1))).toBe(true)
   expect(await inside(archive)).toBe(true)
-  await boxes.nth(1).uncheck()
-  await expect(box.getByText("1 ticked")).toBeAttached()
 
-  // And the send, once the reader has scrolled to the box at the card's end.
-  await send.scrollIntoViewIfNeeded()
-  expect(await inside(send)).toBe(true)
-
-  // Clear unticks what is left, and the box stays open with nothing ticked.
-  await page.getByRole("button", { name: "Clear" }).click()
-  await expect(boxes.nth(0)).not.toBeChecked()
-  await expect(page.getByRole("button", { name: "Clear" })).toHaveCount(0)
-  await expect(page.getByRole("textbox", { name: "What next?" })).toBeVisible()
+  // The sheet names both, and a remove unticks the row on the card.
+  await ask.click()
+  const sheet = page.getByRole("dialog", { name: "What next?" })
+  await expect(sheet.getByRole("button", { name: /^Remove/ })).toHaveCount(2)
+  await sheet
+    .getByRole("button", { name: /^Remove/ })
+    .nth(1)
+    .click()
+  await expect(sheet.getByRole("button", { name: /^Remove/ })).toHaveCount(1)
+  await expect(boxes.nth(1)).not.toBeChecked()
+  expect(await inside(sheet.getByRole("button", { name: "Send to the Orchestrator" }))).toBe(true)
+  await page.keyboard.press("Escape")
+  await expect(sheet).toHaveCount(0)
+  await expect(ask).toHaveText("Ask more1 ticked")
 })
 
 /**
- * The box's field flows at the card's end on a phone, and a press into it brings it on
+ * The box's field is in the sheet Ask more opens on a phone, and a press into it is on
  * screen, focused and under nothing, the pinned band included. While the field has focus
- * the chrome above the pane hides, so nothing pinned covers it, and it comes back once the
- * field lets go. The chat bar's field hides it the same way.
+ * the chrome above the pane hides, and it comes back once the field lets go. The chat bar's
+ * field hides it the same way.
  */
 test("keeps the box's field on screen, focused and under nothing", async ({ page }) => {
   await stubbed(page)
@@ -1003,6 +1004,7 @@ test("keeps the box's field on screen, focused and under nothing", async ({ page
   const back = page.getByRole("link", { name: "Back" })
   await expect(back).toBeVisible()
 
+  await page.getByRole("button", { name: /^Ask more/ }).click()
   const field = page.getByRole("textbox", { name: "What next?" })
   await field.click()
   expect(await shown(field)).toBe(true)

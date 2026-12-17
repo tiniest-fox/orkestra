@@ -10,7 +10,9 @@
  * **The layout viewport is `documentElement.clientHeight`, not `innerHeight`.** Safari on
  * iOS reports `innerHeight` from the visual viewport, so it shrinks with the keyboard, the
  * two heights agree, and no keyboard is ever seen. `clientHeight` on the root element is the
- * initial containing block's height, which no keyboard and no zoom changes on any browser.
+ * initial containing block's height, which neither the keyboard nor a zoom changes on iOS.
+ * Where a browser does resize the layout viewport for the keyboard, the two heights agree,
+ * nothing is fitted, and that is right: the `fixed` drawer has already shrunk with it.
  *
  * **No `visualViewport` means no keyboard**: happy-dom has none, and neither does a desk.
  *

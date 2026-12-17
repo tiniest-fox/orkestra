@@ -94,6 +94,14 @@ describe("initiallyFolded", () => {
 
     expect([...folded].toSorted()).toEqual(["gone.ts", "lock.yaml", "shot.png"])
   })
+
+  it("opens a file whose lines the summary left to be asked for", () => {
+    const folded = initiallyFolded([
+      makeFileChange({ path: "later.ts", omitted: "deferred", hunks: [] }),
+    ])
+
+    expect([...folded]).toEqual([])
+  })
 })
 
 describe("omittedWords", () => {

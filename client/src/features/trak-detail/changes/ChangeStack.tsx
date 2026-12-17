@@ -22,8 +22,7 @@ import { useState } from "react"
 import { List } from "lucide-react"
 import type { FileChangeDto } from "../../../api/types"
 import { omittedFootnote, total } from "./changes"
-import ChangeFile from "./ChangeFile"
-import GeneratedFile from "./GeneratedFile"
+import FileCard from "./FileCard"
 import ChangeSheet from "./ChangeSheet"
 import { fileTree } from "../../../format/fileTree"
 import { useChangeReading } from "./useChangeReading"
@@ -48,7 +47,7 @@ const ChangeStack = ({
   lead,
 }: {
   readonly trak: string
-  /** The slice showing, which a collapsed file's card reads its patch from. */
+  /** The slice showing, which a card sent without its lines reads them from. */
   readonly slice: string
   readonly files: readonly FileChangeDto[]
   readonly omitted: number | undefined
@@ -59,7 +58,11 @@ const ChangeStack = ({
    *  is `ChangesView`'s at both widths and only this layout puts it in the scroller. */
   readonly lead: ReactNode
 }): ReactNode => {
-  const { at, box, hold, measure, go, folded, fold } = useChangeReading(files, landing, onLanded)
+  const { at, box, hold, measure, go, folded, fold, near } = useChangeReading(
+    files,
+    landing,
+    onLanded,
+  )
   const [index, setIndex] = useState(false)
   const note = omittedFootnote(omitted)
 
@@ -79,29 +82,19 @@ const ChangeStack = ({
         {lead}
 
         <div className={`flex flex-col gap-2 p-2 ${ROOM.reserve}`}>
-          {files.map((file) =>
-            file.omitted === "generated" ? (
-              <GeneratedFile
-                key={file.path}
-                trak={trak}
-                slice={slice}
-                file={file}
-                gutter="new"
-                folded={folded(file.path)}
-                onFold={fold}
-                hold={hold}
-              />
-            ) : (
-              <ChangeFile
-                key={file.path}
-                file={file}
-                gutter="new"
-                folded={folded(file.path)}
-                onFold={fold}
-                hold={hold}
-              />
-            ),
-          )}
+          {files.map((file) => (
+            <FileCard
+              key={file.path}
+              trak={trak}
+              slice={slice}
+              file={file}
+              gutter="new"
+              folded={folded(file.path)}
+              onFold={fold}
+              hold={hold}
+              near={near(file.path)}
+            />
+          ))}
 
           {note !== undefined && (
             <p className="rounded-surface bg-surface-2 px-3 py-2 text-sm text-fg-muted">{note}</p>

@@ -5,6 +5,9 @@
  * **The cap is 48 lines**: enough to
  * read a typical edit in place, short enough that an open file does not push every bucket
  * below it off the page. The rest is one press away rather than drawn.
+ *
+ * **A file the slice's summary deferred asks for its own lines**, as its card on the
+ * Changes tab does and under the same key, so whichever asks first fills both.
  */
 
 import type { ReactNode } from "react"
@@ -13,21 +16,33 @@ import type { FileChangeDto } from "../../../api/types"
 import { capHunks, omittedWords } from "./changes"
 import ChangeHunk from "./ChangeHunk"
 import { useHighlight } from "./useHighlight"
+import { useChangedFile } from "./useChanges"
 
 export const EXCERPT_LINES = 48
 
 const ChangeExcerpt = ({
-  file,
+  trak,
+  slice,
+  file: sent,
   gutter,
   onOpen,
 }: {
+  readonly trak: string
+  /** The slice the change map was drawn from, which a deferred file's lines are read from. */
+  readonly slice: string
   readonly file: FileChangeDto
   readonly gutter: "pair" | "new"
   /** Lands the Changes tab on this file. */
   readonly onOpen: () => void
 }): ReactNode => {
-  const painted = useHighlight(file)
-  const nothing = omittedWords(file)
+  const deferred = sent.omitted === "deferred"
+  const asked = useChangedFile(trak, slice, sent.path, deferred)
+  const file = asked.file ?? sent
+  const painted = useHighlight(file, true)
+  const nothing =
+    deferred && asked.file === undefined && asked.isError
+      ? "Could not read this file's changes."
+      : omittedWords(file)
   const { shown, hidden } = capHunks(file.hunks, EXCERPT_LINES)
   return (
     <div className="flex min-w-0 flex-col">

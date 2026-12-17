@@ -56,4 +56,10 @@ describe("changedFileQueryOptions", () => {
   it("asks nothing until the card is opened", () => {
     expect(changedFileQueryOptions(ID, ALL, "a.tsx", false, answer).enabled).toBe(false)
   })
+
+  it("never polls on its own clock, even in the slice that polls", () => {
+    expect(changedFileQueryOptions(ID, UNCOMMITTED, "a.tsx", true, answer).refetchInterval).toBe(
+      false,
+    )
+  })
 })

@@ -63,13 +63,24 @@ export const splitPath = (path: string): { readonly dir: string; readonly name: 
  * saying why. A generated file — `linguist-generated` in `.gitattributes` — is one the
  * project said nobody reads, and its hunks are asked for only once it is opened. All four
  * still draw their `+/−`, which is the half that is worth seeing.
+ *
+ * **A `deferred` file opens like any other**: the summary left its lines out to answer
+ * sooner, which says nothing about whether anyone wants to read them.
  */
 export const initiallyFolded = (files: readonly FileChangeDto[]): ReadonlySet<string> =>
   new Set(
     files
-      .filter((file) => file.change === "deleted" || file.omitted !== undefined)
+      .filter(
+        (file) =>
+          file.change === "deleted" || (file.omitted !== undefined && file.omitted !== "deferred"),
+      )
       .map((file) => file.path),
   )
+
+/** Whether a file's lines were left for its card to ask for by path — a `generated` file,
+ *  or one the summary `deferred`. */
+export const sentWithoutLines = (file: FileChangeDto): boolean =>
+  file.omitted === "generated" || file.omitted === "deferred"
 
 /** What the cap dropped, said at the foot of both layouts of the diff — one wording, so
  *  the two cannot drift. `undefined` where nothing was dropped and no note is owed. */
@@ -88,6 +99,8 @@ export const omittedWords = (file: FileChangeDto): string | undefined => {
   // A change map's excerpt, which asks for nothing; the Changes tab's card reads the patch
   // when it is opened, and says so itself.
   if (file.omitted === "generated") return "Generated file — its lines load in Changes"
+  // Its card is asking for its lines, and says it is until they arrive.
+  if (file.omitted === "deferred") return "Reading its changes…"
   // A pure rename, and a mode change, both arrive with counts of zero and nothing to draw.
   // An empty card would read as a diff that failed to load.
   if (file.hunks.length === 0) return "No line changes in this file"

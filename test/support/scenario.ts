@@ -54,6 +54,7 @@ import { DeploysLayer } from "../../src/app/deploys.js"
 import { HostGitLayer } from "../../src/app/host-git.js"
 import { UsageMemoryLayer } from "../../src/app/plan-usage.js"
 import { DetailsLayer } from "../../src/app/details.js"
+import { ChangesMemoryLayer } from "../../src/app/changes-memory.js"
 import { PublicPeopleLayer } from "../../src/app/people.js"
 import { Drives, DrivesLayer } from "../../src/app/drive.js"
 import { MemoryLocksLayer } from "../../src/workflow/adapters/locks-memory.js"
@@ -276,6 +277,7 @@ export const scenario = (
         Layer.mergeAll(
           DeploysLayer,
           DetailsLayer,
+          ChangesMemoryLayer,
           HostGitLayer,
           viewsLayer(),
           PublicPeopleLayer,

@@ -95,7 +95,8 @@
 //   GET  /api/traks/:id/record       how it went, as markdown
 //   GET  /api/traks/:id/image?path=  a picture out of that trak's own checkout
 //   GET  /api/traks/:id/changes?at=  what the work did to the files — all, uncommitted,
-//                                   or one step; &path= for one file with its hunks
+//                                   or one step; &view=summary or counts for less of
+//                                   it, &path= (repeated) for named files with their hunks
 //   POST /api/records                every ended trak's record, rewritten from its log
 //   GET  /api/traks/:id/{resume,merge}  what each would do, before anything is spent
 //   GET  /api/traks/:id/pull-request  what the forge says about its branch — read-only,

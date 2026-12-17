@@ -36,6 +36,7 @@ import {
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createServer } from "node:http"
+import { gunzipSync } from "node:zlib"
 import {
   Cause,
   type Duration,
@@ -3569,6 +3570,111 @@ describe("reading one file of what a trak changed", () => {
         )
         expect(changedIn(one)).toStrictEqual([{ path: "other.ts", change: "added" }])
         expect(one.files[0]?.hunks).toHaveLength(1)
+      }),
+    )
+  })
+})
+
+/** A checkout with one long file and one short one, uncommitted — enough to spend the
+ *  summary's budget on the first and defer the second. */
+const twoFiles = (id: TrakId) =>
+  Effect.gen(function* () {
+    const vcs = yield* Vcs
+    const worktree = yield* setUp(vcs.createWorktree(id))
+    const long = Array.from({ length: 130 }, (_, i) => `export const n${String(i)} = ${String(i)}`)
+    writeFileSync(join(worktree.path, "a-long.ts"), `${long.join("\n")}\n`)
+    writeFileSync(join(worktree.path, "b-short.ts"), "export const short = true\n")
+    const store = yield* Store
+    yield* seedLog(store, id, [Events.trakCreated("two files"), Events.worktreeReady(worktree)])
+  })
+
+/** Each file's path and how many hunks it was sent with — hoisted to keep the cases flat. */
+const hunksIn = (changes: ChangesDto): readonly (readonly [string, number])[] =>
+  changes.files.map((f) => [f.path, f.hunks.length] as const)
+
+/** Each file's path, why it was sent without lines, and how many hunks it carries. */
+const sentIn = (changes: ChangesDto) =>
+  changes.files.map((f) => ({ path: f.path, omitted: f.omitted, lines: f.hunks.length }))
+
+/** A gzipped body, unzipped and parsed. */
+const gunzippedJson = (response: Response): Effect.Effect<unknown> =>
+  Effect.promise(async (): Promise<unknown> => {
+    const bytes = await response.arrayBuffer()
+    const parsed: unknown = JSON.parse(gunzipSync(Buffer.from(bytes)).toString("utf8"))
+    return parsed
+  })
+
+describe("reading a slice in parts", () => {
+  it("summarizes every file and sends lines only for the first screen", async () => {
+    await runFlow([], (id) =>
+      Effect.gen(function* () {
+        yield* twoFiles(id)
+        const summary = yield* changesOf(yield* get(`/${id}/changes?at=uncommitted&view=summary`))
+        expect(sentIn(summary)).toStrictEqual([
+          { path: "a-long.ts", omitted: undefined, lines: 1 },
+          { path: "b-short.ts", omitted: "deferred", lines: 0 },
+        ])
+        expect(summary.files[1]?.additions).toBe(1)
+      }),
+    )
+  })
+
+  it("counts files with no lines at all", async () => {
+    await runFlow([], (id) =>
+      Effect.gen(function* () {
+        yield* twoFiles(id)
+        const counted = yield* changesOf(yield* get(`/${id}/changes?at=uncommitted&view=counts`))
+        expect(hunksIn(counted)).toStrictEqual([
+          ["a-long.ts", 0],
+          ["b-short.ts", 0],
+        ])
+      }),
+    )
+  })
+
+  it("answers several named files in one request", async () => {
+    await runFlow([], (id) =>
+      Effect.gen(function* () {
+        yield* twoFiles(id)
+        const both = yield* changesOf(
+          yield* get(`/${id}/changes?at=uncommitted&path=b-short.ts&path=a-long.ts`),
+        )
+        expect(hunksIn(both)).toStrictEqual([
+          ["a-long.ts", 1],
+          ["b-short.ts", 1],
+        ])
+      }),
+    )
+  })
+
+  it("refuses a view beside a path", async () => {
+    await runFlow([], (id) =>
+      Effect.gen(function* () {
+        yield* twoFiles(id)
+        expect((yield* get(`/${id}/changes?at=uncommitted&view=summary&path=a.ts`)).status).toBe(
+          400,
+        )
+      }),
+    )
+  })
+
+  it("gzips the answer when the request accepts it, and it decodes to the same slice", async () => {
+    await runFlow([], (id) =>
+      Effect.gen(function* () {
+        yield* twoFiles(id)
+        const path = `http://localhost/api/traks/${id}/changes?at=uncommitted&view=summary`
+        const plain = yield* changesOf(yield* call(new Request(path)))
+        const zipped = toWeb(
+          yield* call(new Request(path, { headers: { "accept-encoding": "gzip, deflate, br" } })),
+        )
+        expect(zipped.headers.get("content-encoding")).toBe("gzip")
+        const parsed = yield* gunzippedJson(zipped)
+        expect(Schema.decodeUnknownSync(ChangesDto)(parsed)).toStrictEqual(plain)
+
+        const refused = toWeb(
+          yield* call(new Request(path, { headers: { "accept-encoding": "gzip;q=0" } })),
+        )
+        expect(refused.headers.get("content-encoding")).toBeNull()
       }),
     )
   })

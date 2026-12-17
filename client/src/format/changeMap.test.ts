@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest"
 import type { DiffFile } from "./changeMap"
 import { bucketTotals, joinChanges, parseChanges, UNEXPLAINED } from "./changeMap"
+import type { FileChangeDto } from "../api/types"
+import { makeFileChange } from "../fixtures"
 
 const lines = (...xs: readonly string[]): string => xs.join("\n")
 
@@ -137,6 +139,26 @@ describe("joinChanges", () => {
     expect(drawn.flatMap((b) => b.files).some((f) => f.missing)).toBe(false)
     // A file the capped list does hold still counts.
     expect(drawn[0]?.files[0]?.counts).toEqual({ added: 3, deleted: 1 })
+  })
+})
+
+describe("joinChanges, against a summary of the slice", () => {
+  it("finds every file the agent named, though the summary sent some of them without lines", () => {
+    // A summary lists every file of the slice with its counts, and only the first screen's
+    // lines — a deferred file is still in the join.
+    const summary: readonly FileChangeDto[] = [
+      makeFileChange({ path: "app/agents/types.ts" }),
+      makeFileChange({ path: "app/agents/load.ts", omitted: "deferred", hunks: [] }),
+    ]
+    const drawn = joinChanges(parseChanges(EXAMPLE)?.slice(0, 1) ?? [], {
+      files: summary,
+      complete: true,
+    })
+
+    expect(drawn.flatMap((b) => b.files).map((f) => [f.path, f.missing])).toEqual([
+      ["app/agents/types.ts", false],
+      ["app/agents/load.ts", false],
+    ])
   })
 })
 

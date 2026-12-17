@@ -41,6 +41,7 @@ const ChangeFile = ({
   folded,
   onFold,
   hold,
+  near,
   note,
 }: {
   readonly file: FileChangeDto
@@ -50,6 +51,8 @@ const ChangeFile = ({
   readonly onFold: (path: string) => void
   /** Hands the card's node up, so the index can scroll to it and know where it starts. */
   readonly hold: (path: string, node: HTMLElement | null) => void
+  /** Whether the card is within a screen of the view, so its colour is worth working out. */
+  readonly near: boolean
   /** What to say in place of the hunks, over the file's own reason — a generated file's
    *  patch that could not be read. */
   readonly note?: string
@@ -57,8 +60,9 @@ const ChangeFile = ({
   const { dir, name } = splitPath(file.path)
   const nothing = note ?? omittedWords(file)
   // Called unconditionally, which is the rules of hooks and also the right behaviour: a
-  // grammar fetched for a folded card is a grammar already there when it opens.
-  const painted = useHighlight(file)
+  // grammar fetched for a folded card is a grammar already there when it opens. Only the
+  // tokenising waits for the card to be open and near.
+  const painted = useHighlight(file, !folded && near)
   const Chevron = folded ? ChevronRight : ChevronDown
 
   return (

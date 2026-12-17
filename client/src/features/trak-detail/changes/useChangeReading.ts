@@ -9,19 +9,27 @@
  * new deleted file folds it, while a card the reader opened by hand stays open. Holding the
  * folded set directly would get exactly one of those right.
  *
- * One effect, and it is the landing: a change map's Open in Changes asks for a file before
- * this list exists, so the jump can only happen once the cards have mounted. Everything
- * else fires from a scroll or a press the caller wires up.
+ * Two effects. One is the landing: a change map's Open in Changes asks for a file before
+ * this list exists, so the jump can only happen once the cards have mounted. The other
+ * watches which cards have come within a screen of the scroller's view — `near` — which is
+ * what lets a card ask for its lines and colour them only once someone is about to read
+ * it. Everything else fires from a scroll or a press the caller wires up.
  */
 
 import type { RefObject } from "react"
-import { useLayoutEffect, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import type { FileChangeDto } from "../../../api/types"
 import { initiallyFolded } from "./changes"
 
 /** How far below the top of the diff a card may start and still count as the one you are
  *  reading. A card whose header has just cleared the top edge is the honest answer. */
 const AT_TOP_PX = 8
+
+/**
+ * How far past the scroller's view a card counts as near: one more screen below and above,
+ * so its lines are asked for while the reader is still a screen away from them.
+ */
+const NEAR_MARGIN = "100% 0px"
 
 /** Scrolls the diff rather than the node: `scrollIntoView` walks every ancestor, and one of
  *  them is the drawer, which would move the whole trak under the reader. `false` where the
@@ -46,6 +54,12 @@ interface ChangeReading {
   readonly go: (path: string) => void
   readonly folded: (path: string) => boolean
   readonly fold: (path: string) => void
+  /**
+   * Whether the card has come within a screen of the view. **Once near, always near**: a
+   * card scrolled past keeps the lines and the colour it was given, rather than asking and
+   * colouring again every time the reader scrolls back.
+   */
+  readonly near: (path: string) => boolean
 }
 
 /**
@@ -62,6 +76,32 @@ export const useChangeReading = (
   const [seen, setSeen] = useState<string | undefined>(undefined)
   const box = useRef<HTMLDivElement>(null)
   const cards = useRef(new Map<string, HTMLElement>())
+  const [nearby, setNearby] = useState<ReadonlySet<string>>(new Set())
+  const watcher = useRef<IntersectionObserver | undefined>(undefined)
+  const pathOf = useRef(new WeakMap<Element, string>())
+
+  // Rooted at the scroller rather than the viewport: a margin on the viewport does not reach
+  // past the scroller's own clipping, so a card just below the fold would never be near.
+  useEffect(() => {
+    const watch = new IntersectionObserver(
+      (entries) => {
+        const came = entries.flatMap((entry) => {
+          const path = pathOf.current.get(entry.target)
+          return entry.isIntersecting && path !== undefined ? [path] : []
+        })
+        setNearby((held) =>
+          came.every((path) => held.has(path)) ? held : new Set([...held, ...came]),
+        )
+      },
+      { root: box.current, rootMargin: NEAR_MARGIN },
+    )
+    for (const card of cards.current.values()) watch.observe(card)
+    watcher.current = watch
+    return () => {
+      watch.disconnect()
+      watcher.current = undefined
+    }
+  }, [])
 
   const folds = initiallyFolded(files)
 
@@ -86,8 +126,15 @@ export const useChangeReading = (
     at: seen ?? files[0]?.path,
     box,
     hold: (path, node) => {
+      const was = cards.current.get(path)
+      if (was === node) return
+      if (was !== undefined) watcher.current?.unobserve(was)
       if (node === null) cards.current.delete(path)
-      else cards.current.set(path, node)
+      else {
+        cards.current.set(path, node)
+        pathOf.current.set(node, path)
+        watcher.current?.observe(node)
+      }
     },
     /** The last card whose top has reached the top of the scroller — which is the one
      *  whose lines fill it, rather than the first one merely still visible. */
@@ -109,5 +156,6 @@ export const useChangeReading = (
         return next
       })
     },
+    near: (path) => nearby.has(path),
   }
 }

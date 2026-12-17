@@ -41,6 +41,7 @@ import type { CheckScript, ChecksLog } from "./scripted-checks.js"
 import { type FlowVcs, scenario } from "./scenario.js"
 import { openPromptLog } from "./prompt-log.js"
 import type { Views } from "../../src/app/views.js"
+import type { ChangesMemory } from "../../src/app/changes-memory.js"
 import type { ComposerDrives } from "../../src/app/composer-drives.js"
 import type { GoalDrives } from "../../src/app/goal-drives.js"
 import type { People } from "../../src/app/people.js"
@@ -59,6 +60,7 @@ export type FlowDeps =
   | Conditions
   | Deploys
   | Details
+  | ChangesMemory
   | HostGit
   | UsageMemory
   | Feed

@@ -24,14 +24,19 @@ import { languageOf, sidesOf } from "./changes"
 export type Painted = readonly (readonly (readonly Tok[])[])[]
 
 /**
- * `undefined` while it loads, for a language nothing here has a grammar for, and if the
- * chunk never arrives — the caller draws the line as written in all three cases.
+ * `undefined` while it loads, for a language nothing here has a grammar for, if the
+ * chunk never arrives, and while `active` is false — the caller draws the line as written
+ * in every case.
+ *
+ * **`active` is whether anyone can see the rows.** Tokenising runs on the main thread, and a
+ * folded card or one a screen away from the view spends it on lines nobody is reading; the
+ * grammar is still fetched, so it is there when the card opens.
  */
-export const useHighlight = (file: FileChangeDto): Painted | undefined => {
+export const useHighlight = (file: FileChangeDto, active: boolean): Painted | undefined => {
   const sides = file.hunks.map(sidesOf)
   const painted = useTokens(
     languageOf(file.path),
-    sides.flatMap((side) => [side.old, side.new]),
+    active ? sides.flatMap((side) => [side.old, side.new]) : [],
   )
   if (painted === undefined) return undefined
   return sides.map((side, i) => {

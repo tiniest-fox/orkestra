@@ -1,5 +1,7 @@
 /**
- * The diff a step's own documents describe, for the change maps drawn in them.
+ * The diff a step's own documents describe, for the change maps drawn in them — the slice's
+ * summary, which lists every file, so the change map's join finds every one; an excerpt of a
+ * file the summary deferred asks for that file's lines itself.
  *
  * **The Changes tab's query, under the Changes tab's key**, so a slice read here is the
  * slice the tab opens on and neither asks git twice. Only `enabled` differs: the tab asks
@@ -21,6 +23,8 @@ import { drawsChangeMap, documentSlice, UNCOMMITTED } from "./slices"
 import { changesQueryOptions } from "./useChanges"
 
 export interface StepSlice {
+  /** The trak the slice is of, which an excerpt asks for a deferred file's lines from. */
+  readonly trak: string
   /** The `at=` the slice was asked under, which is what the Changes tab is landed on. */
   readonly at: string
   readonly name: string
@@ -41,5 +45,5 @@ export const useStepDiff = (
   // An answer for another slice is a cache entry the position has since moved off.
   return slice === undefined || data === undefined || data.at !== slice.at
     ? undefined
-    : { ...slice, data }
+    : { ...slice, trak: id, data }
 }

@@ -6,6 +6,16 @@
  * sheet after the pane, since a sheet mounted inside the header ranks at the header's rung
  * (`client-style`). So whether it is open is the page's, and this only asks.
  *
+ * **The popover hangs from the header's right edge below `@6xl`, never from the presses.**
+ * There the presses sit left of the `⋯` and Close, as far in as 90px, and a 448px list
+ * right-aligned to them runs past the left edge of the 440px column beside the side panel.
+ * So the group is not positioned below `@6xl`, the popover's containing block is the
+ * header — `ScreenHeader`'s `relative` — and it takes the header's padding as its right
+ * edge and the header's width less that padding as its widest. From `@6xl` the header is
+ * one row and wide enough, so the group is positioned and the popover keeps to the presses.
+ * Its `top` is left unset either way, so it opens straight under the presses' row: the
+ * static position.
+ *
  * **Draws nothing on an engine that serves one person** — `sharingDrawn`.
  */
 
@@ -44,31 +54,33 @@ const ShareControl = ({
   const owns = sharesHere(access)
   return (
     <span
-      className="relative inline-flex items-center gap-2"
+      className="block @6xl:relative"
       onKeyDown={(event: KeyboardEvent<HTMLSpanElement>) => {
         if (event.key === "Escape") onClose()
       }}
     >
-      <button
-        type="button"
-        aria-label="Who is in"
-        aria-expanded={open}
-        aria-haspopup="dialog"
-        onClick={open ? onClose : onOpen}
-        className="flex items-center rounded-control px-1 py-1 hover:bg-hover-bare max-sm:min-h-11"
-      >
-        <FaceStack logins={access.people.map((p) => p.login)} max={phone ? 3 : 4} />
-      </button>
-      {owns && !phone && (
-        <Button variant="quiet" size="md" icon={UserPlus} onClick={open ? onClose : onOpen}>
-          Share
-        </Button>
-      )}
+      <span className="flex items-center gap-2">
+        <button
+          type="button"
+          aria-label="Who is in"
+          aria-expanded={open}
+          aria-haspopup="dialog"
+          onClick={open ? onClose : onOpen}
+          className="flex items-center rounded-control px-1 py-1 hover:bg-hover-bare max-sm:min-h-11"
+        >
+          <FaceStack logins={access.people.map((p) => p.login)} max={phone ? 3 : 4} />
+        </button>
+        {owns && !phone && (
+          <Button variant="quiet" size="md" icon={UserPlus} onClick={open ? onClose : onOpen}>
+            Share
+          </Button>
+        )}
+      </span>
       {open && !phone && (
         <span
           role="dialog"
           aria-label={owns ? `Share this ${kind}` : `Who is in this ${kind}`}
-          className="absolute top-full right-0 z-10 mt-1 max-h-[70vh] w-md overflow-y-auto rounded-surface border border-border bg-surface p-4 shadow-menu"
+          className="absolute right-4 z-10 mt-1 block max-h-[70vh] w-md max-w-[calc(100cqw-2rem)] overflow-y-auto rounded-surface border border-border bg-surface p-4 shadow-menu @6xl:right-0"
         >
           <SharePanel
             access={access}

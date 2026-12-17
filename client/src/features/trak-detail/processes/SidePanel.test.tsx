@@ -380,27 +380,23 @@ describe("the pull request panel's login line", () => {
   })
 })
 
-const cells = async (): Promise<readonly Element[]> => [
-  ...((await trakHeader()).firstElementChild?.children ?? []),
-]
+/** The header part holding `element` — `ScreenHeader`'s `data-slot`. */
+const slotOf = (element: HTMLElement): string | null | undefined =>
+  element.closest("[data-slot]")?.getAttribute("data-slot")
 
 describe("the split layout", () => {
-  it("keeps the header's cells beside the panel, Close apart from the actions", async () => {
+  it("keeps the header's parts beside the panel, Close apart from the opener", async () => {
     server.use(...serving([RUNNING]))
     renderDetail()
-    // Shut: the title, the actions holding the side panel's opener, and the title row's
-    // presses — three cells of one grid, whichever row the width puts the actions on.
-    const shut = await cells()
-    expect(shut).toHaveLength(3)
-    expect(shut[1]).toContainElement(screen.getByRole("button", { name: "Side panel" }))
+    // Shut: the side panel's opener is the actions row's last press, whichever row the
+    // width puts it on.
+    expect(slotOf(await screen.findByRole("button", { name: "Side panel" }))).toBe("last")
 
     await opened()
-    // Open: the same cells — the title with its id, the actions, then Close.
-    const [top, actions, presses] = await cells()
-    expect(presses).toContainElement(screen.getByRole("link", { name: "Close" }))
-    expect(top).toHaveTextContent(ID)
-    expect(actions).toContainElement(screen.getByRole("button", { name: "Side panel" }))
-    expect(actions).not.toContainElement(screen.getByRole("link", { name: "Close" }))
+    // Open: the same parts — the title with its id, the opener last, then Close apart.
+    expect(await trakHeader()).toHaveTextContent(ID)
+    expect(slotOf(screen.getByRole("button", { name: "Side panel" }))).toBe("last")
+    expect(slotOf(screen.getByRole("link", { name: "Close" }))).toBe("menu")
   })
 
   it("hides the trak in full view, and Collapse brings it back", async () => {

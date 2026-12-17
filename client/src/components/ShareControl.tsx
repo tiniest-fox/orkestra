@@ -1,8 +1,8 @@
 /**
- * The faces of the people in a trak or goal, and the owner's Share press beside them — the
- * header's actions row. A press on the faces opens who is in; Share opens the same list
- * with its controls. On a desk it opens as a popover under the actions row; on a phone
- * there is no Share press here — it is the first item of the `⋯` — and the page draws the
+ * The faces of the people in a trak or goal, and the owner's Share press beside them, where
+ * the header places them. A press on the faces opens who is in; Share opens the same list
+ * with its controls. On a desk it opens as a popover under the presses; on a phone there
+ * is no Share press here — it is the first item of the `⋯` — and the page draws the
  * sheet after the pane, since a sheet mounted inside the header ranks at the header's rung
  * (`client-style`). So whether it is open is the page's, and this only asks.
  *

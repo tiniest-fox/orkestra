@@ -715,6 +715,32 @@ describe("sharing a trak, on a phone", () => {
     expect(screen.getByRole("dialog", { name: "Share this trak" })).toBeDefined()
   })
 
+  it("draws the faces left of the ⋯, and the picker then the side panel's opener under them", async () => {
+    server.use(
+      answers(detail()),
+      http.get("*/api/traks/:id/access", () => HttpResponse.json(shared)),
+      http.get(`*/api/traks/${ID}/processes`, () =>
+        HttpResponse.json({ processes: [makeHostedProcess({ name: "dev" })] }),
+      ),
+    )
+    renderDetail()
+
+    const opener = await screen.findByRole("button", { name: "Side panel" })
+    const faces = await screen.findByRole("button", { name: "Who is in" })
+    const more = screen.getByRole("button", { name: "More options" })
+    // jsdom evaluates no container query: the parts `ScreenHeader` places say the rows.
+    expect(faces.closest("[data-slot]")?.getAttribute("data-slot")).toBe("action")
+    expect(faces.compareDocumentPosition(more) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const row = screen
+      .getByRole("button", { name: /^Run mode/ })
+      .closest<HTMLElement>("[data-slot]")
+    expect(row?.getAttribute("data-slot")).toBe("actions")
+    expect(within(row ?? document.body).getAllByRole("button")).toHaveLength(1)
+    expect(opener.closest("[data-slot]")?.getAttribute("data-slot")).toBe("last")
+    fireEvent.click(more)
+    expect(within(screen.getByRole("menu")).getAllByRole("menuitem")[0]?.textContent).toBe("Share…")
+  })
+
   it("offers no Share… on an engine that serves one person", async () => {
     server.use(answers(detail()))
     renderDetail()

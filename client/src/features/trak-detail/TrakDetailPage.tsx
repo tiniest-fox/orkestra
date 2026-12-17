@@ -630,12 +630,15 @@ const pickerFor = (trak: TrakDetailDto, settings: PickerSettings, piece: boolean
  * and a chip over that pane was the same words twice within 200px.
  *
  * **Each band carries its own trak's picker, openers and ending.** The header's actions
- * row is the page's trak's — its picker, its openers and the side panel's opener, hung from
- * the right edge — and its ending is the title row's `⋯`. On a piece the band carries the
- * piece's picker and openers right after the piece's name and its ending at the far right,
- * so the two rows never line up as one toolbar that slipped. Out here for `bandEnding`'s
- * reason: the page is at the hundred-line limit, and two bands built from facts it already
- * holds are not a decision.
+ * row is the page's trak's — its picker, its openers and the side panel's opener last, hung
+ * from the right edge — and its ending is the title row's `⋯`, with the faces and the
+ * owner's Share press left of it. On a header wide enough to be one row the faces and Share
+ * join the actions, still before the side panel's opener — `ScreenHeader`'s `last`.
+ *
+ * On a piece the band carries the piece's picker and openers right after the piece's name
+ * and its ending at the far right, so the two rows never line up as one toolbar that
+ * slipped. Out here for `bandEnding`'s reason: the page is at the hundred-line limit, and
+ * two bands built from facts it already holds are not a decision.
  */
 const topBands = (args: {
   readonly trak: TrakDetailDto
@@ -649,13 +652,17 @@ const topBands = (args: {
   readonly openers: { readonly header: OpenerBand; readonly piece: OpenerBand }
   /** `true` below the breakpoint, where the way out is Back and no opener is drawn. */
   readonly back: boolean
-  /** The trak's side panel, whose opener is last in the actions row — `panelOpenerFor`. */
+  /**
+   * The trak's side panel, whose opener is last in the actions row at every width, after the
+   * faces and Share where the header is one row — `panelOpenerFor`.
+   */
   readonly side: SidePanel
   /** The goal that opened the page's trak, linked on the metadata row; `undefined` for none. */
   readonly goal: GoalLinkTo | undefined
   /**
-   * Who is looking: a viewer who may not drive gets no picker and no opener in either band,
-   * and the faces and the owner's Share press are last in the actions row — `shareFor`.
+   * Who is looking: a viewer who may not drive gets no picker and no opener in either band.
+   * The faces and the owner's Share press sit left of the title row's `⋯`, and between the
+   * openers and the side panel's opener where the header is one row — `shareFor`.
    */
   readonly viewing: Viewing
 }): ReactNode => {
@@ -678,23 +685,21 @@ const topBands = (args: {
         id={args.trak.id}
         goal={args.goal === undefined ? undefined : <GoalLink goal={args.goal} />}
         menu={args.endings.page}
+        share={share}
         actions={
           picker === undefined &&
           editor === undefined &&
           terminal === undefined &&
-          handoff === undefined &&
-          panel === undefined &&
-          share === undefined ? undefined : (
+          handoff === undefined ? undefined : (
             <>
               {picker}
               {editor}
               {terminal}
               {handoff}
-              {panel}
-              {share}
             </>
           )
         }
+        panel={panel}
         back={args.back}
       />
       <PieceBand
@@ -1078,8 +1083,10 @@ const finishFor = (
 )
 
 /**
- * The header's faces and Share press, or nothing on an engine that serves one person. On a
- * phone the press is Share… in the `⋯` and the list is the page's sheet — `shareSheetFor`.
+ * The header's faces and Share press, or nothing on an engine that serves one person:
+ * `ScreenHeader`'s `action`, left of the `⋯` below `@6xl` and before the side panel's opener
+ * at it. On a phone the faces stay there, the press is Share… in the `⋯` and the list is the
+ * page's sheet — `shareSheetFor`.
  */
 const shareFor = ({ access, acts, open, setOpen }: Viewing, phone: boolean): ReactNode =>
   !sharingDrawn(access) ? undefined : (
@@ -1115,7 +1122,7 @@ const shareSheetFor = ({ access, acts, open, setOpen }: Viewing, phone: boolean)
 const menuOf = (viewing: Viewing, onReport: (id: string) => void, phone: boolean): MenuFacts => ({
   onReport,
   drives: viewing.viewer.drives,
-  // A phone owner's alone: the desk's Share press is in the actions row.
+  // A phone owner's alone: the desk's Share press is in the header beside the faces.
   onShare:
     phone && sharingDrawn(viewing.access) && sharesHere(viewing.access)
       ? () => {

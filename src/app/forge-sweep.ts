@@ -88,10 +88,14 @@ const archivable = (trak: Trak): boolean =>
 /**
  * Whether the engine may still merge this trak on its own: at `Finished`, merging itself,
  * and resting on nothing the merge does not answer. What a merge, a send or a stop is
- * re-read against.
+ * re-read against. **Never a child**: it has no pull request, and its auto-merge runs in
+ * its own drive — see `childMerging`.
  */
 const stillMerging = (trak: Trak): boolean =>
-  autoMerging(trak) && trak.state._tag === "Finished" && mergesPastWait(trak)
+  trak.parent === undefined &&
+  autoMerging(trak) &&
+  trak.state._tag === "Finished" &&
+  mergesPastWait(trak)
 
 /**
  * `stillMerging`, for the local arm: a time wait is never merged past here, even on an
@@ -330,13 +334,10 @@ const answer = (
  *
  * **A detached checkout waits**: there is no branch to name to the resolve, or to merge
  * into. A goal's trak never reads the host's checkout, so neither a detached nor a dirty
- * one holds it up. A child's destination is its parent's checkout, which the sweep does
- * not merge into, so it is left alone. Git failing to answer is a tick skipped, never a
- * verdict.
+ * one holds it up. Git failing to answer is a tick skipped, never a verdict.
  */
 const mergeLocally = (trak: Trak) =>
   Effect.gen(function* () {
-    if (trak.parent !== undefined) return undefined
     // The branch the merge goes into, as `wouldConflict` and the runtime pick it: a goal's
     // trak lands on its goal branch, whatever the host checkout stands on.
     const into =

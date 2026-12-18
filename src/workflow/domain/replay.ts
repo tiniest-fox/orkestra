@@ -54,7 +54,7 @@ import {
 } from "./outputs/proposal.js"
 import { stuckDocument } from "./outputs/stuck.js"
 import type { Finished } from "./outputs/finished.js"
-import { planWarrant, warrantFor } from "./attention.js"
+import { childMerging, planWarrant, warrantFor } from "./attention.js"
 import { editedPlan } from "./plan-edit.js"
 import { parentKeyOf } from "./projection.js"
 import {
@@ -262,6 +262,12 @@ const sentBack = (t: Trak, cause: ReentryCause | undefined): Trak =>
         autoMerge: { ...t.autoMerge, sentBack: t.autoMerge.sentBack + 1 },
         resolving: cause._tag === "Conflict",
       }
+
+/** A child's own merge conflicted with auto-merge on: one send spent, and the gates taken. */
+const resolvingConflict = (t: Trak): Trak =>
+  t.autoMerge === undefined
+    ? t
+    : { ...t, autoMerge: { ...t.autoMerge, sentBack: t.autoMerge.sentBack + 1 }, resolving: true }
 
 /** A re-entry through either door — see the `Reentered` arm of `recordFacts`. */
 const reentered = (t: Trak, e: Extract<Event, { _tag: "Reentered" }>): Trak =>
@@ -744,8 +750,11 @@ const recordFacts = (t: Trak, e: Exclude<Event, SetupEvent | SeedEvent>): Trak =
     // then this event is behind us. `into` with them, and it is the destination's
     // name — the composer's prompt is where that name becomes the resolving step's
     // instruction, which is the only channel reaching a step at all.
+    //
+    // A child merging itself counts the conflict as one send and runs the resolution
+    // with nobody at its gates, as a pull request's conflict does — see `childMerging`.
     case "Conflicted":
-      return asked(t, {
+      return asked(childMerging(t) ? resolvingConflict(t) : t, {
         _tag: "Conflicted",
         paths: e.paths,
         ...(e.into === undefined ? {} : { into: e.into }),

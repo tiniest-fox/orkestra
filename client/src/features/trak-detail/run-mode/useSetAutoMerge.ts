@@ -2,14 +2,16 @@
  * Turn auto-merge on or off for a trak, from the run-mode picker or the finished band.
  * `useSkipChecks`'s shape under `useSetMode`'s contract: **spends nothing and starts no
  * drive**, so it takes no `running` and is live while an agent works and at `Finished`.
+ * The one drive is the engine's: switched on for a piece holding at `Finished`, it starts
+ * the piece's merge itself, and a second press there finds the piece no longer finished.
  *
  * **One press, two directions, and the direction is the caller's**, for `useSetHold`'s
  * reason: which way the switch is pressed is a fact about `TrakDetailDto.autoMerge`, which
  * the caller has in hand. On is a fresh start on the engine's side, so a stopped auto-merge
  * is pressed *on* to try again.
  *
- * Three refusals — `Archived`, `ChildTrak` and `GoalForbidsAutoMerge`. The last is the one a
- * person can meet: nothing on the wire says a goal forbids auto-merge until a press asks.
+ * Two refusals — `Archived` and `GoalForbidsAutoMerge`. The last is the one a person can
+ * meet: nothing on the wire says a goal forbids auto-merge until a press asks.
  */
 
 import { useMutation, useQueryClient } from "@tanstack/react-query"

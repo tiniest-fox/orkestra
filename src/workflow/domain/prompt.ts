@@ -17,6 +17,7 @@ import {
   type Skill,
 } from "../../library/types/agent.js"
 import type { Check } from "../../library/types/check.js"
+import { endsUnattended } from "./attention.js"
 import { stripAnsi } from "./check-progress.js"
 import { artifactText } from "./outputs/artifact.js"
 import { decisionsText, identified, type Recorded } from "./outputs/decided.js"
@@ -744,6 +745,7 @@ const NO_REASON = {
   isChecks: false,
   isRefused: false,
   isConflicted: false,
+  mergesItself: false,
   isRecomposed: false,
   isReworked: false,
   isNoted: false,
@@ -837,7 +839,16 @@ const whyView = (
     case "Conflicted":
       // `into` may be absent — a detached host has no branch name — so the template
       // renders that clause on the value rather than on a second flag.
-      return { ...NO_REASON, isConflicted: true, conflicts: why.paths, into: why.into }
+      // `mergesItself`: a child whose mode or auto-merge ends it merges again when the
+      // resolution runs out, with nobody pressing anything — and the composer plans
+      // against which of the two happens.
+      return {
+        ...NO_REASON,
+        isConflicted: true,
+        conflicts: why.paths,
+        into: why.into,
+        mergesItself: endsUnattended(trak, true),
+      }
     case "Noted":
       // `notedText`, not `note`, for the `Recomposed` arm's reason below.
       return {

@@ -1231,6 +1231,25 @@ describe("buildComposerPrompt — asked what the rest of the plan should be", ()
   })
 })
 
+describe("buildComposerPrompt — a conflict on a child that merges itself", () => {
+  it("tells a child that merges itself that the merge comes round again on its own", () => {
+    // The composer plans against this sentence: a person asked again, or nobody.
+    const asked = reconsultedFor({ _tag: "Conflicted", paths: ["flag.ts"], into: "trak/9f2c" })
+    const piece = {
+      ...asked,
+      trak: {
+        ...asked.trak,
+        parent: { id: TrakId.make("parent"), step: 1, child: 0, depth: 1 },
+        autoMerge: { sentBack: 1, stopped: undefined },
+      },
+    }
+    const p = buildComposerPrompt(templates, piece)
+    expect(p).toContain("merges again on its own")
+    expect(p).not.toContain("a person asked for it to be merged")
+    expect(buildComposerPrompt(templates, asked)).toContain("Nothing merges on its own afterwards")
+  })
+})
+
 describe("buildComposerPrompt — a raise that came home at a join", () => {
   const raisedAt1 = reconsultedFor({
     _tag: "Raised",

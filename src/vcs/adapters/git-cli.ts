@@ -1204,7 +1204,7 @@ const mergeIntoCheckout = (
 const merge = (
   proc: ProcessShape,
   repoRoot: string,
-  permits: GoalPermits,
+  permits: KeyedPermits,
   into: MergeInto,
   branch: BranchName,
   message: string,
@@ -1404,20 +1404,26 @@ const pushGoal = (
   })
 
 /**
- * One permit per goal checkout, made the first time a goal asks: every operation on the
- * checkout — a merge's fetch, level, merge and push, `pushGoal`, `removeGoalCheckout` —
- * holds it whole. Two traks of one goal merge from separate drives, and without it one
- * merge's level moves `HEAD` off the other's commit before that one pushes.
+ * One permit per key, made the first time the key asks, held whole around what it wraps.
+ *
+ * **Keyed by goal**, every operation on a goal checkout — a merge's fetch, level, merge
+ * and push, `pushGoal`, `removeGoalCheckout` — takes it: two traks of one goal merge from
+ * separate drives, and without it one merge's level moves `HEAD` off the other's commit
+ * before that one pushes.
+ *
+ * **Keyed by a parent's checkout path**, every merge into it takes it, the abort of a
+ * conflicted one included: sibling children end in separate drives, and two `git merge`
+ * runs in one worktree abort each other, and one reports the other's unmerged paths.
  */
-type GoalPermits = (goal: string) => <A, E>(effect: Effect.Effect<A, E>) => Effect.Effect<A, E>
+type KeyedPermits = (key: string) => <A, E>(effect: Effect.Effect<A, E>) => Effect.Effect<A, E>
 
-const goalPermits = (): GoalPermits => {
+const keyedPermits = (): KeyedPermits => {
   const held = new Map<string, Effect.Semaphore>()
-  return (goal) => (effect) =>
+  return (key) => (effect) =>
     Effect.suspend(() => {
-      const known = held.get(goal)
+      const known = held.get(key)
       const permit = known ?? Effect.unsafeMakeSemaphore(1)
-      if (known === undefined) held.set(goal, permit)
+      if (known === undefined) held.set(key, permit)
       return permit.withPermits(1)(effect)
     })
 }
@@ -4283,7 +4289,7 @@ const carryTargetSandboxed = (
  * fetch brings it.
  */
 const mergeSandboxed =
-  (proc: ProcessShape, repoRoot: string, permits: GoalPermits, record: RecordedOn) =>
+  (proc: ProcessShape, repoRoot: string, permits: KeyedPermits, record: RecordedOn) =>
   (
     sandboxes: SandboxesShape,
     into: MergeInto,
@@ -4555,11 +4561,12 @@ const mergeWith =
     where: Where,
     proc: ProcessShape,
     repoRoot: string,
-    permits: GoalPermits,
+    permits: KeyedPermits,
+    checkouts: KeyedPermits,
     record: RecordedOn,
   ): VcsShape["merge"] =>
-  (into, branch, message) =>
-    Effect.flatMap(landingPlace(held, record, into), (landing) =>
+  (into, branch, message) => {
+    const merging = Effect.flatMap(landingPlace(held, record, into), (landing) =>
       landing === undefined
         ? where(
             undefined,
@@ -4569,6 +4576,8 @@ const mergeWith =
           )
         : landInProject(proc, repoRoot, landing.sandboxes, landing.place, into, branch, message),
     )
+    return into._tag === "Checkout" ? checkouts(into.worktree.path)(merging) : merging
+  }
 
 /**
  * `proc` with every spawn a read — `exec --if-running` in a sandbox, so it never starts a
@@ -4786,7 +4795,8 @@ export const GitCliLayer = (
       yield* confirmVersion(proc, started)
       const repoRoot = cache === undefined ? started : yield* cacheCheckout(proc, started, cache)
       const record: RecordedOn = cache === undefined ? "here" : "origin"
-      const permits = goalPermits()
+      const permits = keyedPermits()
+      const checkouts = keyedPermits()
       // Asked on every call that depends on it, for the runner file is read on each spawn.
       const held = yield* Effect.serviceOption(Sandboxes)
       const where = whereFor(held)
@@ -4841,7 +4851,7 @@ export const GitCliLayer = (
                   reason: "this repository's branches are the record here, not origin's",
                 }),
               ),
-        merge: mergeWith(held, where, proc, repoRoot, permits, record),
+        merge: mergeWith(held, where, proc, repoRoot, permits, checkouts, record),
         wouldConflict: (into, branch) => wouldConflict(proc, repoRoot, into, branch),
         contains: (into, branch) => contains(proc, repoRoot, into, branch),
         createGoalBranch: (branch, from) => createGoalBranch(proc, repoRoot, branch, from),

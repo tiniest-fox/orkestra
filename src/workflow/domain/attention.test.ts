@@ -112,6 +112,12 @@ const childTrak = (mode: RunMode): Trak => ({
   parent: { id: TrakId.make("parent"), step: 1, child: 0, depth: 1 },
 })
 
+/** A child with auto-merge on and nothing spent. */
+const mergingPiece = (mode: RunMode): Trak => ({
+  ...childTrak(mode),
+  autoMerge: { sentBack: 0, stopped: undefined },
+})
+
 describe("a child's ending, which is a press and not a gate", () => {
   it("is taken on auto whatever the branch holds", () => {
     expect(endsUnattended(childTrak("auto"), true)).toBe(true)
@@ -128,6 +134,19 @@ describe("a child's ending, which is a press and not a gate", () => {
     expect(endsUnattended(childTrak("manual"), false)).toBe(false)
     expect(endsUnattended(uneventful("auto"), false)).toBe(false)
     expect(endsUnattended(uneventful("smart"), false)).toBe(false)
+  })
+
+  it("is taken on every mode once auto-merge is on, and by the mode alone once it stops", () => {
+    expect(endsUnattended(mergingPiece("manual"), true)).toBe(true)
+    expect(endsUnattended(mergingPiece("smart"), true)).toBe(true)
+    expect(endsUnattended({ ...mergingPiece("manual"), holding: true }, true)).toBe(false)
+    const stopped = {
+      ...mergingPiece("manual"),
+      autoMerge: { sentBack: 3, stopped: { _tag: "Blocked" as const } },
+    }
+    expect(endsUnattended(stopped, true)).toBe(false)
+    // A trak at the top merges through the forge sweep, never by its ending.
+    expect(endsUnattended({ ...mergingPiece("manual"), parent: undefined }, true)).toBe(false)
   })
 })
 

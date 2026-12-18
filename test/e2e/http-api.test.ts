@@ -4908,22 +4908,30 @@ describe("turning auto-merge on or off", () => {
     )
   })
 
-  it("refuses a child, which has no pull request of its own", async () => {
-    await runFlow([], (id) =>
+  it("merges a child holding at Finished into its parent once switched on there", async () => {
+    await runFlow(FAN_OUT, (id) =>
       Effect.gen(function* () {
-        const store = yield* Store
-        const born = Events.trakCreated("d", {
-          parent: { id: TrakId.make("parent"), step: 1, child: 0, depth: 1 },
-          plan: proposal("one piece", [{ agent: "plan", instruction: "one" }]),
-          base: undefined,
-          decisions: [],
-          artifacts: [],
-          split: { instruction: "one piece", pieces: [{ name: "1.0-plan", instruction: "one" }] },
-        })
-        yield* seedLog(store, id, [born])
-        const response = yield* post(id, "auto-merge", { on: true })
-        expect([response.status, response.statusText]).toStrictEqual([409, "ChildTrak"])
-        expect((yield* store.events(id)).length).toBe(1)
+        yield* createAndStart(id, "Rate-limit the public API")
+        yield* drove(id, "act", yield* gated(id, { action: "approve" }))
+        const [security] = yield* childrenOf(id)
+        if (security === undefined) return yield* Effect.die("a spawn of two spawned otherwise")
+        yield* daemonDrove(security, hasChecksPassed)
+        // Born from a parent with auto-merge off, on `manual`: the plan running out holds
+        // the child at `Finished`, as it always did.
+        yield* drove(security, "act", yield* gated(security, { action: "approve" }))
+        const held = yield* detailOf(yield* get(`/${security}`))
+        expect([held.state._tag, held.autoMerge]).toStrictEqual(["Finished", undefined])
+
+        // The switch is the press: no sweep watches a child, so the route starts the merge.
+        expect((yield* post(security, "auto-merge", { on: true })).status).toBe(202)
+        yield* idle(security)
+        expect((yield* logTags(security)).slice(-4)).toStrictEqual([
+          "AutoMergeChanged",
+          "Merged",
+          "WorkMerged",
+          "WorktreeRemoved",
+        ])
+        expect((yield* detailOf(yield* get(`/${security}`))).state._tag).toBe("Merged")
       }),
     )
   })

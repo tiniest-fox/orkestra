@@ -18,8 +18,8 @@
  * quietly take on the parent instead. So this band carries the piece's, on a recessed
  * ground — inside and subordinate to the header, which is what `surface-2` means.
  * **The header keeps the trak's own picker while this band carries the piece's**,
- * so two pickers are on screen, each in the row that names its trak; only the trak's
- * carries auto-merge, since a piece's branch merges into its parent's.
+ * so two pickers are on screen, each in the row that names its trak; the piece's
+ * auto-merge is its merge into its parent's checkout.
  *
  * **It grows and collapses over 200ms rather than appearing and vanishing**, and the
  * mechanism is a grid row going `0fr → 1fr`. An element removed from the tree cannot animate

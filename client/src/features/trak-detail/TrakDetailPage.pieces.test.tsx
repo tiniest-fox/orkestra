@@ -799,7 +799,7 @@ describe("a piece that stopped, from its parent's drawer", () => {
 })
 
 describe("the run mode on a spawn's piece", () => {
-  it("puts the piece's picker on its band beside the trak's, and only the trak's merges", async () => {
+  it("puts the piece's picker on its band beside the trak's, each with its own auto-merge", async () => {
     const sent: unknown[] = []
     server.use(
       emptyList,
@@ -829,8 +829,10 @@ describe("the run mode on a spawn's piece", () => {
     fireEvent.click(screen.getByRole("button", { name: "Run mode: Auto" }))
 
     fireEvent.click(screen.getByRole("button", { name: "Run mode: Smart" }))
-    // A piece has no pull request of its own, so its picker offers no auto-merge.
-    expect(screen.queryByRole("menuitemcheckbox", { name: /^Auto-merge/ })).toBeNull()
+    // A piece's auto-merge is its merge into its parent's checkout, and says so.
+    expect(
+      screen.getByRole("menuitemcheckbox", { name: /^Auto-merge.*into its parent/ }),
+    ).toBeDefined()
     fireEvent.click(screen.getByRole("menuitemradio", { name: /Manual/ }))
     await waitFor(() => {
       expect(sent).toEqual([{ id: C1, body: { mode: "manual" } }])

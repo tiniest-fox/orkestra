@@ -20,7 +20,7 @@
 // as `Sandboxes.placeOf` answers it when the checkout is prepared.
 
 import { join } from "node:path"
-import { Effect, FiberMap, Layer, Option, Ref, Stream } from "effect"
+import { Effect, Fiber, FiberMap, Layer, Option, Ref, Stream } from "effect"
 import { Process, type ProcessShape } from "../../agent/ports/process.js"
 import type { Check } from "../../library/types/check.js"
 import type { Job } from "../../library/types/job.js"
@@ -323,14 +323,27 @@ interface Ctx {
    * `Work` it decided on, and the caller does it once the lock is released.
    */
   readonly lock: Effect.Semaphore
+  /**
+   * How many times `stop` let go of each trak: a `prepare` that reads a different count
+   * once its I/O is done was stopped meanwhile, and starts over.
+   */
+  readonly stops: Map<TrakId, number>
+  /** The next number for a fiber key no fiber has had before — see `runOne`. */
+  readonly tails: { next: number }
   readonly fibers: FiberMap.FiberMap<string>
   readonly fork: (key: string, effect: Effect.Effect<void>) => unknown
 }
 
 const keyOf = (trak: TrakId, name: string) => `${trak}\u0000${name}`
 
-/** The key of what a run of `name` left to do once it ended — see `runOne`. */
-const tailOf = (trak: TrakId, name: string) => `${keyOf(trak, name)}\u0000after`
+/**
+ * A key for what one run of `name` left to do once it ended — see `runOne`. Never used
+ * twice: forking under a key interrupts the fiber that holds it.
+ */
+const tailOf = (ctx: Ctx, trak: TrakId, name: string) => {
+  ctx.tails.next += 1
+  return `${keyOf(trak, name)}\u0000after\u0000${String(ctx.tails.next)}`
+}
 
 const inSandbox = (ctx: Ctx, cwd: string) =>
   Option.match(ctx.sandboxes, {
@@ -551,14 +564,23 @@ const stillHeld = (ctx: Ctx, trak: TrakId, h: Held) =>
  * A locked section's work, done once the lock is released: every status written, then each
  * unit started in turn — its `running` status written before its run is forked, so a shim
  * never reads an older one while it runs, and each a status write ahead of the next.
+ *
+ * Each start is one uninterruptible step: the lock already counts the unit as running, so
+ * a start cut off between its write and its fork holds a slot nothing ever gives back.
  */
 const carriedOut = (ctx: Ctx, trak: TrakId, h: Held, work: Work) =>
   Effect.gen(function* () {
     for (const w of work.writes) yield* statusSynced(ctx, h, w)
     for (const name of work.starts) {
-      if (!(yield* stillHeld(ctx, trak, h))) return
-      yield* statusSynced(ctx, h, { name, status: "running" })
-      ctx.fork(keyOf(trak, name), runOne(ctx, trak, h, name))
+      const begun = yield* Effect.uninterruptible(
+        Effect.gen(function* () {
+          if (!(yield* stillHeld(ctx, trak, h))) return false
+          yield* statusSynced(ctx, h, { name, status: "running" })
+          ctx.fork(keyOf(trak, name), runOne(ctx, trak, h, name))
+          return true
+        }),
+      )
+      if (!begun) return
     }
   })
 
@@ -591,10 +613,11 @@ const runOne = (ctx: Ctx, trak: TrakId, h: Held, name: string): Effect.Effect<vo
         return now === undefined ? undefined : { now, work: started(ctx, now) }
       }),
     )
-    // In a fiber of its own: once this unit stands finished it can be asked for again, and
-    // its run forked under this fiber's key, which interrupts whatever this fiber still does.
+    // In a fiber of its own, under a key of its own: once this unit stands finished it can
+    // be asked for again and its run forked under this fiber's key, and a second end of it
+    // forks a second tail — either would interrupt this one with its starts half done.
     if (next !== undefined) {
-      ctx.fork(tailOf(trak, name), carriedOut(ctx, trak, next.now, next.work))
+      ctx.fork(tailOf(ctx, trak, name), carriedOut(ctx, trak, next.now, next.work))
     }
   })
 
@@ -682,41 +705,52 @@ const heldAlready = (ctx: Ctx, checkout: UnitCheckout) =>
 const prepare =
   (ctx: Ctx): UnitsShape["prepare"] =>
   (checkout) =>
-    Effect.gen(function* () {
-      const fresh = yield* ctx.lock.withPermits(1)(
-        Effect.map(heldAlready(ctx, checkout), (known) => {
-          if (known !== undefined) return false
-          if (!ctx.setups.has(checkout.trak)) ctx.setups.set(checkout.trak, checkout.setup)
-          return true
-        }),
-      )
-      const units = unitsOf(checkout.sources)
-      if (!fresh || units.length === 0) return
-      const remade = checkout.passed.size > 0 && (yield* stateGone(ctx, checkout.cwd))
-      const sandboxed = yield* inSandbox(ctx, checkout.cwd)
-      const { h, skipped } = yield* heldFor(ctx, checkout, units, remade, sandboxed)
-      yield* layOut(ctx, h, units)
-      // Another `prepare` of this checkout may have held it while this one laid out.
-      const installed = yield* ctx.lock.withPermits(1)(
-        Effect.gen(function* () {
-          const known = yield* heldAlready(ctx, checkout)
-          if (known !== undefined) return { known }
-          yield* Ref.update(ctx.held, (all) => new Map(all).set(checkout.trak, h))
-          return { known: undefined, work: started(ctx, h) }
-        }),
-      )
-      if (installed.known !== undefined) {
-        // This layout's statuses may have landed over the one held: write its own again.
-        const { known } = installed
-        for (const [name, status] of known.standing)
-          yield* statusSynced(ctx, known, { name, status })
-        return
-      }
-      if (remade) yield* checkout.report(Events.checkoutRemade())
-      const elsewhere: UnitPlace = sandboxed ? "host" : "sandbox"
-      for (const u of skipped) yield* checkout.report(Events.unitSkipped(u.name, elsewhere))
-      yield* carriedOut(ctx, checkout.trak, h, installed.work)
-    })
+    preparedOnce(ctx, checkout, false)
+
+/**
+ * One try at `prepare`. A `stop` while its spawns ran is either a sandbox remade under it
+ * or the trak let go, so nothing it built is kept: it starts over, and takes the checkout as
+ * remade — the remake may have come during `layOut`, which wrote `UNITS_DIR` into the new
+ * sandbox, so asking `stateGone` again would find it kept.
+ */
+const preparedOnce = (ctx: Ctx, checkout: UnitCheckout, stopped: boolean): Effect.Effect<void> =>
+  Effect.gen(function* () {
+    const { trak } = checkout
+    const fresh = yield* ctx.lock.withPermits(1)(
+      Effect.map(heldAlready(ctx, checkout), (known) => {
+        if (known !== undefined) return undefined
+        if (!ctx.setups.has(trak)) ctx.setups.set(trak, checkout.setup)
+        return { stops: ctx.stops.get(trak) ?? 0 }
+      }),
+    )
+    const units = unitsOf(checkout.sources)
+    if (fresh === undefined || units.length === 0) return
+    const remade = checkout.passed.size > 0 && (stopped || (yield* stateGone(ctx, checkout.cwd)))
+    const sandboxed = yield* inSandbox(ctx, checkout.cwd)
+    const { h, skipped } = yield* heldFor(ctx, checkout, units, remade, sandboxed)
+    yield* layOut(ctx, h, units)
+    // Another `prepare` of this checkout may have held it while this one laid out.
+    const installed = yield* ctx.lock.withPermits(1)(
+      Effect.gen(function* () {
+        if ((ctx.stops.get(trak) ?? 0) !== fresh.stops) return { again: true as const }
+        const known = yield* heldAlready(ctx, checkout)
+        if (known !== undefined) return { known }
+        yield* Ref.update(ctx.held, (all) => new Map(all).set(trak, h))
+        return { work: started(ctx, h) }
+      }),
+    )
+    if ("again" in installed) return yield* preparedOnce(ctx, checkout, true)
+    if ("known" in installed) {
+      // This layout's statuses may have landed over the one held: write its own again.
+      const { known } = installed
+      for (const [name, status] of known.standing) yield* statusSynced(ctx, known, { name, status })
+      return
+    }
+    if (remade) yield* checkout.report(Events.checkoutRemade())
+    const elsewhere: UnitPlace = sandboxed ? "host" : "sandbox"
+    for (const u of skipped) yield* checkout.report(Events.unitSkipped(u.name, elsewhere))
+    yield* carriedOut(ctx, trak, h, installed.work)
+  })
 
 const request =
   (ctx: Ctx): UnitsShape["request"] =>
@@ -805,22 +839,26 @@ const setupMoved =
     })
 
 /**
- * Takes no lock: it only lets go of entries, and a host that remakes a sandbox calls it
- * from inside a spawn, which another call may be waiting on.
+ * Takes no lock, and waits for no fiber to end: a host that remakes a sandbox calls it from
+ * inside a spawn, which another call — or the very fiber it interrupts — may be waiting on.
  */
 const stop =
   (ctx: Ctx): UnitsShape["stop"] =>
   (trak) =>
     Effect.gen(function* () {
-      yield* Effect.sync(() => ctx.setups.delete(trak))
-      const h = yield* Ref.modify(ctx.held, (all) => {
+      yield* Effect.sync(() => {
+        ctx.setups.delete(trak)
+        ctx.stops.set(trak, (ctx.stops.get(trak) ?? 0) + 1)
+      })
+      yield* Ref.update(ctx.held, (all) => {
         const left = new Map(all)
         left.delete(trak)
-        return [all.get(trak), left]
+        return left
       })
-      if (h === undefined) return
-      const keys = [...h.units.keys()].flatMap((n) => [keyOf(trak, n), tailOf(trak, n)])
-      yield* Effect.forEach(keys, (k) => FiberMap.remove(ctx.fibers, k), { discard: true })
+      // Every unit's run and every tail, whatever key it was given.
+      const ours = keyOf(trak, "")
+      const fibers = [...ctx.fibers].filter(([key]) => key.startsWith(ours))
+      yield* Effect.forEach(fibers, ([, fiber]) => Fiber.interruptFork(fiber), { discard: true })
     })
 
 export const ShellUnitsLayer = (
@@ -839,6 +877,8 @@ export const ShellUnitsLayer = (
         held: yield* Ref.make<ReadonlyMap<TrakId, Held>>(new Map()),
         setups: new Map(),
         lock: yield* Effect.makeSemaphore(1),
+        stops: new Map(),
+        tails: { next: 0 },
         fibers,
         fork: yield* FiberMap.runtime(fibers)(),
       }

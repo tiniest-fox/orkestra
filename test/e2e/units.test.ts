@@ -465,7 +465,11 @@ const setupRetried = (dir: string, checkout: string) =>
     yield* setupScript(dir, checkout, false, 1, "no lockfile")
     yield* until(() => statusOf(checkout, "tests") === "failed")
     yield* setupScript(dir, checkout, false)
-    yield* until(() => statusOf(checkout, "tests") === "passed")
+    // The status file is written before the run is reported, so wait for the report too.
+    yield* Effect.repeat(told(events), {
+      until: (now) => now.includes("UnitPassed tests"),
+      schedule: Schedule.spaced("50 millis"),
+    })
     return { order: order(dir), told: yield* told(events) }
   })
 

@@ -11,6 +11,7 @@ import { join } from "node:path"
 import { Effect, Layer, Ref, Runtime, Schedule } from "effect"
 import { NodeProcessLayer } from "../../src/agent/adapters/process-node.js"
 import type { UnitSources } from "../../src/library/logic/units.js"
+import type { Process } from "../../src/agent/ports/process.js"
 import type { Job } from "../../src/library/types/job.js"
 import type { SandboxTool } from "../../src/library/types/tool.js"
 import type { Sandboxes } from "../../src/vcs/ports/sandboxes.js"
@@ -180,17 +181,19 @@ const noProcesses = Layer.succeed(HostedProcesses, {
 /**
  * The adapter over real shells, with every port it uses — and `sandboxes`, where given, as
  * the runner's that it alone asks where a checkout is, so every spawn stays on this machine.
- * `processes` runs a process unit, and refuses every one where not given.
+ * `processes` runs a process unit, and refuses every one where not given. `spawns` is the
+ * `Process` the adapter spawns its own commands on; the check runner's is always the node one.
  */
 export const unitsOverShells = (
   options: UnitsOptions,
   sandboxes: Layer.Layer<Sandboxes> | Layer.Layer<never> = Layer.empty,
   processes: Layer.Layer<HostedProcesses> = noProcesses,
+  spawns: Layer.Layer<Process> = NodeProcessLayer,
 ) =>
   ShellUnitsLayer(options).pipe(
     Layer.provide(
       Layer.mergeAll(
-        NodeProcessLayer,
+        spawns,
         processes,
         sandboxes,
         ShellChecksLayer.pipe(

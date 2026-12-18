@@ -157,7 +157,7 @@ as such an entry (`conversationWith`), and nothing on it tells them from one the
 
 **A conflict auto-merge sent the trak back for answers every gate in advance, on every
 mode**, until the trak rests: `Trak.resolving`, set by a `Reentered` whose `cause` is
-`Conflict` and cleared by `applyEvent` at rest or by an `AutoMergeChanged` turning it off,
+`Conflict`, or by a `Conflicted` on a child merging itself (`childMerging`), and cleared by `applyEvent` at rest or by an `AutoMergeChanged` turning it off,
 read by `approvedInAdvance`, and stamped `Resolving` rather than `Mode`. A pending hold still stands. A re-entry for failed checks
 sets nothing and follows the mode.
 

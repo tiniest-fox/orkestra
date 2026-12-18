@@ -70,6 +70,8 @@ describe("the switch's words", () => {
       autoMerging(spent),
     ]).toEqual([false, true, false])
     expect(autoMergePhrase(undefined)).toBe("once its checks pass")
+    // A piece merges into its parent's checkout, with no checks of a pull request to wait on.
+    expect(autoMergePhrase(undefined, true)).toBe("into its parent when done")
     expect(autoMergePhrase({ sentBack: 1, limit: 3 })).toBe("sent back 1 of 3")
     expect(autoMergePhrase(spent)).toBe("stopped")
   })
@@ -92,11 +94,11 @@ describe("the switch's words", () => {
   })
 })
 
-/** A local auto-merge, with no `origin`: the conflict names the checkout's branch, never a
- *  pull request, wherever the cause is worded. */
+/** A local auto-merge — with no `origin`, or a piece's into its parent: the conflict names
+ *  the branch it went into, never a pull request, wherever the cause is worded. */
 describe("a conflict in a local auto-merge", () => {
   const local = { _tag: "Conflict" as const, into: "main" }
-  const words = "its branch conflicts with main in the project's checkout"
+  const words = "its branch conflicts with main"
 
   it("names the checkout's branch in the re-entry's caption", () => {
     expect(sentBackText(local)).toBe(`auto-merge: ${words}`)

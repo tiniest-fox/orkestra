@@ -72,6 +72,7 @@ import {
   type RefusalDto,
 } from "@orkestra/shared/dto/common"
 import { Provider } from "../agent/ports/provider.js"
+import { childMerging } from "../workflow/domain/attention.js"
 import { heldChat } from "../workflow/domain/decide.js"
 import { type BranchMoved, type Event, Events } from "../workflow/domain/event.js"
 import type { Attachment } from "../workflow/domain/attachment.js"
@@ -80,6 +81,7 @@ import {
   asGate,
   atRest,
   effectFailedAt,
+  pendingWait,
   recomposeAt,
   switchModelAt,
   slotAt,
@@ -1349,6 +1351,30 @@ export const skipFailedEffect = (
  */
 export const appendSetting = (id: TrakId, event: Event) =>
   Effect.map(record(id, event), () => ServerResponse.empty({ status: 204 }))
+
+/**
+ * Turn auto-merge on or off through `appendSetting`'s door — and, where that leaves a
+ * child holding at `Finished` that now merges itself, start its merge as the Merge press
+ * does. Nothing else would: a child's auto-merge runs in its own drive, which the plan
+ * running out starts, and the forge sweep never watches a child. A child still held by a
+ * pending wait or a hold stays where it is, as its ending would have left it.
+ *
+ * `204` where the switch is all that happened, and the drive's answer where a merge
+ * started.
+ */
+export const switchAutoMerge = (id: TrakId, on: boolean) =>
+  Effect.gen(function* () {
+    const trak = yield* record(id, Events.autoMergeChanged(on))
+    const merges =
+      on &&
+      childMerging(trak) &&
+      !trak.holding &&
+      trak.state._tag === "Finished" &&
+      pendingWait(trak) === undefined
+    return merges
+      ? yield* startDrive(id, () => Events.merged())
+      : ServerResponse.empty({ status: 204 })
+  })
 
 /**
  * Write on a finished trak's log which goal its finish's proposal started as —

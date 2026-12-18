@@ -1,5 +1,6 @@
 // How a trak is run from its next gate on — mode, hold, a note for the composer,
-// skip-checks, auto-merge and the merge method. Each appends through `appendSetting`, spends nothing and interrupts nothing.
+// skip-checks, auto-merge and the merge method. Each appends through `appendSetting`, spends nothing and interrupts nothing;
+// auto-merge switched on for a finished child also starts that child's merge.
 
 import { Effect } from "effect"
 import * as Router from "@effect/platform/HttpRouter"
@@ -27,7 +28,7 @@ import { replayHistory } from "../../workflow/domain/replay.js"
 import { GoalStore } from "../../workflow/ports/goal-store.js"
 import { Store } from "../../workflow/ports/store.js"
 import { replayGoal } from "../../workflow/domain/goal.js"
-import { appendSetting } from "../drive.js"
+import { appendSetting, switchAutoMerge } from "../drive.js"
 import { pathId, refuse } from "./common.js"
 import { needs } from "../people.js"
 import { pressedBy } from "../guard.js"
@@ -151,17 +152,19 @@ const skipChecksRoute = Router.post(
 )
 
 /**
- * Turn auto-merge on or off. `appendSetting`'s door, so it spends nothing and starts no
- * drive — but not `settable`'s refusals. At `Finished`, deciding to merge on green after
- * reading the result is the point, and the forge sweep reads it next tick. On is a fresh
- * start, which is how a stopped auto-merge is picked up again.
+ * Turn auto-merge on or off. `appendSetting`'s door, so it spends nothing — but not
+ * `settable`'s refusals. At `Finished`, deciding to merge on green after reading the result
+ * is the point, and the forge sweep reads it next tick. On is a fresh start, which is how a
+ * stopped auto-merge is picked up again.
  *
- * Refused once the trak is archived or being archived, where there is no pull request left
- * to merge; on a child, which lands in its parent's checkout and has none; and turning it
- * on where the trak's goal file forbids it, the refusal `open_trak` gives. Turning it off is
- * never refused by the goal.
+ * **On a child it is the child's merge into its parent's checkout**, and switching it on
+ * for a child holding at `Finished` starts that merge — see `switchAutoMerge`.
  *
- * 404 unknown id · 409 archived · 409 a child · 409 the goal forbids it.
+ * Refused once the trak is archived or being archived, where there is nothing left to
+ * merge; and turning it on where the trak's goal file forbids it, the refusal `open_trak`
+ * gives. Turning it off is never refused by the goal.
+ *
+ * 404 unknown id · 409 archived · 409 the goal forbids it.
  */
 const autoMergeRoute = Router.post(
   "/api/traks/:id/auto-merge",
@@ -174,14 +177,13 @@ const autoMergeRoute = Router.post(
     if (events.length === 0) return ServerResponse.empty({ status: 404 })
     const trak = replayHistory(id, events)
     if (archived(trak.state)) return yield* refuse(409, ArchivedDto.make({}))
-    if (trak.parent !== undefined) return yield* refuse(409, ChildTrakDto.make({}))
     if (request.on && trak.goal !== undefined) {
       const goal = replayGoal(trak.goal, yield* (yield* GoalStore).events(trak.goal))
       if (goal?.spec?.limits.autoMerge === "never") {
         return yield* refuse(409, GoalForbidsAutoMergeDto.make({}))
       }
     }
-    return yield* appendSetting(id, Events.autoMergeChanged(request.on))
+    return yield* switchAutoMerge(id, request.on)
   }),
 )
 

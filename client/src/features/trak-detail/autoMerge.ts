@@ -8,16 +8,17 @@ import type { AutoMergeDto, ReentryCauseDto, StopCauseDto } from "../../api/type
 
 /**
  * Why it would not merge, as a phrase. A conflict carrying `into` is the engine's own local
- * merge, in a project with no `origin`: there is no pull request to name, only the branch
- * of the project's checkout it would not go into. The branch is not in backticks: every
- * surface that draws this phrase draws it as plain text, so they would show literally.
+ * merge — in a project with no `origin`, or a piece's into its parent's checkout: there is
+ * no pull request to name, only the branch it would not go into. The branch is not in
+ * backticks: every surface that draws this phrase draws it as plain text, so they would
+ * show literally.
  */
 const causeText = (cause: ReentryCauseDto): string => {
   switch (cause._tag) {
     case "Conflict":
       return cause.into === undefined
         ? "its pull request conflicts with its base"
-        : `its branch conflicts with ${cause.into} in the project's checkout`
+        : `its branch conflicts with ${cause.into}`
     case "Checks":
       return cause.failed.length === 0
         ? "its checks failed"
@@ -62,10 +63,14 @@ export const sentBackText = (cause: ReentryCauseDto): string => `auto-merge: ${c
 export const autoMerging = (autoMerge: AutoMergeDto | undefined): boolean =>
   autoMerge !== undefined && autoMerge.stopped === undefined
 
-/** The switch row's phrase, beside its name: what on means, how far it has got, or stopped. */
-export const autoMergePhrase = (autoMerge: AutoMergeDto | undefined): string => {
+/**
+ * The switch row's phrase, beside its name: what on means, how far it has got, or stopped.
+ * A piece has no checks to wait for: it merges into its parent when its plan runs out.
+ */
+export const autoMergePhrase = (autoMerge: AutoMergeDto | undefined, piece = false): string => {
   if (autoMerge?.stopped !== undefined) return "stopped"
-  if (autoMerge === undefined || autoMerge.sentBack === 0) return "once its checks pass"
+  if (autoMerge === undefined || autoMerge.sentBack === 0)
+    return piece ? "into its parent when done" : "once its checks pass"
   return `sent back ${String(autoMerge.sentBack)} of ${String(autoMerge.limit)}`
 }
 

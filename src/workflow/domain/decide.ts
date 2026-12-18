@@ -682,7 +682,8 @@ const runEffects = (i: number): Decision =>
  * running step, a hand-off and a person's Open or Keep of one — changes what the trak
  * holds and moves nothing: a waiting plan applies through `MidStepApproved`, and the step's
  * own `Approve` sends it back to the composer to be reworked. A stop of auto-merge changes `Trak.autoMerge` alone, and is read
- * by the forge sweep and the goal's watcher; a person turning it on or off changes it too,
+ * by the forge sweep and the goal's watcher — except in `Merging`, where it is a child's own
+ * merge giving up, and settles the child at `Finished`; a person turning it on or off changes it too,
  * and turning it off clears `Trak.resolving`, which the next gate reads. Setup starting
  * or passing changes `Trak.setup` alone: the work already went on beside it. Never `unexpected`: each may arrive in any state a person can
  * see, and a healthy trak settled `Failed{engine}` for being told to slow down is
@@ -769,8 +770,18 @@ const onTrakCreated = (t: Trak, e: Event): Decision =>
     ? Decision.Advance({ next: TrakState.Preparing(), commands: [Command.SetupWorktree()] })
     : unexpected(e, t.state)
 
+/**
+ * An event that moves nothing re-parks the trak — but for a stop of auto-merge in
+ * `Merging`: a child's own merge conflicted with its sends spent, `MergeWork` wrote the
+ * stop in place of the conflict, and nothing merged, so the child holds for its person.
+ */
+const onInert = (t: Trak, e: Inert): Decision =>
+  e._tag === "AutoMergeStopped" && t.state._tag === "Merging"
+    ? Decision.Settle({ next: TrakState.Finished() })
+    : reparked(t)
+
 export const decide = (t: Trak, e: Event): Decision => {
-  if (movesNothing(e)) return reparked(t)
+  if (movesNothing(e)) return onInert(t, e)
   // After `Stopping`: a turn that ended by asking while a stop raced it still opens the
   // `server` gate, decided against the step the stop was ending.
   if (t.state._tag === "Stopping" && endsTurn(e)) return decide(stoppedTurn(t, t.state), e)
@@ -1608,8 +1619,8 @@ const onSeedFailed = (t: Trak, e: Extract<Event, { _tag: "SeedFailed" }>): Decis
  * `Abandoning` re-enters itself rather than handing off to a `Closing` that would
  * carry the reason a second time. The event is what says which half is running.
  *
- * **A child running unattended does not hold.** Its run mode is the person saying in
- * advance what they would press, and `endsUnattended` is where that is read — it
+ * **A child running unattended does not hold.** Its run mode, or its auto-merge, is the
+ * person saying in advance what they would press, and `endsUnattended` is where that is read — it
  * merges a branch something was committed on and archives one nothing was. A goal's
  * trak that committed nothing does not hold either, on any mode. The
  * catch-all commit's `sha` is the fact: absent means nothing was ever kept on this

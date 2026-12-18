@@ -410,6 +410,9 @@ export const approvedInAdvance = (t: Trak): boolean =>
  * and its goal hears it as a landing — see `outcomeOf`. One that committed holds at
  * `Finished` for its pull request, which the forge sweep watches.
  *
+ * **A child with auto-merge on ends itself on every mode** — see `childMerging`. Off, the
+ * mode alone decides, as above.
+ *
  * **A pending hold holds the ending on every mode.** Read once, ahead of the modes,
  * rather than inside each arm: `approvedInAdvance` reads it for `auto`, but the `smart`
  * arm did not, and a `smart` child with nothing on its branch archived itself —
@@ -418,7 +421,12 @@ export const approvedInAdvance = (t: Trak): boolean =>
 export const endsUnattended = (t: Trak, moved: boolean): boolean => {
   if (t.holding) return false
   if (t.parent !== undefined)
-    return approvedInAdvance(t) || t.mode === "decider" || (t.mode === "smart" && !moved)
+    return (
+      approvedInAdvance(t) ||
+      childMerging(t) ||
+      t.mode === "decider" ||
+      (t.mode === "smart" && !moved)
+    )
   return t.goal !== undefined && !moved
 }
 
@@ -541,3 +549,14 @@ export const autoMerging = (t: Trak): boolean =>
 /** Has the engine sent this auto-merging trak back as many times as it may? */
 export const sendsSpent = (t: Trak): boolean =>
   t.autoMerge !== undefined && t.autoMerge.sentBack >= AUTO_MERGE_SENDS
+
+/**
+ * Does this child merge into its parent's checkout on its own, whatever its mode?
+ *
+ * **A child's auto-merge is its own drive's, never the forge sweep's**: a child has no
+ * pull request, and its merge is the `MergeWork` its ending issues. A conflict there
+ * counts one send and sets `Trak.resolving` — see the `Conflicted` arm of `recordFacts`
+ * — and the merge that conflicts once the sends are spent stops auto-merge instead, and
+ * the child holds at `Finished` for its person.
+ */
+export const childMerging = (t: Trak): boolean => t.parent !== undefined && autoMerging(t)

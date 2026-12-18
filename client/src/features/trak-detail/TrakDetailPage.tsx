@@ -601,11 +601,11 @@ const handoffFor = (phone: boolean, trak: TrakDetailDto): ReactNode =>
  * are on screen and each sits in the row that names its trak. `modeSettable` is the state's
  * answer to whether a gate is still ahead for it to decide — `Finished` included, since a
  * trak sent back runs a new step; custody is not asked, because these presses are the ones
- * meant to land while a turn runs. Auto-merge is on the page's own trak only — a piece has
- * no pull request of its own.
+ * meant to land while a turn runs. Auto-merge is on both: a piece's merges it into its
+ * parent's checkout rather than a pull request, so its switch says so.
  */
 const pickerFor = (trak: TrakDetailDto, settings: PickerSettings, piece: boolean): ReactNode => {
-  const merges = !piece && autoMergeSettable(trak.state)
+  const merges = autoMergeSettable(trak.state)
   return modeSettable(trak.state) ? (
     <RunModePicker
       mode={trak.mode}
@@ -615,6 +615,7 @@ const pickerFor = (trak: TrakDetailDto, settings: PickerSettings, piece: boolean
       skippable={skipChecksOffered(trak.state)}
       nextChecks={trak.nextChecks}
       autoMerge={merges ? trak.autoMerge : false}
+      piece={piece}
       settings={settings}
     />
   ) : undefined

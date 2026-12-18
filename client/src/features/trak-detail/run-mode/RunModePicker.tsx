@@ -178,6 +178,8 @@ const consequence = (mode: RunModeDto, nextChecks: readonly string[]): string =>
 /** Auto-merge's switch, and while it is stopped the line under it that says why. */
 interface MergeRow {
   readonly autoMerge: AutoMergeDto | undefined
+  /** A spawn's piece, which merges into its parent's checkout rather than a pull request. */
+  readonly piece: boolean
   readonly onPress: () => void
 }
 
@@ -186,7 +188,7 @@ interface MergeRow {
  * that lasts. Off while stopped, so the press that starts it afresh is the one a person
  * reaches for; the line under it is the cause and what to do, in the armed skip's voice.
  */
-const AutoMergeRow = ({ autoMerge, onPress }: MergeRow): ReactNode => {
+const AutoMergeRow = ({ autoMerge, piece, onPress }: MergeRow): ReactNode => {
   const on = autoMerging(autoMerge)
   const notice = autoMergeNotice(autoMerge)
   return (
@@ -195,7 +197,7 @@ const AutoMergeRow = ({ autoMerge, onPress }: MergeRow): ReactNode => {
         on={on}
         mark={<MergeMark size={13} />}
         name={on ? "Auto-merging" : "Auto-merge"}
-        phrase={autoMergePhrase(autoMerge)}
+        phrase={autoMergePhrase(autoMerge, piece)}
         onPress={onPress}
       />
       {notice?.waiting === true && (
@@ -294,6 +296,7 @@ const RunModePicker = ({
   skippable,
   nextChecks,
   autoMerge,
+  piece = false,
   settings,
 }: {
   readonly mode: RunModeDto
@@ -305,9 +308,11 @@ const RunModePicker = ({
   readonly skippable: boolean
   /** The names the foot says will not run — `TrakDetailDto.nextChecks`. */
   readonly nextChecks: readonly string[]
-  /** `TrakDetailDto.autoMerge` where the switch is offered — `autoMergeSettable`, on a trak
-   *  that is not a piece — and `false` where it is not. */
+  /** `TrakDetailDto.autoMerge` where the switch is offered — `autoMergeSettable` — and
+   *  `false` where it is not. */
   readonly autoMerge: AutoMergeDto | undefined | false
+  /** Whether this is a spawn's piece, whose auto-merge goes into its parent's checkout. */
+  readonly piece?: boolean
   readonly settings: PickerSettings
 }): ReactNode => {
   const { setting, hold, skip } = settings
@@ -374,6 +379,7 @@ const RunModePicker = ({
                   ? undefined
                   : {
                       autoMerge,
+                      piece,
                       onPress: () => {
                         settings.autoMerge.set(!merging)
                         shut()

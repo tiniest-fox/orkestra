@@ -126,6 +126,7 @@ import {
   Triggers,
 } from "./domain/trigger.js"
 import { applyEvent, replayHistory } from "./domain/replay.js"
+import { autoMerging, childMerging, sendsSpent } from "./domain/attention.js"
 import { dialogueSince } from "./domain/dialogue.js"
 import {
   buildStepPrompt,
@@ -4609,9 +4610,17 @@ const MergeWork = Effect.fn("MergeWork")(function* (trak: Trak) {
     )
     return yield* MergeOutcome.$match(outcome, {
       Merged: (m) => Effect.succeed(Events.workMerged(m.sha)),
-      // Asked only here, so a merge that goes in pays for no extra git.
+      // Asked only here, so a merge that goes in pays for no extra git. A child merging
+      // itself with its sends spent stops instead of composing once more — see
+      // `childMerging`.
       Conflicted: (c) =>
-        Effect.map(destinationName(into), (name) => Events.conflicted(c.paths, name)),
+        Effect.map(destinationName(into), (name) =>
+          childMerging(trak) && sendsSpent(trak)
+            ? Events.autoMergeStopped(
+                name === undefined ? { _tag: "Conflict" } : { _tag: "Conflict", into: name },
+              )
+            : Events.conflicted(c.paths, name),
+        ),
     })
     // `mergeFailed` and not `gaveUp`: the checkout is fine, and the sentence names
     // what is in the way in a tree this trak does not own. The ancestry read above
@@ -5230,7 +5239,10 @@ export const driveChild = Effect.fn("driveChild")(function* (
       // would park a trak running unattended at every position of every spawn, which
       // is the one shape where the setting matters most.
       parent.mode,
-      false,
+      // Auto-merge as the parent's switch draws it — on and not stopped. A child's own
+      // merge is into the parent's checkout, so this decides whether it ends itself on
+      // every mode; a person can switch it on the child afterwards.
+      autoMerging(parent),
       // Whose work it is follows the work: a piece of a trak is its owner's.
       parent.owner,
     ),

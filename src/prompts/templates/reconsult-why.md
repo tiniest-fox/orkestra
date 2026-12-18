@@ -257,7 +257,7 @@ refused here.
 {{/isDisplaced}}
 {{/isRefused}}
 {{#isConflicted}}
-This work finished and a person asked for it to be merged{{#into}} into `{{into}}`{{/into}}.
+This work finished and {{^mergesItself}}a person asked for it to be merged{{/mergesItself}}{{#mergesItself}}went to be merged on its own{{/mergesItself}}{{#into}} into `{{into}}`{{/into}}.
 **The merge did not go in.** These files disagree:
 
 {{#conflicts}}
@@ -300,8 +300,13 @@ reason. A big conflict over work that is still owed is a step, or a question, ne
 this.
 
 {{/isDisplaced}}
+{{^mergesItself}}
 Nothing merges on its own afterwards: when your plan runs out, the person is asked
 again.
+{{/mergesItself}}
+{{#mergesItself}}
+When your plan runs out, this work merges again on its own, with nobody asked first.
+{{/mergesItself}}
 {{/isConflicted}}
 {{#isRecomposed}}
 {{#recomposedAt}}

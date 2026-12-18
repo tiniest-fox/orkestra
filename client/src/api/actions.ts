@@ -497,12 +497,14 @@ export const setSkipChecks = async (id: string, skipping: boolean): Promise<void
 }
 
 /**
- * `POST /api/traks/:id/auto-merge`. **Spends nothing** and starts no drive, like `setMode`
- * — and unlike it, taken at `Finished`, where the forge sweep reads it on its next tick.
- * `true` starts auto-merge afresh, which is how a stopped one is picked up again.
+ * `POST /api/traks/:id/auto-merge`. **Spends nothing**, like `setMode` — and unlike it,
+ * taken at `Finished`, where the forge sweep reads it on its next tick. It starts no drive,
+ * but on a piece holding at `Finished`, where `true` starts the piece's merge into its
+ * parent's checkout. `true` starts auto-merge afresh, which is how a stopped one is picked
+ * up again.
  *
- * `409 Archived` once archived, `409 ChildTrak` on a child, and `409 GoalForbidsAutoMerge`
- * turning it on where the trak's goal file forbids it.
+ * `409 Archived` once archived, and `409 GoalForbidsAutoMerge` turning it on where the
+ * trak's goal file forbids it.
  */
 export const setAutoMerge = async (id: string, on: boolean): Promise<void> => {
   await post(`${trakPath(id)}/auto-merge`, { on })

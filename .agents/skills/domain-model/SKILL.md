@@ -21,7 +21,7 @@ for an entry's own `wait_until`, its clock — and appends only where the answer
 met, given up, a time passed with a condition still holding the step, or a not-yet whose
 output differs from the one on the log — a word-for-word repeat appends nothing. The forge sweep
 (`src/app/forge-sweep.ts`) asks GitHub about every `Finished` trak a goal opened or set to
-auto-merge, and appends only an archive, a send-back or a stop — or, with no `origin`,
+auto-merge, never a child, and appends only an archive, a send-back or a stop — or, with no `origin`,
 asks nothing and appends the local `Merged` the Merge press appends.
 
 **`advance` holds the trak's *log* permit across the read, the decision and the append**,
@@ -141,7 +141,7 @@ that chat, for a route appending from a request's fiber. On `auto`:
 | `stuck` | parks. Nothing is filed and the engine has nothing to say on the trak's behalf |
 | `permission` | parks, on every mode and before the mode is read. Consent to a command the CLI's classifier refused is not the engine's to give |
 | `server` | parks, on every mode and before the mode is read, with no timeout: the sign-in a step asked its owner for is the owner's to give |
-| a **child's** ending | taken — merged where something was committed on its branch, archived where not. `endsUnattended`, and only for a child: a trak at the top would be merging into the checkout a person is standing in. `decider` takes it as `auto` does; `smart` only where nothing was committed; `manual` never. A goal's trak with nothing committed is archived on every mode — there is nothing to merge |
+| a **child's** ending | taken — merged where something was committed on its branch, archived where not. `endsUnattended`, and only for a child: a trak at the top would be merging into the checkout a person is standing in. `decider` takes it as `auto` does; `smart` only where nothing was committed; `manual` never — unless the child's auto-merge is on, which takes it on every mode (`childMerging`). A goal's trak with nothing committed is archived on every mode — there is nothing to merge |
 
 On `decider`, the plan and every artifact are taken as on `auto` and marked `Mode`, but
 `approvedInAdvance` says no: `answers`, the composer's question gate and `conversation`
@@ -368,6 +368,7 @@ Closed        → Closing     → [RemoveWorktree] → WorktreeRemoved → Close
 Merged        → Merging     → [MergeWork]      → WorkMerged{sha} → Closing{sha}
                             → [RemoveWorktree] → WorktreeRemoved → Merged{sha}
                             → [MergeWork]      → Conflicted{…}   → Composing
+                            → [MergeWork]      → AutoMergeStopped → Finished           (a child merging itself whose conflict comes with its sends spent)
                             → [MergeWork]      → MergeFailed{…}  → Failed{merge}
                             → [MergeWork]      → WorkMerged{sha} → ConditionRunning   (held on `merged`/`deployed`: the checkout stays, `Trak.landed` is set)
                             → [MergeWork]      → ChangesDropped  → Closing{}           (a child whose parent landed: the branch's changes are dropped, its documents still reach the parent)
@@ -426,7 +427,10 @@ the work has run and the checkout is on its way out — and every other one
 `Failed{worktree}`. The merge is
 left un-issued: when the plan that answers runs out the trak is back at `Finished` with
 the press on offer, because the destination is not ours and can move while the resolution
-runs.
+runs — unless it is a child that ends itself (`endsUnattended`), whose ending merges again.
+**A child merging itself spends one auto-merge send per conflict**, and the merge that
+conflicts once `AUTO_MERGE_SENDS` are spent writes `AutoMergeStopped` in place of
+`Conflicted` — the one inert event `decide` moves a trak on, to `Finished`, and only from `Merging`.
 
 **Setup runs in the background, beside the first turn.** `SetupStarted` and
 `SetupPassed` move nothing; `SetupFailed` is accepted in any state, fails one still going
@@ -908,7 +912,9 @@ never sees it.
   that merges a trak, predicts its merge or opens its pull request picks among the three
   destinations the way `mergeDestination` in `runtime.ts` does. Every git operation on a
   goal checkout holds that goal's permit in the git adapter, from its fetch to its push;
-  one outside it races a merge running on the same checkout.
+  one outside it races a merge running on the same checkout. Every merge into a parent's
+  checkout holds the permit keyed by that checkout's path, its abort included: sibling
+  children end in separate drives, and two `git merge` runs in one worktree abort each other.
 - **The composer is woken by `Wake` alone** — a trak that landed, failed, stopped stuck
   or stopped on a failing check (`WakeKind`, decided in `outcomeOf`), one that handed
   work off, or a sub-goal confirmed done, dropped or failed (`SubgoalWoke`, decided in

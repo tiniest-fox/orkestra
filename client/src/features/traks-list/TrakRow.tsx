@@ -51,14 +51,18 @@
  * tint and the four slots live there — the tone chip, the three lines, the action and
  * the band are the parts that know what a trak is.
  *
- * The leading square is `components/Plate` — the same box the map's `StepMark` wears, at
- * these measurements: 24px box, 14px glyph, 4px radius.
- * `ModeBadge` sits on its corner with the run mode's mark — on this row and not on a band's
- * pieces.
+ * The leading square is `RowSquare`: the state's plate with the run mode, the sandbox
+ * and, on a row the viewer does not own, the owner's face on its corners.
  *
  * **A shared root wears the faces of the people it is shared with after its title** —
  * `FaceStack`, three on a desk and two on a phone before a `+n`. The logins come from the
  * list's `people`; a surface that passes none draws no faces.
+ *
+ * **A row the viewer does not own wears its owner's face on the square's top-left
+ * corner**, at 14px, and the owner is left out of the faces after the title. The row
+ * keeps its height: the face overhangs the square as the mode's disc does. A gate on such
+ * a row that the viewer cannot drive is the owner's — `ownersGate` — so it reads *Waiting
+ * on @owner* in `neutral` and offers no press.
  *
  * **The whole row is the click target, through one link.** The title's `::after`
  * covers the row, so hovering anywhere is hovering the link and the tint is telling
@@ -76,19 +80,17 @@ import { Target } from "lucide-react"
 import Row from "../../components/Row"
 import type { AgentDto, PersonDto, TrakSummaryDto } from "../../api/types"
 import FaceStack from "../../components/FaceStack"
-import { facesShown, sharedLogins } from "./faces"
+import { facesShown, ownerLogin, sharedLogins } from "./faces"
 import { withoutWorktree } from "../../format/paths"
 import { latestActivity } from "../../format/transcriptRows"
 import { rungMerged, type Rungs } from "./pullRung"
-import ModeBadge from "./ModeBadge"
 import { rowAction } from "./rowAction"
+import RowSquare from "./RowSquare"
 import RowTrailing from "./RowTrailing"
 import StatusLine from "./StatusLine"
 import TrakBand from "./TrakBand"
-import TrakMark from "./TrakMark"
-import CloudDisc from "../../components/CloudDisc"
 import TrakStrip from "./TrakStrip"
-import { rowWords } from "./waitingRow"
+import { ownersGate, rowWords } from "./waitingRow"
 
 /** What a screen that never asks the forge looks its rows up in: no rung for any of them. */
 const UNASKED_RUNGS: Rungs = new Map()
@@ -142,31 +144,20 @@ const TrakRow = ({
   // glyph are read off, so the three cannot say different things about one row — and a
   // wait beats it unless the wait is on this very pull request going in. Whichever leads,
   // the other is the aside. `waitingRow` carries why.
-  const { label, tone, aside } = rowWords(trak, rung)
+  const owner = ownerLogin(trak, people)
+  const { label, tone, aside } = rowWords(trak, rung, owner)
   // Composed above the switch rather than inside it, as custody is: `rowAction` is a
   // fact about the state, and a held trak's *Archive* is the one press this list must
   // not raise — it would drop the step the row says is waiting.
-  const action = trak.waiting === undefined ? rowAction(trak.state) : undefined
+  // A gate the viewer cannot drive is its owner's to answer, so the row offers no press.
+  const action = trak.waiting === undefined && !ownersGate(trak) ? rowAction(trak.state) : undefined
   const name = trak.title ?? trak.description
   const collapsed = band.length > 0
   const activity = activityOf(trak)
 
   return (
     <Row
-      leading={
-        <span className="relative shrink-0">
-          <ModeBadge mode={trak.mode}>
-            <TrakMark trak={trak} tone={tone} rung={rung} agents={agents} />
-          </ModeBadge>
-          {/* The mode's twin, on the corner opposite it: a sandboxed trak's checkout is not
-              on this machine. A local trak's square has nothing here. */}
-          {trak.sandboxed === true && (
-            <span className="absolute -top-1.5 -right-1.5">
-              <CloudDisc label="Runs in a sandbox" />
-            </span>
-          )}
-        </span>
-      }
+      leading={<RowSquare trak={trak} tone={tone} rung={rung} agents={agents} owner={owner} />}
       trailing={
         <RowTrailing
           trak={trak}
@@ -213,7 +204,7 @@ const TrakRow = ({
           {name}
         </Link>
         <FaceStack
-          logins={sharedLogins(trak.sharedWith, people)}
+          logins={sharedLogins(trak.sharedWith, people, trak.owner)}
           max={facesShown(phone)}
           size="sm"
         />

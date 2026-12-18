@@ -688,6 +688,23 @@ describe("pressing Send answers on a phone with an answer field focused", () => 
   })
 })
 
+/** The viewer, `u-me`, watching Maya's trak with `others` more people in it. */
+const watchedWith = (others: number): TrakAccessDto => ({
+  level: "watch",
+  user: "u-me",
+  people: [
+    { user: "u-maya", login: "maya", name: "Maya Lin", level: "owner" },
+    { user: "u-me", login: "sam", name: "Sam Ode", level: "watch" },
+    ...Array.from({ length: others }, (_, i) => ({
+      user: `u-${String(i)}`,
+      login: `p${String(i)}`,
+      name: `Person ${String(i)}`,
+      level: "ask" as const,
+    })),
+  ],
+  members: [],
+})
+
 describe("sharing a trak, on a phone", () => {
   const shared: TrakAccessDto = {
     level: "owner",
@@ -740,6 +757,29 @@ describe("sharing a trak, on a phone", () => {
     fireEvent.click(more)
     expect(within(screen.getByRole("menu")).getAllByRole("menuitem")[0]?.textContent).toBe("Share…")
   })
+
+  it.each([
+    [0, 1, undefined],
+    [1, 2, undefined],
+    [5, 2, "+4"],
+  ] as const)(
+    "puts a watcher's role dot in their own face's place, with %i more people in it",
+    async (others, faces, count) => {
+      server.use(
+        answers(detail()),
+        http.get("*/api/traks/:id/access", () => HttpResponse.json(watchedWith(others))),
+      )
+      renderDetail()
+
+      const press = await screen.findByRole("button", { name: "Who is in — your role: Watcher" })
+      expect(within(press).queryByRole("img", { name: "sam" })).toBeNull()
+      expect(within(press).getAllByRole("img", { hidden: true })).toHaveLength(faces)
+      expect(within(press).getByRole("img", { name: "maya", hidden: true })).toBeDefined()
+      expect(within(press).queryByText(/^\+/)?.textContent).toBe(count)
+      // The title row keeps the whole title: no chip there on a phone.
+      expect(screen.queryByRole("button", { name: /^Your role/ })).toBeNull()
+    },
+  )
 
   it("offers no Share… on an engine that serves one person", async () => {
     server.use(answers(detail()))

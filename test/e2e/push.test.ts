@@ -10,7 +10,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Effect, Fiber, Logger, Queue, Ref, TestClock, TestContext } from "effect"
+import { Effect, Fiber, Layer, Logger, Queue, Ref, TestClock, TestContext } from "effect"
 import { WebPushError, generateVAPIDKeys } from "web-push"
 import { describe, expect, it } from "vitest"
 import * as Router from "@effect/platform/HttpRouter"
@@ -24,16 +24,20 @@ import { fail, pass } from "../support/scripted-checks.js"
 import { settableClock } from "../support/clock.js"
 import { Conditions } from "../../src/app/conditions.js"
 import { apiRouter } from "../../src/app/server.js"
+import { type Level, People, type PeopleShape, PublicPeopleLayer } from "../../src/app/people.js"
 import {
   StoredPushLayer,
   forwardToPush,
   Push,
   type PushShape,
   type PushTransport,
+  sendToDrivers,
+  sendToSeers,
 } from "../../src/app/push.js"
 import { openSqliteLines, sqliteStorePath } from "../../src/workflow/adapters/store-sqlite.js"
 import { Feed } from "../../src/workflow/ports/feed.js"
 import { Events } from "../../src/workflow/domain/event.js"
+import { GoalId, TrakId, type UserId } from "../../src/workflow/domain/trak.js"
 import { advance } from "../../src/workflow/runtime.js"
 
 const call = (request: Request) =>
@@ -560,5 +564,55 @@ describe("the sender and another copy of web-push", () => {
       { service: "push.example", accepted: false, said: "gone (410), dropped" },
     ])
     expect(await kept(dir)).toMatchObject({ subscriptions: [] })
+  })
+})
+
+/** One user at each level on every item, as a host that shares the trak answers. */
+const LEVELS: Readonly<Record<string, Level>> = {
+  "gh:owner": "owner",
+  "gh:drive": "drive",
+  "gh:ask": "ask",
+  "gh:watch": "watch",
+}
+
+const sharedFour = Layer.effect(
+  People,
+  Effect.map(People, (base): PeopleShape => ({
+    ...base,
+    levels: (viewer: UserId | undefined) =>
+      Effect.succeed(() => Effect.succeed(viewer === undefined ? undefined : LEVELS[viewer])),
+    seers: () => Effect.succeed((user) => user !== undefined && user in LEVELS),
+  })),
+).pipe(Layer.provide(PublicPeopleLayer))
+
+/** Whose subscriptions `send` reached, with one subscription kept for each of `LEVELS`. */
+const reachedBy = (send: Effect.Effect<void, never, Push | People>) =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const push = yield* memoryPush
+      return yield* Effect.gen(function* () {
+        const sender = yield* Push
+        for (const user of Object.keys(LEVELS)) {
+          yield* sender.subscribe(subscription(`https://push.example/${user}`), user)
+        }
+        yield* send
+        return (yield* push.sentTo).map((s) => s.reached)
+      }).pipe(Effect.provide(Layer.merge(push.layer, sharedFour)))
+    }),
+  )
+
+const PAYLOAD = { title: "Orkestra", body: "x is waiting on you", url: "/", tag: "trak:t" }
+
+describe("the trak sender", () => {
+  it("reaches the owner and a drive share, and never an asker or a watcher", async () => {
+    expect(await reachedBy(sendToDrivers(PAYLOAD, TrakId.make("t")))).toEqual([
+      ["gh:owner", "gh:drive"],
+    ])
+  })
+
+  it("leaves a goal's notification going to everyone who sees the goal", async () => {
+    expect(await reachedBy(sendToSeers(PAYLOAD, { goal: GoalId.make("g") }))).toEqual([
+      ["gh:owner", "gh:drive", "gh:ask", "gh:watch"],
+    ])
   })
 })

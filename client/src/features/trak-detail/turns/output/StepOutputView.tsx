@@ -46,6 +46,7 @@ const StepOutputView = ({
   head,
   actions,
   answering,
+  waitingOn,
   answered,
   permitted,
   atGate,
@@ -72,6 +73,11 @@ const StepOutputView = ({
   readonly approved: ReactNode
   /** The gate's form, when this is what a person is standing at. */
   readonly answering?: Answering
+  /**
+   * Who the gate waits on, for a viewer who may not answer it — the card draws the gate
+   * read-only and ends with it. Handed where `answering` or `actions` would be.
+   */
+  readonly waitingOn?: ReactNode
   /**
    * What a person sent, where this turn asked and somebody answered it — the answers
    * and the note alongside them, as one value.
@@ -123,6 +129,7 @@ const StepOutputView = ({
           uncovered={output.uncovered_work}
           head={head}
           actions={actions}
+          waitingOn={waitingOn}
           atGate={atGate}
           approved={approved}
           superseded={superseded}
@@ -136,7 +143,14 @@ const StepOutputView = ({
       // drawing.
       return <StuckCard stuck={output} head="Could not do the work" actions={actions} />
     case "permission":
-      return <PermissionCard permission={output} actions={actions} permitted={permitted} />
+      return (
+        <PermissionCard
+          permission={output}
+          actions={actions}
+          waitingOn={waitingOn}
+          permitted={permitted}
+        />
+      )
     case "questions":
       return (
         <QuestionsCard
@@ -144,6 +158,7 @@ const StepOutputView = ({
           head="Has questions"
           actions={actions}
           answering={answering}
+          waitingOn={waitingOn}
           answered={answered}
         />
       )

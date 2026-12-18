@@ -2664,6 +2664,58 @@ describe("the list — the archive", () => {
   })
 })
 
+/** A host's `People.levels` where the viewer watches `watched` and owns every other trak. */
+const watchesOnly =
+  (watched: TrakId): PeopleShape["levels"] =>
+  () =>
+    Effect.succeed((item) =>
+      Effect.succeed("trak" in item && item.trak === watched ? "watch" : "owner"),
+    )
+
+/** The list's row for `at`. */
+const listedRow = (listed: TrakListDto, at: TrakId) => listed.traks.find((t) => t.id === at)
+
+describe("the list — whose trak it is", () => {
+  it("names each row's owner and the viewer's level on it, and lists the owner's login", async () => {
+    await runFlow([], (id) =>
+      Effect.gen(function* () {
+        const store = yield* Store
+        const theirs = TrakId.make(`${id}-theirs`)
+        yield* seedLog(store, id, [Events.trakCreated("mine", undefined, "manual", false, ALICE)])
+        yield* seedLog(store, theirs, [
+          Events.trakCreated("theirs", undefined, "manual", false, BOB),
+        ])
+        // Alice owns her trak and watches Bob's.
+        const hosted: PeopleShape = {
+          ...(yield* People),
+          levels: watchesOnly(theirs),
+          people: () =>
+            Effect.succeed([
+              { user: ALICE, login: "alice", name: "Alice" },
+              { user: BOB, login: "bob", name: "Bob" },
+            ]),
+        }
+        const listed = yield* Effect.provideService(
+          Effect.flatMap(
+            call(new Request("http://localhost/api/traks", { headers: { [USER_HEADER]: ALICE } })),
+            listOf,
+          ),
+          People,
+          hosted,
+        )
+        expect(listedRow(listed, id)).toMatchObject({ owner: ALICE, level: "owner" })
+        expect(listedRow(listed, theirs)).toMatchObject({ owner: BOB, level: "watch" })
+        expect(listed.people).toEqual(
+          expect.arrayContaining([
+            { user: ALICE, login: "alice", name: "Alice" },
+            { user: BOB, login: "bob", name: "Bob" },
+          ]),
+        )
+      }),
+    )
+  })
+})
+
 describe("the detail — its files", () => {
   it("is answered off memory while neither file has moved, and off the file once one has", async () => {
     // A page polls this route, and every poll was both files read and decoded whole.

@@ -43,6 +43,7 @@ const ComposerOutputView = ({
   output,
   actions,
   answering,
+  waitingOn,
   answered,
   planning,
   atGate,
@@ -63,6 +64,11 @@ const ComposerOutputView = ({
   readonly atGate: MarkDto | undefined
   /** The gate's form, when this run is the one a person is standing at. */
   readonly answering?: Answering
+  /**
+   * Who the gate waits on, for a viewer who may not answer it — the card draws the gate
+   * read-only and ends with it. Handed where `answering` or `actions` would be.
+   */
+  readonly waitingOn?: ReactNode
   /**
    * The plan gate, when this run's proposal is the one a person is standing at. Reaches
    * the proposal alone: its Approve sends what the card holds, so the card builds the
@@ -97,6 +103,7 @@ const ComposerOutputView = ({
           key={planning === undefined ? "proposed" : String(planning.gate)}
           proposal={output}
           planning={planning}
+          waitingOn={waitingOn}
           atGate={atGate}
           agents={agents}
           handOffBase={handOffBase}
@@ -109,6 +116,7 @@ const ComposerOutputView = ({
           questions={output}
           head="The composer has questions"
           answering={answering}
+          waitingOn={waitingOn}
           answered={answered}
         />
       )

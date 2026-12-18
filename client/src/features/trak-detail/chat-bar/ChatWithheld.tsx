@@ -31,13 +31,13 @@ const ChatWithheld = ({
     )}
     {why === "watch" ? (
       <p className="min-w-0 flex-1">
-        You&rsquo;re watching{" "}
+        You&rsquo;re a Watcher on{" "}
         {owner === undefined ? (
           "this"
         ) : (
           <strong className="font-semibold text-fg">@{owner}&rsquo;s</strong>
         )}{" "}
-        trak. To chat with the agent, ask them to let you ask.
+        trak. To chat with the agent, ask them to make you Can ask.
       </p>
     ) : (
       <p className="min-w-0 flex-1">

@@ -461,6 +461,14 @@ export const PreparingPhaseDto = Schema.Union(
 export type PreparingPhaseDto = Schema.Schema.Type<typeof PreparingPhaseDto>
 
 /**
+ * What a viewer may do with a trak or goal they see, strongest first: `owner` presses
+ * everything and alone shares; `drive` presses everything but share; `ask` reads and chats
+ * with the agent; `watch` reads.
+ */
+export const AccessLevelDto = Schema.Literal("owner", "drive", "ask", "watch")
+export type AccessLevelDto = Schema.Schema.Type<typeof AccessLevelDto>
+
+/**
  * A person the host lists: `user` is the host user id a share names, `login` what a face
  * and an `@` show, and `name` the display name. Only the host knows the last two, so they
  * are asked of it on every read and never kept on a log.
@@ -709,6 +717,16 @@ export const TrakSummaryDto = Schema.Struct({
    * root's.
    */
   sharedWith: Schema.optional(Schema.Array(Schema.String)),
+  /**
+   * The host user id of the root's owner — a child and a goal's trak carry their root's.
+   * Its login is the list's `people`. Absent where nobody is named.
+   */
+  owner: Schema.optional(Schema.String),
+  /**
+   * The level this request's viewer holds on the trak. It is the viewer's, never the
+   * trak's, so the engine sets it on each list and never keeps it on a row.
+   */
+  level: Schema.optional(AccessLevelDto),
 })
 export type TrakSummaryDto = Schema.Schema.Type<typeof TrakSummaryDto>
 
@@ -1164,14 +1182,6 @@ export type HandoffDto = Schema.Schema.Type<typeof HandoffDto>
  */
 export const ReportOfferDto = Schema.Struct({ destination: Schema.optional(Schema.String) })
 export type ReportOfferDto = Schema.Schema.Type<typeof ReportOfferDto>
-
-/**
- * What a viewer may do with a trak or goal they see, strongest first: `owner` presses
- * everything and alone shares; `drive` presses everything but share; `ask` reads and chats
- * with the agent; `watch` reads.
- */
-export const AccessLevelDto = Schema.Literal("owner", "drive", "ask", "watch")
-export type AccessLevelDto = Schema.Schema.Type<typeof AccessLevelDto>
 
 /** A level a share grants, and `none`, which takes the person out. */
 export const ShareToDto = Schema.Literal("watch", "ask", "drive", "none")

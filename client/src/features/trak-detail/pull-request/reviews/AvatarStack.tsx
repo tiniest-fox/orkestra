@@ -23,9 +23,7 @@ const AvatarStack = ({ people }: { readonly people: readonly string[] }): ReactN
     <span className="flex shrink-0 items-center" aria-label={`Reviewed by ${everyone.join(", ")}`}>
       {shown.map((who, at) => (
         <span key={who} className={at === 0 ? "" : "-ml-1.5"}>
-          <span className="block rounded-pill ring-2 ring-surface">
-            <Avatar who={who} />
-          </span>
+          <Avatar who={who} ring />
         </span>
       ))}
       {rest > 0 && (

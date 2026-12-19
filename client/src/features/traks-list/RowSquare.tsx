@@ -3,7 +3,7 @@
  * map's `StepMark` wears, at 24px with a 14px glyph and a 4px radius — with a mark on three
  * of its corners. `ModeBadge` puts the run mode on the bottom right, a sandboxed trak wears
  * `CloudDisc` on the top right, and a row the viewer does not own wears its owner's face on
- * the top left, at 14px.
+ * the top left, at 14px, ringed by `Avatar` itself so the ring hugs the disc.
  *
  * Every mark overhangs the square rather than growing it, so a row with marks is the
  * height of one without.
@@ -38,8 +38,8 @@ const RowSquare = ({
       <TrakMark trak={trak} tone={tone} rung={rung} agents={agents} />
     </ModeBadge>
     {owner !== undefined && (
-      <span className="absolute -top-1.5 -left-1.5 rounded-pill ring-2 ring-surface">
-        <Avatar who={owner} size="xs" monogram />
+      <span className="absolute -top-1.5 -left-1.5">
+        <Avatar who={owner} size="xs" monogram ring />
       </span>
     )}
     {trak.sandboxed === true && (

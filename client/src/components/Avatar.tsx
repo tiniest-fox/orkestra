@@ -13,6 +13,12 @@
  * **Never `aria-hidden`.** The handle is the label, because on a comment row the disc and
  * the name say the same thing and on the stack beside the Review verdict the disc is the
  * only thing that says it at all.
+ *
+ * **The disc is its own box, and a ring goes on it rather than on a wrapper.** It is
+ * `display: flex`, not `inline-flex`: an inline-level disc inside a block box sits in a line
+ * box whose height is the inherited strut, so the box around it is taller than the disc and
+ * a ring drawn on that box is an oval apart from the face. A face that needs to stand off
+ * its neighbors asks for `ring`, which is a box shadow and leaves the disc's size alone.
  */
 
 import type { ReactNode } from "react"
@@ -33,11 +39,14 @@ const Avatar = ({
   who,
   size = "md",
   monogram = false,
+  ring = false,
 }: {
   readonly who: string
   readonly size?: "xs" | "sm" | "md" | "lg"
   /** One letter rather than two — for a face that overlaps its neighbor, which hides a second. */
   readonly monogram?: boolean
+  /** A surface-colored ring hugging the disc — for a face that overlaps a neighbor or a mark. */
+  readonly ring?: boolean
 }): ReactNode => {
   const hue = String(avatarHue(who))
   return (
@@ -45,7 +54,7 @@ const Avatar = ({
       role="img"
       aria-label={who}
       title={who}
-      className={`inline-flex shrink-0 items-center justify-center rounded-pill font-medium ${BOX[size]}`}
+      className={`flex shrink-0 items-center justify-center rounded-pill font-medium ${BOX[size]}${ring ? " ring-2 ring-surface" : ""}`}
       style={{
         background: `color-mix(in oklab, hsl(${hue} 65% 50%) 15%, var(--color-surface))`,
         color: `color-mix(in oklab, hsl(${hue} 65% 45%) 60%, var(--color-fg))`,

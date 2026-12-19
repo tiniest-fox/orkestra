@@ -125,9 +125,9 @@ const OptionPress = ({
         moves whole: the long one takes the row below and the full width with it.
 
         **The label shrinks too, and both break anywhere.** A flex line is chosen at each
-        item's whole width, so a short label still sits beside a short description; a path
-        longer than the card then takes a row of its own and breaks inside it, where a
-        `shrink-0` label held the card open at the path's width. `anywhere` rather than
+        item's whole width, so a short label still sits beside a short description; a label
+        longer than the card takes a row of its own and breaks inside it rather than holding
+        the card open at its unbroken width. `anywhere` rather than
         `break-word`, because only `anywhere` lowers a flex item's min-content width — and it
         is set here, not left to `DrawerPane`'s, because the goal gate draws this card
         outside that pane.

@@ -1258,8 +1258,8 @@ test("the list's first load fits the screen, with nothing to scroll sideways to"
 
 /**
  * A path with no break point in every text the answer form draws. The option label is the
- * one that held the card open: it was `shrink-0`, so a flex item at the path's whole width
- * rather than one that could break inside the card.
+ * one most at risk: a flex item that cannot shrink below the path's width holds the card
+ * open, whatever the pane's own `overflow-wrap` says.
  */
 const PATH = `src/${"features/".repeat(8)}AnswerForm.tsx`
 

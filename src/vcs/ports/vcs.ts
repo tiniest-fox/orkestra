@@ -54,13 +54,13 @@ export interface CheckoutMark {
   readonly line: string
 }
 
-/** What `startWorktree` answers: the checkout, and the seed it is still owed. */
 /**
  * What `carryOut` did: `carried` the checkout's files, or found its `HEAD` `unborn` — no
  * commit checked out to keep them over, so nothing made there was made on the trak's branch.
  */
 export type CarriedOut = "carried" | "unborn"
 
+/** What `startWorktree` answers: the checkout, and the seed it is still owed. */
 export interface StartedWorktree {
   readonly worktree: Worktree
   /**

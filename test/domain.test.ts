@@ -2431,8 +2431,9 @@ describe("a merge git refused", () => {
       what: "land it somewhere",
       mergeRefused: reason,
     })
-    // Set alone it is no `cause`: the composer may answer the person in prose.
-    expect(reentered.autoMerge?.sentBack ?? 0).toBe(0)
+    // Set alone it is no `cause`, which is what counts an auto-merge send and takes away
+    // the composer's prose reply.
+    expect(reentered.reconsult?.why).not.toHaveProperty("cause")
   })
 
   it("archives from the refusal as from Finished: the checkout and the branch go", () => {

@@ -55,14 +55,16 @@ expressed. If a transition won't fit, the transition is wrong — don't add a ca
 
 **`Finished`**, **`Closed`**, **`Merged`** and **`Abandoned`** are the at-rest states.
 `atRest` in `domain/trak.ts` is the one place that says so, and both `Reentered` and
-`Abandoned` route on it.
+`Abandoned` route on it — `Reentered` with `Failed{merge}` beside it (`mergeRefusal`).
 
 **`Failed`** is where a trak stops *until a human says otherwise*: it keeps its
 worktree, records `kind` (`agent` · `provider` · `worktree` · `archive` · `merge` · `project` · `engine`), and
 carries `failedFrom` so `Restarted` can re-issue the command for the position it failed
 at. At an `agent` or `provider` failure of a step or the composer, `Recomposed` is the other way out — `recomposeAt` says where. At a step's `provider` failure carrying `cannotRun`, `ModelSwitched` is a third — `switchModelAt` says where: it writes the pick onto the step's entry, drops the entry's `continues` and the slot's session, because a conversation never moves to another CLI, and `decide` spawns the step `Initial`. `project` is the odd one — a script the project wrote, declared under an agent's
 `effects:`, could not do what it says — and it exists so an unauthenticated `gh` does not
-read as the agent giving up on work nobody has complained about.
+read as the agent giving up on work nobody has complained about. At `merge` the work is
+finished and only the merge would not go in, so `Reentered` and `Closed` leave it as they
+leave `Finished` — `mergeRefusal` — and the re-entry carries the refusal to the composer.
 
 **Every failure is retryable, deliberately** — the alternative is the engine deciding
 which ones deserve a human's time, and being wrong expensively.

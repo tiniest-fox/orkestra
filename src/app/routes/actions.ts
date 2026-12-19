@@ -470,8 +470,8 @@ const composerAct = (
  * - **At any of the composer's own gates**: a chat there, which runs `Compose` on the
  *   trak's drive — the press the act route makes at each of them.
  * - **At rest, or at a merge the engine refused**: a re-entry to the composer, as
- *   `reenterRoute` makes with no agent, so it needs `drive`. `Reentered` carries no files, so one sent here is refused before
- *   anything is claimed.
+ *   `reenterRoute` makes with no agent, so it needs `drive`. `Reentered` carries no
+ *   files, so one sent here is refused before anything is claimed.
  * - **Anywhere else**: kept for a conversation turn of the composer's own, beside whatever
  *   the trak is doing — `holdComposerMessage`.
  */
@@ -691,8 +691,7 @@ const pickRefusal = (
  * **One of the two archive routes behind the one word.** This one takes a trak
  * at `Finished`, or at `Failed{merge}`, whose work is as finished and whose checkout is
  * as held — only the merge would not go in. A trak still going archives through
- * `/abandon` below, which
- * interrupts the drive first. The vocabulary unifies and the plumbing does not —
+ * `/abandon` below, which interrupts the drive first. The vocabulary unifies and the plumbing does not —
  * their refusal sets differ.
  *
  * **Spends nothing** — no agent, no turn, git and one `gh` read. It still claims

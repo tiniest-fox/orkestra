@@ -8,7 +8,7 @@
  *   lifted, never recessed.
  * - **The header band names the figure** — its kind, or a code fence's language — in 9px
  *   caps on `surface`, with a rule under it. `end` rides at its right edge: a count, or a
- *   walkthrough's paths. A table draws no band: its column heads are its header.
+ *   walkthrough's paths. A table draws no band of its own: its column heads are its header.
  * - **The footer** is the same type on `canvas`, with a rule over it: a table's key, an
  *   overview's order, a walkthrough's Back and Next.
  *
@@ -55,7 +55,7 @@ const Figure = ({
   ref,
   children,
 }: {
-  /** What the header band names; no band where it is `undefined`. */
+  /** What the header band names; no band where it is `undefined` and nothing is copied. */
   readonly label: ReactNode
   readonly end?: ReactNode
   readonly footer?: ReactNode

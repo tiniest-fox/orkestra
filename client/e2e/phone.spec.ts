@@ -333,6 +333,85 @@ test("every control that acts on the list clears 44px on both axes", async ({ pa
   expect(door.right).toBeGreaterThan(375 / 2)
 })
 
+/**
+ * *Merged*'s *Archive all*: the press in the header clears the floor, and the sheet it asks
+ * in keeps its heading and both presses on screen at 375px. Nothing is confirmed — the
+ * POST would archive, and `stubbed` refuses it anyway.
+ */
+test("the Merged header's Archive all clears the floor and asks in a sheet that fits", async ({
+  page,
+}) => {
+  await stubbed(page)
+  const id = "e2e0e2e0-9999-4aaa-8bbb-cccccccccccc"
+  const branch = `trak/${id}`
+  await page.route("**/api/traks", (route) =>
+    route.fulfill({
+      json: {
+        traks: [
+          {
+            ...MANY[0],
+            id,
+            description: "archive the merged pile",
+            state: { _tag: "Finished" },
+            branch,
+            running: false,
+            branchMoved: true,
+          },
+        ],
+        archived: 0,
+      },
+    }),
+  )
+  await page.route("**/api/pull-requests**", (route) =>
+    route.fulfill({
+      json: {
+        _tag: "PullRequests",
+        entries: [
+          {
+            branch,
+            pull: {
+              number: 78,
+              title: "Archive the merged pile",
+              url: "https://github.com/o/r/pull/78",
+              state: "merged",
+              isDraft: false,
+              merging: "clean",
+              checks: "none",
+            },
+          },
+        ],
+      },
+    }),
+  )
+  await page.goto("/")
+
+  const press = page.getByRole("button", { name: "Archive all merged traks" })
+  await expect(press).toBeVisible()
+  expect(await underFloor([["Archive all", press]])).toEqual([])
+
+  await press.click()
+  const sheet = page.getByRole("dialog", { name: "Archive 1 trak?" })
+  const cancel = sheet.getByRole("button", { name: "Cancel" })
+  const confirm = sheet.getByRole("button", { name: "Archive all" })
+  await expect(confirm).toBeVisible()
+  expect(
+    await underFloor([
+      ["Cancel", cancel],
+      ["Archive all", confirm],
+    ]),
+  ).toEqual([])
+  const boxes = await Promise.all(
+    [sheet.getByText("Archive 1 trak?"), cancel, confirm].map((control) => control.boundingBox()),
+  )
+  for (const box of boxes) {
+    expect(box).not.toBeNull()
+    if (box === null) return
+    expect(box.x).toBeGreaterThanOrEqual(0)
+    expect(box.x + box.width).toBeLessThanOrEqual(375)
+    expect(box.y + box.height).toBeLessThanOrEqual(667)
+  }
+})
+
 /** Claude's plan usage, read a minute ago and polling — the tab at its widest. */
 const USAGE: CliUsageDto = {
   cli: "claude",

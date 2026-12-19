@@ -29,6 +29,10 @@
  * no caret. It is drawn only when the count is not zero, on the rule an empty section
  * is not drawn.
  *
+ * **Only *Merged*'s header carries a press of its own** — `ArchiveAll`, over every group
+ * under it, idle ones included. A *Merged* pile that is all idle is a line on the shelf
+ * rather than a header, and has none.
+ *
  * **A page with nothing live on it gets a notice in place of the rows** (`NothingOpen`),
  * so a list holding only the archive does not open as a header over nothing. The
  * trigger is that no section is filed, never a lid's state: a person who shut every
@@ -50,6 +54,7 @@
 
 import { useState, type ReactNode } from "react"
 import type { AgentDto, PersonDto, TrakSummaryDto } from "../../api/types"
+import ArchiveAll from "./ArchiveAll"
 import ArchivedHeader from "./ArchivedHeader"
 import ForgeHold from "./ForgeHold"
 import { withHold } from "./hold"
@@ -134,6 +139,9 @@ const TrakSections = ({
             open={open}
             rail={rail}
             onToggle={() => setShut((prev) => ({ ...prev, [key]: !prev[key] }))}
+            trailing={
+              key === "merged" && !rail ? <ArchiveAll rows={rows} phone={phone} /> : undefined
+            }
           />
           {open && (
             // A rule above every row but an idle one under another idle one: the live rows

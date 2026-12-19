@@ -23,9 +23,11 @@ const ReadOnlyAsk = ({ questions }: { readonly questions: readonly QuestionDto[]
           {String(i + 1).padStart(2, "0")}
         </span>
         <div className="flex min-w-0 flex-col gap-0.5">
-          <span className="text-base font-medium leading-5 text-fg">{question.question}</span>
+          <span className="text-base font-medium leading-5 text-fg [overflow-wrap:anywhere]">
+            {question.question}
+          </span>
           {question.context === undefined ? undefined : (
-            <div className="min-w-0 text-fg-subtle">
+            <div className="min-w-0 text-fg-subtle [overflow-wrap:anywhere]">
               <Markdown>{question.context}</Markdown>
             </div>
           )}
@@ -36,9 +38,9 @@ const ReadOnlyAsk = ({ questions }: { readonly questions: readonly QuestionDto[]
               {String.fromCharCode(97 + j)}
             </span>
             <p className="mt-1.5 flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
-              <span className="text-base text-fg">{option.label}</span>
+              <span className="text-base text-fg [overflow-wrap:anywhere]">{option.label}</span>
               {option.description === undefined ? undefined : (
-                <span className="min-w-0 text-sm text-fg-muted">
+                <span className="min-w-0 text-sm text-fg-muted [overflow-wrap:anywhere]">
                   {plainText(option.description)}
                 </span>
               )}

@@ -1257,6 +1257,66 @@ test("the list's first load fits the screen, with nothing to scroll sideways to"
 })
 
 /**
+ * A path with no break point in every text the answer form draws. The option label is the
+ * one most at risk: a flex item that cannot shrink below the path's width holds the card
+ * open, whatever the pane's own `overflow-wrap` says.
+ */
+const PATH = `src/${"features/".repeat(8)}AnswerForm.tsx`
+
+const PATH_ID = "e2e0e2e0-7777-4888-8999-eeeeeeeeeeee"
+
+const longAsk: TrakDetailDto = {
+  ...gated,
+  id: PATH_ID,
+  log: [
+    { _tag: "TrakCreated", description: "ask about a long path" },
+    {
+      _tag: "AgentReturned",
+      step: 1,
+      sessionId: "s-phone",
+      output: {
+        type: "questions",
+        questions: [
+          {
+            question: `Should ${PATH} move?`,
+            context: `It sits at ${PATH} and \`${PATH}\` today.`,
+            options: [
+              { label: PATH, description: PATH, recommended: true },
+              { label: "leave it", description: `Keep ${PATH}.` },
+            ],
+          },
+        ],
+      },
+    },
+  ],
+}
+
+test("wraps an unbroken path in the answer form rather than widening the card", async ({
+  page,
+}) => {
+  await page.route("**/api/traks**", async (route) => {
+    const path = new URL(route.request().url()).pathname
+    if (path === `/api/traks/${PATH_ID}`) return route.fulfill({ json: longAsk })
+    if (path === "/api/traks") return route.fulfill({ json: { traks: [], archived: 0 } })
+    return route.continue()
+  })
+  await page.goto(`/traks/${PATH_ID}`)
+  const send = page.getByRole("button", { name: "Send answers" })
+  await expect(send).toBeVisible()
+
+  expect(PATH.length).toBeGreaterThanOrEqual(80)
+  const overrun = await send.evaluate((el) => {
+    const form = el.closest("form")
+    const pane = el.closest(".overflow-y-auto")
+    return {
+      form: form === null ? -1 : form.scrollWidth - form.clientWidth,
+      pane: pane === null ? -1 : pane.scrollWidth - pane.clientWidth,
+    }
+  })
+  expect(overrun).toEqual({ form: 0, pane: 0 })
+})
+
+/**
  * The band's `⋯` on the ending cell that holds it — a pull request still open, where the
  * menu is the band's only route to Archive. The band is always on the pane's bottom edge,
  * so a panel hanging below it opened into the clipped overflow; it opens upward now. Under

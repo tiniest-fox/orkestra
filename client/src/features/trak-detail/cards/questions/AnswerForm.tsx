@@ -112,7 +112,9 @@ const OptionPress = ({
         recommended ? "pr-8" : "pr-2.5"
       } ${edge(chosen, recommended && chosen && !touched)}`}
     >
-      <span className={`shrink-0 text-base font-medium ${chosen ? "text-accent" : "text-fg"}`}>
+      <span
+        className={`text-base font-medium [overflow-wrap:anywhere] ${chosen ? "text-accent" : "text-fg"}`}
+      >
         {option.label}
       </span>
       {/* **Drawn whole, wrapping onto its own line where it does not fit beside the label.**
@@ -122,11 +124,21 @@ const OptionPress = ({
         rather than a stack, because a short one belongs beside its label and a flex item
         moves whole: the long one takes the row below and the full width with it.
 
+        **The label shrinks too, and both break anywhere.** A flex line is chosen at each
+        item's whole width, so a short label still sits beside a short description; a label
+        longer than the card takes a row of its own and breaks inside it rather than holding
+        the card open at its unbroken width. `anywhere` rather than
+        `break-word`, because only `anywhere` lowers a flex item's min-content width — and it
+        is set here, not left to `DrawerPane`'s, because the goal gate draws this card
+        outside that pane.
+
         Still flattened rather than rendered. That is about where it sits — a button holds
         an inline label, and a list or a fenced block inside a control is not a thing this
         surface can draw — not about how many lines it has. */}
       {option.description === undefined ? undefined : (
-        <span className="min-w-0 text-sm text-fg-muted">{plainText(option.description)}</span>
+        <span className="min-w-0 text-sm text-fg-muted [overflow-wrap:anywhere]">
+          {plainText(option.description)}
+        </span>
       )}
       {recommended ? (
         <span className="absolute right-2.5 top-2 flex items-center text-source-machine">
@@ -168,9 +180,11 @@ const Asked = ({
       {String(at + 1).padStart(2, "0")}
     </span>
     <div className="flex min-w-0 flex-col gap-0.5">
-      <span className="text-base font-medium leading-5 text-fg">{question.question}</span>
+      <span className="text-base font-medium leading-5 text-fg [overflow-wrap:anywhere]">
+        {question.question}
+      </span>
       {question.context === undefined ? undefined : (
-        <div className="min-w-0 text-fg-subtle">
+        <div className="min-w-0 text-fg-subtle [overflow-wrap:anywhere]">
           <Markdown>{question.context}</Markdown>
         </div>
       )}

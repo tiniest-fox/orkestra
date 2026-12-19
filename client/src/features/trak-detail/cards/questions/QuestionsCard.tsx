@@ -146,10 +146,12 @@ const SettledAsk = ({
                       it with the question above — attributes it to a question it does not
                       answer, which is the one mistake this card must not make. */}
                     {asked === undefined ? undefined : (
-                      <span className="min-w-0 text-sm text-fg-subtle">{asked.question}</span>
+                      <span className="min-w-0 text-sm text-fg-subtle [overflow-wrap:anywhere]">
+                        {asked.question}
+                      </span>
                     )}
                     <span
-                      className={`min-w-0 text-base leading-5 ${
+                      className={`min-w-0 text-base leading-5 [overflow-wrap:anywhere] ${
                         said === undefined ? "italic text-fg-subtle" : "font-medium text-fg"
                       }`}
                     >
@@ -168,7 +170,9 @@ const SettledAsk = ({
             <div className="mt-3 grid min-w-0 grid-cols-[1.75rem_minmax(0,1fr)] border-t border-border pt-3">
               <div className="col-start-2 flex min-w-0 flex-col gap-1">
                 <span className="min-w-0 text-sm text-fg-subtle">Additional thoughts</span>
-                <span className="min-w-0 text-base font-medium leading-5 text-fg">{note}</span>
+                <span className="min-w-0 text-base font-medium leading-5 text-fg [overflow-wrap:anywhere]">
+                  {note}
+                </span>
               </div>
             </div>
           )}

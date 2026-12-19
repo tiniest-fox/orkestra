@@ -1,5 +1,7 @@
 /**
  * One person, as a disc: their initials over a wash of a hue derived from their handle.
+ * A host may give a picture for the handle through the `personPicture` slot, drawn inside
+ * the disc; the initials remain the fallback when there is none or it fails to load.
  *
  * **The colour is inline and cannot be a token, which is the exception rather than a
  * relaxation.** A token names a fixed decision and there is no fixed set of people — the
@@ -21,8 +23,9 @@
  * its neighbors asks for `ring`, which is a box shadow and leaves the disc's size alone.
  */
 
-import type { ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 import { avatarHue, initials } from "../format/people"
+import { personPicture } from "../slots"
 
 /**
  * Four sizes: a face on a list row's square, a face in a stack or on a bubble, the review
@@ -49,6 +52,12 @@ const Avatar = ({
   readonly ring?: boolean
 }): ReactNode => {
   const hue = String(avatarHue(who))
+  const src = personPicture?.(who)
+  // The address that failed rather than a flag, so a disc handed another person tries
+  // their picture without an effect to reset it.
+  const [failed, setFailed] = useState<string | undefined>(undefined)
+  const picture = src !== undefined && src !== failed
+  const letters = monogram ? initials(who).slice(0, 1) : initials(who)
   return (
     <span
       role="img"
@@ -60,7 +69,20 @@ const Avatar = ({
         color: `color-mix(in oklab, hsl(${hue} 65% 45%) 60%, var(--color-fg))`,
       }}
     >
-      {monogram ? initials(who).slice(0, 1) : initials(who)}
+      {picture ? (
+        // `alt` is empty because the disc's own label names the person.
+        <img
+          src={src}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          referrerPolicy="no-referrer"
+          className="size-full rounded-pill object-cover"
+          onError={() => setFailed(src)}
+        />
+      ) : (
+        letters
+      )}
     </span>
   )
 }

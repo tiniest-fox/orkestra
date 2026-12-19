@@ -48,6 +48,15 @@ export const ServerConnect: ((props: ServerConnectProps) => ReactNode) | undefin
  */
 export const hostTransport: HostTransport | undefined = undefined
 
+/**
+ * The address of a person's picture, given their handle as `Avatar` receives it in `who`.
+ * The host decides the address, which may be root-absolute on its own origin. Answering
+ * `undefined` for a login, or the slot itself being `undefined`, means the disc draws the
+ * person's initials. A plain function rather than a hook or a component, as `hostTransport`
+ * is. The public build has no host to serve pictures through, so it draws initials.
+ */
+export const personPicture: ((login: string) => string | undefined) | undefined = undefined
+
 /** The host's presses on its own list that the public rail and pane make. */
 export interface HostPresses {
   /** Open the repo search for the host's own list. */

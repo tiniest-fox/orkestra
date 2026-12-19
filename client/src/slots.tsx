@@ -121,6 +121,11 @@ export interface HostRail {
   readonly overlays: ReactNode
   /** The rail's gear and the sheet's settings row; absent where there are no settings. */
   readonly gear: { readonly open: boolean; readonly onOpen: () => void } | undefined
+  /**
+   * What a host's empty window says in place of public's own words, drawn verbatim and only
+   * while the host's list is empty; absent for public's.
+   */
+  readonly empty: { readonly title: string; readonly sentence: string } | undefined
 }
 
 const NO_HOST: HostRail = {
@@ -134,6 +139,7 @@ const NO_HOST: HostRail = {
   pane: null,
   overlays: null,
   gear: undefined,
+  empty: undefined,
 }
 
 /**

@@ -27,14 +27,18 @@ const EmptyWindow = ({
   press,
   host,
   onSearch,
+  empty,
 }: {
   readonly press: OpenProject
   /** Whether this is a host's page rather than the shell's window. */
   readonly host: boolean
   /** A host's repo search, which takes the folder button's place; absent for a member. */
   readonly onSearch: (() => void) | undefined
+  /** A host's own words for its empty list, drawn verbatim in place of public's; ignored in the shell. */
+  readonly empty: { readonly title: string; readonly sentence: string } | undefined
 }): ReactNode => {
   const recents = useRecents()
+  const said = host ? empty : undefined
   if (recents.data === undefined)
     return recents.isError ? (
       <EmptyState tone="bad" icon={Unplug} title="Could not read the recent projects">
@@ -54,12 +58,14 @@ const EmptyWindow = ({
         {recents.data.length === 0 ? (
           <p className="text-base text-fg-muted">
             <span className="block font-semibold text-fg">
-              {host ? "No projects yet" : "No projects in this window"}
+              {host ? (said?.title ?? "No projects yet") : "No projects in this window"}
             </span>
             {host
-              ? onSearch === undefined
-                ? "An admin adds one from GitHub."
-                : "Add one from your GitHub repositories and Orkestra clones it here."
+              ? said !== undefined
+                ? said.sentence
+                : onSearch === undefined
+                  ? "An admin adds one from GitHub."
+                  : "Add one from your GitHub repositories and Orkestra clones it here."
               : "Open a folder with a repository in it and Orkestra will keep it here."}
           </p>
         ) : (

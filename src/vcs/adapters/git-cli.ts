@@ -4516,11 +4516,18 @@ const LAND_TRIES = 3
  * spawn would move it under this merge. Signs in to GitHub through the helper the fetch
  * before the spawn set on the checkout.
  *
+ * With `$ORKESTRA_ROOT` — a commit `$ORKESTRA_MERGE` carries, handed only where `origin`
+ * names no default branch — a `$ORKESTRA_INTO` that `origin` does not hold is made by the
+ * push: the merge is made on `$ORKESTRA_ROOT` instead. `ls-remote --exit-code` tells the
+ * branch absent by its exit 2, so no error text is read. A `$ORKESTRA_INTO` that `origin`
+ * does hold takes the ordinary path, whatever was handed.
+ *
  * Prints `merged <sha>`; `conflicted` and the paths, with the merge aborted; or `moved`,
- * where the push was refused because `origin`'s branch moved since the fetch. A push
- * refused with the branch where it was exits `PUSH_REFUSED`; any other failure exits
- * non-zero. **Running it twice leaves what running it once does**: a merge
- * already pushed reads as *already up to date*, and pushing it again moves nothing.
+ * where the push was refused because `origin`'s branch moved since the fetch, or was made
+ * by somebody else since the script found it absent. A push refused with the branch where
+ * it was, or still absent, exits `PUSH_REFUSED`; any other failure exits non-zero.
+ * **Running it twice leaves what running it once does**: a merge already pushed reads as
+ * *already up to date*, and pushing it again moves nothing.
  */
 const LAND_PROJECT = `set -e
 repo=$1
@@ -4530,8 +4537,23 @@ trap 'cd "$repo" && { git worktree remove --force "$w" 2>/dev/null || rm -rf "$w
 dest="refs/remotes/origin/$ORKESTRA_INTO"
 ours="refs/remotes/origin/$ORKESTRA_MERGE"
 remote() { git ${GITHUB_SSH.map(([ssh]) => `-c url.https://github.com/.insteadOf=${ssh}`).join(" ")} "$@"; }
-remote fetch --quiet --no-tags origin "+refs/heads/$ORKESTRA_INTO:$dest" "+refs/heads/$ORKESTRA_MERGE:$ours"
-base=$(git rev-parse "$dest")
+held() {
+  rc=0
+  remote ls-remote --quiet --exit-code origin "refs/heads/$ORKESTRA_INTO" >/dev/null || rc=$?
+  [ "$rc" = 0 ] && return 0
+  [ "$rc" = 2 ] && return 1
+  exit "$rc"
+}
+making=
+if [ -n "\${ORKESTRA_ROOT:-}" ] && ! held; then
+  making=1
+  remote fetch --quiet --no-tags origin "+refs/heads/$ORKESTRA_MERGE:$ours"
+  base=$ORKESTRA_ROOT
+  git merge-base --is-ancestor "$base" "$ours" || { echo "$ORKESTRA_MERGE does not carry $base, the root $ORKESTRA_INTO would be made from" >&2; exit 1; }
+else
+  remote fetch --quiet --no-tags origin "+refs/heads/$ORKESTRA_INTO:$dest" "+refs/heads/$ORKESTRA_MERGE:$ours"
+  base=$(git rev-parse "$dest")
+fi
 git worktree add --quiet --detach "$w" "$base"
 cd "$w"
 if ! git merge --no-ff --no-verify -m "$ORKESTRA_MESSAGE" "$ours" >&2; then
@@ -4546,6 +4568,7 @@ if remote push --quiet --no-verify origin "HEAD:refs/heads/$ORKESTRA_INTO"; then
   echo "${LANDED}merged $(git rev-parse HEAD)"
   exit 0
 fi
+[ -z "$making" ] || held || exit ${String(PUSH_REFUSED)}
 remote fetch --quiet --no-tags origin "+refs/heads/$ORKESTRA_INTO:$dest"
 [ "$(git rev-parse "$dest")" != "$base" ] || exit ${String(PUSH_REFUSED)}
 echo "${LANDED}moved"`
@@ -4611,7 +4634,8 @@ const landOnce = (
 }
 
 /**
- * The cache checkout brought to what a landing pushed: the branch fetched, and the default
+ * The cache checkout brought to what a landing pushed: the branch fetched, `origin/HEAD`
+ * named where the landing may have made the default branch (`naming`), and the default
  * branch the cache stands on fast-forwarded. A failure is logged: `origin` holds the merge,
  * and the next fetch brings it.
  */
@@ -4620,6 +4644,7 @@ const levelAfterLanding = (
   repoRoot: string,
   into: MergeInto,
   destination: BranchName,
+  naming: boolean,
 ): Effect.Effect<void> =>
   Effect.gen(function* () {
     yield* gitRemote(proc, repoRoot, "fetch landed branch", [
@@ -4629,6 +4654,14 @@ const levelAfterLanding = (
       "origin",
       destination,
     ])
+    // So the next landing, and every other reader of `defaultBranch`, finds the branch.
+    if (naming) {
+      yield* git(proc, repoRoot, "name origin's default branch", [
+        "symbolic-ref",
+        "refs/remotes/origin/HEAD",
+        remoteRefFor(destination),
+      ])
+    }
     if (into._tag === "Host") yield* fastForwardCache(proc, repoRoot)
   }).pipe(
     Effect.catchTag("GitFailed", (e) =>
@@ -4639,11 +4672,39 @@ const levelAfterLanding = (
   )
 
 /**
+ * The cache checkout's own `HEAD` branch and its tip, or `undefined` where `HEAD` is
+ * detached or its branch has no commit. Where `origin` names no default branch, as a clone
+ * of an empty repository leaves it, this is the branch `bornRoot` gave the trak's root.
+ */
+const cacheHead = (
+  proc: ProcessShape,
+  repoRoot: string,
+): Effect.Effect<{ branch: BranchName; tip: CommitSha } | undefined, GitFailed> =>
+  Effect.gen(function* () {
+    const op = "read cache checkout's branch"
+    const args = ["symbolic-ref", "--quiet", "HEAD"]
+    const exit = yield* runGit(proc, repoRoot, op, args)
+    if (exit.code === 1) return undefined
+    if (exit.code !== 0) return yield* Effect.fail(gitFailed(op, args, exit))
+    const ref = exit.out.trim()
+    const tip = yield* refTip(proc, repoRoot, op, ref)
+    return tip === undefined
+      ? undefined
+      : { branch: BranchName.make(ref.replace(/^refs\/heads\//, "")), tip }
+  })
+
+/**
  * `merge` onto the default branch or a goal branch under an external store: in the project's
  * sandbox, pushed to `origin` before it answers, and tried again through a lost connection
  * by `retried`, since `LAND_PROJECT` is safe to run twice. A push `origin` refused because
  * its branch moved merges again from the new tip, up to `LAND_TRIES` times; any other
  * refusal fails the landing, so nothing reports a merge `origin` does not hold.
+ *
+ * The default branch is the one `origin/HEAD` names. **Where nothing does** — a trak
+ * started in an empty repository, whose root commit was never pushed as the default
+ * branch — it is the cache checkout's own `HEAD` branch, never one read off `origin`'s
+ * branches, and its tip goes to `LAND_PROJECT` as `ORKESTRA_ROOT` to make the branch on
+ * `origin` from. The cache's `origin/HEAD` then names it.
  *
  * `branch` is read as the branch `origin` holds: a sub-goal's merge names it as
  * `origin/<branch>`, the remote-tracking name a merge in the cache resolves, and a trak's
@@ -4660,10 +4721,17 @@ const landInProject = (
 ): Effect.Effect<MergeOutcome, GitFailed> =>
   Effect.gen(function* () {
     const op = "land in the project's sandbox"
-    const destination = into._tag === "Goal" ? into.branch : yield* defaultBranch(proc, repoRoot)
+    const named = into._tag === "Goal" ? into.branch : yield* defaultBranch(proc, repoRoot)
+    const root =
+      named === undefined && into._tag === "Host" ? yield* cacheHead(proc, repoRoot) : undefined
+    const destination = named ?? root?.branch
     if (destination === undefined) {
       return yield* Effect.fail(
-        new GitFailed({ op, reason: "`origin` names no default branch to land on" }),
+        new GitFailed({
+          op,
+          reason:
+            "`origin` names no default branch to land on, and the cache checkout's `HEAD` names no branch with a commit",
+        }),
       )
     }
     const env = {
@@ -4671,6 +4739,7 @@ const landInProject = (
       ORKESTRA_INTO: destination,
       ORKESTRA_MERGE: onOrigin(branch),
       ORKESTRA_MESSAGE: message,
+      ...(root === undefined ? {} : { ORKESTRA_ROOT: root.tip }),
     }
     const attempt = (tried: number): Effect.Effect<MergeOutcome, GitFailed> =>
       Effect.flatMap(sandboxes.retried(place.trak, op, landOnce(proc, place, env)), (landing) => {
@@ -4684,7 +4753,9 @@ const landInProject = (
         )
       })
     const outcome = yield* attempt(1)
-    if (outcome._tag === "Merged") yield* levelAfterLanding(proc, repoRoot, into, destination)
+    if (outcome._tag === "Merged") {
+      yield* levelAfterLanding(proc, repoRoot, into, destination, root !== undefined)
+    }
     return outcome
   })
 

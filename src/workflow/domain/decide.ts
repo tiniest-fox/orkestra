@@ -30,6 +30,7 @@ import {
   asGate,
   atRest,
   holdsCheckout,
+  mergeRefusal,
   effectFailedAt,
   engineWait,
   firstUnrun,
@@ -899,10 +900,13 @@ export const decide = (t: Trak, e: Event): Decision => {
       // intact. Built for a restart, and a re-entry is the same shape one rest
       // later.
       //
-      // At rest only. A failed or interrupted trak is `Restarted`; a trak at a gate
-      // has a human who owes it an answer, and something arriving while they are
-      // still deciding is a thing to tell them, not a thing to schedule.
-      return atRest(t.state)
+      // At rest, or at a merge the engine refused: that trak's work is finished and it
+      // still holds its checkout, so it starts where a `Finished` one does — and a merge
+      // that will never go in is a plan problem. Any other failed or interrupted trak is
+      // `Restarted`; a trak at a gate has a human who owes it an answer, and something
+      // arriving while they are still deciding is a thing to tell them, not a thing to
+      // schedule.
+      return atRest(t.state) || mergeRefusal(t.state) !== undefined
         ? Decision.Advance({ next: TrakState.Preparing(), commands: [Command.SetupWorktree()] })
         : unexpected(e, t.state)
 
@@ -1398,13 +1402,18 @@ const restartFrom = (t: Trak, position: TrakState): Decision => {
 /**
  * A human is done with a finished trak, one way or the other.
  *
- * **From `Finished` alone**, both of them: the work is already on the branch —
+ * **From `Finished`**, both of them: the work is already on the branch —
  * `Integrating` is what put it there — so what is left is the checkout, and
  * `Finished` is the only resting state that still holds one. Merging is closing with
  * a destination, which is why it runs the git first and then joins the path a plain
  * close takes.
+ *
+ * **A plain close from `Failed{merge}` too**, the same teardown: that trak's work is as
+ * finished and its checkout as held, and only the merge would not go in. Merging again
+ * from there is `Restarted`, which re-issues the merge it failed at.
  */
 const onDoneWith = (t: Trak, e: Extract<Event, { _tag: "Closed" | "Merged" }>): Decision => {
+  if (e._tag === "Closed" && mergeRefusal(t.state) !== undefined) return ending(t, false, e.sha)
   if (t.state._tag !== "Finished") return unexpected(e, t.state)
   return e._tag === "Merged" ? ending(t, true) : ending(t, false, e.sha)
 }

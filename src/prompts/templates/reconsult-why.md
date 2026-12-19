@@ -224,6 +224,21 @@ every conflict, and merge it even where git reports none. Then plan the step tha
 this branch, so the open pull request is updated; do not open a second one.
 {{/isDisplaced}}
 {{/base}}
+{{#mergeRefused}}
+
+Before that, the engine refused to merge this branch into its destination. Nothing was
+merged, and the branch and its checkout are as the work left them. The refusal, verbatim:
+
+```
+{{mergeRefused}}
+```
+{{^isDisplaced}}
+
+Merging again fails the same way while nothing changes. Plan around the refusal, beside
+what the person asked for: work that clears what it names, or, where nothing in this
+branch can, say so and what a person has to do instead.
+{{/isDisplaced}}
+{{/mergeRefused}}
 {{/isChecks}}
 {{/isConflict}}
 

@@ -575,11 +575,12 @@ describe("the endings a person is offered", () => {
   })
 
   /** And from the failure, where the same press re-issues the merge — `mergeRoute` takes
-   *  both. The archive is not: `closeRoute` takes `Finished` alone. */
-  it("offers the merge again from a merge git refused, and the archive not", () => {
+   *  both — and Archive and More work beside it: `closeRoute` and `reenterRoute` take the
+   *  refused merge as they take `Finished`. */
+  it("offers the merge again, the archive and more work from a refused merge", () => {
     expect(mergeOffered(REFUSED)).toBe(true)
-    expect(archiveOffered(REFUSED)).toBe(false)
-    expect(changesOffered(REFUSED)).toBe(false)
+    expect(archiveOffered(REFUSED)).toBe(true)
+    expect(changesOffered(REFUSED)).toBe(true)
   })
 
   /** Restart is the only way on from an archive that did not finish, and it stays on the

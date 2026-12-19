@@ -1037,9 +1037,10 @@ export const destinationAsked = (state: TrakStateDto): boolean => {
  * Whether a person is being offered the archive — put the trak away, deleting its
  * checkout, its branch and the branch's copy on the forge.
  *
- * The same one state as `mergeOffered`, and its own switch rather than a shared predicate:
- * they are two routes with two refusals, and *what a trak that is done does* is a
- * different question from *where its work goes*.
+ * The same two states as `mergeOffered` — `Finished`, and a merge the engine refused,
+ * which `closeRoute` takes as it takes `Finished` — and its own switch rather than a shared
+ * predicate: they are two routes with two refusals, and *what a trak that is done does* is
+ * a different question from *where its work goes*.
  *
  * **That day came and the split is what paid for it.** A finished trak whose branch never
  * moved is offered Close and not Merge, and the two switches did not have to be pulled
@@ -1050,6 +1051,9 @@ export const archiveOffered = (state: TrakStateDto): boolean => {
   switch (state._tag) {
     case "Finished":
       return true
+
+    case "Failed":
+      return mergeRefused(state)
 
     case "Preparing":
     case "Composing":
@@ -1074,7 +1078,6 @@ export const archiveOffered = (state: TrakStateDto): boolean => {
     case "Closed":
     case "Merged":
     case "Abandoned":
-    case "Failed":
       return false
   }
 }
@@ -1100,7 +1103,9 @@ export const archiveOffered = (state: TrakStateDto): boolean => {
  * **`Failed` is `true`, and it is the case worth stating.** A failed trak is not at rest:
  * it sits waiting for a person, and *put it away* is one of the two things they can say.
  * The other is the restart on the notice at the position it stopped on — a different
- * surface, so the two never compete for the same row.
+ * surface, so the two never compete for the same row. A merge the engine refused is the
+ * one `Failed` where `archiveOffered` is true as well; the band's menu takes the close
+ * route there — `endingOf`.
  *
  * Its own switch rather than `!archiveOffered(state)`, for `archiveOffered`'s own reason:
  * two routes with two refusals and two meanings, and a shared predicate moves both the day
@@ -1142,11 +1147,13 @@ export const archiveUnfinishedOffered = (state: TrakStateDto): boolean => {
 /**
  * Whether a person can send the trak back for more work.
  *
- * **Every ending that has a pane offers it**, which is the three the position is drawn at.
- * `reenterRoute` takes any at-rest state — `decide` sends a re-entered trak to `Preparing`,
+ * **Every ending that has a pane offers it**, which is the three the position is drawn at,
+ * and a merge the engine refused, whose card is drawn there too. `reenterRoute` takes any
+ * at-rest state and that one failure — `decide` sends a re-entered trak to `Preparing`,
  * and `SetupWorktree` adopts the orphaned branch with its recorded base intact, so all of
- * them work — and the one it takes that this does not offer is `Abandoned`, which never
- * gets the position at all, so the question does not arise.
+ * them work, and the engine hands the composer its own refusal from the failure — and the
+ * one it takes that this does not offer is `Abandoned`, which never gets the position at
+ * all, so the question does not arise.
  *
  * **`Merged` is offered here**, though once the work is in the host branch more work is a
  * new trak: a merged trak is exactly the one you have a question about afterwards,
@@ -1167,6 +1174,9 @@ export const changesOffered = (state: TrakStateDto): boolean => {
     case "Closed":
     case "Merged":
       return true
+
+    case "Failed":
+      return mergeRefused(state)
 
     case "Preparing":
     case "Composing":
@@ -1189,7 +1199,6 @@ export const changesOffered = (state: TrakStateDto): boolean => {
     case "Merging":
     case "Closing":
     case "Abandoned":
-    case "Failed":
       return false
   }
 }

@@ -4495,6 +4495,82 @@ describe("sending a trak back past the forge's refusal to merge", () => {
   })
 })
 
+/**
+ * A finished trak whose merge the engine refused: the press's `Merged` and the engine's
+ * `MergeFailed`, appended as the runtime appends them, so the refusal is the engine's own
+ * rather than git's — the case with no other way out.
+ */
+const MERGE_REFUSAL = "merge: origin names no default branch to land on"
+const untilMergeRefused = (id: TrakId) =>
+  Effect.gen(function* () {
+    yield* untilFinished(id)
+    const store = yield* Store
+    const after = (yield* store.events(id)).length
+    yield* store.append(id, [Events.merged(), Events.mergeFailed(MERGE_REFUSAL)], { after })
+    expect((yield* detailOf(yield* get(`/${id}`))).state).toMatchObject({
+      _tag: "Failed",
+      kind: "merge",
+    })
+  }).pipe(Effect.orDie)
+
+describe("a trak stopped at a merge the engine refused", () => {
+  it("sends it back to the composer, the engine handing over the refusal", async () => {
+    await runFlowWithAgentLog(
+      [composer("plan"), step(1, "plan", reply.artifact("the work")), afterReentry("plan")],
+      (id, agentLog) =>
+        Effect.gen(function* () {
+          yield* untilMergeRefused(id)
+          yield* drove(id, "reenter", { what: "land it somewhere that exists" })
+
+          const reentry = (yield* eventsOf(id)).find(isReentry)
+          expect(reentry).toMatchObject({
+            what: "land it somewhere that exists",
+            mergeRefused: MERGE_REFUSAL,
+          })
+          const prompt = composerRuns(yield* agentLog).at(-1)?.prompt ?? ""
+          expect(prompt).toContain("land it somewhere that exists")
+          expect(prompt).toContain(MERGE_REFUSAL)
+        }),
+    )
+  })
+
+  it("takes the bar's word there as the same re-entry", async () => {
+    await runFlow(
+      [composer("plan"), step(1, "plan", reply.artifact("the work")), afterReentry("plan")],
+      (id) =>
+        Effect.gen(function* () {
+          yield* untilMergeRefused(id)
+          const tags = yield* drove(id, "act", { action: "compose", message: "try main" })
+          expect(tags).toContain("Reentered")
+          expect((yield* eventsOf(id)).find(isReentry)).toMatchObject({
+            what: "try main",
+            mergeRefused: MERGE_REFUSAL,
+          })
+        }),
+    )
+  })
+
+  it("archives it as a finished trak is archived, its checkout and branch gone", async () => {
+    // On git, because what is asserted is git's own branch and worktree lists.
+    await onGit.runFlow([composer("plan"), step(1, "plan", reply.artifact("the work"))], (id) =>
+      Effect.gen(function* () {
+        yield* untilMergeRefused(id)
+        const held = worktreeOf(yield* replayed(id))
+        const repoDir = repoOf(held.path)
+        expect(git(repoDir, "branch", "--list", held.branch)).not.toBe("")
+
+        expect((yield* drove(id, "close", {})).slice(-2)).toStrictEqual([
+          "Closed",
+          "WorktreeRemoved",
+        ])
+        expect((yield* detailOf(yield* get(`/${id}`))).state).toStrictEqual({ _tag: "Closed" })
+        expect(git(repoDir, "branch", "--list", held.branch)).toBe("")
+        expect(git(repoDir, "worktree", "list")).not.toContain(held.path)
+      }),
+    )
+  })
+})
+
 // ============================================================================
 // The built client
 // ============================================================================

@@ -80,6 +80,7 @@ import { Prompts } from "../prompts/ports/prompts.js"
 import {
   asGate,
   atRest,
+  mergeRefusal,
   effectFailedAt,
   pendingWait,
   recomposeAt,
@@ -404,11 +405,15 @@ export interface DrivesShape {
    *
    * Answers once the move is settled rather than at the fork, because its refusal is the
    * request's to carry: `busy` where the key is taken, a refusal where the trak no longer
-   * rests or the branch could not be moved — nothing appended — and right otherwise.
+   * rests or stops at a refused merge or the branch could not be moved — nothing appended —
+   * and right otherwise.
+   *
+   * `refused` is the engine's refusal to merge, read off the trak under the key where it
+   * stands at `Failed{merge}` — `mergeRefusal` — for `event` to carry to the composer.
    */
   readonly reenter: (
     id: TrakId,
-    event: (moved: BranchMoved | undefined) => Event,
+    event: (moved: BranchMoved | undefined, refused: string | undefined) => Event,
   ) => Effect.Effect<"busy" | Either.Either<void, RefusalDto>>
   /**
    * Send a failed turn back to the composer: the failed step's uncommitted edits
@@ -932,7 +937,8 @@ const reenteringWith =
         Effect.gen(function* () {
           const trak = replayHistory(id, yield* store.events(id))
           const chosen = Effect.gen(function* () {
-            if (!atRest(trak.state))
+            const refused = mergeRefusal(trak.state)
+            if (!atRest(trak.state) && refused === undefined)
               return yield* Effect.as(say(Either.left(NotAtRestDto.make({}))), undefined)
             const moved = yield* moveIfMerged(trak)
             if (Either.isLeft(moved)) {
@@ -941,7 +947,7 @@ const reenteringWith =
                 undefined,
               )
             }
-            return yield* Effect.as(say(Either.right(undefined)), event(moved.right))
+            return yield* Effect.as(say(Either.right(undefined)), event(moved.right, refused))
           })
           return (yield* advanceAfter(id, chosen)) ?? trak
         })
@@ -1272,7 +1278,7 @@ export const switchModelDrive = (id: TrakId, step: number, model: string, from: 
   Effect.flatMap(Drives, (drives) => drives.switchModel(id, step, model, from))
 
 /** `DrivesShape.reenter`, for the two doors that re-enter a trak on someone's word. */
-export const reenterDrive = (id: TrakId, event: (moved: BranchMoved | undefined) => Event) =>
+export const reenterDrive = (id: TrakId, event: Parameters<DrivesShape["reenter"]>[1]) =>
   Effect.flatMap(Drives, (drives) => drives.reenter(id, event))
 
 /**

@@ -1102,6 +1102,30 @@ const reconsultedFor = (why: Reconsult["why"]) => ({
   trigger: Triggers.reconsulted(),
 })
 
+/** The composer's prompt answering a re-entry, on the trak `reconsultedFor` draws. */
+const refusedReentry = (why: Extract<Reconsult["why"], { _tag: "Reentered" }>): string =>
+  buildComposerPrompt(templates, { ...reconsultedFor(why), trigger: Triggers.reconsulted() })
+
+describe("buildComposerPrompt — a re-entry from a merge the engine refused", () => {
+  const what = "Land it on main instead."
+  const refusal = "merge: origin names no default branch, so there is nowhere to land <this>"
+
+  it("quotes the refusal verbatim beside the person's message, and asks for a plan around it", () => {
+    const p = refusedReentry({ _tag: "Reentered", what, mergeRefused: refusal })
+    expect(p).toContain(what)
+    expect(p).toContain(`\`\`\`\n${refusal}\n\`\`\``)
+    expect(p).toContain("the engine refused to merge this branch into its destination")
+    expect(p).toContain("Plan around the refusal")
+  })
+
+  it("renders nothing of a refusal where the field is absent", () => {
+    const p = refusedReentry({ _tag: "Reentered", what })
+    expect(p).toContain(what)
+    expect(p).not.toContain("refused to merge")
+    expect(p).not.toContain("Plan around the refusal")
+  })
+})
+
 describe("buildComposerPrompt — asked what the rest of the plan should be", () => {
   const stuckAt2 = reconsultedFor({ _tag: "Replanned", step: 2, reason: "try a smaller piece" })
   const raisedAt1 = reconsultedFor({

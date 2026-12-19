@@ -752,8 +752,8 @@ export type Gate = Extract<
  *
  * `Failed` is not one: it is where a trak waits until a human says otherwise, and
  * `Restarted` is what moves it. These have no command left to re-run, which is
- * what makes them the set `Reentered` applies to and the set `Abandoned` refuses
- * — the two questions have one answer, so they read it from one place.
+ * what makes them the set `Abandoned` refuses and the set `Reentered` applies to —
+ * with `Failed{merge}` beside them for `Reentered`, see `mergeRefusal`.
  *
  * `Finished` is at rest **and still holds its checkout**. They are two facts;
  * anything that wants the second one asks about
@@ -764,6 +764,18 @@ export const atRest = (state: TrakState): boolean =>
   state._tag === "Closed" ||
   state._tag === "Merged" ||
   state._tag === "Abandoned"
+
+/**
+ * The engine's refusal to merge, where `state` is `Failed{merge}`, and `undefined`
+ * everywhere else.
+ *
+ * **The one failure a trak leaves as a finished trak does**: the work is done and on its
+ * branch, and only the merge would not go in. So it takes what `Finished` takes — a
+ * re-entry, an archive, the merge again — and a re-entry hands this text to the composer
+ * as `Reentered.mergeRefused`, because a merge that can never go in is a plan problem.
+ */
+export const mergeRefusal = (state: TrakState): string | undefined =>
+  state._tag === "Failed" && state.kind === "merge" ? state.error : undefined
 
 /**
  * Whether a trak in `state` still has its checkout: every state but the three endings,

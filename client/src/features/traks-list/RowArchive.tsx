@@ -34,23 +34,7 @@ import Confirmation from "../../components/Confirmation"
 import type { TrakSummaryDto } from "../../api/types"
 import { archiveScope } from "../trak-detail/finished/finished"
 import { useArchive } from "../trak-detail/useArchive"
-
-/** The gap between the press and the panel, in pixels — the drawer's `mb-1.5`. */
-const GAP = 6
-
-/** Where the panel stands, in the window's coordinates: its right edge on the press's,
- *  and its top below the press or its bottom above it. */
-type Anchor =
-  | { readonly right: number; readonly top: number }
-  | { readonly right: number; readonly bottom: number }
-
-/** The side with more room wins, so the panel is not cut by the window's edge. */
-const anchorTo = (press: DOMRect): Anchor => {
-  const right = window.innerWidth - press.right
-  return window.innerHeight - press.bottom >= press.top
-    ? { right, top: press.bottom + GAP }
-    : { right, bottom: window.innerHeight - press.top + GAP }
-}
+import { anchorTo, type Anchor } from "./anchor"
 
 const RowArchive = ({
   trak,

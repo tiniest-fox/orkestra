@@ -2004,6 +2004,45 @@ describe("TraksListPage — a finished row's Archive", () => {
   })
 
   /**
+   * *Merged*'s *Archive all*: confirmed, every merged trak is closed and the list's
+   * refetch drops the section, the archive's count taking them in.
+   */
+  it("archives the whole Merged section from its header, and the section leaves the list", async () => {
+    const OTHER = "ffffffff-2222-4333-8444-555555555555"
+    const closed: string[] = []
+    server.use(
+      http.get("*/api/traks", () =>
+        closed.length === 0
+          ? HttpResponse.json({
+              traks: [done(MERGED, "move the Asana task to Done"), done(OTHER, "drop the flag")],
+              archived: 0,
+            })
+          : HttpResponse.json({ traks: [], archived: closed.length }),
+      ),
+      forge({
+        [`trak/${MERGED}`]: { state: "merged" },
+        [`trak/${OTHER}`]: { state: "merged" },
+      }),
+      http.post("*/api/traks/:id/close", ({ params }) => {
+        closed.push(String(params["id"]))
+        return new HttpResponse(null, { status: 204 })
+      }),
+    )
+    renderList()
+
+    await screen.findByRole("list", { name: "Merged" })
+    fireEvent.click(screen.getByRole("button", { name: "Archive all merged traks" }))
+    const panel = screen.getByRole("dialog", { name: "Archive 2 traks?" })
+    fireEvent.click(within(panel).getByRole("button", { name: "Archive all" }))
+
+    await waitFor(() => {
+      expect(screen.queryByRole("list", { name: "Merged" })).toBeNull()
+    })
+    expect([...closed].sort()).toEqual([MERGED, OTHER].sort())
+    expect(screen.getByText("Archived").parentElement?.textContent).toBe("Archived2")
+  })
+
+  /**
    * A forge nobody could ask has said nothing about the branch, so the panel says what is
    * true whether or not it went in — never *Nothing on that branch is kept*.
    */

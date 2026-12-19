@@ -480,9 +480,9 @@ and nowhere near the persister. Three rules, and that file follows them:
 the mutation, so `isPending` covers the refetch and the button below stays disabled
 across the gap instead of flickering enabled with stale data behind it.
 
-**An action hook starts a drive, and most of them spend real money.** Twenty-nine exist —
+**An action hook starts a drive, and most of them spend real money.** Thirty exist —
 `useCreateTrak`, `useApprove`, `useAnswer`, `usePermit`, `useAnswerServer`, `useSendChat`, `useResume`, `useSkipWait`,
-`useMerge`, `useCommitAndMerge`, `useMergePullRequest`, `useArchive`, `useReenter`, `useArchiveUnfinished`,
+`useMerge`, `useCommitAndMerge`, `useMergePullRequest`, `useArchive`, `useArchiveAll`, `useReenter`, `useArchiveUnfinished`,
 `useStop`, `useStopJob`, `useFile`, `useRecompose`, `useSetMode`, `useSetHold`,
 `useSkipChecks`, `useSetAutoMerge`, `useChooseOpener`, `useOpenCheckout`, `useOpenProjectCheckout`, `useProcessPress`,
 `useRebuildSandbox`, `useRecomposeFailed`, the failure notice's recompose, and
@@ -512,6 +512,11 @@ cannot tell a deliberate click from a double one:
 
 The server refuses the concurrent case with a 409, but a 409 the user provoked is a UI bug
 caught downstream, not a design.
+
+**`useArchiveAll`, in `traks-list/`, is `useArchive` over a whole pile**, under the same three
+rules for the run as a whole: one request at a time, disabled until the last has answered,
+and a member a turn holds is never sent. A refusal is collected rather than thrown, so one
+trak that fell behind does not stop the rest.
 
 **A fourth rule, because the trak an acting hook is keyed to moves under it.** The detail
 page keys its hooks to whichever trak owns the position on screen, and the route param
@@ -648,7 +653,7 @@ nothing, since a goal at rest has no turn to race. Which
 `/act` presses a goal offers is `GoalDto.offers`, the engine's own list, and nothing in the
 client decides it again.
 
-**The finished pane's box, `useReenter`, is outside the twenty-nine and keeps the same
+**The finished pane's box, `useReenter`, is outside the thirty and keeps the same
 contract.** It spends, and takes no `running`: the engine routes `compose` by state, and at
 rest that is a re-entry. It holds its draft per trak, for `useSendChat`'s reason.
 

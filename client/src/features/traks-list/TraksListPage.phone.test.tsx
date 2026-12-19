@@ -20,6 +20,8 @@ import {
   makeHostedProcess,
   makeCliUsage,
   makeModels,
+  makeListing,
+  makePullRequestSummary,
 } from "../../fixtures"
 import { routeTree } from "../../routes"
 
@@ -280,5 +282,69 @@ describe("idle rows on a phone", () => {
     expect(within(section).getByRole("link", { name: "left 1" })).toBeInTheDocument()
     expect(within(section).queryByRole("link", { name: "left 2" })).not.toBeInTheDocument()
     expect(within(section).getByRole("button", { name: "+2 more" })).toBeInTheDocument()
+  })
+})
+
+describe("Archive all on a phone", () => {
+  /**
+   * *Merged*'s *Archive all* is in the header on a phone too, and it asks in the bottom
+   * sheet rather than in a panel floated at a desk's width: the sheet is the frame that fits
+   * a narrow screen, its presses at the touch floor. happy-dom measures nothing, so this
+   * holds the structure that fits; `e2e/phone.spec.ts` measures the press.
+   */
+  it("reaches Archive all in the Merged header and asks in a bottom sheet", async () => {
+    const MERGED_ID = "eeeeeeee-2222-4333-8444-555555555555"
+    const closed: string[] = []
+    server.use(
+      http.get("*/api/traks", () =>
+        HttpResponse.json({
+          traks: [
+            makeTrak({
+              id: MERGED_ID,
+              description: "move the Asana task to Done",
+              state: { _tag: "Finished" },
+              branch: `trak/${MERGED_ID}`,
+            }),
+          ],
+          archived: 0,
+        }),
+      ),
+      http.get("*/api/pull-requests", () =>
+        HttpResponse.json(
+          makeListing({
+            entries: [
+              {
+                branch: `trak/${MERGED_ID}`,
+                pull: makePullRequestSummary({ state: "merged" }),
+              },
+            ],
+          }),
+        ),
+      ),
+      http.post("*/api/traks/:id/close", ({ params }) => {
+        closed.push(String(params["id"]))
+        return new HttpResponse(null, { status: 204 })
+      }),
+    )
+    renderList()
+
+    await screen.findByRole("list", { name: "Merged" })
+    const press = within(screen.getByRole("main")).getByRole("button", {
+      name: "Archive all merged traks",
+    })
+    // The phone's touch floor, as the class that holds it below the breakpoint.
+    expect(press.className).toContain("max-sm:h-11")
+    fireEvent.click(press)
+
+    const sheet = screen.getByRole("dialog", { name: "Archive 1 trak?" })
+    // The sheet's frame — the whole screen, its card rising from the foot — and nothing
+    // wider than the screen it is on.
+    expect(sheet.className).toContain("fixed inset-0")
+    expect(sheet.className).toContain("justify-end")
+    expect(sheet.querySelector(".w-72")).toBeNull()
+    expect(within(sheet).getByRole("button", { name: "Cancel" })).toBeInTheDocument()
+    fireEvent.click(within(sheet).getByRole("button", { name: "Cancel" }))
+    expect(screen.queryByRole("dialog")).toBeNull()
+    expect(closed).toEqual([])
   })
 })

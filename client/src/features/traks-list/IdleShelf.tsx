@@ -8,11 +8,15 @@
  * air each. **The cost is position**: a section leaves its place the moment its last live
  * group goes idle, and comes back when one wakes.
  *
+ * **The *Merged* line carries *Archive all*** (`ArchiveAll`), as *Merged*'s header does: a
+ * merged pile left for days is the one a bulk archive is for.
+ *
  * The header is drawn at `SHELL`'s measurements, the caret's slot held empty, for the
  * reason `ArchivedHeader` gives: every label stays on one vertical line.
  */
 
 import type { ReactNode } from "react"
+import ArchiveAll from "./ArchiveAll"
 import type { Rungs } from "./pullRung"
 import RailCount from "./RailCount"
 import { SHELL } from "./SectionHeader"
@@ -51,6 +55,9 @@ const IdleShelf = ({
           rungs={rungs}
           phone={phone}
           rail={rail}
+          trailing={
+            key === "merged" && !rail ? <ArchiveAll rows={rows} phone={phone} /> : undefined
+          }
         />
       ))}
     </ul>

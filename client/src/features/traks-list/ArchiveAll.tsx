@@ -24,7 +24,7 @@ import { createPortal } from "react-dom"
 import Confirmation from "../../components/Confirmation"
 import ConfirmSheet from "../../components/ConfirmSheet"
 import { anchorTo, type Anchor } from "./anchor"
-import { archiveAllMembers, archiveAllScope } from "./archiveAll"
+import { archiveAllMembers, archiveAllScope } from "./archiveMembers"
 import type { TrakRow } from "./tree"
 import { useArchiveAll } from "./useArchiveAll"
 

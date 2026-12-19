@@ -70,7 +70,11 @@ const saidAt = (
   const e = log[at]
   if (e === undefined) return undefined
   if (e._tag === "AgentReturned") {
-    return e.output.type === "message" ? [e.step, [{ by: "step", text: e.output.text }]] : undefined
+    // A message with no words says nothing. Skipped here rather than refused by the
+    // `message` schema, because a log that already holds one has to go on replaying.
+    return e.output.type === "message" && e.output.text.trim() !== ""
+      ? [e.step, [{ by: "step", text: e.output.text }]]
+      : undefined
   }
   if (e._tag === "MessageDelivered") {
     const step = stepOf(before, false)

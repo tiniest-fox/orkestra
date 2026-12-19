@@ -179,6 +179,8 @@ interface TurnEnd {
   readonly complete: boolean
   readonly outstanding: readonly string[]
   readonly stopped: readonly string[]
+  /** Output tokens on the last `Usage`, which a provider reports just before its result. */
+  readonly spent: number | undefined
 }
 
 const turnOpen: TurnEnd = {
@@ -187,6 +189,7 @@ const turnOpen: TurnEnd = {
   complete: false,
   outstanding: [],
   stopped: [],
+  spent: undefined,
 }
 
 /**
@@ -205,6 +208,23 @@ const afterResult = (end: TurnEnd, settles: boolean): TurnEnd => ({
   enveloped: settles,
   complete: settles || (!end.answered && end.outstanding.length === 0),
 })
+
+/**
+ * Whether `text` is a result left over from the session's last process rather than an
+ * answer: the first of the turn, empty, and on a report of no output tokens.
+ *
+ * **Observed on a `--resume` whose previous turn ended with a background task stopped.**
+ * The CLI writes that task's leftover `result` first — no text, no new tokens — and then
+ * answers the prompt. Taken as the first result, it completed the answer under
+ * `afterResult`'s rule and withheld the real one as a late message's reply.
+ *
+ * **All three, not empty text alone.** A turn whose last message was a tool call answers
+ * with empty text and spends tokens doing it, and that result has to end the turn: left
+ * open, the pipe is never closed and the process waits for input for good. A provider that
+ * reports no usage beside its result is never read as stale.
+ */
+const leftOver = (end: TurnEnd, text: string): boolean =>
+  !end.answered && end.spent === 0 && text.trim() === ""
 
 /** The level the provider reported, as the ids of the tasks it says are alive. */
 const alive = (end: Ref.Ref<TurnEnd>, tasks: readonly { readonly id: string }[]) =>
@@ -252,6 +272,7 @@ const stopWhatRuns = (
  * It is the reply to a late message, or the provider's own turn about a task the
  * harness stopped. The one that passes moves the turn's state here rather than in a
  * later stage, so the next line is judged against it however the stream is chunked.
+ * **Nor is a result `leftOver` from the session's last process**, and it moves nothing.
  *
  * **Once any result is in hand, an `ApiError` is nothing.** Our own turn cannot fail
  * after its result, so the error is a later turn's, and passed through it would fail a
@@ -262,10 +283,16 @@ const settledBy =
   (e: ProviderEvent): Effect.Effect<readonly ProviderEvent[]> =>
     Effect.gen(function* () {
       if (e._tag === "ApiError") return (yield* Ref.get(end)).answered ? [] : [e]
+      if (e._tag === "Usage") {
+        yield* Ref.update(end, (at) => ({ ...at, spent: e.outputTokens }))
+        return [e]
+      }
       if (e._tag === "Result") {
-        return yield* Ref.modify(end, (was) =>
-          was.complete ? [[], was] : [[e], afterResult(was, settles(e.text))],
-        )
+        return yield* Ref.modify(end, (was): [readonly ProviderEvent[], TurnEnd] => {
+          const read = { ...was, spent: undefined }
+          if (was.complete || leftOver(was, e.text)) return [[], read]
+          return [[e], afterResult(read, settles(e.text))]
+        })
       }
       if (e._tag !== "MessageDelivered") return [e]
       if (pipe === undefined) return []

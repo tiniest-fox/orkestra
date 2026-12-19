@@ -11,7 +11,7 @@
 
 import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
-import { composer, runFlowWithAgentLog, step, stepRuns } from "../support/flow.js"
+import { composer, runFlow, runFlowWithAgentLog, step, stepRuns } from "../support/flow.js"
 import {
   act,
   createAndStart,
@@ -20,10 +20,12 @@ import {
   human,
   logTags,
   sectionOf,
+  transcriptTags,
 } from "../support/scenario.js"
-import { onPrompt, reply } from "../support/scripted-agent.js"
+import { onPrompt, onResume, reply } from "../support/scripted-agent.js"
+import { Store } from "../../src/workflow/ports/store.js"
 import type { SessionId, SessionRequest } from "../../src/agent/types/session.js"
-import { slotAt } from "../../src/workflow/domain/trak.js"
+import { slotAt, type TrakId } from "../../src/workflow/domain/trak.js"
 
 // Hoisted: a `.map` inside a flow body is one callback past the limit.
 const sessionIds = (runs: readonly SessionRequest[]): readonly (SessionId | undefined)[] =>
@@ -183,6 +185,51 @@ describe("a conversation that ends without an artifact", () => {
           // the artifact still on the table.
           expectAwaiting(asked, "approval")
           expect(sectionOf(asked, "1-plan")).toBe("Ship the flag on `list` only")
+        }),
+    )
+  })
+})
+
+/** What each `AgentReturned` on the trak's log filed. */
+const filed = (id: TrakId) =>
+  Effect.map(
+    Effect.flatMap(Store, (store) => store.events(id)),
+    (events) => events.flatMap((e) => (e._tag === "AgentReturned" ? [e.output] : [])),
+  )
+
+describe("an answer with no words in it", () => {
+  it("is re-asked rather than filed as an empty message", async () => {
+    await runFlowWithAgentLog(
+      [
+        riffThenWork,
+        step(1, "plan", reply.prose("  \n")),
+        onResume(reply.prose("Speed or scope?"), "re-asked"),
+      ],
+      (id, agentLog) =>
+        Effect.gen(function* () {
+          const trak = yield* createAndStart(id, "Add a --json flag")
+          expectAwaiting(trak, "conversation")
+          expect(yield* filed(id)).toStrictEqual([{ type: "message", text: "Speed or scope?" }])
+          expect(stepRuns(yield* agentLog)).toHaveLength(2)
+          expect(yield* transcriptTags(id)).toContain("Reask")
+        }),
+    )
+  })
+
+  it("fails the turn once every attempt came back empty, rather than filing it", async () => {
+    await runFlow(
+      [
+        riffThenWork,
+        step(1, "plan", reply.prose("")),
+        onResume(reply.prose(""), "second"),
+        onResume(reply.prose(""), "third"),
+      ],
+      (id) =>
+        Effect.gen(function* () {
+          yield* createAndStart(id, "Add a --json flag")
+          const outputs = yield* filed(id)
+          expect(outputs).toHaveLength(1)
+          expect(outputs[0]?.type).toBe("failed")
         }),
     )
   })

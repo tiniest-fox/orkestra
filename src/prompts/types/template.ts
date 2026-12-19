@@ -73,6 +73,8 @@ export const TEMPLATE_NAMES = [
   // The reason for that retry when the block a response ends on was written as an
   // envelope and does not parse.
   "envelope-unparsed",
+  // The reason for that retry when a chat turn's answer came back with no words at all.
+  "answer-empty",
   // Not a body: what the setup hook refuses a shell command with once setup has failed,
   // written into the status file it reads.
   "setup-failed",

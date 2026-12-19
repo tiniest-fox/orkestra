@@ -49,6 +49,12 @@ message written to the open pipe mid-turn. Both echo the turn's own prompt first
 | `steered.captured.jsonl` | a message written while `sleep 6` ran, echoed as `isReplay` in the same millisecond as the call's `tool_result`, and **one `result`** that obeys it |
 | `late-message.captured.jsonl` | a message written while the final answer was being generated: **two `result` frames, neither carrying `origin`**, with a second `system/init` and the echo between them |
 
+`stale-empty-result.synthetic.jsonl` is the shape a real chat turn produced on `--resume`
+after its last process ended with a background task stopped: a `result` with empty text and
+no tokens before the prompt is answered, then a reply ending in a questions envelope and its
+own `result`. Hand-written on the captured `late-message` lines, because the run itself was
+not kept.
+
 `auto-mode-denied.captured.jsonl` is three consecutive lines of one real run, captured by
 hand from 2.1.308 on haiku under `--permission-mode auto`: a `Bash` call, the
 `system/permission_denied` line the classifier's refusal wrote for it, and the call's error

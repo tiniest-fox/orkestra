@@ -22,7 +22,9 @@ agent never gave, and that verdict is terminal — the work becomes unreachable.
 envelope that was meant and refused — bounded by the same three attempts — because the
 refusal text is guidance and the agent is the only reader it helps. Exhausting the bound
 hands the last text back as prose instead of giving up: a person is at the prompt, and
-their reading the raw text and saying so beats a trak settling `failed` under them.
+their reading the raw text and saying so beats a trak settling `failed` under them. An
+answer with no text at all is the one exception: it is re-asked on the same bound and then
+fails with `ElicitFailed`, because the fallback would be an empty message.
 `meant` is the loose _this was written as one of the outputs_ shape, and it is what keeps
 a reply that merely ends in a JSON block from being re-prompted.
 
@@ -93,6 +95,9 @@ to a message that came too late to steer — is withheld. A first result written
 task runs is the agent saying it will wait: every later result is read, self-given ones
 included, because the report it waited to write is one of them and arrives after the
 level has emptied. A self-given turn's `is_error` is still spend and nothing else.
+A first result that is empty and on a `Usage` of no output tokens is not an answer at all:
+a resumed session writes one left over from its last process before it answers, and
+`leftOver` drops it without moving the turn.
 
 **The test that ends a turn is "decodes as the caller's envelope", and the fold is handed
 the same one.** `holdsEnvelope` in `elicit.ts` builds `SessionRequest.settles`, and

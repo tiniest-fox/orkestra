@@ -25,6 +25,15 @@ import { answerOf } from "../../src/agent/logic/answer.js"
 import { claudePromptLine, claudeStopTaskLine } from "../../src/agent/providers/claude/argv.js"
 import { claudeSpec } from "../../src/agent/providers/claude/index.js"
 import { NodeProcessLayer } from "../../src/agent/adapters/process-node.js"
+import { converse } from "../../src/agent/interactions/elicit.js"
+import { Transcript } from "../../src/agent/ports/transcript.js"
+import { TEMPLATES } from "../../src/app/packaged.js"
+import { BuiltinPromptsLayer } from "../../src/prompts/adapters/builtin.js"
+import { message } from "../../src/workflow/domain/outputs/message.js"
+import {
+  AgentStepOutput,
+  MeantAsStepOutput,
+} from "../../src/workflow/domain/outputs/step-output.js"
 import { providerContract } from "./provider.js"
 
 const fixture = (name: string): readonly string[] =>
@@ -35,6 +44,7 @@ const fixture = (name: string): readonly string[] =>
 const ARTIFACT_PROMPT = "produce an artifact"
 const IN_BAND_FAILURE_PROMPT = "produce an artifact, but the API is out of credit"
 const DROPPED_PROMPT = "produce an artifact, but the connection goes mid-reply"
+const STALE_PROMPT = "ask your questions, on a session whose last process left a result behind"
 
 /**
  * The prompt travels as claude's stream-json user-message line now, so a fixture
@@ -46,6 +56,7 @@ const linesFor = (stdin: string): readonly string[] => {
   if (stdin === claudePromptLine(IN_BAND_FAILURE_PROMPT)) return fixture("is-error.synthetic.jsonl")
   if (stdin === claudePromptLine(DROPPED_PROMPT))
     return fixture("connection-dropped.synthetic.jsonl")
+  if (stdin === claudePromptLine(STALE_PROMPT)) return fixture("stale-empty-result.synthetic.jsonl")
   // Loud rather than empty: an unmatched prompt means the contract grew a case
   // this file has no fixture for, and a silent empty session would show up as a
   // confusing schema failure three layers away.
@@ -639,5 +650,49 @@ describe("a message steered into a running turn", () => {
     ])
     // Its spend still counts: a `Usage` per result line.
     expect(events.filter((e) => e._tag === "Usage")).toHaveLength(2)
+  })
+})
+
+describe("a resumed session that first writes a result left over from its last process", () => {
+  // The leftover is empty, on a report of no tokens, and comes before the prompt's own
+  // answer. Taken as the first result it completed the turn, and the real reply after it
+  // was withheld as a late message's.
+  const replayed = Stream.runCollect(
+    Effect.runSync(makeCliProvider(claudeSpec).pipe(Effect.provide(FixtureProcess))).run(
+      req(STALE_PROMPT),
+    ),
+  )
+
+  it("takes the reply after it as the turn's answer", async () => {
+    const events = [...(await Effect.runPromise(replayed))]
+    const results = events.flatMap((e) => (e._tag === "Result" ? [e.text] : []))
+    expect(results).toHaveLength(1)
+    expect(results[0]).toMatch(/```json\n\{\n {2}"type": "questions"/)
+    expect(answerOf(events)).toBe(results[0])
+    // Both reports still count.
+    expect(events.filter((e) => e._tag === "Usage")).toHaveLength(2)
+  })
+
+  it("lets a chat turn file the questions the reply ends on", async () => {
+    const turn = await Effect.runPromise(
+      converse(AgentStepOutput, MeantAsStepOutput, message, req(STALE_PROMPT)).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            cliProviderLayer(claudeSpec).pipe(Layer.provide(FixtureProcess)),
+            Layer.succeed(Transcript, { record: () => Effect.void }),
+            BuiltinPromptsLayer(TEMPLATES),
+          ),
+        ),
+      ),
+    )
+    expect(turn.value).toStrictEqual({
+      type: "questions",
+      questions: [
+        {
+          question: "Which subcommands should take the flag?",
+          options: [{ label: "list only" }, { label: "all commands" }],
+        },
+      ],
+    })
   })
 })

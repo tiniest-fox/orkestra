@@ -1038,13 +1038,11 @@ const signInOf = (credential: TurnCredential): { readonly signIn?: SignIn } =>
  */
 const reportRefused =
   (given: GivenCredential | undefined) =>
-  <A, R>(
-    turn: Effect.Effect<A, ProviderFailed, R>,
-  ): Effect.Effect<A, ProviderFailed, R | Environment> =>
+  <A, E, R>(turn: Effect.Effect<A, E, R>): Effect.Effect<A, E, R | Environment> =>
     given === undefined
       ? turn
       : Effect.tapError(turn, (e) =>
-          e.kind === "auth"
+          e instanceof ProviderFailed && e.kind === "auth"
             ? Effect.flatMap(Environment, (environment) => environment.credentialRefused(given))
             : Effect.void,
         )
@@ -5688,6 +5686,21 @@ export const ComposeGoal = Effect.fn("ComposeGoal")(function* (
   const turn = `goal ${goal.id}: composer turn`
   const started = yield* Clock.currentTimeMillis
   yield* Effect.logInfo(`${turn} started, session ${sessionId}`)
+  const lost = (e: { readonly reason: string }) =>
+    Effect.gen(function* () {
+      const session = yield* Ref.get(announced)
+      const took = yield* tookSince(started)
+      yield* Effect.logInfo(
+        `${turn} failed, session ${session ?? sessionId}, after ${took}: ${e.reason}`,
+      )
+      const ended: GoalEvent = GoalEvents.turnFailed(
+        session,
+        read,
+        e.reason,
+        (yield* Ref.get(usage)).usage,
+      )
+      return ended
+    })
   const run = Effect.scoped(
     Effect.gen(function* () {
       yield* Ref.set(heard, yield* turnTools.live({ kind: "goal", id: goal.id }))
@@ -5711,22 +5724,8 @@ export const ComposeGoal = Effect.fn("ComposeGoal")(function* (
         return ended
       }),
     ),
-    Effect.catchTag("ProviderFailed", (e) =>
-      Effect.gen(function* () {
-        const session = yield* Ref.get(announced)
-        const took = yield* tookSince(started)
-        yield* Effect.logInfo(
-          `${turn} failed, session ${session ?? sessionId}, after ${took}: ${e.reason}`,
-        )
-        const lost: GoalEvent = GoalEvents.turnFailed(
-          session,
-          read,
-          e.reason,
-          (yield* Ref.get(usage)).usage,
-        )
-        return lost
-      }),
-    ),
+    // An answer that stayed empty through every re-ask is the turn failing, as visibly.
+    Effect.catchTags({ ProviderFailed: lost, ElicitFailed: lost }),
     // A drop or a stop interrupts the turn, and its route appends what it means.
     Effect.onInterrupt(() =>
       Effect.flatMap(tookSince(started), (took) =>
@@ -5908,7 +5907,9 @@ export const ConverseComposer = Effect.fn("ConverseComposer")(function* (
     reportRefused(ready.right.credential.given),
     Effect.flatMap((said) => ended(undefined, said.value)),
     // The trak carries on whatever this turn did: a failed conversation costs the
-    // conversation a turn, and the person reads why on the thread.
+    // conversation a turn, and the person reads why on the thread. An answer that stayed
+    // empty is one of those, not a reply.
     Effect.catchTag("ProviderFailed", (e) => ended(e.reason)),
+    Effect.catchTag("ElicitFailed", (e) => ended(e.reason)),
   )
 })

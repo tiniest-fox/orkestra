@@ -276,16 +276,24 @@ export const elicit = <A, I>(
  * the one difference: the last text is handed to `fromProse` rather than the turn
  * failing. A person is at the prompt, and their reading the raw text and saying so
  * is a better ending for a chat than a trak settling `failed` under them.
+ *
+ * **An answer with no words in it is never prose.** There is nothing for a person to
+ * read, so handing it to `fromProse` would file an empty message. It is re-asked like a
+ * refused envelope, and once the bound is reached the turn fails with `ElicitFailed`
+ * rather than falling back, because the fallback is the empty text itself.
  */
 export const converse = <A, I, M, MI, B>(
   schema: Schema.Schema<A, I>,
   meant: Schema.Schema<M, MI>,
   fromProse: (text: string) => B,
   req: SessionRequest,
-  // No `ElicitFailed`, unlike `elicit`: nothing here fails on attempts, because a
-  // conversation exhausted falls back to the answer the human is waiting for. The
-  // only way this turn fails is the provider failing.
-): Effect.Effect<Elicited<A | B>, ProviderFailed, Provider | Transcript | Prompts> => {
+  // `ElicitFailed` only for an answer that stayed empty through every attempt: anything
+  // else exhausted falls back to the text the human is waiting for.
+): Effect.Effect<
+  Elicited<A | B>,
+  ElicitFailed | ProviderFailed,
+  Provider | Transcript | Prompts
+> => {
   const decode = Schema.decodeUnknown(schema)
   const wasMeant = Schema.is(meant)
   const settles = holdsEnvelope(schema, wasMeant)
@@ -293,9 +301,21 @@ export const converse = <A, I, M, MI, B>(
   const attempt = (
     request: SessionRequest,
     n: number,
-  ): Effect.Effect<Elicited<A | B>, ProviderFailed, Provider | Transcript | Prompts> =>
+  ): Effect.Effect<
+    Elicited<A | B>,
+    ElicitFailed | ProviderFailed,
+    Provider | Transcript | Prompts
+  > =>
     Effect.gen(function* () {
       const said = yield* CollectText(request, settles)
+      if (said.text.trim() === "") {
+        const empty = render(yield* Prompts, "answer-empty", {})
+        return yield* n >= MAX_ATTEMPTS
+          ? Effect.fail(new ElicitFailed({ reason: empty, attempts: n }))
+          : Effect.flatMap(ResumeWithFeedback(request, empty, said.session), (retry) =>
+              attempt(retry, n + 1),
+            )
+      }
       // An answer carries no envelope: nothing was taken out of the text, and the
       // raw string it fell back to is the only account of a turn that meant to file.
       // Nor did it stop anything: `settles` accepts only what decodes below.

@@ -88,6 +88,20 @@ describe("dialogueSince — what people said to the steps", () => {
     ])
   })
 
+  it("leaves out a prose reply with no words in it, which a log may already hold", () => {
+    const empty = [
+      ...planned,
+      Events.agentReturned(1, sid, artifact({ Summary: "cached the tokens" })),
+      Events.checksPassed(1, []),
+      Events.humanActed(1, Actions.chat("why not cache the tokens?")),
+      Events.agentReturned(1, sid, message("")),
+      Events.agentReturned(1, sid, message(" \n")),
+    ]
+    expect(dialogueSince(id, empty)).toEqual([
+      { step: 1, name: "1-build", said: [{ by: "person", text: "why not cache the tokens?" }] },
+    ])
+  })
+
   it("leaves out a chat at the composer's own gate", () => {
     const atPlanGate = [
       ...planned.slice(0, 3),

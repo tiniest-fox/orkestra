@@ -7,10 +7,10 @@
 // and `transfer` runs git here — so what it tests is the seed's git, not a runner.
 
 import { execFileSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Deferred, Effect, Either, Fiber, Layer, type Scope } from "effect"
+import { Deferred, Effect, Either, Fiber, Layer, type Scope, Stream } from "effect"
 import { describe, expect, it } from "vitest"
 import { NodeProcessLayer } from "../../src/agent/adapters/process-node.js"
 import { Process, type ProcessSpec } from "../../src/agent/ports/process.js"
@@ -454,6 +454,206 @@ describe("the sandbox seed's shallow clone", () => {
       expect(kept).toBe("")
     })
   }, 20_000)
+})
+
+/** The real `Process`, keeping each seed exec's steps in `execs` and every line it printed in `said`. */
+const seedWatched = (execs: (readonly string[])[], said: string[]) =>
+  Layer.effect(
+    Process,
+    Effect.map(Process, (real) => ({
+      ...real,
+      spawn: (spec: ProcessSpec) => {
+        if (spec.command !== "sh") return real.spawn(spec)
+        execs.push(spec.args.slice(3))
+        return Effect.map(real.spawn(spec), (spawned) => ({
+          ...spawned,
+          lines: Stream.tap(spawned.lines, (line) => Effect.sync(() => void said.push(line))),
+        }))
+      },
+    })),
+  ).pipe(Layer.provide(NodeProcessLayer))
+
+/**
+ * A commit on `dir`'s `trak/t1` over its tip, adding `own/file.txt`, so the commit's root
+ * tree and the tree of `own` are its alone. Answers the commit.
+ */
+const ownTreeCommit = (dir: string): string => {
+  const made = (args: readonly string[], input: string): string =>
+    execFileSync("git", args, { cwd: dir, input, encoding: "utf8" }).trim()
+  const blob = made(["hash-object", "-w", "--stdin"], "only here\n")
+  const own = made(["mktree"], `100644 blob ${blob}\tfile.txt\n`)
+  const tree = made(["mktree"], `${git(dir, "ls-tree", "trak/t1")}\n040000 tree ${own}\town\n`)
+  const tip = git(dir, "commit-tree", tree, "-p", "trak/t1", "-m", "its own tree")
+  git(dir, "update-ref", "refs/heads/trak/t1", tip)
+  return tip
+}
+
+/**
+ * `from`'s `trak/t1` fetched into a new repository at `sandbox` under the same name, each
+ * object loose, and nothing checked out.
+ */
+const fetchedUnchecked = (from: string, sandbox: string): void => {
+  mkdirSync(sandbox, { recursive: true })
+  git(sandbox, "init", "--quiet")
+  git(
+    sandbox,
+    "-c",
+    "fetch.unpackLimit=100000",
+    "fetch",
+    "--quiet",
+    from,
+    "+refs/heads/trak/t1:refs/heads/trak/t1",
+  )
+}
+
+/** What git said where `args` failed in `cwd`, and `undefined` where it succeeded. */
+const gitFailing = (cwd: string, ...args: readonly string[]): string | undefined => {
+  try {
+    git(cwd, ...args)
+    return undefined
+  } catch (cause) {
+    return cause instanceof Error ? cause.message : String(cause)
+  }
+}
+
+/** What a seed run over a sandbox an earlier seed left did: its execs and their lines, its pushes, and its answer. */
+interface Reseeded {
+  readonly sandbox: string
+  readonly tip: string
+  readonly execs: readonly (readonly string[])[]
+  readonly said: readonly string[]
+  readonly pushes: number
+  readonly answer: Either.Either<void, GitFailed>
+}
+
+const MARK = { file: ".orkestra/.seed/status", line: "ready" }
+
+/**
+ * `startWorktree("t1")` with `MARK` over `withOrigin`, where `onOrigin` says whether `origin`
+ * is the record. `trak/t1` then gains `ownTreeCommit`, which `origin` lacks — so where this
+ * machine is the record, a push follows the clone. `shape` makes the sandbox as an earlier
+ * seed left it, given the repository the seed reads and the tip, then the seed runs,
+ * unshallow and all, and `then` is asked before the repositories are removed.
+ */
+const seedOver = (
+  scratch: string,
+  onOrigin: boolean,
+  shape: (sandbox: string, from: string, tip: string) => void,
+  then: (reseeded: Reseeded) => void,
+): Promise<void> => {
+  const cache = onOrigin ? join(scratch, "cache") : undefined
+  const execs: (readonly string[])[] = []
+  const said: string[] = []
+  let pushes = 0
+  const counted: SandboxesShape = {
+    ...sandboxHere,
+    transfer: (trak, op, cwd, path, args) => {
+      pushes += 1
+      return sandboxHere.transfer(trak, op, cwd, path, args)
+    },
+  }
+  return Effect.runPromise(
+    Effect.scoped(
+      Effect.flatMap(withOrigin(scratch, "main", cache), (repo) =>
+        Effect.gen(function* () {
+          const vcs = yield* Vcs
+          const from = cache ?? repo
+          const sandbox = join(from, ".orkestra", ".worktrees", "t1")
+          const started = yield* vcs.startWorktree("t1", undefined, [MARK])
+          const tip = ownTreeCommit(from)
+          shape(sandbox, from, tip)
+          const seed = started.seed ?? Effect.die("a new sandbox owes its seed")
+          const answer = yield* Effect.either(Effect.flatten(seed))
+          then({ sandbox, tip, execs, said, pushes, answer })
+        }).pipe(
+          Effect.provide(
+            GitCliLayer(repo, cache).pipe(
+              Layer.provide(
+                Layer.merge(seedWatched(execs, said), Layer.succeed(Sandboxes, counted)),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  )
+}
+
+describe("a sandbox seed an earlier one left unfinished", () => {
+  // Each record takes its own path: from this machine, the clone brings `origin`'s commit and
+  // a push brings the tip; from `origin`, the clone brings the tip and nothing is pushed.
+  it.each([
+    ["this machine", false],
+    ["origin", true],
+  ] as const)(
+    "fetches the branch again over an object store missing a tree, where %s is the record",
+    async (_label, onOrigin) => {
+      await inScratch((scratch) =>
+        seedOver(
+          scratch,
+          onOrigin,
+          (sandbox, from, tip) => {
+            fetchedUnchecked(from, sandbox)
+            // One tree gone from the object store, as a partly restored disk leaves it.
+            const tree = git(sandbox, "rev-parse", `${tip}:own`)
+            const loose = join(sandbox, ".git", "objects", tree.slice(0, 2), tree.slice(2))
+            expect(existsSync(loose)).toBe(true)
+            rmSync(loose)
+            expect(gitFailing(sandbox, "checkout", "--quiet", "trak/t1")).toContain(
+              "unable to read tree",
+            )
+            expect(gitFailing(sandbox, "rev-parse", "--verify", "--quiet", "HEAD")).toBeDefined()
+          },
+          ({ sandbox, tip, said, pushes, answer }) => {
+            expect(Either.isLeft(answer) ? answer.left.reason : "").toBe("")
+            expect(said.slice(0, 2)).toEqual(["unheld", "cloned"])
+            expect(pushes).toBe(onOrigin ? 0 : 1)
+            expect(git(sandbox, "rev-parse", "--abbrev-ref", "HEAD")).toBe("trak/t1")
+            expect(git(sandbox, "rev-parse", "HEAD")).toBe(tip)
+            expect(readFileSync(join(sandbox, "own", "file.txt"), "utf8")).toBe("only here\n")
+            expect(readFileSync(join(sandbox, MARK.file), "utf8")).toBe(`${MARK.line}\n`)
+            expect(git(sandbox, "for-each-ref", "--format=%(refname)", "refs/orkestra")).toBe("")
+          },
+        ),
+      )
+    },
+    20_000,
+  )
+
+  it.each([
+    ["this machine", false],
+    ["origin", true],
+  ] as const)(
+    "leaves a sandbox whose HEAD names a commit as it stands, with no fetch and no push, where %s is the record",
+    async (_label, onOrigin) => {
+      await inScratch((scratch) =>
+        seedOver(
+          scratch,
+          onOrigin,
+          (sandbox, from, tip) => {
+            // Seeded at the commit before the tip, and checked out there.
+            git(from, "update-ref", "refs/heads/trak/t1", `${tip}~1`)
+            fetchedUnchecked(from, sandbox)
+            git(sandbox, "checkout", "--quiet", "trak/t1")
+            git(from, "update-ref", "refs/heads/trak/t1", tip)
+          },
+          ({ sandbox, tip, execs, said, pushes, answer }) => {
+            expect(Either.isLeft(answer) ? answer.left.reason : "").toBe("")
+            // One exec, and no unshallow after it.
+            expect(execs).toHaveLength(1)
+            expect(said).toEqual([])
+            expect(pushes).toBe(0)
+            // The tip never reached the sandbox, by fetch or by push.
+            expect(gitFailing(sandbox, "cat-file", "-e", tip)).toBeDefined()
+            expect(git(sandbox, "log", "-1", "--format=%s")).not.toBe("its own tree")
+            expect(git(sandbox, "rev-parse", "--abbrev-ref", "HEAD")).toBe("trak/t1")
+            expect(readFileSync(join(sandbox, MARK.file), "utf8")).toBe(`${MARK.line}\n`)
+          },
+        ),
+      )
+    },
+    20_000,
+  )
 })
 
 describe("a sandboxed trak started in a repository with no commits", () => {

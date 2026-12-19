@@ -55,7 +55,7 @@ import ArchitectureMap from "./ArchitectureMap"
 import ChangeMap from "./ChangeMap"
 import CodeBlock from "./CodeBlock"
 import DiffBlock from "./DiffBlock"
-import Figure from "./Figure"
+import Figure, { FigureCopy } from "./Figure"
 import Lightbox from "./Lightbox"
 import MarkedTable from "./MarkedTable"
 import MermaidBlock from "./MermaidBlock"
@@ -329,7 +329,8 @@ const fenceOf = (node: ExtraProps["node"]): Fence | undefined => {
   const meta =
     data !== undefined && "meta" in data && typeof data.meta === "string" ? data.meta : ""
   // hast keeps the newline that closes the last line, and a block that drew it would end
-  // in an empty row.
+  // in an empty row. Without it the text is the markdown `code` node's value, exactly —
+  // what a fence's copy press writes.
   return { lang: lang ?? "", meta: meta.trim(), source: text.value.replace(/\n$/, "") }
 }
 
@@ -415,13 +416,13 @@ const COMPONENTS: Components = {
   // prose coloured as code is worse than prose left grey.
   pre: ({ node, children }) => {
     const fence = fenceOf(node)
-    const figure = fence === undefined ? undefined : figureOf(fence)
-    if (figure !== undefined) return figure
-    return (
+    const figure = (fence === undefined ? undefined : figureOf(fence)) ?? (
       <Figure label={fence === undefined || fence.lang === "" ? "output" : fence.lang}>
         <pre className={`m-0 ${CODE} [&_code]:bg-transparent [&_code]:p-0`}>{children}</pre>
       </Figure>
     )
+    // The figure's copy press writes the fence's own text, read off the syntax tree.
+    return fence === undefined ? figure : <FigureCopy text={fence.source}>{figure}</FigureCopy>
   },
 
   img: MarkdownImage,

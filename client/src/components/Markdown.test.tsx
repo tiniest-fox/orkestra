@@ -32,6 +32,13 @@ const inCheckout = (path: string): string => `/api/traks/t1/image?path=${encodeU
  */
 const inCheckoutLater = (path: string): string => `${inCheckout(path)}&v=2`
 
+/** The names of every press on the page but one: a fence's figure always has its copy press. */
+const pressesBut = (name: string): readonly (string | null)[] =>
+  screen
+    .queryAllByRole("button")
+    .map((press) => press.getAttribute("aria-label"))
+    .filter((label) => label !== name)
+
 describe("Markdown", () => {
   it("draws a GFM table as a table fence draws, which is the shape prose cannot stand in for", () => {
     const { container } = render(
@@ -216,7 +223,7 @@ describe("Markdown — a walkthrough fence", () => {
     const { container } = render(<Markdown>{`\`\`\`walkthrough\n${source}\n\`\`\``}</Markdown>)
 
     expect(container.querySelector("pre")?.textContent).toBe(`${source}\n`)
-    expect(screen.queryByRole("button")).toBeNull()
+    expect(pressesBut("Copy code")).toEqual([])
     expect(screen.queryByRole("tab")).toBeNull()
   })
 })
@@ -241,7 +248,7 @@ describe("Markdown — a changes fence", () => {
 
     expect(container.querySelector("pre")?.textContent).toBe(`${source}\n`)
     expect(screen.queryByRole("region")).toBeNull()
-    expect(screen.queryByRole("button")).toBeNull()
+    expect(pressesBut("Copy code")).toEqual([])
   })
 })
 
@@ -595,7 +602,7 @@ describe("Markdown — a table figure", () => {
     render(<Markdown>{DECISION}</Markdown>)
 
     // Nothing opens: the detail is its own column, its head the row's label.
-    expect(screen.queryByRole("button")).toBeNull()
+    expect(pressesBut("Copy code")).toEqual([])
     expect(screen.getAllByText("Why").length).toBeGreaterThan(1)
     expect(screen.getByText("It reads cleanly as the fallback.")).toBeDefined()
   })
@@ -724,7 +731,7 @@ describe("Markdown — an overview fence", () => {
   it("draws a fence that does not read as its source, with no rail", () => {
     const { container } = render(<Markdown>{"```overview\noutside: CLI\n```"}</Markdown>)
 
-    expect(screen.queryByRole("button")).toBeNull()
+    expect(pressesBut("Copy code")).toEqual([])
     expect(container.querySelector("pre")?.textContent.trim()).toBe("outside: CLI")
   })
 })

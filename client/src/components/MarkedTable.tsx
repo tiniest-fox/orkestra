@@ -7,6 +7,7 @@
  * - **Nothing opens or collapses.** Every cell wraps to its full height, and a row's detail
  *   — a decision's why — is one more column at the right, headed by its label.
  * - **The column heads are the figure's header**: no band above them, 9px caps on `surface`.
+ *   A fenced table's `Figure` still draws one, holding nothing but the fence's copy press.
  * - **A good column is washed green and a bad one red**, its head in the same tone, with a
  *   quiet glyph leading each cell. Never a pill: a mark is a glyph.
  * - **A cell may carry its own verdict** — `met:` on a criterion, a run's result — which

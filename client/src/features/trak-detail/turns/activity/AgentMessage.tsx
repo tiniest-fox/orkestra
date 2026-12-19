@@ -58,16 +58,22 @@
  * window. At 375px the indent and 80% together left it about two thirds of the screen.
  * `Said`'s rows drop their indent at the same seam, so the two sides stay matched. The pane
  * is `DrawerPane`'s `pane` container; a goal's thread has none and keeps `max-sm:` alone.
+ *
+ * **A copy press stands beside the bubble, at its foot**, and copies `text` — the markdown
+ * as the agent wrote it, not what the bubble drew. Outside the bubble so the measure inside
+ * is untouched; on a phone, where the press is 44px wide, the bubble gives up the room.
  */
 
 import type { ReactNode } from "react"
+import CopyPress from "../../../../components/CopyPress"
 import Markdown from "../../../../components/Markdown"
 
 const AgentMessage = ({ text }: { readonly text: string }): ReactNode => (
-  <div className="my-1 flex min-w-0 justify-start pr-10 max-sm:pr-0 @max-[40rem]/pane:pr-0">
+  <div className="my-1 flex min-w-0 items-end justify-start gap-1 pr-10 max-sm:pr-0 @max-[40rem]/pane:pr-0">
     <div className="min-w-0 max-w-[80%] max-sm:max-w-[90%] @max-[40rem]/pane:max-w-[90%] rounded-surface bg-surface px-4 py-2 text-fg ring-1 ring-border">
       <Markdown>{text}</Markdown>
     </div>
+    <CopyPress text={text} what="message" />
   </div>
 )
 

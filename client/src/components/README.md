@@ -335,6 +335,10 @@ of options read as a paragraph of pipes.
   round at the control radius on `canvas`, a 9px-caps header band on `surface` naming it,
   and a footer in the same type. Markdown spaces its blocks 12px apart and a figure takes
   6px more each side. It is drawn wherever markdown is — a message as much as a filed document.
+- **A fence's figure carries a `CopyPress` at its band's right edge**, writing the fence's
+  contents as the syntax tree holds them — no fence lines, no label; a mermaid fence its
+  source. `Markdown` hands the text to `Figure` through `FigureCopy`, and a fenced table
+  draws a band to hold it.
 - **A ``diff fence draws as the Changes tab draws a change** — `DiffBlock`: the ground
   carries it, an added row washed green and a removed one red, the sign in a sticky column
   of its own. No line numbers, because nothing knows them; lines scroll rather than wrap; a
@@ -778,6 +782,7 @@ rest is not written; each reads tokens that now exist, so they can be taken in a
 | ✅ `PhoneSearch`                                                  | search on a phone, a 44px press — the bar's door, and a host's header over a frame                                                         |
 | ✅ `Markdown`                                                     | `whitespace-pre-wrap` on every string an agent wrote — messages, sections                                                                  |
 | ✅ `Figure`                                                       | the frame each figure drew for itself — every block of markdown that is not prose                                                          |
+| ✅ `CopyPress`                                                    | a press that copies a string the caller holds — an agent's message, a fence's contents; a check or a warning for two seconds after         |
 | ✅ `AnsiText`                                                     | the raw `<pre>` on every string a process wrote — a check output, a turn reason                                                            |
 | ✅ `GitHubRefusal`                                                | a write GitHub refused — GitHub's lines first, the fix, then the original text faded                                                       |
 | ✅ `ToolCall`                                                     | a tool call's name-and-detail line — the drawer's transcript rows                                                                          |

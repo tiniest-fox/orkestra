@@ -95,7 +95,13 @@ import {
   timed,
 } from "../ports/preparation.js"
 import { HOST_GIT, PreparingPhase, SeedStage, type TimedVerb } from "../types/preparing.js"
-import { type CheckoutMark, type StartedWorktree, Vcs, type VcsShape } from "../ports/vcs.js"
+import {
+  type CarriedOut,
+  type CheckoutMark,
+  type StartedWorktree,
+  Vcs,
+  type VcsShape,
+} from "../ports/vcs.js"
 
 interface GitExit {
   readonly code: number | undefined
@@ -3451,12 +3457,33 @@ const hasSandbox = (sandboxes: SandboxesShape, trakId: string): Effect.Effect<bo
   Effect.map(sandboxes.status(trakId), (answer) => stateOf(answer) !== "absent")
 
 /**
+ * The exit a sandbox script reports an unborn `HEAD` with — a branch checked out that has
+ * no commits, as a seed whose fetch landed and whose checkout did not leaves it. git exits
+ * 1 or 128 and never 4.
+ */
+const UNBORN_EXIT = 4
+
+/**
+ * A script's first lines: exit `UNBORN_EXIT` where `HEAD` is unborn, and with git's own exit
+ * where it cannot be read. `rev-parse --verify --quiet` exits 1 on an unborn `HEAD`, as
+ * `SEED_SCRIPT` relies on. The exit is kept by `||` rather than read in an `if`, which
+ * would read 128 as unborn too.
+ */
+const BORN_CHECK = `born=0
+git rev-parse --verify --quiet HEAD >/dev/null || born=$?
+if [ "$born" -eq 1 ]; then exit ${UNBORN_EXIT}; fi
+if [ "$born" -ne 0 ]; then exit "$born"; fi`
+
+/**
  * `carryOut` in the sandbox: the checkout's files as a commit over `HEAD`, written to the
  * ref `$1`, through a scratch index so the checkout's own is left as it was — the same
  * `add -A` `commitWork` stages, so what git ignores is left out. The identity is this
  * machine's, handed in by `identityEnv` as `commitWork`'s is there.
+ *
+ * Exit `UNBORN_EXIT`, writing nothing, where `HEAD` is unborn — see `BORN_CHECK`.
  */
 const CARRY_OUT_SCRIPT = `set -e
+${BORN_CHECK}
 s=$(mktemp)
 trap 'rm -f "$s"' EXIT
 rm -f "$s"
@@ -3478,15 +3505,18 @@ if ! git diff --quiet "$1^" "$1"; then
 fi
 git update-ref -d "$1"`
 
-/** One `sh -c` script in a checkout, failing under `op` with what it printed where it exits non-zero. */
+/**
+ * One `sh -c` script in a checkout, failing under `op` with what it printed where it exits
+ * non-zero — except with a code in `answers`, which it returns, as it returns `0`.
+ */
 const scriptIn = (
   proc: ProcessShape,
   cwd: string,
   op: string,
   script: string,
   args: readonly string[],
-  env: Readonly<Record<string, string>> = {},
-): Effect.Effect<void, GitFailed> =>
+  { env = {}, answers = [] }: ScriptOptions = {},
+): Effect.Effect<number, GitFailed> =>
   Effect.gen(function* () {
     const spawned = yield* proc.spawn({
       command: "sh",
@@ -3498,7 +3528,9 @@ const scriptIn = (
     })
     const out = [...(yield* Stream.runCollect(spawned.lines))].join("\n").trim()
     const exited = yield* spawned.exited
-    if (exited.code === 0) return
+    if (exited.code === 0 || (exited.code !== undefined && answers.includes(exited.code))) {
+      return exited.code
+    }
     const said = [exited.stderr.trim(), out].filter((part) => part !== "").join("\n")
     return yield* Effect.fail(
       new GitFailed({ op, reason: `exited ${exited.code ?? exited.signal ?? "?"}: ${said}` }),
@@ -3508,19 +3540,29 @@ const scriptIn = (
     Effect.catchTag("ProcessFailed", (e) => Effect.fail(gitFailedFrom(op, e))),
   )
 
+/** What `scriptIn` hands the script, and the exit codes it answers rather than fails on. */
+interface ScriptOptions {
+  readonly env?: Readonly<Record<string, string>>
+  readonly answers?: readonly number[]
+}
+
 /**
  * `carryOut` under a runner: the commit in the sandbox, then this machine's copy of its ref.
  * **Refused while the ref is still here**, because then it holds changes an earlier remake
  * could not put back, a ref under `refs/orkestra/` keeps no reflog, and overwriting it
  * would lose them for good. The refusal carries the ref, and a stale remake keeps the
  * sandbox on it.
+ *
+ * `unborn`, with nothing written or fetched, where the sandbox's `HEAD` is unborn: no
+ * commit is checked out there, so no step's work was made on the trak's branch, and the
+ * files only stand where a seed's checkout never ran.
  */
 const carryOutSandboxed = (
   proc: ProcessShape,
   repoRoot: string,
   sandboxes: SandboxesShape,
   trakId: string,
-): Effect.Effect<void, GitFailed> => {
+): Effect.Effect<CarriedOut, GitFailed> => {
   const ref = carriedRefFor(trakId)
   const path = worktreePathFor(repoRoot, trakId)
   const unclaimed = Effect.flatMap(refTip(proc, repoRoot, "read kept changes", ref), (left) =>
@@ -3534,29 +3576,28 @@ const carryOutSandboxed = (
           }),
         ),
   )
-  return Effect.zipRight(
-    unclaimed,
-    Effect.zipRight(
-      Effect.flatMap(identityEnv(proc, repoRoot), (env) =>
-        scriptIn(
-          proc,
-          path,
-          "keep uncommitted changes",
-          CARRY_OUT_SCRIPT,
-          [ref, `the uncommitted changes of ${trakId}, kept across a remake of its sandbox`],
-          env,
-        ),
-      ),
-      sandboxes.transfer(trakId, "fetch uncommitted changes", repoRoot, path, (remote) => [
-        "fetch",
-        "--quiet",
-        "--no-tags",
-        "--no-write-fetch-head",
-        remote,
-        `+${ref}:${ref}`,
-      ]),
-    ),
-  )
+  return Effect.gen(function* () {
+    yield* unclaimed
+    const env = yield* identityEnv(proc, repoRoot)
+    const exit = yield* scriptIn(
+      proc,
+      path,
+      "keep uncommitted changes",
+      CARRY_OUT_SCRIPT,
+      [ref, `the uncommitted changes of ${trakId}, kept across a remake of its sandbox`],
+      { env, answers: [UNBORN_EXIT] },
+    )
+    if (exit === UNBORN_EXIT) return "unborn"
+    yield* sandboxes.transfer(trakId, "fetch uncommitted changes", repoRoot, path, (remote) => [
+      "fetch",
+      "--quiet",
+      "--no-tags",
+      "--no-write-fetch-head",
+      remote,
+      `+${ref}:${ref}`,
+    ])
+    return "carried"
+  })
 }
 
 /** Why a sandbox is not made again while `ref` holds changes an earlier remake left behind. */
@@ -3650,18 +3691,31 @@ const carryWith = (
  * `exec`, and under a provider every one of them is a connection paid for. The order and
  * the judgements are theirs — the branch read before anything is staged, the commit only
  * where the staged status prints anything. Exit 3 with the branch `HEAD` reads on stdout
- * is the checkout off its branch; git exits 1 or 128 and never 3.
+ * is the checkout off its branch, and `UNBORN_EXIT` its `HEAD` unborn — see `BORN_CHECK`;
+ * git exits 1 or 128 and never either.
  *
  * **Each read is an assignment of its own**, because `set -e` stops the script only
  * there: a substitution inside `[ … ]` that fails reads as empty, and an empty status
  * would skip the commit and exit 0 — a step's work read as none.
  */
 const COMMIT_SCRIPT = `set -e
+${BORN_CHECK}
 head=$(git rev-parse --abbrev-ref HEAD)
 if [ "$head" != "$1" ]; then printf '%s' "$head"; exit 3; fi
 git add -A
 pending=$(git status --porcelain)
 if [ -n "$pending" ]; then git commit --quiet --no-verify -m "$2"; fi`
+
+/**
+ * What a commit in a sandbox whose `HEAD` is unborn fails with, marked `unborn` so a drop
+ * can carry on past it — see `droppedUnreached`.
+ */
+const unbornCheckout = (worktree: Worktree): GitFailed =>
+  new GitFailed({
+    op: "commit",
+    reason: `the sandbox's checkout at ${worktree.path} has no commit checked out — its HEAD names a branch with no commits, not ${worktree.branch} — so nothing made there is on the trak's branch, and nothing was committed. Rebuild makes the sandbox again from ${worktree.branch}.`,
+    unborn: true,
+  })
 
 /**
  * The commit identity this machine has now, as the environment git reads it from. Asked
@@ -3711,6 +3765,7 @@ const commitInSandbox = (
     const exited = yield* spawned.exited
     if (exited.code === 0) return
     if (exited.code === 3) return yield* Effect.fail(offItsBranch(worktree, out))
+    if (exited.code === UNBORN_EXIT) return yield* Effect.fail(unbornCheckout(worktree))
     const exit = { code: exited.code, signal: exited.signal, stderr: exited.stderr, out }
     return yield* Effect.fail(gitFailed(op, ["add", "-A", "&&", "commit"], exit))
   }).pipe(

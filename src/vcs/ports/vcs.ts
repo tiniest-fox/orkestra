@@ -55,6 +55,12 @@ export interface CheckoutMark {
 }
 
 /** What `startWorktree` answers: the checkout, and the seed it is still owed. */
+/**
+ * What `carryOut` did: `carried` the checkout's files, or found its `HEAD` `unborn` — no
+ * commit checked out to keep them over, so nothing made there was made on the trak's branch.
+ */
+export type CarriedOut = "carried" | "unborn"
+
 export interface StartedWorktree {
   readonly worktree: Worktree
   /**
@@ -255,9 +261,10 @@ export interface VcsShape {
    * fetched, here — so a sandbox about to be made again can be given them back by
    * `carryIn`. The checkout and its index are left as they were. Under a runner only:
    * with none it fails, since a checkout on this machine is never made again. Refused,
-   * carrying the ref, while `leftBehind` answers one.
+   * carrying the ref, while `leftBehind` answers one. `unborn`, keeping nothing, where the
+   * checkout's `HEAD` is unborn.
    */
-  readonly carryOut: (trakId: string) => Effect.Effect<void, GitFailed>
+  readonly carryOut: (trakId: string) => Effect.Effect<CarriedOut, GitFailed>
   /**
    * What `carryOut` kept, put back into the trak's new checkout as uncommitted changes
    * over its branch tip, then the ref deleted here and there. All or nothing: where they do

@@ -27,6 +27,11 @@ export class GitFailed extends Data.TaggedError("GitFailed")<{
   readonly carried?: string
   /** GitHub's refusal, where this was a write to GitHub and GitHub said why. */
   readonly github?: GitHubRefused
+  /**
+   * Set where a commit in a sandbox found its checkout's `HEAD` unborn: no commit checked
+   * out, so nothing made there is on the trak's branch, and nothing was committed.
+   */
+  readonly unborn?: true
 }> {
   /** That `op: reason` line, as the `Error` message — `GitCliLayer` can fail a boot with
    * this, and `serve.ts` reports one by rendering the `Cause`. */

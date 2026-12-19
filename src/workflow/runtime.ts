@@ -86,7 +86,7 @@ import { type CheckoutMark, Vcs } from "../vcs/ports/vcs.js"
 import { Forge } from "../vcs/ports/forge.js"
 import { type ConditionAnswer, conditionAnswer } from "./domain/condition.js"
 import { commitMessage, mergeMessage } from "./domain/git-message.js"
-import { atLastCommit, keptWork } from "./domain/kept-work.js"
+import { atLastCommit, keptWork, lastCommitted } from "./domain/kept-work.js"
 import {
   type AfterMerge,
   ComposerOutputFor,
@@ -2470,9 +2470,12 @@ const inCheckout = <E, R>(trak: Trak, work: (beside: Beside) => Effect.Effect<Ev
  * **Uncommitted and untracked files are carried across**: kept by `Vcs.carryOut` before
  * the release and put back by `Vcs.carryIn` once the setup has run, so what the setup
  * writes cannot overwrite them. Files git ignores are not carried — the setup makes the
- * installed ones again. Kept as it is where its checkout could not be read, and where
- * `refs/orkestra/carried/<trak>` still holds changes an earlier remake left behind — a
- * capture would overwrite them, so `carryOut` refuses.
+ * installed ones again. **A checkout whose `HEAD` is unborn carries nothing**: no commit is
+ * checked out there, so no step's work was made on the trak's branch, and its files only
+ * stand where a seed's checkout never ran — the remake from the branch is the repair. Kept
+ * as it is where its checkout could not be read, and where `refs/orkestra/carried/<trak>`
+ * still holds changes an earlier remake left behind — a capture would overwrite them, so
+ * `carryOut` refuses.
  *
  * A failure after the release fails the work, as a lost sandbox's remake does, and the
  * next work makes it again from the branch — so changes that did not apply are not in the
@@ -2488,17 +2491,22 @@ const renewed = Effect.fn("renewSandbox")(function* (trakId: string, checkout: s
       path: WorktreePath.make(checkout),
       branch: branchFor(trakId),
     })
-    if (changed.length > 0) yield* vcs.carryOut(trakId)
+    const carriedOut = changed.length > 0 ? yield* vcs.carryOut(trakId) : undefined
     yield* vcs.fetchWork(trakId)
-    return { carried: changed.length > 0 } as const
+    return { carriedOut } as const
   }).pipe(Effect.catchTag("GitFailed", (e) => Effect.succeed({ kept: `${e.op}: ${e.reason}` })))
   if ("kept" in read) {
     return yield* Effect.logWarning(
       `${trakId}: the sandbox is not made again and is kept as it is: ${read.kept}`,
     )
   }
+  if (read.carriedOut === "unborn") {
+    yield* Effect.logWarning(
+      `${trakId}: the sandbox's checkout has no commit checked out, so nothing in it was made on ${branchFor(trakId)}; it is made again from the branch, and its files are not carried across`,
+    )
+  }
   yield* (yield* Sandboxes).release(trakId)
-  if (!read.carried) return yield* remakeSandbox(trakId)
+  if (read.carriedOut !== "carried") return yield* remakeSandbox(trakId)
   yield* remakeSandbox(trakId).pipe(
     Effect.mapError(
       (e) =>
@@ -2536,18 +2544,29 @@ const CommitWork = Effect.fn("CommitWork")(function* (
 })
 
 /**
- * A drop's commit whose sandbox could not be reached. Where nothing ran in the checkout
- * since the last commit there is nothing for it to commit, so the drop carries on to the
- * removal at that commit — and the removal releases the sandbox only once this machine's
- * branch is confirmed there. Anything else gives up, as every other commit does.
+ * A drop's commit whose sandbox could not be reached, or whose sandbox's `HEAD` is unborn.
+ * Where nothing ran in an unreached checkout since the last commit there is nothing for it
+ * to commit, and an unborn one never has anything on the trak's branch to commit, so the
+ * drop carries on to the removal at that commit — and the removal releases the sandbox
+ * only once this machine's branch is confirmed there. Anything else gives up, as every
+ * other commit does, an unborn `HEAD` outside a drop included.
  */
 const droppedUnreached = Effect.fn("droppedUnreached")(function* (
   trak: Trak,
   worktree: Worktree,
   e: GitFailed,
 ) {
-  if (trak.state._tag !== "Abandoning" || !isUnreached(e.runner)) return yield* gaveUp(e)
-  const kept = atLastCommit(trak, yield* (yield* Store).events(trak.id))
+  if (trak.state._tag !== "Abandoning") return yield* gaveUp(e)
+  const history = yield* (yield* Store).events(trak.id)
+  if (e.unborn === true) {
+    const head = lastCommitted(history)
+    yield* Effect.logWarning(
+      `${trak.id}: the drop commits nothing, because its sandbox's checkout has no commit checked out; the removal checks this machine holds ${head ?? worktree.base}: ${e.reason}`,
+    )
+    return Events.workCommitted(head)
+  }
+  if (!isUnreached(e.runner)) return yield* gaveUp(e)
+  const kept = atLastCommit(trak, history)
   if (kept._tag !== "At") return yield* gaveUp(e)
   yield* Effect.logWarning(
     `${trak.id}: the drop's commit could not reach the sandbox, and nothing ran in it since ${kept.head}; the removal checks this machine holds that commit: ${e.reason}`,

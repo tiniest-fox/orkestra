@@ -706,7 +706,7 @@ const shape = (repo: Repo): VcsShape => ({
   // Every checkout is on this machine, sharing the one history.
   fetchWork: () => Effect.void,
   carryTarget: () => Effect.void,
-  carryOut: () => Effect.void,
+  carryOut: () => Effect.succeed("carried"),
   carryIn: () => Effect.void,
   leftBehind: () => Effect.succeed(undefined),
   hasCheckout: (trakId) =>

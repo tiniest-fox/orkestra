@@ -91,8 +91,8 @@ export const testRepoSha256: Effect.Effect<string, never, Scope.Scope> = Effect.
 /**
  * A repository with no commits: `HEAD` names `main`, which does not exist yet. `README.md`
  * is staged and the rest untracked, so a test can see the index and the untracked files
- * left as they were. No identity is configured here, so the machine's own, or none, is
- * what a commit made in it gets.
+ * left as they were. No identity is configured here, so a root commit the adapter makes
+ * gets the machine's own, or the adapter's fallback where the machine has none.
  */
 export const unbornRepo: Effect.Effect<string, never, Scope.Scope> = Effect.acquireRelease(
   Effect.sync(() => {

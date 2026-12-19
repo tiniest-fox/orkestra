@@ -537,7 +537,9 @@ const unbornBranch = (
     if (exit.code === 1) return undefined
     if (exit.code !== 0) return yield* Effect.fail(gitFailed(op, args, exit))
     const ref = exit.out.trim()
-    return (yield* refTip(proc, repoRoot, op, ref)) === undefined ? ref : undefined
+    return (yield* refTip(proc, repoRoot, "read unborn branch tip", ref)) === undefined
+      ? ref
+      : undefined
   })
 
 /**
@@ -589,7 +591,7 @@ const bornRoot = (
       git(proc, repoRoot, "write root commit", ["update-ref", ref, sha, ""]),
     )
     if (Either.isRight(written)) return { base: sha, forked: ref }
-    if ((yield* refTip(proc, repoRoot, "write root commit", ref)) !== undefined) return undefined
+    if ((yield* refTip(proc, repoRoot, "reread root branch", ref)) !== undefined) return undefined
     return yield* Effect.fail(written.left)
   })
 

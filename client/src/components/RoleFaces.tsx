@@ -31,11 +31,9 @@ const RoleFaces = ({
       {shown.length === 0 ? undefined : (
         <span aria-hidden className="flex shrink-0 items-center">
           {shown.map((login, at) => (
-            <span key={login} className={at === 0 ? "" : "-ml-1.5"}>
-              {/* 22px, which `Avatar`'s sizes do not hold. */}
-              <span className="block rounded-pill ring-2 ring-surface *:size-5.5">
-                <Avatar who={login} monogram />
-              </span>
+            // 22px, which `Avatar`'s sizes do not hold.
+            <span key={login} className={`*:size-5.5 ${at === 0 ? "" : "-ml-1.5"}`}>
+              <Avatar who={login} monogram ring />
             </span>
           ))}
         </span>

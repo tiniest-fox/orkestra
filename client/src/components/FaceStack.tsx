@@ -1,7 +1,7 @@
 /**
  * The people in a trak or goal as overlapping faces, then `+n` past `max` — the header's
  * actions row, a goal's header and a row on the traks list. A face is a monogram, as
- * `Avatar` draws every person; the logins are the label, since the faces are the only
+ * `Avatar` draws every person, ringed by `Avatar` itself so the ring hugs the disc; the logins are the label, since the faces are the only
  * thing on that line saying who is in.
  */
 
@@ -31,9 +31,7 @@ const FaceStack = ({
     >
       {shown.map((login, at) => (
         <span key={login} aria-hidden className={at === 0 ? "" : OVERLAP[size]}>
-          <span className="block rounded-pill ring-2 ring-surface">
-            <Avatar who={login} size={size} monogram />
-          </span>
+          <Avatar who={login} size={size} monogram ring />
         </span>
       ))}
       {rest > 0 && (

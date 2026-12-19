@@ -406,12 +406,15 @@ export type ReconsultWhy =
    * `cause` is set where the engine sent an auto-merging trak back, and `what` is then
    * its pull request's address. `base` is the pull request's base branch, set wherever
    * the re-entry answers the forge refusing a merge — through either door.
+   * `mergeRefused` is the engine's own refusal to merge, where the re-entry is from
+   * `Failed{merge}`.
    */
   | {
       readonly _tag: "Reentered"
       readonly what: string
       readonly cause?: ReentryCause | undefined
       readonly base?: string | undefined
+      readonly mergeRefused?: string | undefined
     }
   /**
    * The engine refused the step at `step` as it was about to run — an agent that

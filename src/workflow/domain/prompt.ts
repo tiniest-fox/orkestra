@@ -756,6 +756,7 @@ const NO_REASON = {
   isDisplaced: false,
   // Not a flag but read as one: the template branches on it, so it is stopped here too.
   base: undefined,
+  mergeRefused: undefined,
 }
 
 /**
@@ -829,6 +830,7 @@ const whyView = (
         isConflict: why.cause?._tag === "Conflict",
         conflictInto: why.cause?._tag === "Conflict" ? why.cause.into : undefined,
         base: why.base,
+        mergeRefused: why.mergeRefused,
         isChecks: why.cause?._tag === "Checks",
         failedChecks: why.cause?._tag === "Checks" ? why.cause.failed.join(", ") : undefined,
       }

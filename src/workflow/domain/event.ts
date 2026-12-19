@@ -1400,14 +1400,15 @@ const ChangesDropped = Schema.TaggedStruct("ChangesDropped", { ...recorded, reas
  * to know from a re-entry is which agent actually ran. It is also the shape the birth
  * route already has — `TrakCreated` carries the name and the route narrows it.
  *
- * Only from a trak at rest — `Finished`, `Closed`, `Merged` or `Abandoned`. A
- * failed or interrupted trak has `Restarted`, and a trak parked at a gate has a
+ * Only from a trak at rest — `Finished`, `Closed`, `Merged` or `Abandoned` — or one
+ * stopped at a merge the engine refused, `Failed{merge}`, whose work is finished. Any
+ * other failed or interrupted trak has `Restarted`, and a trak parked at a gate has a
  * human who owes it an answer.
  *
- * From `Finished` it is the **cheap** path, and that is most of what holding buys:
- * the checkout is still there, so `createWorktree` hands back the one the trak has
- * been using rather than making a second one. From the others it re-creates, on
- * the adopt-an-orphaned-branch path.
+ * From `Finished` and `Failed{merge}` it is the **cheap** path, and that is most of what
+ * holding buys: the checkout is still there, so `createWorktree` hands back the one the
+ * trak has been using rather than making a second one. From the others it re-creates,
+ * on the adopt-an-orphaned-branch path.
  */
 const Reentered = Schema.TaggedStruct("Reentered", {
   ...recorded,
@@ -1428,6 +1429,13 @@ const Reentered = Schema.TaggedStruct("Reentered", {
    * no gate. The composer is told to merge it as the remote has it and to plan the push.
    */
   base: Schema.optional(Schema.String),
+  /**
+   * The engine's refusal to merge the branch, verbatim — the `MergeFailed` reason that left
+   * the trak at `Failed{merge}` — where this re-entry is from there. Filled by the engine
+   * off the state, never sent by a surface. **Never read as a `cause`** — it counts no
+   * send and takes no gate. The composer is told it and to plan around it.
+   */
+  mergeRefused: Schema.optional(Schema.String),
   /**
    * The trak's pull request had merged, so its branch was moved before this re-entry ran
    * anything: the commits after `merged`, that pull request's head, replayed onto `onto`,
@@ -2336,12 +2344,19 @@ export const Events = {
   merged: (): Event => Merged.make({}),
   workMerged: (sha: CommitSha): Event => WorkMerged.make({ sha }),
   changesDropped: (reason: string): Event => ChangesDropped.make({ reason }),
-  reentered: (what: string, agent?: string, base?: string, moved?: BranchMoved): Event =>
+  reentered: (
+    what: string,
+    agent?: string,
+    base?: string,
+    moved?: BranchMoved,
+    mergeRefused?: string,
+  ): Event =>
     Reentered.make({
       what,
       ...(agent === undefined ? {} : { agent }),
       ...(base === undefined ? {} : { base }),
       ...(moved === undefined ? {} : { moved }),
+      ...(mergeRefused === undefined ? {} : { mergeRefused }),
     }),
   /** The engine's re-entry of an auto-merging trak: the pull request, and why it would not merge. */
   sentBack: (pull: string, cause: ReentryCause, base?: string): Event =>

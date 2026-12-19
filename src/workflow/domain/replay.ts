@@ -277,6 +277,7 @@ const reentered = (t: Trak, e: Extract<Event, { _tag: "Reentered" }>): Trak =>
         what: e.what,
         ...(e.cause === undefined ? {} : { cause: e.cause }),
         ...(e.base === undefined ? {} : { base: e.base }),
+        ...(e.mergeRefused === undefined ? {} : { mergeRefused: e.mergeRefused }),
       })
     : spliced(t, e.agent, e.what)
 

@@ -2403,6 +2403,63 @@ describe("a merge git refused", () => {
       kind: "engine",
     })
   })
+  /** A trak that ran its one step, was asked to merge, and had the merge refused. */
+  const reason = "merge: origin names no default branch to land on"
+  const refusedLog: readonly Event[] = [
+    create,
+    ready,
+    accept(proposal(1)),
+    acted(1, Actions.approve()),
+    ...filed(1, artifact("v1")),
+    acted(1, Actions.approve()),
+    ...keptStep(1),
+    committed,
+    Events.merged(),
+    Events.mergeFailed(reason),
+  ]
+
+  it("re-enters from the refusal on the checkout it holds, handing the composer the refusal", () => {
+    const refused = replayHistory(id, refusedLog)
+    expect(refused.state).toMatchObject({ _tag: "Failed", kind: "merge", error: reason })
+    const more = Events.reentered("land it somewhere", undefined, undefined, undefined, reason)
+    expect(decide(refused, more)).toEqual(
+      Decision.Advance({ next: TrakState.Preparing(), commands: [Command.SetupWorktree()] }),
+    )
+    const reentered = replayHistory(id, [...refusedLog, more])
+    expect(reentered.reconsult?.why).toEqual({
+      _tag: "Reentered",
+      what: "land it somewhere",
+      mergeRefused: reason,
+    })
+    // Set alone it is no `cause`, which is what counts an auto-merge send and takes away
+    // the composer's prose reply.
+    expect(reentered.reconsult?.why).not.toHaveProperty("cause")
+  })
+
+  it("archives from the refusal as from Finished: the checkout and the branch go", () => {
+    const refused = replayHistory(id, refusedLog)
+    expect(decide(refused, Events.closed())).toEqual(
+      Decision.Advance({
+        next: TrakState.Closing({ merged: undefined }),
+        commands: [Command.RemoveWorktree()],
+      }),
+    )
+    const closing = replayHistory(id, [...refusedLog, Events.closed()])
+    expect(decide(closing, Events.worktreeRemoved())).toEqual(
+      Decision.Settle({ next: TrakState.Closed() }),
+    )
+  })
+
+  it("takes neither from any other failure", () => {
+    for (const kind of ["agent", "provider", "worktree", "archive", "project", "engine"] as const) {
+      const trak: Trak = {
+        ...emptyTrak(id),
+        state: TrakState.Failed({ error: "x", kind, apiKind: undefined }),
+      }
+      expect(decide(trak, Events.reentered("more")).next).toMatchObject({ kind: "engine" })
+      expect(decide(trak, Events.closed()).next).toMatchObject({ kind: "engine" })
+    }
+  })
 })
 
 const atApprovalGate = (step: number): Trak => ({

@@ -49,6 +49,7 @@ import {
   asGate,
   atComposerGate,
   atRest,
+  mergeRefusal,
   effectFailedAt,
   firstUnrun,
   modelAt,
@@ -468,9 +469,9 @@ const composerAct = (
  *
  * - **At any of the composer's own gates**: a chat there, which runs `Compose` on the
  *   trak's drive — the press the act route makes at each of them.
- * - **At rest**: a re-entry to the composer, as `reenterRoute` makes with no agent, so it
- *   needs `drive`. `Reentered` carries no files, so one sent here is refused before
- *   anything is claimed.
+ * - **At rest, or at a merge the engine refused**: a re-entry to the composer, as
+ *   `reenterRoute` makes with no agent, so it needs `drive`. `Reentered` carries no
+ *   files, so one sent here is refused before anything is claimed.
  * - **Anywhere else**: kept for a conversation turn of the composer's own, beside whatever
  *   the trak is doing — `holdComposerMessage`.
  */
@@ -482,14 +483,14 @@ const composeAct = (
   Effect.gen(function* () {
     const id = trak.id
     const ids = req.attachments ?? []
-    if (atRest(trak.state)) {
+    if (atRest(trak.state) || mergeRefusal(trak.state) !== undefined) {
       const below = yield* needs({ trak: id }, "drive")
       if (below !== undefined) return below
       if (ids.length > 0) {
         return yield* refuse(422, AttachmentRefusedDto.make({ reason: AT_REST_FILES }))
       }
-      const outcome = yield* reenterDrive(id, (moved) =>
-        Events.reentered(req.message, undefined, req.base, moved),
+      const outcome = yield* reenterDrive(id, (moved, refused) =>
+        Events.reentered(req.message, undefined, req.base, moved, refused),
       )
       if (outcome === "busy") return yield* refuse(409, DrivingDto.make({}))
       if (Either.isLeft(outcome)) return yield* refuse(409, outcome.left)
@@ -688,8 +689,9 @@ const pickRefusal = (
  * `Closed`), never how much is deleted.
  *
  * **One of the two archive routes behind the one word.** This one takes a trak
- * at `Finished`; a trak still going archives through `/abandon` below, which
- * interrupts the drive first. The vocabulary unifies and the plumbing does not —
+ * at `Finished`, or at `Failed{merge}`, whose work is as finished and whose checkout is
+ * as held — only the merge would not go in. A trak still going archives through
+ * `/abandon` below, which interrupts the drive first. The vocabulary unifies and the plumbing does not —
  * their refusal sets differ.
  *
  * **Spends nothing** — no agent, no turn, git and one `gh` read. It still claims
@@ -718,7 +720,8 @@ const closeRoute = Router.post(
 
     const below = yield* needs({ trak: id }, "drive")
     if (below !== undefined) return below
-    if (replayHistory(id, events).state._tag !== "Finished") {
+    const state = replayHistory(id, events).state
+    if (state._tag !== "Finished" && mergeRefusal(state) === undefined) {
       return yield* refuse(409, NotFinishedDto.make({}))
     }
     return yield* startDrive(id, () => Events.closed())
@@ -823,9 +826,11 @@ const abandonRoute = Router.post(
  * re-entry is a `409 BranchNotMoved` carrying why, so this answers once the move is
  * settled rather than at the fork.
  *
- * The state is not narrowed by which door it is. `atRest` is the whole rule, exactly as
- * before — that more work on a *merged* trak wants the box at all is a question about a
- * surface, and answering it here would answer it for the CLI too.
+ * The state is not narrowed by which door it is. `atRest` is the rule, with a merge the
+ * engine refused beside it — that trak's work is finished, and the engine hands its
+ * refusal to the composer (`Reentered.mergeRefused`). That more work on a *merged* trak
+ * wants the box at all is a question about a surface, and answering it here would answer
+ * it for the CLI too.
  */
 const reenterRoute = Router.post(
   "/api/traks/:id/reenter",
@@ -849,15 +854,17 @@ const reenterRoute = Router.post(
     const trak = replayHistory(id, events)
     const below = yield* needs({ trak: id }, "drive")
     if (below !== undefined) return below
-    if (!atRest(trak.state)) return yield* refuse(409, NotAtRestDto.make({}))
+    if (!atRest(trak.state) && mergeRefusal(trak.state) === undefined) {
+      return yield* refuse(409, NotAtRestDto.make({}))
+    }
     // Not refused on a trak that has landed, though the one agent this door names
     // writes: a question is exactly what a merged trak gets asked, so `SpawnStep` runs
     // the engine's own agent read-only there instead of refusing it — the one turn that
     // narrows an agent's declaration rather than dying on it. The other door needs no
     // such care: a sentence with no agent goes to the composer, which is refused a write
     // agent at decode and told why.
-    const outcome = yield* reenterDrive(id, (moved) =>
-      Events.reentered(request.what, askedFor, request.base, moved),
+    const outcome = yield* reenterDrive(id, (moved, refused) =>
+      Events.reentered(request.what, askedFor, request.base, moved, refused),
     )
     if (outcome === "busy") return yield* refuse(409, DrivingDto.make({}))
     if (Either.isLeft(outcome)) return yield* refuse(409, outcome.left)

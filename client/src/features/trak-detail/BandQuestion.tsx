@@ -31,10 +31,10 @@ interface Ending {
 }
 
 /**
- * The close route wins where both are true, which is nowhere — `archiveOffered` is
- * `Finished` alone and `archiveUnfinishedOffered` is every state that is not at rest.
- * Written as an order anyway, because a `?:` that reads as a preference is honest about
- * what happens if one of them widens.
+ * The close route wins where both are true, which is a merge the engine refused alone —
+ * `archiveOffered` is `Finished` and that failure, and `archiveUnfinishedOffered` is every
+ * state that is not at rest. There the archive is the finishing card's, so the menu's
+ * Archive takes the same route as the card's.
  */
 export const endingOf = (
   offers: Offers,

@@ -2,18 +2,28 @@
 // it: this is the layer `pnpm ork` runs, and until it existed the only thing
 // exercising a worktree was a second implementation written for the tests.
 
+import { execFileSync } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Effect, Layer, Logger } from "effect"
+import { Effect, Layer, Logger, Ref } from "effect"
 import { describe, expect, it } from "vitest"
 import { NodeProcessLayer } from "../../src/agent/adapters/process-node.js"
 import { Process } from "../../src/agent/ports/process.js"
 import { GitCliLayer } from "../../src/vcs/adapters/git-cli.js"
+import { branchFor } from "../../src/vcs/logic/paths.js"
+import { Sandboxes, type SandboxesShape } from "../../src/vcs/ports/sandboxes.js"
 import { Vcs } from "../../src/vcs/ports/vcs.js"
-import { ChangeRange } from "../../src/vcs/types/worktree.js"
+import { GitFailed } from "../../src/vcs/types/errors.js"
+import {
+  ChangeRange,
+  CommitSha,
+  KeptWork,
+  Removal,
+  WorktreePath,
+} from "../../src/vcs/types/worktree.js"
 import { git as gitIn } from "../support/git.js"
-import { testRepo, unbornRepo } from "../support/vcs-fixture.js"
+import { testRepo, unbornRepo, unbornSandbox } from "../support/vcs-fixture.js"
 import { recordingPreparation } from "../support/preparation.js"
 import { type VcsUnderTest, vcsContract } from "./vcs.js"
 
@@ -184,6 +194,94 @@ describe("a trak started in a repository with no commits", () => {
         expect(second.base).toBe(first.base)
         expect(gitIn(repo, "rev-list", "--count", "main")).toBe("1")
       }),
+    )
+  }, 20_000)
+})
+
+const notAsked = Effect.die("not asked of a sandbox already made")
+
+/**
+ * A runner whose one sandbox is a running repository at the trak's checkout path on this
+ * machine: `transfer` runs git here against it, and `release` is counted in `released`.
+ */
+const sandboxHere = (released: Ref.Ref<number>): SandboxesShape => ({
+  inUse: Effect.succeed(true),
+  holds: () => Effect.succeed(true),
+  placeOf: () => Effect.succeed(undefined),
+  project: Effect.succeed(undefined),
+  create: () => notAsked,
+  status: () => Effect.succeed("running"),
+  idOf: () => Effect.succeed(undefined),
+  list: notAsked,
+  release: () => Ref.update(released, (n) => n + 1),
+  kill: () => notAsked,
+  expose: () => notAsked,
+  reach: () => notAsked,
+  healthThrough: () => notAsked,
+  transfer: (_trak, op, cwd, path, args) =>
+    Effect.try({
+      try: () => {
+        execFileSync("git", args(path), { cwd, stdio: "pipe" })
+      },
+      catch: (cause) => new GitFailed({ op, reason: String(cause) }),
+    }),
+  retried: () => notAsked,
+  place: () => notAsked,
+  write: () => notAsked,
+  collect: () => notAsked,
+  moveOut: () => notAsked,
+  readInside: () => notAsked,
+  stats: () => notAsked,
+  copyHomeBack: () => notAsked,
+  copyHomeIn: () => notAsked,
+  awake: () => Effect.succeed(0),
+  lost: () => notAsked,
+  resuming: () => Effect.succeed(false),
+  remakeWith: () => notAsked,
+  stopIdleUnder: () => notAsked,
+  waitingBy: () => notAsked,
+  rebuild: () => notAsked,
+  rebuildOf: () => notAsked,
+  leftBehindTo: () => Effect.void,
+  asWork: (work) => work,
+  shell: () => notAsked,
+})
+
+/** What the adapter answers of an unborn sandbox in `repo`, its releases counted in `released`. */
+const onUnbornSandbox = (repo: string, released: Ref.Ref<number>) =>
+  Effect.gen(function* () {
+    const path = unbornSandbox(repo, "t1")
+    const base = CommitSha.make(gitIn(repo, "rev-parse", "main"))
+    const worktree = { path: WorktreePath.make(path), branch: branchFor("t1"), base }
+    const vcs = yield* Vcs
+    const commit = yield* Effect.flip(vcs.commitWork(worktree, "1-work"))
+    expect(commit.unborn).toBe(true)
+    expect(commit.op).toBe("commit")
+    expect(commit.reason).toContain("has no commit checked out")
+    expect(commit.reason).not.toContain("exited 128")
+
+    expect(yield* vcs.carryOut("t1")).toBe("unborn")
+    expect(gitIn(repo, "for-each-ref", "refs/orkestra/carried/")).toBe("")
+    expect(gitIn(path, "status", "--porcelain")).toBe("?? README.md")
+
+    const kept = KeptWork.At({ head: base })
+    yield* vcs.removeWorktree(worktree, Removal.Reach({ kept }))
+    expect(yield* Ref.get(released)).toBe(1)
+  })
+
+describe("a sandbox holding the trak's branch while its HEAD is unborn", () => {
+  it("reports the unborn HEAD to a commit, carries nothing out, and is removed", async () => {
+    expect.hasAssertions()
+    const released = Effect.runSync(Ref.make(0))
+    const sandboxed = Layer.merge(NodeProcessLayer, Layer.succeed(Sandboxes, sandboxHere(released)))
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.flatMap(testRepo, (repo) =>
+          onUnbornSandbox(repo, released).pipe(
+            Effect.provide(GitCliLayer(repo).pipe(Layer.provide(sandboxed))),
+          ),
+        ),
+      ),
     )
   }, 20_000)
 })

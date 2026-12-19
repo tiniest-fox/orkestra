@@ -21,7 +21,7 @@ import * as fs from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
 import { Effect, type Scope } from "effect"
-import { IGNORED_PATHS } from "../../src/vcs/logic/paths.js"
+import { branchFor, IGNORED_PATHS, worktreePathFor } from "../../src/vcs/logic/paths.js"
 
 /** The directory the walk-up looks for — the same name `library-fs.ts` resolves. */
 const DIR = ".orkestra"
@@ -104,6 +104,21 @@ export const unbornRepo: Effect.Effect<string, never, Scope.Scope> = Effect.acqu
   }),
   (repoDir) => Effect.sync(() => cleanupRepo(repoDir)),
 )
+
+/**
+ * A sandbox's checkout as a seed leaves it when its fetch landed and its checkout did not,
+ * at `trakId`'s checkout path in `repoDir`: a repository of its own holding the trak's
+ * branch at `main`'s tip, while `HEAD` names `master`, which has no commits, and
+ * `README.md` stands untracked. Returns the path.
+ */
+export const unbornSandbox = (repoDir: string, trakId: string): string => {
+  const sandbox = worktreePathFor(repoDir, trakId)
+  fs.mkdirSync(sandbox, { recursive: true })
+  git(sandbox, "init", "--quiet", "--initial-branch=master")
+  git(sandbox, "fetch", "--quiet", repoDir, `main:refs/heads/${branchFor(trakId)}`)
+  fs.writeFileSync(path.join(sandbox, "README.md"), "# Test Repo\n")
+  return sandbox
+}
 
 /**
  * The same three files in a fresh directory with no `.git`, removed when the scope

@@ -3,7 +3,7 @@
 // fails. Pure: the runtime reads the log and asks the forge, and the git adapter holds
 // this answer against this machine's copy of the branch.
 
-import { KeptWork } from "../../vcs/index.js"
+import { type CommitSha, KeptWork } from "../../vcs/index.js"
 import type { Event } from "./event.js"
 import type { History } from "./replay.js"
 import type { Trak } from "./trak.js"
@@ -130,14 +130,18 @@ export const atLastCommit = (trak: Trak, history: History): KeptWork => {
   const worktree = trak.worktree
   if (worktree === undefined) return KeptWork.Unsure({ why: "the trak has no checkout" })
   const last = history.findLastIndex((event) => event._tag === "WorkCommitted")
-  const committed = history[last]
   const since = history.slice(last + 1).find(ranAfter)
   if (since !== undefined) {
     const after = last < 0 ? "with nothing committed" : "after the last commit"
     return KeptWork.Unsure({ why: `${nameOf(since)} ran ${after}` })
   }
-  const head = committed?._tag === "WorkCommitted" ? committed.sha : undefined
-  return KeptWork.At({ head: head ?? worktree.base })
+  return KeptWork.At({ head: lastCommitted(history) ?? worktree.base })
+}
+
+/** The head the last `WorkCommitted` recorded, or `undefined` where it recorded none or there is none. */
+export const lastCommitted = (history: History): CommitSha | undefined => {
+  const committed = history.findLast((event) => event._tag === "WorkCommitted")
+  return committed?._tag === "WorkCommitted" ? committed.sha : undefined
 }
 
 /** An event that ran something, as a person reads it in a refusal. */

@@ -51,7 +51,7 @@ export const NoVcsLayer = Layer.succeed(Vcs, {
   fetchWork: () => Effect.void,
   carryTarget: () => Effect.void,
   // No sandbox is ever made again, so nothing is carried across one.
-  carryOut: () => Effect.void,
+  carryOut: () => Effect.succeed("carried"),
   carryIn: () => Effect.void,
   leftBehind: () => Effect.succeed(undefined),
   // Nothing was ever made, so there is nothing to find — and a demo whose library

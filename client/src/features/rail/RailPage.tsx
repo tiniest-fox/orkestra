@@ -5,7 +5,7 @@ import EmptyState from "../../components/EmptyState"
 import type { RailProjectDto } from "../../api/types"
 import { usePhone } from "../../hooks/usePhone"
 import { useHostRail } from "../../slots"
-import type { HostPresses } from "../../slots"
+import type { HostPresses, HostRail } from "../../slots"
 import { useOpenProject } from "../launcher/useOpenProject"
 import type { OpenProject } from "../launcher/useOpenProject"
 import ClonePane from "./ClonePane"
@@ -45,6 +45,7 @@ const Pane = ({
   host,
   admin,
   add,
+  empty,
 }: {
   readonly project: RailProjectDto | undefined
   readonly presses: RailPresses
@@ -55,6 +56,8 @@ const Pane = ({
   readonly admin: boolean
   /** Whether the empty window offers the host's Add, which a host with teams leaves to each team's menu. */
   readonly add: boolean
+  /** The host's words for its empty window, in place of public's own. */
+  readonly empty: HostRail["empty"]
 }): ReactNode => {
   const onAsk = host?.ask
   if (project === undefined)
@@ -63,6 +66,7 @@ const Pane = ({
         press={open}
         host={host !== undefined}
         onSearch={add ? host?.search : undefined}
+        empty={empty}
       />
     )
   if (project.progress !== undefined)
@@ -207,6 +211,7 @@ const RailPage = (): ReactNode => {
               host={edits}
               admin={cloud.adminFor(selected?.path)}
               add={cloud.add}
+              empty={cloud.empty}
             />
           ) : (
             <Unread error={state.error} />

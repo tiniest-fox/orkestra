@@ -42,18 +42,18 @@ export interface ArchiveRun {
 }
 
 export interface ArchivingAll {
-  /** Archive every member, then `clean` if nothing was refused. Silently does nothing
-   *  while disabled. */
-  readonly archive: (run: ArchiveRun, clean: () => void) => void
-  /** Forget the last run's report, for a confirmation opened afresh. */
-  readonly reset: () => void
+  /** Archive every member, then hand `settled` what was refused — the empty list when
+   *  everything went. Silently does nothing while disabled. */
+  readonly archive: (run: ArchiveRun, settled: (refused: readonly Refused[]) => void) => void
   readonly isPending: boolean
   readonly disabled: boolean
   /** How many have been answered so far, landed or refused. */
   readonly done: number
   /** How many this run sends. */
   readonly total: number
-  /** What did not go, once the run has ended. `undefined` before any run has. */
+  /** What did not go in the last run, once it has ended. `undefined` before any run has.
+   *  Kept until the next run starts — never dropped by opening the panel again, so a report
+   *  nobody has read yet is still there to read. */
   readonly refused: readonly Refused[] | undefined
 }
 
@@ -101,17 +101,10 @@ export const useArchiveAll = (): ArchivingAll => {
   const disabled = mutation.isPending
 
   return {
-    archive: (run, clean) => {
+    archive: (run, settled) => {
       if (disabled) return
       setDone(0)
-      mutation.mutate(run, {
-        onSuccess: (refused) => {
-          if (refused.length === 0) clean()
-        },
-      })
-    },
-    reset: () => {
-      if (!disabled) mutation.reset()
+      mutation.mutate(run, { onSuccess: settled })
     },
     isPending: mutation.isPending,
     disabled,

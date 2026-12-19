@@ -29,9 +29,9 @@
  * no caret. It is drawn only when the count is not zero, on the rule an empty section
  * is not drawn.
  *
- * **Only *Merged*'s header carries a press of its own** — `ArchiveAll`, over every group
- * under it, idle ones included. A *Merged* pile that is all idle is a line on the shelf
- * rather than a header, and has none.
+ * **Only *Merged* carries a press of its own** — `ArchiveAll`, over every group under it,
+ * idle ones included: on its header, or on its line on the idle shelf when every group
+ * in it is idle.
  *
  * **A page with nothing live on it gets a notice in place of the rows** (`NothingOpen`),
  * so a list holding only the archive does not open as a header over nothing. The

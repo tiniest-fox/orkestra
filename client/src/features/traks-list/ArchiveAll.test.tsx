@@ -200,3 +200,82 @@ describe("Archive all — the run", () => {
     expect(closed).toHaveLength(3)
   })
 })
+
+describe("Archive all — a Merged pile on the idle shelf", () => {
+  /** Every group left for days: the section is a line on the shelf rather than a header. */
+  const idle = traks.map((trak) => makeTrak({ ...trak, idle: true }))
+
+  it("draws on the Merged line beside its toggle, and archives every member", async () => {
+    drawn(idle)
+    const shelf = await screen.findByRole("list", { name: "Idle" })
+    // The pile is not a header of its own any more.
+    expect(screen.queryByRole("list", { name: "Merged" })).toBeNull()
+    const press = within(shelf).getByRole("button", { name: NAME })
+    expect(press.closest("[aria-expanded]")).toBeNull()
+    expect(screen.getAllByRole("button", { name: NAME })).toHaveLength(1)
+
+    fireEvent.click(press)
+    // The line's own lid did not open.
+    expect(
+      within(shelf)
+        .getByRole("button", { name: /^Merged/ })
+        .getAttribute("aria-expanded"),
+    ).toBe("false")
+    const panel = screen.getByRole("dialog", { name: "Archive 3 traks?" })
+    fireEvent.click(within(panel).getByRole("button", { name: "Archive all" }))
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull()
+    })
+    expect([...closed].sort()).toEqual([OTHER, PIECE, ROOT].sort())
+  })
+
+  it("is not drawn on the shelf in the rail form", async () => {
+    drawn(idle, { rail: true })
+    await screen.findByRole("list", { name: "Idle" })
+    expect(archiveAll()).toBeNull()
+  })
+})
+
+describe("Archive all — a report nobody was looking at", () => {
+  /**
+   * The panel shut mid-run: the refusal that lands afterwards opens it again, and a press
+   * on the header shows the report rather than clearing it.
+   */
+  it("opens the report again when a run it was shut on ends with a refusal", async () => {
+    let release: (() => void) | undefined
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    server.use(
+      http.post("*/api/traks/:id/close", async ({ params }) => {
+        const id = String(params["id"])
+        if (id === PIECE) {
+          await held
+          return HttpResponse.json({ _tag: "NotFinished" }, { status: 409 })
+        }
+        closed.push(id)
+        return new HttpResponse(null, { status: 204 })
+      }),
+    )
+    drawn(traks)
+    await screen.findByRole("list", { name: "Merged" })
+    pressAll()
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Archive all" }))
+    // Shut while the run is still out.
+    await screen.findByRole("button", { name: /^Archiving/ })
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }))
+    expect(screen.queryByRole("dialog")).toBeNull()
+
+    release?.()
+    const report = await screen.findByRole("alert", { name: "Not archived" })
+    expect(within(report).getByText("write the changelog line")).toBeDefined()
+    expect(within(report).getByText("That trak has not finished.")).toBeDefined()
+
+    // Shut it, and press again: the report is still the last run's, not cleared.
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" })
+    expect(screen.queryByRole("dialog")).toBeNull()
+    pressAll()
+    expect(screen.getByRole("alert", { name: "Not archived" })).toBeDefined()
+    expect([...closed].sort()).toEqual([OTHER, ROOT].sort())
+  })
+})

@@ -38,6 +38,12 @@ import TrakIcon from "./TrakIcon"
 export const SHELL =
   "flex w-full items-baseline gap-2 border-t border-border px-gutter pt-10 pb-1.5 text-left"
 
+/** `SHELL` centred rather than on the baseline, for a header holding a press: the press is
+ *  44px tall on a phone, and a baseline row would hang the title at the top of it. Spelled
+ *  out whole, since Tailwind finds classes only as literal text. */
+const FRAME =
+  "flex w-full items-center gap-2 border-t border-border px-gutter pt-10 pb-1.5 text-left"
+
 const SectionHeader = ({
   title,
   tone,
@@ -94,11 +100,7 @@ const SectionHeader = ({
       </button>
     )
   return (
-    // Centred rather than on the baseline: the press is 44px tall on a phone, and a
-    // baseline row would hang the title at the top of it.
-    <div
-      className={`${SHELL.replace("items-baseline", "items-center")} relative transition-colors hover:bg-hover-row`}
-    >
+    <div className={`${FRAME} relative transition-colors hover:bg-hover-row`}>
       <button
         type="button"
         onClick={onToggle}

@@ -13,7 +13,9 @@
  * landed everything shuts it, and the section leaves the list as the list refetches.
  *
  * **While it runs the press says how far it has got**, and stays disabled — shutting the
- * panel does not stop the run.
+ * panel does not stop the run. **A run that ends with a refusal opens the panel again**
+ * if it was shut, so the report is read rather than missed; and pressing again never
+ * clears it — only the next run does.
  */
 
 import type { KeyboardEvent, MouseEvent, ReactNode } from "react"
@@ -45,6 +47,11 @@ const ArchiveAll = ({
   const shut = (): void => {
     setOpen(undefined)
   }
+  const opened = (): Open | undefined => {
+    if (phone) return "sheet"
+    const box = press.current?.getBoundingClientRect()
+    return box === undefined ? undefined : anchorTo(box)
+  }
 
   const heading = count === 1 ? "Archive 1 trak?" : `Archive ${String(count)} traks?`
   const report = (
@@ -73,7 +80,10 @@ const ArchiveAll = ({
     disabled: archiving.disabled || count === 0,
     onCancel: shut,
     onConfirm: () => {
-      archiving.archive(run, shut)
+      archiving.archive(run, (refused) => {
+        // Measured now rather than at the first press: the list may have moved under it.
+        setOpen(refused.length === 0 ? undefined : (shown) => shown ?? opened())
+      })
     },
     field: report,
     children: archiveAllScope(count, run.running.length),
@@ -90,13 +100,7 @@ const ArchiveAll = ({
         aria-label={archiving.isPending ? undefined : "Archive all merged traks"}
         className="flex h-6 items-center rounded-control px-2 font-mono text-2xs uppercase tracking-wider text-fg-muted transition-colors hover:bg-hover-bare hover:text-fg disabled:cursor-not-allowed disabled:opacity-60 max-sm:h-11 max-sm:px-3"
         onClick={() => {
-          archiving.reset()
-          if (phone) {
-            setOpen("sheet")
-            return
-          }
-          const box = press.current?.getBoundingClientRect()
-          if (box !== undefined) setOpen(anchorTo(box))
+          setOpen(opened())
         }}
       >
         {archiving.isPending

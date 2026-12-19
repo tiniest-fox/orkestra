@@ -20,7 +20,7 @@ import { Vcs } from "../../src/vcs/ports/vcs.js"
 import { GitFailed } from "../../src/vcs/types/errors.js"
 import type { Worktree } from "../../src/vcs/types/worktree.js"
 import { git } from "../support/git.js"
-import { testRepo, testRepoSha256 } from "../support/vcs-fixture.js"
+import { testRepo, testRepoSha256, unbornRepo } from "../support/vcs-fixture.js"
 import {
   type VcsUnderTest,
   vcsGitContract,
@@ -452,6 +452,27 @@ describe("the sandbox seed's shallow clone", () => {
       expect(head).toBe(tip)
       expect(branch).toBe("trak/t1")
       expect(kept).toBe("")
+    })
+  }, 20_000)
+})
+
+describe("a sandboxed trak started in a repository with no commits", () => {
+  it("makes its branch off a new empty root, leaving the host's index and files alone", async () => {
+    await seeded(unbornRepo, ({ repo, sandbox, worktree }) => {
+      expect(worktree._tag).toBe("Right")
+      const root = git(repo, "rev-parse", "refs/heads/main")
+      expect(git(repo, "rev-parse", "main^{tree}")).toBe(
+        git(repo, "hash-object", "-t", "tree", "/dev/null"),
+      )
+      expect(Either.getOrUndefined(worktree)?.base).toBe(root)
+      expect(git(repo, "rev-parse", "trak/t1")).toBe(root)
+      expect(git(repo, "rev-parse", "refs/orkestra/base/trak/t1")).toBe(root)
+      expect(git(repo, "symbolic-ref", "refs/orkestra/fork/trak/t1")).toBe("refs/heads/main")
+      expect(git(sandbox, "rev-parse", "HEAD")).toBe(root)
+      expect(git(repo, "ls-files")).toBe("README.md")
+      expect(git(repo, "status", "--porcelain", "--", "README.md", ".gitignore")).toBe(
+        "A  README.md\n?? .gitignore",
+      )
     })
   }, 20_000)
 })

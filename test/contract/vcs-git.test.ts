@@ -2,7 +2,7 @@
 // it: this is the layer `pnpm ork` runs, and until it existed the only thing
 // exercising a worktree was a second implementation written for the tests.
 
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Effect, Layer, Logger } from "effect"
@@ -12,7 +12,8 @@ import { Process } from "../../src/agent/ports/process.js"
 import { GitCliLayer } from "../../src/vcs/adapters/git-cli.js"
 import { Vcs } from "../../src/vcs/ports/vcs.js"
 import { ChangeRange } from "../../src/vcs/types/worktree.js"
-import { testRepo } from "../support/vcs-fixture.js"
+import { git as gitIn } from "../support/git.js"
+import { testRepo, unbornRepo } from "../support/vcs-fixture.js"
 import { recordingPreparation } from "../support/preparation.js"
 import { type VcsUnderTest, vcsContract } from "./vcs.js"
 
@@ -127,4 +128,62 @@ describe("a checkout made on this machine", () => {
       ),
     )
   })
+})
+
+/** What `git status` and the index say about the host checkout. */
+const hostState = (repo: string): readonly [string, string] => [
+  gitIn(repo, "status", "--porcelain", "--untracked-files=all", "--", ".", ":!.orkestra"),
+  gitIn(repo, "ls-files", "--stage"),
+]
+
+/** `body` against a fresh repository with no commits, under the plain git layer. */
+const inUnborn = <A>(body: (repo: string) => Effect.Effect<A, unknown, Vcs>): Promise<A> =>
+  Effect.runPromise(
+    Effect.scoped(
+      Effect.flatMap(unbornRepo, (repo) =>
+        body(repo).pipe(Effect.provide(GitCliLayer(repo).pipe(Layer.provide(NodeProcessLayer)))),
+      ),
+    ),
+  )
+
+describe("a trak started in a repository with no commits", () => {
+  it("makes the worktree off a new root commit and forks from the unborn branch", async () => {
+    await inUnborn((repo) =>
+      Effect.gen(function* () {
+        const worktree = yield* (yield* Vcs).createWorktree("t1")
+        const root = gitIn(repo, "rev-parse", "refs/heads/main")
+        expect(existsSync(join(worktree.path, ".git"))).toBe(true)
+        expect(worktree.base).toBe(root)
+        expect(gitIn(repo, "rev-parse", "refs/orkestra/base/trak/t1")).toBe(root)
+        expect(gitIn(repo, "symbolic-ref", "refs/orkestra/fork/trak/t1")).toBe("refs/heads/main")
+      }),
+    )
+  }, 20_000)
+
+  it("gives the host branch an empty root and leaves its index and untracked files alone", async () => {
+    await inUnborn((repo) =>
+      Effect.gen(function* () {
+        const before = hostState(repo)
+        yield* (yield* Vcs).createWorktree("t1")
+        const emptyTree = gitIn(repo, "hash-object", "-t", "tree", "/dev/null")
+        expect(gitIn(repo, "rev-parse", "main^{tree}")).toBe(emptyTree)
+        expect(gitIn(repo, "rev-list", "--count", "main")).toBe("1")
+        expect(hostState(repo)).toEqual(before)
+        expect(before[0]).toContain("A  README.md")
+        expect(before[0]).toContain("?? .gitignore")
+      }),
+    )
+  }, 20_000)
+
+  it("forks a second trak from the same root rather than making another", async () => {
+    await inUnborn((repo) =>
+      Effect.gen(function* () {
+        const vcs = yield* Vcs
+        const first = yield* vcs.createWorktree("t1")
+        const second = yield* vcs.createWorktree("t2")
+        expect(second.base).toBe(first.base)
+        expect(gitIn(repo, "rev-list", "--count", "main")).toBe("1")
+      }),
+    )
+  }, 20_000)
 })

@@ -89,6 +89,23 @@ export const testRepoSha256: Effect.Effect<string, never, Scope.Scope> = Effect.
 )
 
 /**
+ * A repository with no commits: `HEAD` names `main`, which does not exist yet. `README.md`
+ * is staged and the rest untracked, so a test can see the index and the untracked files
+ * left as they were. No identity is configured here, so the machine's own, or none, is
+ * what a commit made in it gets.
+ */
+export const unbornRepo: Effect.Effect<string, never, Scope.Scope> = Effect.acquireRelease(
+  Effect.sync(() => {
+    const repoDir = fs.mkdtempSync(path.join(os.tmpdir(), "orkestra-unborn-repo-"))
+    git(repoDir, "init", "--initial-branch=main")
+    writeProject(repoDir)
+    git(repoDir, "add", "README.md")
+    return repoDir
+  }),
+  (repoDir) => Effect.sync(() => cleanupRepo(repoDir)),
+)
+
+/**
  * The same three files in a fresh directory with no `.git`, removed when the scope
  * closes — what the fake `Vcs` takes as its first commit.
  */

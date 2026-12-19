@@ -482,6 +482,11 @@ const startOf = (
  * From `HEAD`, both come out of one `rev-parse`: `--abbrev-ref` applies to the
  * arguments after it, so the first line is the commit and the second the branch —
  * or the literal `HEAD` when detached, `hostBranch`'s reading.
+ *
+ * A repository with no commits yet has a branch on `HEAD` with nothing to fork from,
+ * and that `rev-parse` fails. Only then is git asked whether `HEAD` is unborn; where
+ * it is, the branch is given an empty root commit (`bornRoot`) and the trak forks
+ * from that, as from any one-commit repository.
  */
 const freshStart = (
   proc: ProcessShape,
@@ -489,23 +494,104 @@ const freshStart = (
   from: BranchName | undefined,
 ): Effect.Effect<Start, GitFailed> => {
   if (from !== undefined) return startOf(proc, repoRoot, from)
+  const op = "read base"
   const args = ["rev-parse", "HEAD", "--abbrev-ref", "HEAD"]
-  return Effect.flatMap(git(proc, repoRoot, "read base", args), (out) => {
+  return Effect.gen(function* () {
+    const exit = yield* runGit(proc, repoRoot, op, args)
+    if (exit.code !== 0) {
+      const unborn = yield* unbornBranch(proc, repoRoot)
+      if (unborn === undefined) return yield* Effect.fail(gitFailed(op, args, exit))
+      const root = yield* bornRoot(proc, repoRoot, unborn)
+      // `undefined` where the branch was born under us: read `HEAD` again, which now
+      // has a commit.
+      return root ?? (yield* freshStart(proc, repoRoot, from))
+    }
+    const out = exit.out.trim()
     const [sha = "", head] = out.split("\n")
     if (head === undefined) {
-      return Effect.fail(
-        new GitFailed({
-          op: "read base",
-          reason: `git ${args.join(" ")} printed one line: ${out}`,
-        }),
+      return yield* Effect.fail(
+        new GitFailed({ op, reason: `git ${args.join(" ")} printed one line: ${out}` }),
       )
     }
-    return Effect.succeed({
+    return {
       base: CommitSha.make(sha),
       forked: head === "HEAD" ? undefined : `refs/heads/${head}`,
-    })
+    }
   })
 }
+
+/**
+ * The branch `HEAD` names when that branch has no commit yet, or `undefined` where
+ * `HEAD` is detached or its branch has one. `symbolic-ref --quiet` exits 1 for a
+ * detached `HEAD` — `gitAnswers`' shape — and `refTip` tells a branch that is there
+ * from one that is not without reading any error text.
+ */
+const unbornBranch = (
+  proc: ProcessShape,
+  repoRoot: string,
+): Effect.Effect<string | undefined, GitFailed> =>
+  Effect.gen(function* () {
+    const op = "read unborn branch"
+    const args = ["symbolic-ref", "--quiet", "HEAD"]
+    const exit = yield* runGit(proc, repoRoot, op, args)
+    if (exit.code === 1) return undefined
+    if (exit.code !== 0) return yield* Effect.fail(gitFailed(op, args, exit))
+    const ref = exit.out.trim()
+    return (yield* refTip(proc, repoRoot, op, ref)) === undefined ? ref : undefined
+  })
+
+/**
+ * The root commit's identity for each key the repository does not configure: git
+ * refuses to guess an identity it cannot read, and the first trak must still start.
+ */
+const ROOT_IDENTITY: Readonly<Record<string, string>> = {
+  GIT_AUTHOR_NAME: "Orkestra",
+  GIT_COMMITTER_NAME: "Orkestra",
+  GIT_AUTHOR_EMAIL: "orkestra@localhost",
+  GIT_COMMITTER_EMAIL: "orkestra@localhost",
+}
+
+/**
+ * An empty root commit on the unborn branch `ref`, as the trak's start, or `undefined`
+ * where the branch was born before it could be written.
+ *
+ * `commit-tree` and `update-ref` touch neither the index nor the working tree, so what
+ * the person has staged or left untracked stays as it was. The empty tree is hashed
+ * rather than spelled, so it is right in a SHA-256 repository too, and written, so the
+ * commit names an object the repository holds. The empty old value makes `update-ref`
+ * refuse a branch something else gave a commit meanwhile; that is told from any other
+ * refusal by asking whether the branch now has a tip.
+ */
+const bornRoot = (
+  proc: ProcessShape,
+  repoRoot: string,
+  ref: string,
+): Effect.Effect<Start | undefined, GitFailed> =>
+  Effect.gen(function* () {
+    const tree = yield* git(proc, repoRoot, "hash empty tree", [
+      "hash-object",
+      "-w",
+      "-t",
+      "tree",
+      "/dev/null",
+    ])
+    const identity = { ...ROOT_IDENTITY, ...(yield* identityEnv(proc, repoRoot)) }
+    const sha = CommitSha.make(
+      yield* git(
+        proc,
+        repoRoot,
+        "make root commit",
+        ["commit-tree", tree, "-m", "Initial commit"],
+        identity,
+      ),
+    )
+    const written = yield* Effect.either(
+      git(proc, repoRoot, "write root commit", ["update-ref", ref, sha, ""]),
+    )
+    if (Either.isRight(written)) return { base: sha, forked: ref }
+    if ((yield* refTip(proc, repoRoot, "write root commit", ref)) !== undefined) return undefined
+    return yield* Effect.fail(written.left)
+  })
 
 /**
  * The start of a branch that outlived its checkout. The fork is recorded only where

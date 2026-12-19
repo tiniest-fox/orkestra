@@ -2705,12 +2705,20 @@ const hostCopyOf = (
  * - `helper <key> <value>` and `push-url <ssh> <pattern>` — `GITHUB_HELPER`, and each of
  *   `GITHUB_SSH` pushed over HTTPS. Each write replaces rather than appends, so a second
  *   seed leaves one of each.
- * - `held <branch>` — prints `unheld` where the sandbox holds no such branch.
+ * - `held <branch>` — prints `unheld` where the sandbox holds no such branch, and where it
+ *   holds one while `HEAD` names no commit: an earlier seed fetched or pushed the branch and
+ *   never checked it out, perhaps over an object store missing one of its objects. That
+ *   branch and `refs/orkestra/seed-base` are deleted first, so the clone, the push and the
+ *   checkout run again as on a first seed — a fetch over a ref already naming the commit
+ *   negotiates it as had and sends nothing, and `fetch --refetch` needs git 2.36. A `HEAD`
+ *   that names a commit, on any branch, reads as held: no fetch, and no push.
  * - `trak <branch>` — the branch `clone` writes.
  * - `checkout <branch>` — the branch checked out once every step has run, where `HEAD`
  *   names no commit yet, so a sandbox whose agent moved `HEAD` is left for
  *   `confirmOnItsBranch` to refuse. After `unheld`, only where `clone` brought the branch and
- *   no `push-follows` was given: otherwise it is the exec after the push.
+ *   no `push-follows` was given: otherwise it is the exec after the push. Never over a held
+ *   branch, which `held` reads as unheld wherever `HEAD` is unborn; a checkout that still
+ *   fails once the branch has arrived again fails the seed with git's own error.
  * - `push-follows` — the seed push follows this exec, so `clone` writes the commit it brings
  *   to `refs/orkestra/seed-base`, which `held` never reads, and leaves the trak branch to
  *   the push. The branch then exists only at the tip this machine pushes, so a seed cut off
@@ -2836,10 +2844,16 @@ while [ $# -gt 0 ]; do
     shift 2
     ;;
   held)
-    ask "read sandbox branch" show-ref --verify --quiet "refs/heads/$1" || {
+    if ask "read sandbox branch" show-ref --verify --quiet "refs/heads/$1"; then
+      ask "read sandbox head" rev-parse --verify --quiet HEAD || {
+        run "drop unfinished seed" update-ref -d "refs/heads/$1"
+        run "drop unfinished seed" update-ref -d "$SEED_BASE"
+        unheld=1
+      }
+    else
       unheld=1
-      echo unheld
-    }
+    fi
+    [ -z "$unheld" ] || echo unheld
     shift
     ;;
   trak)

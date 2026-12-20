@@ -677,7 +677,9 @@ to say something to a step must reach `dialogue.ts`, or the composer plans witho
 agreement the person already reached.
 
 **What it decides it decides by tool call**, on the composer side of the trak's tools
-(`?as=composer`, `app/composer-tools.ts`):
+(`?as=composer`, `app/composer-tools.ts`), which also lists the read tools but
+`snapshot_logs`. A compose turn is handed the reads side (`?as=reads`): those read tools
+alone, since its envelope is how it decides:
 
 - **`propose_plan`** — a **mid-step plan**: the rest of the plan beside the running step, and
   its **fate** for that step — `continue`, `interrupt` (a message the running turn reads at

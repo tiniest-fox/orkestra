@@ -12,10 +12,11 @@ import { join } from "node:path"
 import { toWeb } from "@effect/platform/HttpServerResponse"
 import { CreatedDto } from "@orkestra/shared/dto/actions"
 import { McpToolListDto, McpToolResultDto } from "@orkestra/shared/dto/goals"
-import { Deferred, Effect, Schedule, Schema } from "effect"
+import { Deferred, Effect, Layer, Schedule, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { NoteEntry } from "../../src/agent/types/transcript-entry.js"
 import { startGoal } from "../../src/app/goals.js"
+import { People, type PeopleShape, PublicPeopleLayer } from "../../src/app/people.js"
 import { Events } from "../../src/workflow/domain/event.js"
 import { GoalEvents, replayGoal, type Goal } from "../../src/workflow/domain/goal.js"
 import { replayHistory } from "../../src/workflow/domain/replay.js"
@@ -28,14 +29,20 @@ import { type LiveTurn, TurnTools } from "../../src/workflow/ports/turn-tools.js
 import { MintedSecretsLayer } from "../../src/workflow/adapters/minted-secrets.js"
 import { Lib } from "../../src/library/ports/library.js"
 import { runners } from "../support/library.js"
-import { composer, type FlowDeps, onGit } from "../support/flow.js"
+import { composer, composerRuns, type FlowDeps, onGit } from "../support/flow.js"
 import { seedLog } from "../support/seed.js"
 import { gated, mount } from "../support/http.js"
 import { actionRoutes } from "../../src/app/routes/actions.js"
 import { trakToolRoutes } from "../../src/app/trak-tools.js"
 import { trakMcpRoutes } from "../../src/app/trak-mcp.js"
 import { goalRoutes } from "../../src/app/goals.js"
-import { create, idle, READ_TOOL_NAMES, trakToolsServer } from "../support/scenario.js"
+import {
+  create,
+  idle,
+  READ_TOOL_NAMES,
+  trakReadsServer,
+  trakToolsServer,
+} from "../support/scenario.js"
 import {
   type AgentLog,
   hangsOn,
@@ -923,6 +930,146 @@ describe("a goal's composer and the read tools", () => {
         yield* Deferred.succeed(drafted, undefined)
         yield* finish(id, release)
       }).pipe(Effect.provide(MintedSecretsLayer), Effect.orDie),
+    )
+  })
+})
+
+/** A composer side's listing, as the shim's route answers it. */
+const sideListed = (id: TrakId, side: string) =>
+  Effect.map(Effect.flatMap(get(`/${id}/tools?as=${side}`), jsonOf), (body) =>
+    Schema.decodeUnknownSync(McpToolListDto)(body).tools.map(nameOf),
+  )
+
+/** One call on a composer side: the status, and the answer where it is one. */
+const sideTool = (id: TrakId, side: string, name: string, args: unknown) =>
+  Effect.gen(function* () {
+    const response = yield* post(id, `tools/${name}?as=${side}`, {
+      call: "toolu_c",
+      arguments: args,
+    })
+    if (response.status !== 200) return { status: response.status, text: "", isError: true }
+    const answer = Schema.decodeUnknownSync(McpToolResultDto)(yield* jsonOf(response))
+    return { status: response.status, ...answer }
+  })
+
+/** What `tools/list` on a composer side of the trak's MCP route answers. */
+const sideMcpTools = (id: TrakId, side: string) =>
+  Effect.gen(function* () {
+    const response = yield* call(
+      new Request(`http://localhost/api/traks/${id}/mcp?as=${side}`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify(rpc(5, "tools/list")),
+      }),
+    )
+    const body: unknown = JSON.parse(yield* Effect.promise(() => toWeb(response).text()))
+    return Schema.decodeUnknownSync(Schema.Struct({ result: McpToolListDto }))(
+      body,
+    ).result.tools.map(nameOf)
+  })
+
+/** Every read tool but `snapshot_logs`, which writes into a checkout a composer changes nothing in. */
+const COMPOSER_READS = READ_TOOL_NAMES.filter((name) => name !== "snapshot_logs")
+
+/** Names neither composer side offers: a step's moves, its check, its processes and its units. */
+const NOT_THE_COMPOSERS = ["open_goal", "name_chat", "run_check", "start_process", "check_units"]
+
+/** A trak's own reads where another trak's owner has not shared it: `other-trak` is unreadable. */
+const otherUnshared = Layer.effect(
+  People,
+  Effect.map(People, (people): PeopleShape => ({
+    ...people,
+    readable: () =>
+      Effect.succeed({
+        trak: (id) => id !== OTHER,
+        goal: () => true,
+        readsOnly: { owner: "@ann" },
+      }),
+  })),
+).pipe(Layer.provide(PublicPeopleLayer))
+
+/** The compose turn of the trak described as `description`, as the agent was handed it. */
+const composeRequest = (log: Effect.Effect<AgentLog>, description: string) =>
+  Effect.map(log, (l) => composerRuns(l).find((r) => r.prompt.includes(description)))
+
+describe("a trak's composer and the read tools", () => {
+  it("is listed every read tool but snapshot_logs on both sides, and the moves on the composer side alone", async () => {
+    await flow("work", (flowId, release) =>
+      Effect.gen(function* () {
+        const id = yield* intoTurn(flowId, "work")
+        expect(yield* sideListed(id, "composer")).toEqual([
+          "propose_plan",
+          "propose_hand_off",
+          ...COMPOSER_READS,
+        ])
+        expect(yield* sideListed(id, "reads")).toEqual(COMPOSER_READS)
+        expect(yield* sideMcpTools(id, "composer")).toEqual(yield* sideListed(id, "composer"))
+        expect(yield* sideMcpTools(id, "reads")).toEqual(COMPOSER_READS)
+        yield* finish(id, release)
+      }).pipe(Effect.orDie),
+    )
+  })
+
+  it("reads another trak as the step's turn does, on either side, and refuses everything else", async () => {
+    await flow("work", (flowId, release) =>
+      Effect.gen(function* () {
+        const id = yield* intoTurn(flowId, "work")
+        const asStep = yield* tool(id, "read_trak", { trak: OTHER })
+        for (const side of ["composer", "reads"]) {
+          const read = yield* sideTool(id, side, "read_trak", { trak: OTHER })
+          expect(read.isError).toBe(false)
+          expect(read.text).toBe(asStep.text)
+          expect(read.text).toContain("- `trak.md`")
+          const list = yield* sideTool(id, side, "list_traks", {})
+          expect(list.text).toContain("`other-trak`")
+          for (const name of [...NOT_THE_COMPOSERS, "snapshot_logs"])
+            expect((yield* sideTool(id, side, name, {})).status).toBe(404)
+        }
+        // A move the compose turn is never handed, since its envelope is how it decides.
+        expect(
+          (yield* sideTool(id, "reads", "propose_hand_off", { description: "x" })).status,
+        ).toBe(404)
+        expect(yield* goals).toEqual([])
+        yield* finish(id, release)
+      }).pipe(Effect.orDie),
+    )
+  })
+
+  it("cannot read a trak its owner may not, on either side, as the step's turn cannot", async () => {
+    await flow("work", (flowId, release) =>
+      Effect.gen(function* () {
+        const id = yield* intoTurn(flowId, "work")
+        const asStep = yield* tool(id, "read_trak", { trak: OTHER })
+        expect(asStep.isError).toBe(true)
+        for (const side of ["composer", "reads"]) {
+          const read = yield* sideTool(id, side, "read_trak", { trak: OTHER })
+          expect(read.isError).toBe(true)
+          expect(read.text).toBe(asStep.text)
+          expect(read.text).not.toContain("trak.md")
+          const list = yield* sideTool(id, side, "list_traks", {})
+          expect(list.text).not.toContain("`other-trak`")
+        }
+        yield* finish(id, release)
+      }).pipe(Effect.provide(otherUnshared), Effect.orDie),
+    )
+  })
+
+  it("hands the compose turn of a trak with a checkout the reads side of its server", async () => {
+    await flow("work", (flowId, release, _drafted, log) =>
+      Effect.gen(function* () {
+        const id = yield* intoTurn(flowId, "work")
+        yield* finish(id, release)
+        expect(replayHistory(id, yield* (yield* Store).events(id)).worktree).toBeDefined()
+        expect((yield* composeRequest(log, "Add a --json flag"))?.mcpServers).toEqual({
+          "orkestra-trak": trakReadsServer(id),
+        })
+        expect((yield* composeRequest(log, "Index the logs"))?.mcpServers).toEqual({
+          "orkestra-trak": trakReadsServer(OTHER),
+        })
+      }).pipe(Effect.orDie),
     )
   })
 })

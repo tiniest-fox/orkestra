@@ -19,6 +19,10 @@ and none at all is the common case**:
 So **the vaguer the request, the less exploring is worth.** Its answer is a first step
 that finds out, or a question for the person who asked.
 
+Where you are handed the `orkestra-trak` server, its tools read the project's other work —
+where each piece stands and what its steps filed — and change nothing. Use them, within the
+same limit, where the plan depends on work already under way.
+
 {{! `talks` is a turn a person caused and waits to read — the opening words, or a
     re-entry — which is the one composer turn allowed to end in prose. Every other
     turn owes the filed answer, so the paragraph is absent there. }}

@@ -119,7 +119,13 @@ import {
 import { placeUploads } from "./attachments.js"
 import { pressedBy } from "./guard.js"
 import { GoalDrives, goalOf } from "./goal-drives.js"
-import { goalReadToolNames, READ_TOOLS, readCall, type ReadTool } from "./read-tools.js"
+import {
+  composerReadToolNames,
+  isComposerReadTool,
+  READ_TOOLS,
+  readCall,
+  type ReadTool,
+} from "./read-tools.js"
 import { hidingAnswers, inputSchemaOf, refused } from "./tool-answer.js"
 import {
   toGoalDto,
@@ -1861,9 +1867,6 @@ const dropRoute = Router.post(
   }),
 )
 
-const isGoalReadTool = (name: string): name is ReadTool =>
-  goalReadToolNames().some((read) => read === name)
-
 /**
  * One call on a read tool, answered as a trak's is — by the same owner rule, worded by
  * `trak/tool-result`, every secret value the engine holds taken out.
@@ -1891,7 +1894,7 @@ export const goalToolList = Effect.map(Prompts, (prompts): McpToolListDto => ({
       description: render(prompts, descriptionOf(name), {}),
       inputSchema: inputSchemaOf(TOOLS[name]),
     })),
-    ...goalReadToolNames().map((name) => ({
+    ...composerReadToolNames().map((name) => ({
       name,
       description: render(prompts, `trak/tool-${name}`, {}),
       inputSchema: inputSchemaOf(READ_TOOLS[name]),
@@ -1907,7 +1910,7 @@ const toolsRoute = Router.get(
 /** One call on the goal's tool `name`, answered — or `undefined` where it names none. */
 export const goalToolCall = (id: GoalId, name: string, request: McpToolCallDto) =>
   Effect.gen(function* () {
-    if (isGoalReadTool(name)) return yield* readToolCall(id, name, request.arguments)
+    if (isComposerReadTool(name)) return yield* readToolCall(id, name, request.arguments)
     if (!isTool(name)) return undefined
     // Random rather than timed: two calls with no id of the CLI's can land in one millisecond.
     const call = request.call ?? `goal-${randomUUID()}`
@@ -1919,7 +1922,7 @@ const toolCallRoute = Router.post(
   Effect.gen(function* () {
     const id = yield* pathGoal
     const name = (yield* Router.params)["name"] ?? ""
-    if (!isGoalReadTool(name) && !isTool(name)) return ServerResponse.empty({ status: 404 })
+    if (!isComposerReadTool(name) && !isTool(name)) return ServerResponse.empty({ status: 404 })
     const request = yield* ServerRequest.schemaBodyJson(McpToolCallDto)
     const answer = yield* goalToolCall(id, name, request)
     return answer === undefined

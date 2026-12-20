@@ -112,7 +112,7 @@ export const handedGoal = (
  * The engine a step turn's tool server forwards to, its credential for that trak's tool
  * routes, and its trak, put in the server's environment by the MCP configuration its
  * session was handed. `as` is the side of the tools it serves — `ORK_TRAK_AS`, set on the
- * composer's conversation — and absent for a step's.
+ * composer's conversation and its compose turn — and absent for a step's.
  */
 export const handedTrak = (
   env: Readonly<Record<string, string | undefined>>,

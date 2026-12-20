@@ -19,6 +19,7 @@ import { composerToolCall } from "../../src/app/composer-tools.js"
 import { actionRoutes } from "../../src/app/routes/actions.js"
 import {
   carryOutFate,
+  COMPOSER_SIDE,
   Drives,
   type HandOffAnswer,
   keepHandOff,
@@ -131,7 +132,7 @@ const say = (id: TrakId, message: string) =>
 
 /** The composer's `propose_plan` call: a review after the running step, and its fate. */
 const propose = (id: TrakId, running: RunningFate, ambiguity = "none") =>
-  composerToolCall(id, "propose_plan", {
+  composerToolCall(id, COMPOSER_SIDE, "propose_plan", {
     arguments: {
       title: "Add a --json flag, reviewed",
       steps: [{ agent: "review", instruction: "Review the flag." }],
@@ -848,7 +849,7 @@ const withDefaultBranch = (repoDir: string): void => {
 /** The composer's `propose_hand_off` call, and the hand-off it left on the trak. */
 const proposedHandOff = (id: TrakId) =>
   Effect.gen(function* () {
-    const answered = yield* composerToolCall(id, "propose_hand_off", {
+    const answered = yield* composerToolCall(id, COMPOSER_SIDE, "propose_hand_off", {
       arguments: { description: "Fix the README's install section." },
     }).pipe(Effect.orDie)
     expect(answered?.isError).toBe(false)

@@ -1,5 +1,5 @@
 // The engine's read tools, offered to every agent's turn on the `orkestra-trak` server and,
-// but for `snapshot_logs`, to a goal's composer: what an agent reads to investigate a trak or
+// but for `snapshot_logs`, to a goal's composer and a trak's: what an agent reads to investigate a trak or
 // a goal, since none of the engine host's files are on a sandbox's disk. Each reads through `Store`, `GoalStore`, `TurnTools`
 // and `EngineLog`, answers the newest entries rather than a whole log, and asks
 // `People.readable` first which traks and goals the caller may name. A refusal or a list that
@@ -79,11 +79,18 @@ export const isReadTool = (name: string): name is ReadTool => Object.hasOwn(READ
 
 export const readToolNames = (): readonly ReadTool[] => Object.keys(READ_TOOLS).filter(isReadTool)
 
-/** The read tools a goal's composer is offered: all but `snapshot_logs`, which writes into a checkout a goal has none of. */
-export const goalReadToolNames = (): readonly ReadTool[] =>
+/**
+ * The read tools a composer is offered, a goal's or a trak's: all but `snapshot_logs`, which
+ * writes into a checkout. A goal has none; a trak's composer may have none yet, and where it
+ * has one, its turn reads the checkout and changes nothing in it.
+ */
+export const composerReadToolNames = (): readonly ReadTool[] =>
   readToolNames().filter((name) => name !== "snapshot_logs")
 
-/** Who makes a read call: a step's turn on its trak, or a goal's composer. */
+export const isComposerReadTool = (name: string): name is ReadTool =>
+  composerReadToolNames().some((read) => read === name)
+
+/** Who makes a read call: a step's turn or a composer on its trak, or a goal's composer. */
 export type Reader =
   | { readonly kind: "trak"; readonly trak: Trak }
   | { readonly kind: "goal"; readonly goal: Goal }

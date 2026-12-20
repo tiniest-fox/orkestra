@@ -2949,7 +2949,13 @@ const composeTurn = Effect.fn("composeTurn")(function* (
   if (ready._tag === "Left") return ready.left
   const reached =
     trak.worktree === undefined ? undefined : yield* (yield* TurnTools).reached(trak.id)
-  const servers = yield* sessionServers(trak.owner, {}, trakNote(trak, "composer"), reached)
+  // The read tools, on their own side of the trak's server. With no checkout the shim on this
+  // machine serves them, as it serves a conversation turn; in the project's sandbox, where
+  // the shim is not and no tunnel is held for a trak without a checkout, the turn has none.
+  const shim = (yield* TurnTools).server?.(trak.id)
+  const server = reached?.tools ?? (inProject === undefined ? shim : undefined)
+  const own = server === undefined ? {} : { [TRAK_TOOLS]: sideOf(server, READS_SIDE) }
+  const servers = yield* sessionServers(trak.owner, own, trakNote(trak, "composer"), reached)
   const { rejoin, execId } = yield* spawnedAs(trak.id, undefined, cmd.trigger)
   const request: SessionRequest = {
     prompt: buildComposerPrompt(prompts, {
@@ -5757,16 +5763,21 @@ export const ComposeGoal = Effect.fn("ComposeGoal")(function* (
 /**
  * Which side of a trak's tool server a session is: the route's `as`, and the variable the
  * shim reads it from. A step's session is handed the server as it is; the composer's
- * conversation is handed this side, which lists `propose_plan` and `propose_hand_off` and
- * nothing a step's turn owns.
+ * conversation is handed this side, which lists `propose_plan`, `propose_hand_off` and the
+ * composer's read tools, and nothing a step's turn owns.
  */
 export const COMPOSER_SIDE = "composer"
 
-const composerSide = (server: McpServer): McpServer =>
+/**
+ * The compose turn's side: the composer's read tools alone. Its decisions are the envelope
+ * it ends on, so it is handed neither of the conversation's two moves.
+ */
+export const READS_SIDE = "reads"
+
+const sideOf = (server: McpServer, side: typeof COMPOSER_SIDE | typeof READS_SIDE): McpServer =>
   McpServer.$match(server, {
-    Stdio: (stdio) =>
-      McpServer.Stdio({ ...stdio, env: { ...stdio.env, ORK_TRAK_AS: COMPOSER_SIDE } }),
-    Http: (http) => McpServer.Http({ ...http, url: `${http.url}?as=${COMPOSER_SIDE}` }),
+    Stdio: (stdio) => McpServer.Stdio({ ...stdio, env: { ...stdio.env, ORK_TRAK_AS: side } }),
+    Http: (http) => McpServer.Http({ ...http, url: `${http.url}?as=${side}` }),
   })
 
 /**
@@ -5857,7 +5868,7 @@ export const ConverseComposer = Effect.fn("ConverseComposer")(function* (
   const reached =
     trak.worktree === undefined ? undefined : yield* (yield* TurnTools).reached(trak.id)
   const server = reached?.tools ?? tools
-  const own = server === undefined ? {} : { [TRAK_TOOLS]: composerSide(server) }
+  const own = server === undefined ? {} : { [TRAK_TOOLS]: sideOf(server, COMPOSER_SIDE) }
   const servers = yield* sessionServers(trak.owner, own, trakNote(trak, "composer"), reached)
   const running = trak.state._tag === "AgentWorking" ? trak.state.step : undefined
   const speakers = yield* speakersOf(rootOf(trak), writersIn(undefined, trak.composerMessages))

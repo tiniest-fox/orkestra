@@ -138,7 +138,7 @@ that chat, for a route appending from a request's fiber. On `auto`:
 |---|---|
 | the plan, an artifact's approval | the press is taken — `approvedInAdvance` — except an artifact an entry planned as a conversation filed, which parks on every mode |
 | `answers`, and the composer's own question gate | resumed on the same session with `Trigger.Unanswered`, which says nobody is coming, takes the option the agent marked `recommended` on each question that has one, and leaves the rest to its own judgement. Never an option it did not recommend. Bounded by `unanswered`: the position's `iterations` against `UNANSWERED_LIMIT`, then it parks after all |
-| `conversation` | resumed with `Trigger.Unread` — the conversation has no other side, so file what the step owes. Bounded structurally: an `Unread` turn goes through `elicit`, whose union has no prose in it, so there is one per conversation |
+| `conversation` | a conversational step that has filed nothing is resumed with `Trigger.Unread` — the conversation has no other side, so file what the step owes. A step that has filed parks: another turn would ask it to file work it already filed. Bounded structurally: an `Unread` turn goes through `elicit`, whose union has no prose in it, so there is one per conversation |
 | `checks` | **parks.** Approving there is taking work a script already knows is wrong |
 | `stuck` | parks. Nothing is filed and the engine has nothing to say on the trak's behalf |
 | `permission` | parks, on every mode and before the mode is read. Consent to a command the CLI's classifier refused is not the engine's to give |
@@ -725,7 +725,7 @@ agreement the person already reached.
   voice, and an agent is entitled to record what it read there as something it was told.
   A taken pick renders as *your recommendation*, never as a reply.
 - **`Unread`** is its twin: prose nobody is going to reply to, from a `conversational`
-  step on an `auto` trak. A step's alone.
+  step that has filed nothing, on an `auto` trak. A step's alone.
 - **`Filing`** is a person asking the step to file what it has — the same deadline
   landing on the same session, and its own body because somebody *is* there. A step's
   alone, from `FilingAsked`.

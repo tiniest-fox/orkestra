@@ -168,9 +168,9 @@ const logIn = (dir: string, id: string): string =>
   join(dir, ".orkestra", ".database", "traks", id, "log.jsonl")
 
 /**
- * A log that leaves the trak in `AgentWorking` with a remembered gate — the exact
- * shape the shipped bug needed: `state` says a turn is in flight, `Trak.lastGate`
- * still names the proposal gate it passed through. Sliced to 3 it is the same
+ * A log that leaves the trak in `AgentWorking` just past a gate — the exact shape the
+ * shipped bug needed: `state` says a turn is in flight, and the proposal gate it
+ * passed through is one event back. Sliced to 3 it is the same
  * trak parked at the proposal, which is how the custody case gets a request the
  * state check would otherwise allow.
  */
@@ -656,9 +656,9 @@ const ONE_HANGS = [
 
 describe("acting on a trak that is not parked", () => {
   it("refuses mid-turn with 409 rather than appending an event the engine will reject", async () => {
-    // The defect this exists for: `Trak.lastGate` still names the proposal gate here,
-    // so a guard reading it accepted the approval, `decide` refused the event as
-    // unexpected, and a healthy trak went to `Failed{engine}`.
+    // The defect this exists for: a guard reading the proposal gate the trak had just
+    // left accepted the approval, `decide` refused the event as unexpected, and a
+    // healthy trak went to `Failed{engine}`.
     await runFlow([], (id) =>
       Effect.gen(function* () {
         const store = yield* Store

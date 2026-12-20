@@ -237,14 +237,12 @@ const planEditsRefused = (
 /**
  * Act on a parked trak. One `HumanActed` event, exactly like `ork approve`.
  *
- * **Parked is read from `state`, via the domain's own `asGate`.** It must not be
- * read from `trak.lastGate`: that field is the engine's memory of the *last* gate and
- * deliberately survives into `AgentWorking` so a conversational reply can land
- * where the conversation started (`domain/trak.ts`). Gating on it accepted an
- * approval for a trak that had already moved on — one request, no agent involved,
- * and nowhere for the press to apply. `decide` absorbs an approval it cannot route
- * and refuses everything else `Failed{kind:"engine"}`, so reading the remembered
- * gate either loses the press silently or ends a healthy trak.
+ * **Parked is read from `state`, via the domain's own `asGate`**, and never from a
+ * remembered gate. Gating on one accepted an approval for a trak that had already
+ * moved on — one request, no agent involved, and nowhere for the press to apply.
+ * `decide` absorbs an approval it cannot route and refuses everything else
+ * `Failed{kind:"engine"}`, so reading a remembered gate either loses the press
+ * silently or ends a healthy trak.
  *
  * `step` comes from the same gate — `pressedAt`: the step's at `AwaitingHuman`, and at the
  * composer's gates the compose entry the press re-runs.

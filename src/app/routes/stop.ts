@@ -7,10 +7,10 @@ import * as ServerResponse from "@effect/platform/HttpServerResponse"
 import type { CreatedDto } from "@orkestra/shared/dto/actions"
 import { NothingToStopDto } from "@orkestra/shared/dto/common"
 import { Provider } from "../../agent/ports/provider.js"
-import { slotAt, type Trak, type TrakId } from "../../workflow/domain/trak.js"
+import { slotAt, stepFiled, type Trak, type TrakId } from "../../workflow/domain/trak.js"
 import { Events } from "../../workflow/domain/event.js"
 import { replayHistory } from "../../workflow/domain/replay.js"
-import { pressRefused, skippable } from "../../workflow/domain/decide.js"
+import { pressRefused } from "../../workflow/domain/decide.js"
 import { Checks } from "../../workflow/ports/checks.js"
 import { Runs } from "../../workflow/ports/runs.js"
 import { Store } from "../../workflow/ports/store.js"
@@ -209,11 +209,12 @@ const stopTaskRoute = Router.post(
  * the session, so this is an ordinary drive from a gate, refused where one is already
  * running as every action from a gate is.
  *
- * **Every step gate where nothing has been filed, and never the composer.** `skippable`
- * is the set: a conversation the step parked in, a question it asked, or an account of
- * why it is stuck — each a gate with no document to take, so *file what you have* has
- * something to ask for. The **approval and checks** gates are refused for the reason
- * `Skip` is refused there — a document is already on the table. A stop reaches a composer
+ * **Every step gate where nothing has been filed, and never the composer.** `stepFiled`
+ * is the fact, read the way `Skip` reads it: a conversation the step parked in, a question
+ * it asked, or an account of why it is stuck — each a gate with no document to take, so
+ * *file what you have* has something to ask for. A gate where the step has filed is
+ * refused for the reason `Skip` is refused there — a document is already on the table,
+ * whatever the gate's kind. A stop reaches a composer
  * because a plan is filed by proposing it and the person has one to fall back on; there
  * is nothing for *file what you have* to add to that, so the composer is refused too.
  *
@@ -235,7 +236,7 @@ const fileRoute = Router.post(
     const at = trak.state
     // A `server` gate is the owner's to answer; filing past it would leave the request open.
     if (pressRefused(at, "File")) return yield* refuse(409, NothingToStopDto.make({}))
-    if (at._tag === "AwaitingHuman" && skippable(at.kind)) {
+    if (at._tag === "AwaitingHuman" && !stepFiled(trak, at.step)) {
       return yield* startDrive(id, () => Events.filingAsked(undefined, at.step))
     }
     if (at._tag !== "AgentWorking") return yield* refuse(409, NothingToStopDto.make({}))

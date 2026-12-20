@@ -40,7 +40,9 @@ const ran = (step: number): EventDto =>
 describe("stepAt", () => {
   it("reads the step off the states that carry one", () => {
     expect(stepAt({ _tag: "AgentWorking", step: 3 })).toBe(3)
-    expect(stepAt({ _tag: "AwaitingHuman", gate: 3, step: 2, kind: "approval" })).toBe(2)
+    expect(stepAt({ _tag: "AwaitingHuman", gate: 3, filed: true, step: 2, kind: "approval" })).toBe(
+      2,
+    )
   })
 
   it("is undefined before a plan exists and after it has run out", () => {
@@ -53,7 +55,13 @@ describe("stepAt", () => {
 
 describe("stepStatuses", () => {
   it("puts everything before the position behind it and everything after ahead", () => {
-    const state: TrakStateDto = { _tag: "AwaitingHuman", gate: 3, step: 2, kind: "approval" }
+    const state: TrakStateDto = {
+      _tag: "AwaitingHuman",
+      gate: 3,
+      filed: true,
+      step: 2,
+      kind: "approval",
+    }
     expect(stepStatuses(state, [], 5)).toEqual(["done", "done", "gate", "todo", "todo"])
   })
 
@@ -305,7 +313,13 @@ describe("composerStatus", () => {
   // not read `done` off the compose before it — at the gate where a person decides whether
   // to buy the turn.
   it("reads an entry with nothing landed as not started past the plan", () => {
-    const gate: TrakStateDto = { _tag: "AwaitingHuman", gate: 3, step: 1, kind: "approval" }
+    const gate: TrakStateDto = {
+      _tag: "AwaitingHuman",
+      gate: 3,
+      filed: true,
+      step: 1,
+      kind: "approval",
+    }
     expect(composerStatus(gate, false, true)).toBe("todo")
     // And as running the moment the composer is asked for it.
     expect(composerStatus({ _tag: "Composing" }, false, true)).toBe("running")

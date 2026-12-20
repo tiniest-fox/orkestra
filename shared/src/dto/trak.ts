@@ -33,10 +33,20 @@ export const ComposingDto = Schema.TaggedStruct("Composing", {})
  * `GateMoved` where the trak no longer stands at the gate that event parked it at.
  */
 const GATE = { gate: Schema.Int }
+/**
+ * Present, and `true`, where something is filed to approve at this gate: the step's artifact
+ * at a step gate, a standing plan at the composer's conversation gate. `Approve` is offered
+ * exactly there and `Skip` exactly where it is absent, whatever the gate's kind — a step that
+ * filed and was then chatted with is still offering its work from the conversation gate.
+ */
+const FILED = { filed: Schema.optional(Schema.Literal(true)) }
 export const AwaitingProposalDto = Schema.TaggedStruct("AwaitingProposal", GATE)
 export const AwaitingComposerAnswersDto = Schema.TaggedStruct("AwaitingComposerAnswers", GATE)
 /** The composer answered in prose and waits for the person's next words. */
-export const AwaitingComposerChatDto = Schema.TaggedStruct("AwaitingComposerChat", GATE)
+export const AwaitingComposerChatDto = Schema.TaggedStruct("AwaitingComposerChat", {
+  ...GATE,
+  ...FILED,
+})
 export const AgentWorkingDto = Schema.TaggedStruct("AgentWorking", { step: Schema.Number })
 export const CheckRunningDto = Schema.TaggedStruct("CheckRunning", { step: Schema.Number })
 /**
@@ -57,6 +67,7 @@ export const ConditionRunningDto = Schema.TaggedStruct("ConditionRunning", {
 })
 export const AwaitingHumanDto = Schema.TaggedStruct("AwaitingHuman", {
   ...GATE,
+  ...FILED,
   step: Schema.Number,
   kind: Schema.Literal("approval", "answers", "checks", "stuck", "conversation", "permission"),
 })
@@ -1139,8 +1150,8 @@ export const TrakProjectionDto = Schema.Struct({
    * Every requirement recorded so far, in log order. The description plus these is
    * what is currently being asked for. The key is the engine's — see `decided.ts`.
    *
-   * Derived state — not the scaffolding `Trak.lastGate` is, which is why this crosses
-   * the wire and that one does not.
+   * Derived state about the trak rather than the engine's scaffolding, which is why
+   * this crosses the wire.
    */
   decisions: Schema.Array(RecordedDto),
   /**

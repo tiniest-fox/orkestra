@@ -3,12 +3,10 @@
  *
  * **A pure function of `TrakStateDto`, exhaustive, and never of anything else.** That is
  * `client-style`'s checklist item 5, and items 5 and 6 are one rule read from two sides:
- * there is no `gate` on the wire and there must not be, because the engine's
- * `Trak.lastGate` is its memory of the *last* gate and deliberately survives into
- * `AgentWorking` so a conversational reply can land where the conversation started. A
- * control guarded on that would be offered to a trak that had already moved on — which is
- * the failure the server's own `actRoute` docstring records paying for: `decide` rejected
- * the event as unexpected and a healthy trak went to `Failed{kind:"engine"}`. **One
+ * nothing on the wire remembers a gate the trak has left, and nothing may. A control
+ * guarded on a remembered gate would be offered to a trak that had already moved on —
+ * which is the failure the server's own `actRoute` docstring records paying for: `decide`
+ * rejected the event as unexpected and a healthy trak went to `Failed{kind:"engine"}`. **One
  * exception, `serverRequestAsked`**: the engine draws a server gate as an `answers` wait on
  * purpose, so the state cannot say which it is, and the owner's detail is what does.
  *
@@ -140,9 +138,8 @@ export const composerAwaitsAnswers = (state: TrakStateDto): boolean =>
 /**
  * The one gate where a step has questions on the table.
  *
- * A switch rather than an equality, for `hasFiled`'s reason: a sixth gate kind must be a
- * compile error here rather than a form that silently stops being offered — or, worse, one
- * that starts being.
+ * A switch rather than an equality, so a new gate kind is a compile error here rather than
+ * a form that silently stops being offered — or, worse, one that starts being.
  */
 const hasAsked = (gate: Gate): boolean => {
   switch (gate) {
@@ -208,7 +205,7 @@ export const workAwaitsAnswers = (state: TrakStateDto): boolean => {
   }
 }
 
-/** The one gate where a step asks to run a refused command. A switch, for `hasFiled`'s reason. */
+/** The one gate where a step asks to run a refused command. A switch, for `hasAsked`'s reason. */
 const asksPermission = (gate: Gate): boolean => {
   switch (gate) {
     case "permission":
@@ -384,19 +381,18 @@ export const stopTaken = (state: TrakStateDto, running: boolean): boolean =>
 
 /**
  * Whether a step is parked at a gate with nothing filed — a conversation it replied in, a
- * question it asked, or an account of why it is stuck.
+ * question it asked, or an account of why it is stuck, before any artifact exists.
  *
- * **The gates with no document card**, which is what makes it its own switch: at these the
- * two break-out presses sit beside the chat bar, where at the two gates with a document on
- * the table they are welded into that card's header. So the page has to be able to ask
- * *these gates and not the other two*. `decide`'s `skippable`, read the other way up — the
- * same one fact that decides `Skip` is offered and `File it` is. A switch over the kind
- * rather than an equality, for `hasFiled`'s reason.
+ * **The gates with no document to take**, which is what makes it its own question: at these
+ * the two break-out presses sit beside the chat bar, where a document on the table welds
+ * them into its card or draws Approve in their place. It reads the state's `filed`, the fact
+ * `decide` offers `Skip` and refuses `Approve` by, never the kind: a step that filed and was
+ * then chatted with stands at a conversation or question gate with its work still offered.
  */
 export const unfiledGate = (state: TrakStateDto): boolean => {
   switch (state._tag) {
     case "AwaitingHuman":
-      return unfiled(state.kind)
+      return state.filed !== true
 
     case "Preparing":
     case "Composing":
@@ -422,20 +418,6 @@ export const unfiledGate = (state: TrakStateDto): boolean => {
     case "Merged":
     case "Abandoned":
     case "Failed":
-      return false
-  }
-}
-
-const unfiled = (gate: Gate): boolean => {
-  switch (gate) {
-    case "answers":
-    case "conversation":
-    case "stuck":
-    case "permission":
-      return true
-
-    case "approval":
-    case "checks":
       return false
   }
 }
@@ -577,7 +559,9 @@ export const gateIndex = (state: TrakStateDto | undefined): number | undefined =
 /**
  * Whether a person is being asked to approve the composer's plan.
  *
- * `AwaitingProposal` and nothing else. `AwaitingComposerAnswers` is the composer's *other*
+ * `AwaitingProposal`, and `AwaitingComposerChat` where a plan stands — the composer talked
+ * with a person about a plan it had already proposed, and `decide` takes the plan from
+ * there as it does from the plan gate. `AwaitingComposerAnswers` is the composer's *other*
  * gate and looks adjacent — a human standing in front of the composer's output — but it
  * accepts an answer and refuses an approval, which is exactly the one-state-too-wide
  * mistake above.
@@ -587,10 +571,12 @@ export const planAwaitsApproval = (state: TrakStateDto): boolean => {
     case "AwaitingProposal":
       return true
 
+    case "AwaitingComposerChat":
+      return state.filed === true
+
     case "Preparing":
     case "Composing":
     case "AwaitingComposerAnswers":
-    case "AwaitingComposerChat":
     case "AgentWorking":
     case "Stopping":
     case "CheckRunning":
@@ -615,21 +601,6 @@ export const planAwaitsApproval = (state: TrakStateDto): boolean => {
   }
 }
 
-/** The gates where the step has filed something there is to take — `decide`'s `skippable`, the other way up. */
-const hasFiled = (gate: Gate): boolean => {
-  switch (gate) {
-    case "approval":
-    case "checks":
-      return true
-
-    case "answers":
-    case "conversation":
-    case "stuck":
-    case "permission":
-      return false
-  }
-}
-
 /**
  * Whether a person is being asked to take what a step filed.
  *
@@ -639,20 +610,21 @@ const hasFiled = (gate: Gate): boolean => {
  * and `HumanActed` carries the step index the state is holding. One predicate over both
  * would put the press on screen with nothing saying which of the two it belongs to.
  *
- * **Four of the six kinds refuse it, and refusing is not what they do.** `decide`
- * settles an approval at an `answers`, `conversation`, `stuck` or `permission` gate as
- * `Failed{kind:"engine"}` — nothing has been filed to take, so approving would advance
- * past work that has not happened. What those four are offered is `Skip`, which routes
- * identically and records the different fact.
+ * **The state's `filed`, never its kind.** `decide` settles an approval where the step has
+ * filed nothing as `Failed{kind:"engine"}` — approving would advance past work that has not
+ * happened, and what is offered there is `Skip`, which routes identically and records the
+ * different fact. Where the step has filed, its work is on the table at whatever gate it
+ * stands at: the approval and checks gates, and a conversation or a question gate a person
+ * reached by chatting with it after it filed. `decide` reads both presses off one predicate
+ * for that reason — `stepFiled` — and the wire carries it as `filed`.
  *
  * `checks` is the one that looks like it should be false and is not: an artifact *is* on
  * the table and a declared check disagrees with it, so approving is taking it anyway.
- * `decide` reads both questions off one predicate for that reason — see `skippable`.
  */
 export const workAwaitsApproval = (state: TrakStateDto): boolean => {
   switch (state._tag) {
     case "AwaitingHuman":
-      return hasFiled(state.kind)
+      return state.filed === true
 
     case "Preparing":
     case "Composing":

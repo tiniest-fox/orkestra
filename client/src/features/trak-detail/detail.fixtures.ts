@@ -101,7 +101,7 @@ export const working: TrakDetailDto = makeDetail({
 export const awaitingApproval: TrakDetailDto = makeDetail({
   id: "01HQ8H",
   description: "the hairline under the header is a pixel out in dark mode",
-  state: { _tag: "AwaitingHuman", gate: 3, step: 4, kind: "approval" },
+  state: { _tag: "AwaitingHuman", gate: 3, filed: true, step: 4, kind: "approval" },
   plan: shortPlan,
   log: [...log],
 })

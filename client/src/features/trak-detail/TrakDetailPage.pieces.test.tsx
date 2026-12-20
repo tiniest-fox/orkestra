@@ -281,7 +281,7 @@ describe("a piece's own gate, from the parent's drawer", () => {
    */
   it("approves the piece from the piece's card, not the parent standing at its own gate", async () => {
     const waiting = piece(C1, "wire the band", "test the band", "traks-list/TrakRow.tsx", {
-      state: { _tag: "AwaitingHuman", gate: 3, step: 0, kind: "approval" },
+      state: { _tag: "AwaitingHuman", gate: 3, filed: true, step: 0, kind: "approval" },
       log: [
         makeTrakCreated({ description: "wire the band" }),
         makeAgentReturned({
@@ -313,7 +313,7 @@ describe("a piece's own gate, from the parent's drawer", () => {
 
   it("draws the press on the piece's own document rather than beside the parent's", async () => {
     const waiting = piece(C1, "wire the band", "test the band", "traks-list/TrakRow.tsx", {
-      state: { _tag: "AwaitingHuman", gate: 3, step: 0, kind: "approval" },
+      state: { _tag: "AwaitingHuman", gate: 3, filed: true, step: 0, kind: "approval" },
       log: [
         makeTrakCreated({ description: "wire the band" }),
         makeAgentReturned({
@@ -327,7 +327,7 @@ describe("a piece's own gate, from the parent's drawer", () => {
       emptyList,
       answers(
         spawner({
-          state: { _tag: "AwaitingHuman", gate: 3, step: 3, kind: "approval" },
+          state: { _tag: "AwaitingHuman", gate: 3, filed: true, step: 3, kind: "approval" },
           log: [
             ...spawner().log,
             makeAgentReturned({

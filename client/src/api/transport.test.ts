@@ -78,7 +78,7 @@ const ID = "trak-1"
 const SUMMARY: TrakSummaryDto = {
   id: ID,
   description: "add a client",
-  state: { _tag: "AwaitingHuman", gate: 3, step: 2, kind: "approval" },
+  state: { _tag: "AwaitingHuman", gate: 3, filed: true, step: 2, kind: "approval" },
   running: false,
   mode: "manual",
   branchMoved: false,
@@ -92,7 +92,7 @@ const DETAIL: TrakDetailDto = {
   skippingChecks: false,
   messages: [],
   returned: [],
-  state: { _tag: "AwaitingHuman", gate: 3, step: 2, kind: "approval" },
+  state: { _tag: "AwaitingHuman", gate: 3, filed: true, step: 2, kind: "approval" },
   decisions: [
     { text: "the admin view is out of scope", source: "stated", at: "0-plan", id: "0-plan.1" },
   ],

@@ -247,17 +247,15 @@ const detailOf = (
 ): TrakDetailDto =>
   toDetailDto({ trak, events: [], transcript: [], asked: { ...project, lib: LIB } })
 
-describe("toDetailDto — projects `state`, never the engine's remembered gate", () => {
-  // The regression this pins: `Trak.lastGate` is the last gate parked at and
-  // survives into `AgentWorking` on purpose. A wire field carrying it let a
-  // client act on a trak that had already moved on, which `decide` rejected as
-  // an unexpected event and which sent a healthy trak to `Failed{engine}`.
-  // Nothing on the wire may answer "parked?" from anything but `state`.
+describe("toDetailDto — projects `state`, never a remembered gate", () => {
+  // The regression this pins: a wire field naming the last gate a trak parked at let
+  // a client act on a trak that had already moved on, which `decide` rejected as an
+  // unexpected event and which sent a healthy trak to `Failed{engine}`. Nothing on
+  // the wire may answer "parked?" from anything but `state`.
   const workingPastAGate = {
     ...emptyTrak(TrakId.make("t1")),
     description: "d",
     state: TrakState.AgentWorking({ step: 0 }),
-    lastGate: TrakState.AwaitingProposal(),
   }
 
   it("reports the state the trak is actually in", () => {
@@ -265,8 +263,7 @@ describe("toDetailDto — projects `state`, never the engine's remembered gate",
     expect(dto.state).toStrictEqual({ _tag: "AgentWorking", step: 0 })
   })
 
-  it("carries no gate field, even though the engine still remembers one", () => {
-    expect(workingPastAGate.lastGate).toStrictEqual({ _tag: "AwaitingProposal" })
+  it("carries no gate field off the state", () => {
     const dto = detailOf(workingPastAGate)
     expect("gate" in dto).toBe(false)
   })

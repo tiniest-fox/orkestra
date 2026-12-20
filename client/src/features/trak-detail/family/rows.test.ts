@@ -841,11 +841,9 @@ describe("mapRows, on an entry a hold held until it was accepted", () => {
   })
 
   it("marks the gate a reader is standing at, not only the ones behind", () => {
-    expect(heldRows([1], { _tag: "AwaitingHuman", gate: 3, step: 1, kind: "approval" })).toEqual([
-      false,
-      true,
-      false,
-    ])
+    expect(
+      heldRows([1], { _tag: "AwaitingHuman", gate: 3, filed: true, step: 1, kind: "approval" }),
+    ).toEqual([false, true, false])
   })
 
   it("leaves a row the trak has not reached unmarked, whatever the wire says", () => {
@@ -1120,7 +1118,13 @@ describe("mapRows, on the compose entry a step's raised work bought", () => {
     },
     step("work"),
   )
-  const atGate: TrakStateDto = { _tag: "AwaitingHuman", gate: 3, step: 1, kind: "approval" }
+  const atGate: TrakStateDto = {
+    _tag: "AwaitingHuman",
+    gate: 3,
+    filed: true,
+    step: 1,
+    kind: "approval",
+  }
   const drawn = rowsOf(atGate, [composed("s-plan"), returned(1, "s-1")], bought, [])
 
   it("draws the ask as not started while the person is still at the step's gate", () => {

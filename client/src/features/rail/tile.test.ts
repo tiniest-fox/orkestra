@@ -14,7 +14,9 @@ const project = (over: Partial<RailProjectDto>): RailProjectDto => ({
 describe("a tile's count", () => {
   it("is the traks the list files under its top section", () => {
     const traks = [
-      makeTrak({ state: { _tag: "AwaitingHuman", gate: 3, step: 1, kind: "approval" } }),
+      makeTrak({
+        state: { _tag: "AwaitingHuman", gate: 3, filed: true, step: 1, kind: "approval" },
+      }),
       makeTrak({ state: { _tag: "AwaitingProposal", gate: 3 } }),
       makeTrak({ state: { _tag: "AgentWorking", step: 0 }, running: true }),
       makeTrak({ state: { _tag: "Finished" } }),
@@ -25,7 +27,7 @@ describe("a tile's count", () => {
   it("leaves out idle traks, so a project with only idle ones waiting wears no count", () => {
     const traks = [
       makeTrak({
-        state: { _tag: "AwaitingHuman", gate: 3, step: 1, kind: "approval" },
+        state: { _tag: "AwaitingHuman", gate: 3, filed: true, step: 1, kind: "approval" },
         idle: true,
       }),
       makeTrak({ state: { _tag: "AwaitingProposal", gate: 3 }, idle: true }),
@@ -37,12 +39,14 @@ describe("a tile's count", () => {
   it("counts only the trak that needs attention beside five idle ones", () => {
     const idle = Array.from({ length: 5 }, () =>
       makeTrak({
-        state: { _tag: "AwaitingHuman", gate: 3, step: 1, kind: "approval" },
+        state: { _tag: "AwaitingHuman", gate: 3, filed: true, step: 1, kind: "approval" },
         idle: true,
       }),
     )
     const traks = [
-      makeTrak({ state: { _tag: "AwaitingHuman", gate: 3, step: 1, kind: "approval" } }),
+      makeTrak({
+        state: { _tag: "AwaitingHuman", gate: 3, filed: true, step: 1, kind: "approval" },
+      }),
       ...idle,
     ]
     expect(owedOf(traks)).toBe(1)
@@ -50,7 +54,7 @@ describe("a tile's count", () => {
   })
 
   it("leaves out a waiting trak the viewer cannot drive, and counts one they can", () => {
-    const gate = { _tag: "AwaitingHuman", gate: 3, step: 1, kind: "approval" } as const
+    const gate = { _tag: "AwaitingHuman", gate: 3, filed: true, step: 1, kind: "approval" } as const
     const traks = [
       makeTrak({ state: gate, owner: "gh:1", level: "watch" }),
       makeTrak({ state: gate, owner: "gh:1", level: "ask" }),
@@ -109,7 +113,9 @@ describe("what a tile is called", () => {
       tileLabel(
         project({
           traks: [
-            makeTrak({ state: { _tag: "AwaitingHuman", gate: 3, step: 1, kind: "approval" } }),
+            makeTrak({
+              state: { _tag: "AwaitingHuman", gate: 3, filed: true, step: 1, kind: "approval" },
+            }),
             makeTrak({ running: true }),
           ],
         }),

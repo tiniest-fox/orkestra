@@ -45,7 +45,7 @@ export const awaitingApproval: TrakSummaryDto = makeTrak({
   id: "01HQ8H",
   title: "Fix the header rule",
   description: "the hairline under the header is a pixel out in dark mode",
-  state: { _tag: "AwaitingHuman", gate: 3, step: 4, kind: "approval" },
+  state: { _tag: "AwaitingHuman", gate: 3, filed: true, step: 4, kind: "approval" },
   running: false,
   touched: 41,
 })

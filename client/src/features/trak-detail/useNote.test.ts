@@ -55,7 +55,7 @@ describe("gateNote", () => {
     const trak = makeDetail({
       plan,
       notes,
-      state: { _tag: "AwaitingHuman", gate: 3, step: 2, kind: "approval" },
+      state: { _tag: "AwaitingHuman", gate: 3, filed: true, step: 2, kind: "approval" },
     })
     expect(gateNote(trak)).toEqual({ at: "2-review", text: "look at the footer" })
     expect(notesOf(trak).get(2)).toBe("look at the footer")
@@ -63,7 +63,11 @@ describe("gateNote", () => {
 
   it("names none where the gate is another step's, no gate waits, or nothing has loaded", () => {
     const at = (step: number) =>
-      makeDetail({ plan, notes, state: { _tag: "AwaitingHuman", gate: 3, step, kind: "approval" } })
+      makeDetail({
+        plan,
+        notes,
+        state: { _tag: "AwaitingHuman", gate: 3, filed: true, step, kind: "approval" },
+      })
     expect(gateNote(at(1))).toBeUndefined()
     expect(
       gateNote(makeDetail({ plan, notes, state: { _tag: "AgentWorking", step: 2 } })),

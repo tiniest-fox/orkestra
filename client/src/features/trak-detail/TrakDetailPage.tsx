@@ -794,10 +794,15 @@ const footerFor = (
     outstanding: outstandingNow(trak.transcript, trak.log, running),
     stoppingJob: running ? stoppingJob : undefined,
     // **A press whose subject is a gate is drawn at the live row only.** Approve beside the
-    // bar is exactly that: a document gate whose card no longer carries it, at the row the
-    // trak is being asked about. A reader on an earlier run of a re-composed trak is not
-    // there, and the bar beside them has just said so.
-    approving: workAwaitsApproval(trak.state) && !artifactShown && atGate ? approval : undefined,
+    // bar is exactly that: a document gate — or a plan — whose card no longer carries it,
+    // at the row the trak is being asked about. A reader on an earlier run of a re-composed
+    // trak is not there, and the bar beside them has just said so.
+    approving:
+      ((workAwaitsApproval(trak.state) && !artifactShown) ||
+        (planAwaitsApproval(trak.state) && !newestIsPlan(trak))) &&
+      atGate
+        ? approval
+        : undefined,
     // File it beside the stop while a turn runs, and beside the bar at a gate with nothing
     // filed. `running || atGate` is the gate-subject guard `stopOffered` shares: mid-turn
     // the subject is the running turn, and no row is a gate at `AgentWorking`.
@@ -828,6 +833,18 @@ const footerFor = (
 const newestIsArtifact = (trak: TrakDetailDto, spot: Spot | undefined): boolean =>
   spot !== undefined && lastFiledAt(trak.log, spot.row.at)?.type === "artifact"
 
+/**
+ * Whether the composer's newest output is a card that carries the plan's Approve — a
+ * proposal, or a finish handing work off. `newestIsArtifact`'s twin for the plan: a prose
+ * reply after it is newest, and the press moves beside the bar. Only ever consulted
+ * alongside `planAwaitsApproval`.
+ */
+const newestIsPlan = (trak: TrakDetailDto): boolean => {
+  const returned = trak.log.findLast((e) => e._tag === "ComposerReturned")
+  if (returned?._tag !== "ComposerReturned") return false
+  return returned.output.type === "proposal" || returned.output.type === "finished"
+}
+
 /** The plan gate as the slots decide it; the page adds the model list, which it fetches. */
 type GateOfPlan = Omit<PlanGate, "models">
 
@@ -853,10 +870,11 @@ const withModels = (
  * that draws the questions has them.
  *
  * **A card carries the gate's presses only while its document is the newest thing at the
- * position.** The plan gate's proposal always is, so Approve is on it; a step's document
- * gate keeps Approve and Recompose welded on its artifact card until a prose reply takes
- * the newest slot, and then they move beside the bar — `footerFor`. `artifactShown` is that
- * fact. Every other step gate has no document card at all, so its presses are always beside
+ * position.** The plan's Approve is on its proposal while that is the composer's newest
+ * output, and moves beside the bar once the composer answers in prose — `newestIsPlan`; a
+ * step's document gate keeps Approve and Recompose welded on its artifact card until a prose
+ * reply takes the newest slot, and then they move beside the bar — `footerFor`.
+ * `artifactShown` is that fact. Every other step gate has no document card at all, so its presses are always beside
  * the bar; the form, at a question gate, still draws in the card `answering` reaches or, once
  * a reply is newest, in a fresh card at the foot — `TurnsView`.
  */
@@ -876,7 +894,9 @@ const gatesFor = (
 } => {
   const { state } = trak
   const asked = serverRequestAsked(trak)
-  const approveOnCard = planAwaitsApproval(state) || (workAwaitsApproval(state) && artifactShown)
+  const approveOnCard =
+    (planAwaitsApproval(state) && newestIsPlan(trak)) ||
+    (workAwaitsApproval(state) && artifactShown)
   const recomposeOnCard = workAwaitsApproval(state) && artifactShown
   // The plan gate's proposal takes the approval whole rather than as a built press: its
   // Approve sends the edits the card holds. `actions` still reaches a finish handing work

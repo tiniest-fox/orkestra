@@ -1432,8 +1432,8 @@ These are the guards that pay for the whole spec:
    over every state, not over a gate, asserted directly and never inferred from a rendered
    snapshot. `controls.ts` is where they live, and its test asserts the _negative_ over
    every state rather than over a sample.
-6. **Nothing derives "can I act?" from anything but `state`.** There is no `gate` on the
-   wire and there must not be one: the engine's `Trak.lastGate` is its memory of the last
-   gate and outlives it deliberately, so a guard reading it fails a healthy trak. **"May I
+6. **Nothing derives "can I act?" from anything but `state`.** Nothing on the wire
+   remembers a gate the trak has left, and nothing may: a guard reading one fails a
+   healthy trak. **"May I
    act _now_" is the separate question**, it is `custody.holder`, and neither may stand in
    for the other — a crashed run stays `AgentWorking` with nobody holding it.

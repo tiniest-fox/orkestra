@@ -356,9 +356,9 @@ const HINT =
   `│ ${REPLAN_HINT}  ·  ctrl-D quit`
 
 /**
- * The two gates with no bare-enter answer, because they have nothing to approve: the
- * step has filed nothing, and an empty line is a person pressing the key that means
- * "yes" everywhere else. Honouring it would advance past work that has not happened.
+ * The gates with no bare-enter answer, because they have nothing to approve: the step has
+ * filed nothing, and an empty line is a person pressing the key that means "yes"
+ * everywhere else. Honoring it would advance past work that has not happened.
  */
 const NOTHING_FILED_HINT = `│ \`${SKIP_WORD}\` or \`${SKIP_WORD} <message>\` to move on without this step\n│ ${REPLAN_HINT}\n│ ctrl-D quit`
 
@@ -400,7 +400,7 @@ const askPermission = Effect.fn("askPermission")(function* (gate: number) {
  * on is refused rather than landing on the gate it moved to.
  */
 const askAction = Effect.fn("askAction")(function* (
-  { ask: kind, gate }: Parked,
+  { ask: kind, gate, filed }: Parked,
   out: ComposerOutputDto | StepOutputDto | undefined,
 ) {
   const term = yield* Term
@@ -411,10 +411,10 @@ const askAction = Effect.fn("askAction")(function* (
     return yield* askAnswers(out.questions, gate)
   }
   if (kind === "permission") return yield* askPermission(gate)
-  // The gates where the step has filed nothing, which is `decide`'s `skippable` and is
-  // what decides both halves here: no bare-enter answer, and `skip` on offer instead.
-  const nothingFiled = kind === "conversation" || kind === "stuck"
-  const hint = kind === "stuck" ? STUCK_HINT : kind === "conversation" ? CONVERSATION_HINT : HINT
+  // Nothing filed — the state's `filed`, which `decide` reads by `stepFiled` — decides both
+  // halves here: no bare-enter answer, and `skip` on offer instead.
+  const nothingFiled = !filed
+  const hint = !nothingFiled ? HINT : kind === "stuck" ? STUCK_HINT : CONVERSATION_HINT
   let text: string | undefined
   while (text === undefined) {
     yield* Console.log(hint)

@@ -18,6 +18,7 @@ import {
   makeChecksPassed,
   makeComposerReturned,
   makeDrive,
+  makeProposal,
   makeSession,
   makeSpawned,
   makeText,
@@ -350,7 +351,7 @@ describe("the chat bar through a drive letting go", () => {
         trak: ID,
         seq: turning.log.length + 1,
         event: makeAgentReturned({ step: 2, sessionId: "s-1" }),
-        state: { _tag: "AwaitingHuman", gate: 3, step: 2, kind: "approval" },
+        state: { _tag: "AwaitingHuman", gate: 3, filed: true, step: 2, kind: "approval" },
         plan: turning.plan,
         worktree: turning.worktree,
         waiting: turning.waiting,
@@ -544,7 +545,7 @@ const driven = (): TrakDetailDto =>
  *  up the transcript, and the reply is the newest thing at the position. */
 const repliedAtDoc = (): TrakDetailDto =>
   detail({
-    state: { _tag: "AwaitingHuman", gate: 3, step: 2, kind: "approval" },
+    state: { _tag: "AwaitingHuman", gate: 3, filed: true, step: 2, kind: "approval" },
     log: [
       makeTrakCreated({ description: "add a client" }),
       makeAgentReturned({
@@ -577,6 +578,45 @@ const repliedAtQuestions = (): TrakDetailDto =>
         sessionId: "s-1",
         output: { type: "message", text: "or should I decide?" },
       }),
+    ],
+  })
+
+/** A step that filed, was chatted with, and answered in prose — parked at its conversation
+ *  gate with the document still on offer. */
+const talkedAfterFiling = (): TrakDetailDto =>
+  detail({
+    state: { _tag: "AwaitingHuman", gate: 3, filed: true, step: 2, kind: "conversation" },
+    log: [
+      makeTrakCreated({ description: "add a client" }),
+      makeAgentReturned({
+        step: 2,
+        sessionId: "s-1",
+        output: { type: "artifact", sections: { Summary: "the work" } },
+      }),
+      makeAgentReturned({
+        step: 2,
+        sessionId: "s-1",
+        output: { type: "message", text: "list only, as you asked" },
+      }),
+    ],
+  })
+
+/** A trak whose person chatted at the plan gate and got prose back from the composer. */
+const composerTalkedOverPlan = (): TrakDetailDto =>
+  detail({
+    state: { _tag: "AwaitingComposerChat", gate: 3, filed: true },
+    log: [
+      makeTrakCreated({ description: "add a client" }),
+      makeComposerReturned({ sessionId: "s-plan", output: makeProposal({ title: TITLE }) }),
+      makeComposerReturned({
+        sessionId: "s-plan",
+        output: { type: "message", text: "two steps, because the drawer needs routes" },
+      }),
+    ],
+    transcript: [
+      makeSpawned({ pid: 100 }),
+      makeSession({ id: "s-plan", position: "composer" }),
+      makeText({ text: "two steps, because the drawer needs routes" }),
     ],
   })
 
@@ -716,6 +756,51 @@ describe("the gate's presses after a prose reply", () => {
     fireEvent.click(screen.getByRole("button", { name: "Approve" }))
     await waitFor(() => {
       expect(approveCount).toBe(1)
+    })
+  })
+
+  it("offers Approve, not File it, where a filed step answered in prose at its conversation gate", async () => {
+    // The gate's kind is `conversation`, which once meant nothing filed. `decide` reads
+    // the filing instead: Approve is taken here and a filing or a skip is refused.
+    let approveCount = 0
+    server.use(
+      emptyList,
+      answers(talkedAfterFiling()),
+      http.post(`*/api/traks/${ID}/act`, () => {
+        approveCount += 1
+        return HttpResponse.json({ id: ID }, { status: 202 })
+      }),
+    )
+    renderDetail()
+
+    expect(await screen.findByRole("button", { name: "Approve" })).toBeDefined()
+    expect(screen.queryByRole("button", { name: "File it" })).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }))
+    await waitFor(() => {
+      expect(approveCount).toBe(1)
+    })
+  })
+
+  it("opens on the composer and offers the standing plan's Approve after it answers in prose", async () => {
+    // The person chatted at the plan gate; the reply parks at the composer's conversation
+    // gate, where the plan is still on offer — beside the bar, as the reply is newest.
+    let seen: unknown
+    server.use(
+      emptyList,
+      answers(composerTalkedOverPlan()),
+      http.post(`*/api/traks/${ID}/act`, async ({ request }) => {
+        seen = await request.json()
+        return HttpResponse.json({ id: ID }, { status: 202 })
+      }),
+    )
+    renderDetail()
+
+    expect(await screen.findByText("two steps, because the drawer needs routes")).toBeDefined()
+    const rail = within(screen.getByRole("list", { name: "Positions" }))
+    expect(rail.getByRole("button", { current: "step" })).toHaveAccessibleName(/^orchestrator/)
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }))
+    await waitFor(() => {
+      expect(seen).toEqual({ action: "approve", gate: 3 })
     })
   })
 

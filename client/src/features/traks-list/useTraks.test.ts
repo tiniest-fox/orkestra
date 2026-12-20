@@ -44,7 +44,7 @@ describe("useTraks", () => {
         traks: [
           makeTrak({
             id: "a",
-            state: { _tag: "AwaitingHuman", gate: 3, step: 2, kind: "approval" },
+            state: { _tag: "AwaitingHuman", gate: 3, filed: true, step: 2, kind: "approval" },
           }),
         ],
         archived: 0,

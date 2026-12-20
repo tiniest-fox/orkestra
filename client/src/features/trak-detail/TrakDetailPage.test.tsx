@@ -653,7 +653,9 @@ describe("the step gate", () => {
   it("takes work a declared check disagrees with, which is what that gate is for", async () => {
     server.use(
       emptyList,
-      answers(filed({ state: { _tag: "AwaitingHuman", gate: 3, step: 2, kind: "checks" } })),
+      answers(
+        filed({ state: { _tag: "AwaitingHuman", gate: 3, filed: true, step: 2, kind: "checks" } }),
+      ),
     )
     renderDetail()
 

@@ -44,12 +44,12 @@ catches it. A test passes over code that never ran.
 change wants it to, is the answer a `Command`? Did I/O appear outside `adapters/`? Did
 `agent/`, `library/` or `vcs/` grow an import from `workflow/`?
 
-**4a · A mechanism field on the wire.** `lastGate`, `failedFrom` and `composerSession`
-exist because `decide` is context-free; they are scaffolding, not facts about a trak.
-**Does the diff project one?** A DTO, a CLI line and a log view read `state`. Reading
-`lastGate` as "is this parked?" appends an event `decide` cannot route — settling a
-healthy trak `Failed{engine}`, or, for an approval, absorbed as a press already taken
-and silently lost. HIGH.
+**4a · A mechanism field on the wire.** `failedFrom` and `composerSession` exist because
+`decide` is context-free; they are scaffolding, not facts about a trak. **Does the diff
+project one?** A DTO, a CLI line and a log view read `state`. Reading anything but
+`state` as "is this parked?" appends an event `decide` cannot route — settling a healthy
+trak `Failed{engine}`, or, for an approval, absorbed as a press already taken and
+silently lost. HIGH.
 
 **5 · A comment the diff falsifies, or one narrating history.** A comment explaining why
 something must be defensive is a claim about the rest of the system — if the diff changes

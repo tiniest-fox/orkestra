@@ -138,7 +138,7 @@ that chat, for a route appending from a request's fiber. On `auto`:
 |---|---|
 | the plan, an artifact's approval | the press is taken — `approvedInAdvance` — except an artifact an entry planned as a conversation filed, which parks on every mode |
 | `answers`, and the composer's own question gate | resumed on the same session with `Trigger.Unanswered`, which says nobody is coming, takes the option the agent marked `recommended` on each question that has one, and leaves the rest to its own judgement. Never an option it did not recommend. Bounded by `unanswered`: the position's `iterations` against `UNANSWERED_LIMIT`, then it parks after all |
-| `conversation` | resumed with `Trigger.Unread` — the conversation has no other side, so file what the step owes. Bounded structurally: an `Unread` turn goes through `elicit`, whose union has no prose in it, so there is one per conversation |
+| `conversation` | a conversational step that has filed nothing is resumed with `Trigger.Unread` — the conversation has no other side, so file what the step owes. A step that has filed parks: another turn would ask it to file work it already filed. Bounded structurally: an `Unread` turn goes through `elicit`, whose union has no prose in it, so there is one per conversation |
 | `checks` | **parks.** Approving there is taking work a script already knows is wrong |
 | `stuck` | parks. Nothing is filed and the engine has nothing to say on the trak's behalf |
 | `permission` | parks, on every mode and before the mode is read. Consent to a command the CLI's classifier refused is not the engine's to give |
@@ -255,8 +255,10 @@ Beyond that, these exceptions:
   back is a plan they approve at the plan gate they would have hit anyway. The agent
   bought a question, not a move.
 
-A plan, a *verified* artifact, a stuck account, a question and a reply all park — back at
-the gate they were called away from, which is what `Trak.lastGate` is for.
+A plan, a *verified* artifact, a stuck account, a question and a reply all park. **A prose
+reply parks at the conversation gate of whoever spoke** — the step's, or the composer's —
+never back at the gate the person spoke from: a question gate rebuilt after its answers
+draws the same questions again and takes a second set. What is filed stays on offer there.
 
 **`AskConditions`, `RunChecks` and `RunEffects` are unconditional**, including for an
 agent that declares none of the three. The lists belong to the agent, which is
@@ -519,19 +521,24 @@ to be cleared; the entry is the whole of it.
 everywhere** — advance the plan. What differs between them is what a person is being
 told, not where taking it goes.
 
-`conversation`, `stuck`, `permission` and `server` are the kinds with **nothing to approve**:
-the step has filed nothing, so advancing would step past work that has not happened. `decide`
-refuses an `Approve` at all four — `AwaitReason` is what a gate advertises, not something `decide`
-re-reads, so a surface offering one is not the last line of defence. One predicate,
-`skippable`, answers *has this step filed?* for both questions, so the two cannot drift.
+**Whether there is something to approve is not a kind.** A step that filed and was then
+chatted with can stand at a conversation, question, permission or server gate with its
+work still on the table; one that filed nothing — or only a `stuck` account — has nothing
+to approve at any gate, and advancing would step past work that has not happened. One
+predicate, `stepFiled`, answers *has this step filed?* for both presses: `decide` refuses
+`Approve` where it is false and `Skip` where it is true — `AwaitReason` is what a gate
+advertises, not something `decide` re-reads, so a surface offering one is not the last line
+of defence. The wire carries the same fact as `filed` on `AwaitingHuman` and
+`AwaitingComposerChat` (`filedAtGate`), so a surface never infers it from the kind.
 
-**What a step gate offers is written once, in `stepGate`**, derived from the kind:
-`Replan` at every step gate, `Approve` only where something is filed and `Skip` only
-where nothing is — both off `skippable` — and `AnswerQuestions` where the step asked,
+**What a step gate offers is written once, in `stepGate`**: `Replan` at every step gate,
+`Approve` only where something is filed and `Skip` only where nothing is — both off
+`stepFiled` — and, from the kind, `AnswerQuestions` where the step asked,
 `Permit` where it asked to run a refused command, `AnswerServer` where it asked its owner for
 a server, `Chat` everywhere else. Every site that parks a step calls it, first park and re-entry
 alike, and `test/domain.test.ts` asserts the two agree for every kind. The composer's three
-gates are the only offers written by hand.
+gates are the only offers written by hand, and the conversation gate's `Approve` reads a
+standing plan (`composerChat`).
 
 **A chat is answered in prose, and an envelope is held to less only where a document
 stands.** `standingArtifact` is that condition, and it reads `Slot.filed` rather than the
@@ -612,11 +619,10 @@ nothing replays it differently: every press at a composer gate is routed by the 
 
 **`AwaitingComposerChat` is the composer's third gate: it answered in prose.** A turn the
 person started — `Initial`, `Message`, or a re-entry nobody else caused (`composerTalks`)
-— may end in a message rather than a plan; it parks here, taking only `Chat`, which
-re-composes under `Message`. A prose reply at the plan gate stays at the plan gate
-(`lastGate`), which is why `Reentered` clears `lastGate`: a re-entry's reply parks here
-rather than re-opening a gate the trak left. A run mode that approves in advance composes
-again under `Unread` instead of parking.
+— may end in a message rather than a plan; it parks here, taking `Chat`, which
+re-composes under `Message`, and `Approve` wherever a plan stands, which takes it as the
+plan gate does. Every prose reply parks here, a reply to a chat at the plan gate included.
+A run mode that approves in advance composes again under `Unread` instead of parking.
 
 **An approval at the plan gate may carry the person's edits, and then the plan that runs
 is not the one the composer proposed.** `recordFacts` lays `Approve.edits` over
@@ -719,7 +725,7 @@ agreement the person already reached.
   voice, and an agent is entitled to record what it read there as something it was told.
   A taken pick renders as *your recommendation*, never as a reply.
 - **`Unread`** is its twin: prose nobody is going to reply to, from a `conversational`
-  step on an `auto` trak. A step's alone.
+  step that has filed nothing, on an `auto` trak. A step's alone.
 - **`Filing`** is a person asking the step to file what it has — the same deadline
   landing on the same session, and its own body because somebody *is* there. A step's
   alone, from `FilingAsked`.
@@ -798,7 +804,6 @@ else. They carry a fact that would otherwise be one event back in the log:
 
 | Field | Holds | Stale by design? |
 |---|---|---|
-| `lastGate` | the gate a conversational reply returns to | **yes** — survives into `AgentWorking` on purpose |
 | `failedFrom` | the position a `Failed` trak retries at | no — clears by construction |
 | `composerSession` | the trak's one composer session, which every composer turn resumes — a run, a chat at the plan gate, a reconsult and a conversation turn. A recompose of a failed composer turn clears it, so the compose it asks for starts fresh | no |
 | `reconsult` | the composer is owed a turn, and what it is answering. It carries no join — nothing that ran is replaced, so a revision appends. Its **ask** stands in the plan meanwhile | mostly no — cleared by whatever *begins* the plan that answers it, which is the next `AgentReturned` **or** `ChildrenSpawned`, and by a re-entry that names an agent, which owes the composer nothing. Either way the ask goes with it if its turn never happened. A composer answering `finished` begins no plan, so it survives onto the `Finished` trak — **not inert there**: `onWorktreeReady` reads this field before it reads the plan, which is why the second door discharges it rather than stepping around it |
@@ -873,15 +878,13 @@ trak converges. All four are gone: the composer proposes the compose as its last
 so reaching it is entering a step. **If something the composer decides needs the engine
 to watch for a moment later, ask whether it is an entry.**
 
-**`lastGate` answers "where does a reply land", never "can a human act now"** — and those
-differ for the whole of `AgentWorking`. Read as the second, it appends an event `decide`
-cannot route from where the trak actually is: a chat, a skip or an answer settles a
-healthy trak `Failed{engine}`, an approval is absorbed as a press already taken, and a
-replan stands still — so each goes somewhere other than where it was aimed.
-`src/app/dto.ts` does not project it.
+**"Can a human act now" is `asGate(state)` and nothing else.** A guard reading a gate the
+trak has left appends an event `decide` cannot route from where the trak actually is: a
+chat, a skip or an answer settles a healthy trak `Failed{engine}`, an approval is absorbed
+as a press already taken, and a replan stands still.
 
 **`gateId` answers "which gate did the person answer"**: the log index of the event that
-parked the trak at the gate it stands at, set in `applyEvent` beside `lastGate` and
+parked the trak at the gate it stands at, set in `applyEvent` beside the state and
 `undefined` off a gate. It moves only when an event changes the gate (`sameGate`), so an
 inert event that re-parks the same gate keeps it. The wire carries it as `gate` on the
 four parked states, every press that answers a gate sends it back, and `/act` refuses a

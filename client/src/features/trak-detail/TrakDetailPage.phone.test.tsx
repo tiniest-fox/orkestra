@@ -97,7 +97,7 @@ afterAll(() => {
 const detail = (over: Partial<TrakDetailDto> = {}): TrakDetailDto =>
   makeDetail({
     id: ID,
-    state: { _tag: "AwaitingHuman", gate: 3, step: 2, kind: "approval" },
+    state: { _tag: "AwaitingHuman", gate: 3, filed: true, step: 2, kind: "approval" },
     plan: makePlan({
       title: "Add a read-only client",
       steps: [

@@ -97,7 +97,9 @@ describe("RailPage", () => {
       projects: [
         project("orkestra", {
           traks: [
-            makeTrak({ state: { _tag: "AwaitingHuman", gate: 3, step: 1, kind: "approval" } }),
+            makeTrak({
+              state: { _tag: "AwaitingHuman", gate: 3, filed: true, step: 1, kind: "approval" },
+            }),
           ],
         }),
         project("harbor-web", { engine: "off" }),

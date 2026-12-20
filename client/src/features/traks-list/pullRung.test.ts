@@ -454,7 +454,7 @@ const EVERY_STATE: readonly TrakStateDto[] = [
   { _tag: "AgentWorking", step: 0 },
   { _tag: "CheckRunning", step: 0 },
   { _tag: "ConditionRunning", step: 0 },
-  { _tag: "AwaitingHuman", gate: 3, step: 0, kind: "approval" },
+  { _tag: "AwaitingHuman", gate: 3, filed: true, step: 0, kind: "approval" },
   { _tag: "Spawning", step: 0 },
   { _tag: "HandingOff", step: 0 },
   { _tag: "AwaitingChildren", step: 0 },

@@ -10,8 +10,7 @@
  * The trak's own state stays the authority on what it actually offers, and this is not a
  * second copy of it: it answers a different question with a different return type, and
  * a disagreement between them costs a link that lands on a page with nothing to press
- * rather than an action the engine refuses. Both switch on `state` and only on `state`
- * — never on `lastGate`, which is the engine's memory of a gate a trak may have left.
+ * rather than an action the engine refuses. Both switch on `state` and only on `state`.
  *
  * Exhaustive, so a state the server grows is a compile error here too.
  */

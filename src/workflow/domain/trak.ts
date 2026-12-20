@@ -1012,18 +1012,6 @@ export interface Trak {
   readonly composerSession: SessionId | undefined
   readonly state: TrakState
   /**
-   * The last gate this trak parked at, and the one a conversational reply
-   * returns to.
-   *
-   * Carried for the reason every mechanism field here is: `decide` sees only
-   * `(trak, event)`, and by the time an agent answers a human the state is
-   * `AgentWorking` — the gate the human was standing at is two events back in the
-   * log and nowhere else. Holding it means a reply lands exactly where the
-   * conversation started, so approving still means what it meant, and a stuck
-   * account survives being argued with.
-   */
-  readonly lastGate: Gate | undefined
-  /**
    * The log index of the event that parked the trak at the gate it stands at now, and
    * `undefined` off a gate. A press names it, and is refused where it no longer matches —
    * the trak moved on and back since the person looked.
@@ -1118,7 +1106,7 @@ export interface Trak {
    * adds what its earlier attempts did not file and nothing twice — `accumulated`
    * — which is what keeps every entry's id, its place among its step's, fixed.
    *
-   * **Not a mechanism field.** Unlike `lastGate` and `failedFrom` this is part of
+   * **Not a mechanism field.** Unlike `failedFrom` this is part of
    * what a trak *is*, the same way `artifacts` is, so it may cross a boundary —
    * see `app/dto.ts`.
    *
@@ -1404,7 +1392,7 @@ export interface Slot {
    * How this position's checks have been failing, and `undefined` once they
    * pass. Derived, never stored.
    *
-   * Here rather than computed in `decide` for the reason `lastGate` is a field:
+   * Here rather than computed in `decide` for the reason every mechanism field is:
    * `decide` sees only `(trak, event)`, so comparing this failure to the last one
    * needs the last one to already be on the trak.
    */
@@ -1614,6 +1602,30 @@ export const standingArtifact = (t: Trak, i: number): Document | undefined => {
   const entry = t.plan?.steps[i]
   if (entry === undefined || slotAt(t, i).filed !== "artifact") return undefined
   return t.artifacts.get(artifactKey(entry, i))
+}
+
+/**
+ * Whether step `i` has an artifact standing — the one fact a step gate's `Approve` and
+ * `Skip` are both read off, so the offer and the refusal cannot drift.
+ *
+ * **Not the gate's kind.** A step that filed and was then chatted at can stand at any
+ * gate — it asked a question, asked to run a command, or answered in prose — and the
+ * document is still on the table there: `Approve` takes it, and a `Skip` would be an
+ * approval under another name. A step that filed nothing has no document to take, so
+ * `Approve` would advance past work that has not happened, and `Skip` is the press that
+ * records that. A `stuck` account is not a standing artifact — `standingArtifact` says why.
+ */
+export const stepFiled = (t: Trak, i: number): boolean => standingArtifact(t, i) !== undefined
+
+/**
+ * Whether the gate `state` stands at has something filed to approve: `stepFiled` at a step's
+ * gate, a standing plan at the composer's conversation gate, and `false` anywhere else — the
+ * plan gate always holds one, and the composer's question gate takes no approval. What the
+ * wire carries as `filed`, so a surface offers `Approve` exactly where `decide` takes it.
+ */
+export const filedAtGate = (t: Trak, state: TrakState): boolean => {
+  if (state._tag === "AwaitingHuman") return stepFiled(t, state.step)
+  return state._tag === "AwaitingComposerChat" && t.plan !== undefined
 }
 
 export const firstUnrun = (t: Trak): number => {
@@ -2171,7 +2183,7 @@ export interface CheckFailureRun {
  * the composer said it would — and it is now an entry in the plan instead, so nothing
  * has to be carried for it.
  *
- * A **mechanism field**, like `lastGate` and `failedFrom`, and it never crosses a
+ * A **mechanism field**, like `failedFrom`, and it never crosses a
  * boundary. It exists because `decide` sees only `(trak, event)`, and two moments need
  * it after the event that carried it has passed: the `Compose`, and the composer's own
  * prompt.
@@ -2217,7 +2229,6 @@ export const emptyTrak = (id: TrakId): Trak => ({
   plan: undefined,
   composerSession: undefined,
   state: TrakState.Preparing(),
-  lastGate: undefined,
   gateId: undefined,
   logged: 0,
   failedFrom: undefined,

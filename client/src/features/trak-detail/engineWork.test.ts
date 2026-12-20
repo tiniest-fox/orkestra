@@ -18,7 +18,7 @@ const states: StateSamples = {
   Stopping: { _tag: "Stopping", step: 2 },
   CheckRunning: { _tag: "CheckRunning", step: 2 },
   ConditionRunning: { _tag: "ConditionRunning", step: 2 },
-  AwaitingHuman: { _tag: "AwaitingHuman", gate: 3, step: 2, kind: "approval" },
+  AwaitingHuman: { _tag: "AwaitingHuman", gate: 3, filed: true, step: 2, kind: "approval" },
   Spawning: { _tag: "Spawning", step: 1 },
   HandingOff: { _tag: "HandingOff", step: 0 },
   AwaitingChildren: { _tag: "AwaitingChildren", step: 1 },

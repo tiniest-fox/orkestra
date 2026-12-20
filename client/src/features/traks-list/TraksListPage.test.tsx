@@ -128,7 +128,7 @@ const traks: readonly TrakSummaryDto[] = [
   makeTrak({
     id: PARENT_ID,
     description: "add a client",
-    state: { _tag: "AwaitingHuman", gate: 3, step: 2, kind: "approval" },
+    state: { _tag: "AwaitingHuman", gate: 3, filed: true, step: 2, kind: "approval" },
     instruction: "Draw the step card: one card per step, tool calls collapsed",
   }),
   makeTrak({
@@ -377,7 +377,7 @@ describe("TraksListPage — an idle trak", () => {
         makeTrak({
           id: PARENT_ID,
           description: "left at a gate",
-          state: { _tag: "AwaitingHuman", gate: 3, step: 0, kind: "approval" },
+          state: { _tag: "AwaitingHuman", gate: 3, filed: true, step: 0, kind: "approval" },
           instruction: "Review the second round",
           idle: true,
           active: Date.now() - 12 * DAY - 1000,
@@ -385,7 +385,7 @@ describe("TraksListPage — an idle trak", () => {
         makeTrak({
           id: SPAWN_ID,
           description: "answered today",
-          state: { _tag: "AwaitingHuman", gate: 3, step: 0, kind: "approval" },
+          state: { _tag: "AwaitingHuman", gate: 3, filed: true, step: 0, kind: "approval" },
         }),
       ]),
       forge(),
@@ -408,7 +408,13 @@ describe("TraksListPage — an idle trak", () => {
 
 describe("TraksListPage — idle piles", () => {
   const DAY = 24 * 60 * 60 * 1000
-  const approval = { _tag: "AwaitingHuman", gate: 3, step: 0, kind: "approval" } as const
+  const approval = {
+    _tag: "AwaitingHuman",
+    gate: 3,
+    filed: true,
+    step: 0,
+    kind: "approval",
+  } as const
   const idle = (id: string, description: string, days: number): TrakSummaryDto =>
     makeTrak({ id, description, state: approval, idle: true, active: Date.now() - days * DAY })
 
@@ -717,7 +723,7 @@ describe("TraksListPage — a group moves as one", () => {
         piece(
           "bbbbbbbb-2222-4333-8444-555555555555",
           "review it for security",
-          { _tag: "AwaitingHuman", gate: 3, step: 1, kind: "approval" },
+          { _tag: "AwaitingHuman", gate: 3, filed: true, step: 1, kind: "approval" },
           0,
         ),
       ]),
@@ -748,7 +754,7 @@ describe("TraksListPage — a group moves as one", () => {
         piece(
           "bbbbbbbb-2222-4333-8444-555555555555",
           "review it for security",
-          { _tag: "AwaitingHuman", gate: 3, step: 1, kind: "approval" },
+          { _tag: "AwaitingHuman", gate: 3, filed: true, step: 1, kind: "approval" },
           0,
         ),
         piece(
@@ -1556,7 +1562,7 @@ describe("TraksListPage section counts", () => {
         {
           id: "eeeeeeee-2222-4333-8444-555555555555",
           description: "name a row by its plan",
-          state: { _tag: "AwaitingHuman", gate: 3, step: 1, kind: "approval" },
+          state: { _tag: "AwaitingHuman", gate: 3, filed: true, step: 1, kind: "approval" },
           running: false,
           mode: "manual",
           branchMoved: false,

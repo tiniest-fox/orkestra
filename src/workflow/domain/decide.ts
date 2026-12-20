@@ -42,6 +42,7 @@ import {
   recomposeAt,
   switchModelAt,
   slotAt,
+  stepFiled,
   type Failure,
   type Gate,
   type HumanGate,
@@ -313,40 +314,41 @@ const unexpected = (e: Event, s: TrakState, detail?: string): Decision =>
   )
 
 /**
- * Stand the human back where they were.
+ * Re-offer the gate a trak is parked at — a restart, or a press that raced a turn's own
+ * ending and found the trak already parked. What a gate offers is decided again from the
+ * trak as it stands, so a re-entered gate offers what a first park there would.
  *
- * The whole of what a conversational reply does: the agent answered a question,
- * so what is in front of the human is the same thing, with the same options,
- * routing the same way. One state per distinct routing therefore says a reply
- * needs neither a new state nor a new gate kind — it needs the old one back.
- *
- * `undefined` is unreachable: a reply is only produced on a turn a human
- * started, and a human can only speak at a gate. Loud rather than invented,
- * because the invented answer is a gate somebody is not standing at.
+ * **Never the place a prose reply lands.** A reply parks at the conversation gate of
+ * whoever spoke — `onOutput`, `talked` — because the gate a person last stood at may be
+ * one they have already answered: a question gate rebuilt after its answers draws the
+ * same questions again and accepts a second set.
  */
-const reenter = (gate: Gate | undefined): Decision => {
-  if (gate === undefined) return fail("a reply arrived with no gate to return to", "engine")
+const reenter = (t: Trak, gate: Gate): Decision => {
   if (gate._tag === "AwaitingComposerAnswers") return awaitHuman(gate, "AnswerQuestions", "Chat")
   if (gate._tag === "AwaitingProposal") return awaitHuman(gate, "Approve", "Chat")
-  if (gate._tag === "AwaitingComposerChat") return awaitHuman(gate, "Chat")
-  return stepGate(gate.step, gate.kind)
+  if (gate._tag === "AwaitingComposerChat") return composerChat(t)
+  return stepGate(t, gate.step, gate.kind)
 }
 
 /**
- * Is this reply another turn of a conversation, rather than an answer to a
- * question somebody asked at a gate?
+ * The composer's conversation gate, with what it offers: `Chat`, and `Approve` wherever a
+ * plan stands — the composer's half of `stepFiled`. A person talking with the composer about
+ * a plan it already proposed can still take that plan from here, the way a step's filed work
+ * is taken from its conversation gate; with no plan there is nothing to take.
+ */
+const composerChat = (t: Trak): Decision =>
+  t.plan === undefined
+    ? awaitHuman(TrakState.AwaitingComposerChat(), "Chat")
+    : awaitHuman(TrakState.AwaitingComposerChat(), "Approve", "Chat")
+
+/**
+ * Is this step a conversation still owed its artifact — the one case where an unattended
+ * prose reply is answered with another turn rather than a gate?
  *
- * Both halves are load-bearing. A `conversational` entry is what makes prose an
- * ordinary output at all — and the artifact being **unfiled** is what keeps this
- * from swallowing an ordinary chat: once the document exists, a human talking to
- * the step is standing at its approval gate and must get that gate back, with
- * the artifact still on the table. Conversational says the artifact is not owed
- * *yet*, never that this step has no ordinary gate.
- *
- * The alternative — `reenter(lastGate)` for every reply — is wrong for exactly
- * the first turn, which is the whole of what this flag buys: `lastGate` is then
- * the plan gate, or the *previous* step's approval gate, where `Chat` talks to
- * the composer and `Approve` advances past work nobody has done.
+ * Both halves are load-bearing. A `conversational` entry is what makes prose an ordinary
+ * output at all, and the artifact being **unfiled** is what says the step still owes
+ * one. Once something is filed, a prose reply is the step answering a person who typed
+ * to it, and that person is standing at its conversation gate.
  */
 const conversing = (t: Trak, p: Plan, i: number): boolean => {
   const step = p.steps[i]
@@ -551,18 +553,22 @@ const keepStep = (i: number): Decision =>
  * answer.
  */
 const acceptStep = (t: Trak, i: number): Decision =>
-  runsUnattended(t, i) ? keepStep(i) : stepGate(i, "approval")
+  runsUnattended(t, i) ? keepStep(i) : stepGate(t, i, "approval")
 
 /**
- * A step's gate, with what it offers — written once, derived from the kind.
+ * A step's gate, with what it offers — written once.
  *
  * **Every site that parks a step calls this**, whether the gate is being reached for
- * the first time or handed back after a reply, so one gate cannot advertise two
- * sets depending on the route that reached it. The set is three rules and not a
- * list per kind: `Replan` at every step gate; `Approve` only where something is
- * filed and `Skip` only where nothing is — one fact, read off `skippable`, so the
- * offer and `onHumanAction`'s refusals cannot drift; and a way to speak, which is
- * `AnswerQuestions` where the step asked and `Chat` everywhere else.
+ * the first time or handed back on a restart, so one gate cannot advertise two sets
+ * depending on the route that reached it. The set is three rules and not a list per
+ * kind: `Replan` at every step gate; `Approve` only where something is filed and `Skip`
+ * only where nothing is — one fact, `stepFiled`, which `onHumanAction`'s refusals read
+ * too, so the offer and the refusal cannot drift; and a way to speak, read off the kind,
+ * which is `AnswerQuestions` where the step asked and `Chat` everywhere else.
+ *
+ * **Filing, not the kind, because a filed step can stand at any gate.** A person chatting
+ * with a step whose document is on the table may be asked a question, or answered in
+ * prose, and the document is still there to take — the conversation never takes it off.
  *
  * A `stuck` gate is one of these and routes nowhere on its own: what is on the
  * table is an account of why there is no artifact, and the only thing that answers
@@ -573,11 +579,11 @@ const acceptStep = (t: Trak, i: number): Decision =>
  * thing, and a yes or a no to it is the answer — written by the engine, so the yes
  * names the command. A `server` gate speaks with `AnswerServer` for the same reason.
  */
-const stepGate = (i: number, kind: HumanGate): Decision => {
+const stepGate = (t: Trak, i: number, kind: HumanGate): Decision => {
   const speak = speakAt(kind)
-  return skippable(kind)
-    ? awaitHuman(TrakState.AwaitingHuman({ step: i, kind }), speak, "Skip", "Replan")
-    : awaitHuman(TrakState.AwaitingHuman({ step: i, kind }), "Approve", speak, "Replan")
+  return stepFiled(t, i)
+    ? awaitHuman(TrakState.AwaitingHuman({ step: i, kind }), "Approve", speak, "Replan")
+    : awaitHuman(TrakState.AwaitingHuman({ step: i, kind }), speak, "Skip", "Replan")
 }
 
 /** How a person answers at a step gate of `kind`. */
@@ -996,12 +1002,12 @@ const onMidStepApproved = (
 const onServerRequested = (
   t: Trak,
   e: Extract<Event, { readonly _tag: "ServerRequested" }>,
-): Decision => (turnAt(t.state) === e.step ? stepGate(e.step, "server") : unexpected(e, t.state))
+): Decision => (turnAt(t.state) === e.step ? stepGate(t, e.step, "server") : unexpected(e, t.state))
 
 /** The trak where it is: a gate re-offered, anything else left alone. */
 const reparked = (t: Trak): Decision => {
   const gate = asGate(t.state)
-  return gate === undefined ? Decision.Settle({ next: t.state }) : reenter(gate)
+  return gate === undefined ? Decision.Settle({ next: t.state }) : reenter(t, gate)
 }
 
 /**
@@ -1017,7 +1023,7 @@ const reparked = (t: Trak): Decision => {
  * the run finishing race, and a cancel that finds the check already settled is harmless.
  */
 const onChecksCancelled = (t: Trak): Decision =>
-  t.state._tag === "CheckRunning" ? stepGate(t.state.step, "checks") : reparked(t)
+  t.state._tag === "CheckRunning" ? stepGate(t, t.state.step, "checks") : reparked(t)
 
 /**
  * There is somewhere to work. Four trak shapes arrive here and each wants a
@@ -1146,17 +1152,17 @@ const onStopped = (t: Trak, e: Extract<Event, { readonly _tag: "Stopped" }>): De
   const at = t.state
   // `StopTurn`'s ending: the gate the press asked for, opened once nothing runs.
   if (at._tag === "Stopping") {
-    return at.step === undefined ? composerStopped(t) : stepGate(at.step, "conversation")
+    return at.step === undefined ? composerStopped(t) : stepGate(t, at.step, "conversation")
   }
   if (at._tag === "AgentWorking") {
-    return stepGate(at.step, "conversation")
+    return stepGate(t, at.step, "conversation")
   }
   // A stop while the condition is being asked kills the ask and nothing else, and
   // the trak stands where it was for a resume to ask again. Unless the stop names a
   // step: no ask has a turn to name, so that is a log written before conditions
   // existed, ending the turn it recorded here — see `turnAt`.
   if (at._tag === "ConditionRunning" && e.step !== undefined) {
-    return stepGate(at.step, "conversation")
+    return stepGate(t, at.step, "conversation")
   }
   if (at._tag === "Composing") return composerStopped(t)
   return reparked(t)
@@ -1169,7 +1175,7 @@ const onStopped = (t: Trak, e: Extract<Event, { readonly _tag: "Stopped" }>): De
  */
 const composerStopped = (t: Trak): Decision =>
   t.plan === undefined
-    ? awaitHuman(TrakState.AwaitingComposerChat(), "Chat")
+    ? composerChat(t)
     : awaitHuman(TrakState.AwaitingProposal(), "Approve", "Chat")
 
 /** End the turn at `step` — absent for the composer — and stand in `Stopping` while it ends. */
@@ -1230,11 +1236,12 @@ const stoppedTurn = (t: Trak, s: Extract<TrakState, { readonly _tag: "Stopping" 
  *   · a **step gate where nothing has been filed** — a conversation it parked in, a
  *     question it asked, or an account of why it is stuck. Nothing was killed, the slot
  *     already holds the session, and this is the press that ends the wait without a
- *     person having to talk the step into filing. `skippable` is the same set `Skip`
- *     takes, read the other way up: exactly the gates with no document to take.
+ *     person having to talk the step into filing. `stepFiled` is the fact `Skip`
+ *     reads too: exactly the gates with no document to take.
  *
- * The **approval and checks** gates are not among them, for the reason `Skip` is refused
- * there: a document is already on the table, and *file what you have* has nothing to add.
+ * A gate where the step **has filed** is not among them — `approval`, `checks`, and any
+ * other gate a filed step was chatted into — for the reason `Skip` is refused there: a
+ * document is already on the table, and *file what you have* has nothing to add.
  * The composer is not either — a plan is filed by proposing it, and a person wanting one
  * sooner stops the revision and takes the plan they had. The route refuses both, and
  * reaching here anyway re-parks.
@@ -1255,7 +1262,7 @@ const onFilingAsked = (t: Trak, e: Extract<Event, { readonly _tag: "FilingAsked"
   const step =
     at._tag === "AgentWorking" || (at._tag === "ConditionRunning" && e.step !== undefined)
       ? at.step
-      : at._tag === "AwaitingHuman" && skippable(at.kind)
+      : at._tag === "AwaitingHuman" && !stepFiled(t, at.step)
         ? at.step
         : undefined
   if (step === undefined) return reparked(t)
@@ -1288,7 +1295,7 @@ const restartFrom = (t: Trak, position: TrakState): Decision => {
     case "AwaitingComposerAnswers":
     case "AwaitingComposerChat":
     case "AwaitingHuman":
-      return reenter(position)
+      return reenter(t, position)
 
     case "Preparing":
       return Decision.Advance({ next: TrakState.Preparing(), commands: [Command.SetupWorktree()] })
@@ -1762,13 +1769,10 @@ const onChildLanded = (t: Trak, i: number): Decision => {
 const onComposerOutput = (t: Trak, out: ComposerOutput): Decision => {
   switch (out.type) {
     case "message":
-      // Same rule as a step. A reply to a chat at the plan gate returns to the plan
-      // gate, because that is where the human was. A reply with no plan gate behind it
-      // — the opening words, a re-entry, or another turn of that talk — is a
-      // conversation, and parks at the composer's own conversation gate: `talked`.
-      return t.lastGate === undefined || t.lastGate._tag === "AwaitingComposerChat"
-        ? talked(t)
-        : reenter(t.lastGate)
+      // Same rule as a step: prose is a conversation, wherever the person was standing
+      // when they spoke, and it parks at the composer's own conversation gate — `talked`.
+      // A plan the composer already proposed stays on offer there.
+      return talked(t)
 
     case "proposal": {
       // A plan is the one output that commits every step after it, so it waits.
@@ -1841,14 +1845,12 @@ const onComposerOutput = (t: Trak, out: ComposerOutput): Decision => {
  * file: `Unread` puts the turn through `elicit`, whose union holds no prose, which is the
  * whole bound.
  *
- * `lastGate` is what tells this apart from a reply at the plan gate. It is `undefined`
- * before the first gate and again after a re-entry — `recordFacts` clears it there,
- * because the gate it named belonged to the work that came to rest.
+ * **Every prose reply comes here, a reply to a chat at the plan gate included.** Handing
+ * the person back the gate they spoke from rebuilds a question gate whose questions they
+ * have already answered; `composerChat` offers `Approve` wherever a plan stands instead.
  */
 const talked = (t: Trak): Decision =>
-  approvedInAdvance(t)
-    ? compose(t, Triggers.unread())
-    : awaitHuman(TrakState.AwaitingComposerChat(), "Chat")
+  approvedInAdvance(t) ? compose(t, Triggers.unread()) : composerChat(t)
 
 /**
  * A person talking with the composer at one of its gates — re-compose with the words, on
@@ -1865,11 +1867,19 @@ const composerHeard = (t: Trak, action: Extract<HumanAction, { readonly _tag: "C
     ],
   })
 
-/** At the composer's conversation gate — only a chat applies. */
-const onComposerChat = (t: Trak, action: HumanAction): Decision =>
-  action._tag === "Chat"
-    ? composerHeard(t, action)
-    : fail(`${action._tag} at the composer's conversation — only a chat applies here`, "engine")
+/**
+ * At the composer's conversation gate — a chat, or `Approve` where a plan stands, which
+ * takes it as the plan gate's `Approve` does. `composerChat` offers exactly that pair.
+ */
+const onComposerChat = (t: Trak, action: HumanAction): Decision => {
+  if (action._tag === "Chat") return composerHeard(t, action)
+  if (action._tag === "Approve") {
+    return t.plan === undefined
+      ? fail("an approval at the composer's conversation — no plan has been proposed", "engine")
+      : enterPlan(t)
+  }
+  return fail(`${action._tag} at the composer's conversation — only a chat applies here`, "engine")
+}
 
 /**
  * Where approving a plan enters it: the first entry that has not run.
@@ -2022,7 +2032,7 @@ const onCheckFailed = (
     return fail("a check failed with no record of the run", "engine")
   }
   return run.repeated || run.count >= CHECK_FAILURE_LIMIT
-    ? stepGate(i, "checks")
+    ? stepGate(t, i, "checks")
     : Decision.Advance({
         next: TrakState.AgentWorking({ step: i }),
         commands: [
@@ -2050,26 +2060,23 @@ const onComposerAnswers = (t: Trak, action: HumanAction): Decision => {
 const onOutput = (t: Trak, p: Plan, i: number, out: StepOutput): Decision => {
   switch (out.type) {
     case "message":
-      // A conversational step that has not filed yet is mid-conversation, and
-      // the human is standing in it rather than at a gate they came from. See
-      // `conversing`, which is where the two cases are told apart.
+      // Prose is a conversation, and it parks at the step's conversation gate whatever
+      // gate the person spoke from. Never back at that gate: a question gate rebuilt
+      // after its answers draws the same questions again and takes a second set. What
+      // is filed stays on offer there — `stepGate` reads `stepFiled`, not the kind.
       //
-      // Otherwise the agent answered the human rather than producing work:
-      // nothing about the trak changed, so nothing about where they are standing
-      // does either.
+      // Unattended, a conversational step still owed its artifact is told the
+      // conversation has no other side and told to file — see `Trigger.Unread`, which is
+      // also where the bound is: that turn goes through `elicit`, whose union has no
+      // prose in it, so there is one of these per conversation and no counter to keep.
       //
-      // Unattended, the conversation has no other side, so the step is told so and
-      // told to file — see `Trigger.Unread`, which is also where the bound is: that
-      // turn goes through `elicit`, whose union has no prose in it, so there is one
-      // of these per conversation and no counter to keep.
-      //
-      // The other branch needs no such arm: a step that is not conversational only
-      // answers in prose on a `Message` trigger, which is a person having typed —
-      // and a person who typed is standing at the gate this returns them to.
-      if (!conversing(t, p, i)) return reenter(t.lastGate)
-      return approvedInAdvance(t)
+      // Anything else parks on every mode. A step that has filed, or is not
+      // conversational, answers in prose only to a person who typed to it, so somebody
+      // is standing at the gate; another turn would ask it to file work it already filed,
+      // or to file on the strength of a question it was only asked.
+      return conversing(t, p, i) && approvedInAdvance(t)
         ? enterStep(t, p, i, Triggers.unread())
-        : stepGate(i, "conversation")
+        : stepGate(t, i, "conversation")
 
     case "artifact":
       // An artifact is verified before it waits for a human, because there is no
@@ -2100,7 +2107,7 @@ const onOutput = (t: Trak, p: Plan, i: number, out: StepOutput): Decision => {
       // *succeeded* makes, and they route at the commit boundary after a person has
       // approved the work they rode in on. An account filed here may still carry
       // requirements — they land on the intent, and nothing plans from them.
-      return stepGate(i, "stuck")
+      return stepGate(t, i, "stuck")
 
     case "permission":
       // Straight to a person, on every run mode and under a hold or not — asked
@@ -2109,7 +2116,7 @@ const onOutput = (t: Trak, p: Plan, i: number, out: StepOutput): Decision => {
       // nobody asked, and what clears it is a person's consent; an engine that said
       // yes on the trak's behalf would be consenting for somebody who never read the
       // command.
-      return stepGate(i, "permission")
+      return stepGate(t, i, "permission")
 
     case "questions":
       // Unattended, the questions are answered by saying so: the step is resumed on
@@ -2119,7 +2126,7 @@ const onOutput = (t: Trak, p: Plan, i: number, out: StepOutput): Decision => {
       // that asks again has not been helped — see `unanswered`.
       return unanswered(t, i)
         ? enterStep(t, p, i, Triggers.unanswered(recommendations(out)))
-        : stepGate(i, "answers")
+        : stepGate(t, i, "answers")
 
     case "failed":
       // `orGiveUp`'s, never an agent's: `AgentStepOutput` does not carry this
@@ -2129,8 +2136,7 @@ const onOutput = (t: Trak, p: Plan, i: number, out: StepOutput): Decision => {
 }
 
 /**
- * A human pressed something. Which gate they were standing at is read from `state`
- * and never from `Trak.lastGate`, which outlives the gate it names.
+ * A human pressed something. Which gate they were standing at is read from `state`.
  *
  * **A press that finds no gate at all has already been taken, and only `Approve`
  * has.** It is the one action the engine also makes on somebody's behalf, so a gate
@@ -2220,8 +2226,8 @@ const onPress = (t: Trak, e: Extract<Event, { readonly _tag: "HumanActed" }>): D
  *
  * Which is why almost nothing here branches on the gate kind: one rule, and the
  * agent decides what its own output means. What `Approve` and `Skip` branch on is
- * the same fact from the same predicate — whether this step has filed anything —
- * so the pair cannot drift into disagreeing about it.
+ * the same fact from the same predicate `stepGate` offers them by — `stepFiled` —
+ * so the pair cannot drift into disagreeing about it, or with the offer.
  */
 const onHumanAction = (
   t: Trak,
@@ -2232,17 +2238,16 @@ const onHumanAction = (
 ): Decision => {
   switch (action._tag) {
     case "Approve":
-      // The two gates that offer no approval, and the refusal has to be here
-      // rather than left to the surfaces: `AwaitReason` is what a gate offers, not
-      // something `decide` re-reads, so approving one of them would otherwise
-      // advance the plan past a step that has produced nothing and been asked for
-      // nothing. Everywhere else there is a filed artifact to take.
+      // Refused where nothing is filed, and the refusal has to be here rather than
+      // left to the surfaces: `AwaitReason` is what a gate offers, not something
+      // `decide` re-reads, so an approval there would otherwise advance the plan past
+      // a step that has produced nothing.
       //
       // Carrying on past a step that produced nothing is still a real answer; it
       // is `Skip`, which records that it happened.
-      return skippable(gate)
-        ? fail(`an approval at a ${gate} gate — nothing has been filed to take`, "engine")
-        : keepStep(i)
+      return stepFiled(t, i)
+        ? keepStep(i)
+        : fail(`an approval at a ${gate} gate — nothing has been filed to take`, "engine")
 
     case "Chat":
       return enterStep(t, p, i, Triggers.message(action.message, action.attachments, action.voices))
@@ -2269,17 +2274,17 @@ const onHumanAction = (
     case "Skip":
       // Routes exactly as `Approve` does, and that is not an argument against it:
       // what differs is the fact recorded, and therefore what the next step is
-      // handed and what a record of this trak can later say. The gate check is
-      // what keeps them apart — a skip is only a thing you can do to a step that
-      // has filed nothing, and everywhere else the artifact on the table is what
-      // a human is being asked about.
+      // handed and what a record of this trak can later say. `stepFiled` is what
+      // keeps them apart — a skip is only a thing you can do to a step that has
+      // filed nothing, and wherever it has, the artifact on the table is what a
+      // human is being asked about, whatever gate they are standing at.
       //
       // It advances rather than replanning on purpose: a skip asserts the plan is
       // right minus one step, which is not breakage. Wanting the plan revised is
       // the other thing a gate offers.
-      return skippable(gate)
-        ? keepStep(i)
-        : fail(`a skip at a ${gate} gate — this step has already filed its work`, "engine")
+      return stepFiled(t, i)
+        ? fail(`a skip at a ${gate} gate — this step has already filed its work`, "engine")
+        : keepStep(i)
 
     case "Permit":
       return onPermit(t, p, i, gate, action.granted)
@@ -2332,40 +2337,21 @@ const onPermit = (t: Trak, p: Plan, i: number, gate: HumanGate, granted: boolean
 }
 
 /**
- * The gates where the step has filed nothing — which is one fact answering two
- * questions, deliberately read from one place so the two cannot drift.
- *
- * A step that produced nothing can be **skipped**, and cannot be **approved**:
- * there is no document to take, and advancing anyway would step past work that has
- * not happened. `approval` and `checks` are the other way round for the same
- * reason — an artifact is on the table, taking it is the thing to do, and a skip
- * there would be an approval under another name.
- *
- * A `stuck` account is not an artifact and does not make this false: it is filed
- * nowhere and read once, and the slot is still owed its work. Nor is a `permission`
- * request, or a `server` one, which file nothing at all.
- */
-export const skippable = (gate: HumanGate): boolean =>
-  gate === "answers" ||
-  gate === "conversation" ||
-  gate === "stuck" ||
-  gate === "permission" ||
-  gate === "server"
-
-/**
  * Whether a press is refused where the trak stands: at a `server` gate, anything but the
- * owner's `AnswerServer`, a `Skip` or a `Replan` — `"File"` is the file-now press, which
- * appends no `HumanAction` of its own.
+ * owner's `AnswerServer`, an `Approve`, a `Skip` or a `Replan` — `"File"` is the file-now
+ * press, which appends no `HumanAction` of its own.
  *
- * **Not `skippable`'s business, though `skippable` includes the gate**: a skip moves past
- * the step, which ends the request with it. A `Chat`, an answer to questions or a filing
- * would resume the owner's session with the request still open, and the session would
- * never read whether it has the server. Every route that appends at a parked step gate
- * asks this, before it appends, so no route can be a way around another.
+ * **Not `stepFiled`'s business**: which of `Approve` and `Skip` the gate takes is, and
+ * `decide` refuses the other. Either moves past the step, which ends the request with it.
+ * A `Chat`, an answer to questions or a filing would resume the owner's session with the
+ * request still open, and the session would never read whether it has the server. Every
+ * route that appends at a parked step gate asks this, before it appends, so no route can
+ * be a way around another.
  */
 export const pressRefused = (state: TrakState, press: HumanAction["_tag"] | "File"): boolean =>
   state._tag === "AwaitingHuman" &&
   state.kind === "server" &&
   press !== "AnswerServer" &&
+  press !== "Approve" &&
   press !== "Skip" &&
   press !== "Replan"

@@ -400,6 +400,7 @@ import { activeAt, leftSince, mayIdle, touchedAt } from "../workflow/domain/acti
 import {
   composingAt,
   asGate,
+  filedAtGate,
   atComposerGate,
   atRest,
   recomposeFrom,
@@ -515,12 +516,15 @@ const wireGate = (kind: HumanGate): (typeof AwaitingHumanDto.Type)["kind"] =>
 
 /**
  * `gate` is what a parked state carries — `Trak.gateId` — and every other state ignores it.
+ * So is `filed`, `filedAtGate` for the trak the state is of.
  */
 export const toStateDto = (
   state: TrakState,
   gate: number,
   failedFrom?: TrakState,
+  filed = false,
 ): TrakStateDto => {
+  const filing = filed ? { filed: true as const } : {}
   switch (state._tag) {
     case "Preparing":
       return PreparingDto.make({})
@@ -531,7 +535,7 @@ export const toStateDto = (
     case "AwaitingComposerAnswers":
       return AwaitingComposerAnswersDto.make({ gate })
     case "AwaitingComposerChat":
-      return AwaitingComposerChatDto.make({ gate })
+      return AwaitingComposerChatDto.make({ gate, ...filing })
     case "AgentWorking":
       return AgentWorkingDto.make({ step: state.step })
     case "Stopping":
@@ -541,7 +545,12 @@ export const toStateDto = (
     case "ConditionRunning":
       return ConditionRunningDto.make({ step: state.step })
     case "AwaitingHuman":
-      return AwaitingHumanDto.make({ gate, step: state.step, kind: wireGate(state.kind) })
+      return AwaitingHumanDto.make({
+        gate,
+        ...filing,
+        step: state.step,
+        kind: wireGate(state.kind),
+      })
     case "Spawning":
       return SpawningDto.make({ step: state.step })
     case "HandingOff":
@@ -2146,7 +2155,7 @@ export const toSummaryDto = ({
   return {
     id: trak.id,
     description: trak.description,
-    state: toStateDto(trak.state, gateOf(trak), trak.failedFrom),
+    state: toStateDto(trak.state, gateOf(trak), trak.failedFrom, filedAtGate(trak, trak.state)),
     running,
     mode: trak.mode,
     branchMoved: branchMoved(history),
@@ -2414,10 +2423,8 @@ const toHandOffProposalDto = (hand: HandOffProposal): HandOffProposalDto => {
  * What the trak is, as far as its log can say — the fields `TrakDetailDto` and
  * `AppendedFrameDto` share, built once so neither can be missing one the other has.
  *
- * `trak.lastGate` is deliberately NOT projected. It is the engine's memory of the
- * last gate parked at and outlives the gate itself; `state` is what is true now,
- * and the three parked variants carry every field a gate does. See the note in
- * `shared/src/dto/trak.ts`. Nor is the map of filed documents: every document a screen
+ * `state` is what is true now, and the parked variants carry every field a gate does.
+ * The map of filed documents is deliberately NOT projected: every document a screen
  * draws is on the log as the `AgentReturned` that filed it, and the map is the one
  * thing that would make sending this on every append expensive.
  */
@@ -2441,7 +2448,7 @@ const toProjectionDto = (trak: Trak, lib: Library): TrakProjectionDto => ({
     ? {}
     : { handOffProposals: trak.handOffProposals.map(toHandOffProposalDto) }),
   returned: [...trak.returned],
-  state: toStateDto(trak.state, gateOf(trak), trak.failedFrom),
+  state: toStateDto(trak.state, gateOf(trak), trak.failedFrom, filedAtGate(trak, trak.state)),
   ...toWaitingDto(trak),
   ...(trak.landed === undefined ? {} : { landed: LandedDto.make({ sha: trak.landed.sha }) }),
   ...(trak.handedOffFrom === undefined ? {} : { handedOffFrom: trak.handedOffFrom }),
@@ -2785,7 +2792,9 @@ export const toResumePreviewDto = (
     // Interrupted means nothing is driving it *and* it is neither parked nor settled.
     // A trak somebody is driving right now is not interrupted, it is busy.
     interrupted: holder === undefined && failed === undefined && !parked && !atRest(trak.state),
-    ...(position === undefined ? {} : { position: toStateDto(position, gateOf(trak)) }),
+    ...(position === undefined
+      ? {}
+      : { position: toStateDto(position, gateOf(trak), undefined, filedAtGate(trak, position)) }),
     ...(failed === undefined ? {} : { failure: { error: failed.error, kind: failed.kind } }),
   }
 }

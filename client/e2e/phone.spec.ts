@@ -867,7 +867,7 @@ const approving: TrakDetailDto = {
   skippingChecks: false,
   messages: [],
   returned: [],
-  state: { _tag: "AwaitingHuman", gate: 3, step: 1, kind: "approval" },
+  state: { _tag: "AwaitingHuman", gate: 3, filed: true, step: 1, kind: "approval" },
   plan: {
     title: "File a document tall enough to scroll",
     steps: [

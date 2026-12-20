@@ -28,7 +28,7 @@ const states: StateSamples = {
   Stopping: { _tag: "Stopping", step: 2 },
   CheckRunning: { _tag: "CheckRunning", step: 2 },
   ConditionRunning: { _tag: "ConditionRunning", step: 2 },
-  AwaitingHuman: { _tag: "AwaitingHuman", gate: 3, step: 2, kind: "approval" },
+  AwaitingHuman: { _tag: "AwaitingHuman", gate: 3, filed: true, step: 2, kind: "approval" },
   AwaitingComposerAnswers: { _tag: "AwaitingComposerAnswers", gate: 3 },
   Spawning: { _tag: "Spawning", step: 2 },
   HandingOff: { _tag: "HandingOff", step: 2 },
@@ -187,9 +187,9 @@ describe("trakLabel — the tones", () => {
 
   it("distinguishes the five human gates, which share a state", () => {
     const kinds: readonly TrakStateDto[] = [
-      { _tag: "AwaitingHuman", gate: 3, step: 0, kind: "approval" },
+      { _tag: "AwaitingHuman", gate: 3, filed: true, step: 0, kind: "approval" },
       { _tag: "AwaitingHuman", gate: 3, step: 0, kind: "answers" },
-      { _tag: "AwaitingHuman", gate: 3, step: 0, kind: "checks" },
+      { _tag: "AwaitingHuman", gate: 3, filed: true, step: 0, kind: "checks" },
       { _tag: "AwaitingHuman", gate: 3, step: 0, kind: "stuck" },
       { _tag: "AwaitingHuman", gate: 3, step: 0, kind: "conversation" },
     ]

@@ -440,7 +440,7 @@ const talking = (said: string, filed = "Nothing to link.") => [
   http.get(`*/api/traks/${ID}`, () =>
     HttpResponse.json({
       ...detail,
-      state: { _tag: "AwaitingHuman", gate: 3, step: 1, kind: "approval" },
+      state: { _tag: "AwaitingHuman", gate: 3, filed: true, step: 1, kind: "approval" },
       log: [
         makeTrakCreated(),
         makeAgentReturned({

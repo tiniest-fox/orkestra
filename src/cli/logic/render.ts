@@ -110,6 +110,11 @@ export interface Parked {
   readonly step: number
   /** The press's `gate`: the log index of the event that parked the trak here. */
   readonly gate: number
+  /**
+   * Whether something filed stands here to approve — the state's `filed`, which `decide`
+   * offers `Approve` by and refuses `Skip` by, whatever the gate's kind.
+   */
+  readonly filed: boolean
 }
 
 const GATE: Record<Exclude<Ask, "plan">, string> = {
@@ -120,6 +125,9 @@ const GATE: Record<Exclude<Ask, "plan">, string> = {
   conversation: "the step is talking it through. nothing is filed yet",
   permission: "the step asks to run a command that was refused. it waits until you answer",
 }
+
+/** A conversation gate where the step has already filed: its work is still there to take. */
+const FILED_CONVERSATION = "the step answered you. its work is filed — approve to keep it"
 
 /**
  * The gate a trak is sitting at, or `undefined` if it is working or done.
@@ -135,6 +143,7 @@ export const parkedAt = (state: TrakStateDto, plan: PlanDto | undefined): Parked
         ask: "plan",
         step: 0,
         gate: state.gate,
+        filed: true,
       }
     case "AwaitingComposerAnswers":
       return {
@@ -142,21 +151,32 @@ export const parkedAt = (state: TrakStateDto, plan: PlanDto | undefined): Parked
         ask: "answers",
         step: 0,
         gate: state.gate,
+        filed: false,
       }
     case "AwaitingComposerChat":
       return {
-        title: "THE COMPOSER · it answered you. reply, or close the trak",
+        title:
+          state.filed === true
+            ? "THE COMPOSER · it answered you. approve the plan, reply, or close the trak"
+            : "THE COMPOSER · it answered you. reply, or close the trak",
         ask: "conversation",
         step: 0,
         gate: state.gate,
+        filed: state.filed === true,
       }
-    case "AwaitingHuman":
+    case "AwaitingHuman": {
+      const said =
+        state.kind === "conversation" && state.filed === true
+          ? FILED_CONVERSATION
+          : GATE[state.kind]
       return {
-        title: `${stepLabel(plan, state.step)} · ${state.kind.toUpperCase()} — ${GATE[state.kind]}`,
+        title: `${stepLabel(plan, state.step)} · ${state.kind.toUpperCase()} — ${said}`,
         ask: state.kind,
         step: state.step,
         gate: state.gate,
+        filed: state.filed === true,
       }
+    }
     // A spawn has no gate of its own — each child gated its own work, and what is owed
     // here is N traks running, which the daemon is doing.
     case "Preparing":

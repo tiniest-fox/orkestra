@@ -1,8 +1,8 @@
 // Talking to a parked agent: a human types, the agent answers, nothing moves.
 //
 // The theme is the reply itself — that it costs one turn, resumes the same
-// conversation, leaves the work alone, and puts the human back exactly where they
-// were. Which gate they were at is `human-gates`; whether prose is a failure on a
+// conversation, leaves the work alone, and parks at the conversation gate with
+// whatever was filed still on offer. Which gate they were at is `human-gates`; whether prose is a failure on a
 // turn nobody asked for is `agent-failures`.
 
 import { Effect } from "effect"
@@ -40,7 +40,7 @@ const resumedFrom = (runs: readonly SessionRequest[]): readonly (SessionId | und
   runs.map((r) => r.resumeFrom)
 
 describe("a step answering a question", () => {
-  it("replies in prose, and the human is left standing at the same gate", async () => {
+  it("replies in prose, and parks in the conversation with the artifact still on offer", async () => {
     await runFlowWithAgentLog(
       [
         composer("work", "review"),
@@ -56,8 +56,9 @@ describe("a step answering a question", () => {
           yield* createAndStart(id, "Add a --json flag")
           const answered = yield* act(id, 1, human.chat("why only list?"))
 
-          // Same gate, same step, same artifact: a conversation is not a version.
-          expectAwaiting(answered, "approval")
+          // The conversation gate, same step, same artifact: a conversation is not a
+          // version, and the artifact is still there to approve.
+          expectAwaiting(answered, "conversation")
           expectState(answered, "AwaitingHuman", 1)
           expect(sectionOf(answered, "1-work")).toBe("Added --json to `list` only")
           expect(slotAt(answered, 1).iterations).toBe(1)
@@ -220,7 +221,7 @@ describe("a chat whose envelope is refused", () => {
         Effect.gen(function* () {
           yield* createAndStart(id, "Add a --json flag")
           const answered = yield* act(id, 1, human.chat("what config does it read?"))
-          expectAwaiting(answered, "approval")
+          expectAwaiting(answered, "conversation")
           expect(sectionOf(answered, "1-design")).toBe("add the flag")
           expect(stepRuns(yield* agentLog)).toHaveLength(2)
           expect(yield* transcriptTags(id)).not.toContain("Reask")
@@ -243,7 +244,7 @@ describe("a chat whose envelope is refused", () => {
         Effect.gen(function* () {
           yield* createAndStart(id, "Add a --json flag")
           const parked = yield* act(id, 1, human.chat("make it two steps"))
-          expectAwaiting(parked, "approval")
+          expectAwaiting(parked, "conversation")
           expect(sectionOf(parked, "1-design", "Steps")).toBe("1. edit ork.ts")
           expect(slotAt(parked, 1).iterations).toBe(1)
           expect(stepRuns(yield* agentLog)).toHaveLength(4)
@@ -297,7 +298,7 @@ describe("a chat whose envelope does not parse", () => {
         Effect.gen(function* () {
           yield* createAndStart(id, "Add a --json flag")
           const answered = yield* act(id, 1, human.chat("why was it not read?"))
-          expectAwaiting(answered, "approval")
+          expectAwaiting(answered, "conversation")
           expect(sectionOf(answered, "1-design", "Steps")).toBe("1. edit ork.ts")
           expect(stepRuns(yield* agentLog)).toHaveLength(2)
           expect(yield* transcriptTags(id)).not.toContain("Reask")
@@ -316,7 +317,7 @@ describe("a chat whose envelope does not parse", () => {
         Effect.gen(function* () {
           yield* createAndStart(id, "Add a --json flag")
           const answered = yield* act(id, 1, human.chat("why one step?"))
-          expectAwaiting(answered, "approval")
+          expectAwaiting(answered, "conversation")
           expect(sectionOf(answered, "1-design", "Steps")).toBe("1. edit ork.ts")
           expect(stepRuns(yield* agentLog)).toHaveLength(2)
           expect(yield* transcriptTags(id)).not.toContain("Reask")
@@ -365,7 +366,8 @@ describe("the composer answering a question about its plan", () => {
           expectAwaitingProposal(planned)
 
           const answered = yield* act(id, 0, human.chat("why does review come last?"))
-          expectAwaitingProposal(answered)
+          // The composer's conversation gate, where the standing plan is still on offer.
+          expectState(answered, "AwaitingComposerChat")
           // Three entries: the compose that wrote the two steps is one of them, and the
           // chat resumed its session rather than starting a run of its own.
           expect(answered.plan?.steps.length).toBe(3)
@@ -380,7 +382,7 @@ describe("the composer answering a question about its plan", () => {
 })
 
 describe("arguing with a step that could not do the work", () => {
-  it("keeps the stuck gate intact, so what it offers still means what it meant", async () => {
+  it("parks in the conversation with nothing to approve, so enter cannot walk past it", async () => {
     await runFlowWithAgentLog(
       [
         composer("plan", "review"),
@@ -394,11 +396,12 @@ describe("arguing with a step that could not do the work", () => {
           const gaveUp = yield* act(id, 1, human.approve())
           expectAwaiting(gaveUp, "stuck")
 
-          // The case a display-only "reply" gate loses: after the reviewer answers,
-          // the human is still standing where the account put them, with the same
-          // three answers — not one gate further forward.
+          // After the reviewer answers, the human is in the conversation — and a stuck
+          // account is not an artifact, so what it offers is still a skip and never an
+          // approval that walks one gate further forward.
           const answered = yield* act(id, 2, human.chat("tests exist, look again"))
-          expectAwaiting(answered, "stuck")
+          expectAwaiting(answered, "conversation")
+          expect(slotAt(answered, 2).filed).toBe("stuck")
 
           // And the reply cost nothing but a turn of the reviewer's own session.
           expect(slotAt(answered, 1).iterations).toBe(1)

@@ -39,6 +39,7 @@ import {
   proposal as makeProposal,
   type Proposal,
   type ReconsultWhy,
+  artifactKey,
   stepName,
 } from "../src/workflow/domain/outputs/proposal.js"
 import {
@@ -115,6 +116,20 @@ const correcting = (summary: string, at: string, text: string): StepOutput =>
 /** A step that could not do the work. Its account is filed nowhere. */
 const stuck = (tried: string): StepOutput => makeStuck(tried, "it timed out", "the lock")
 const doc = (summary: string): string => `## Summary\n\n${summary}`
+
+/**
+ * `t` with step `s`'s artifact standing, as a gate with a document on the table holds it
+ * by the time it opens — what `stepFiled` reads. For a trak built by hand at such a gate.
+ */
+const withFiled = (t: Trak, s: number): Trak => {
+  const step = t.plan?.steps[s]
+  if (step === undefined) throw new Error(`no step ${s} to file at`)
+  return {
+    ...t,
+    slots: new Map(t.slots).set(s, { ...slotAt(t, s), filed: "artifact" }),
+    artifacts: new Map(t.artifacts).set(artifactKey(step, s), makeArtifact({ Summary: "v1" })),
+  }
+}
 
 /** Stands in for "no artifact", so a lookup can be rendered without a branch. */
 const empty = makeArtifact({})
@@ -619,9 +634,6 @@ const decidedFrom = (state: TrakState, action: HumanAction): Decision => {
     ...emptyTrak(id),
     state,
     plan: proposal(2),
-    // Set on every case: if the assertions below could be satisfied by reading
-    // this field, the test would not be checking anything.
-    lastGate: TrakState.AwaitingProposal(),
   }
   return decide(trak, acted(0, action))
 }
@@ -642,13 +654,10 @@ const absorbs = (state: TrakState): boolean => {
 }
 
 describe("what may be acted on is `state`, never the gate a trak remembers", () => {
-  // `Trak.lastGate` is the last gate parked at, and it outlives that gate on purpose
-  // so a conversational reply lands where the conversation started. That makes it
-  // unable to answer "can a human act right now?" — `asGate(state)` answers it,
-  // and the two disagree for the whole of `AgentWorking`. The HTTP `/act` route
-  // read the remembered one and accepted an approval for a trak that had already
-  // moved on — one request, no agent involved, and the press went nowhere it was
-  // aimed.
+  // "Can a human act right now?" is `asGate(state)`, and nothing else. The HTTP `/act`
+  // route once read a remembered gate and accepted an approval for a trak that had
+  // already moved on — one request, no agent involved, and the press went nowhere it
+  // was aimed.
 
   /** Everything an unattended gate does not say on a person's behalf. */
   const saysSomething: readonly HumanAction[] = [
@@ -790,7 +799,12 @@ describe("a Restarted turn at a gate is the dead end it must not fall into", () 
       TrakState.AwaitingComposerAnswers(),
     ]
     for (const state of gates) {
-      const trak: Trak = { ...emptyTrak(id), plan: proposal(2), state }
+      const bare: Trak = { ...emptyTrak(id), plan: proposal(2), state }
+      // The two document gates hold a filed artifact by the time they open.
+      const trak =
+        state._tag === "AwaitingHuman" && (state.kind === "approval" || state.kind === "checks")
+          ? withFiled(bare, state.step)
+          : bare
       const r = decide(trak, Events.restarted(sid))
       expect(r._tag).toBe("Await")
       // Same state back — nothing in the log moved it, so nothing here may.
@@ -1112,7 +1126,7 @@ describe("a step gate offers the same actions however it was reached", () => {
       case "approval":
         return [
           decide(
-            { ...trak, state: TrakState.CheckRunning({ step: 1 }) },
+            withFiled({ ...trak, state: TrakState.CheckRunning({ step: 1 }) }, 1),
             Events.checksPassed(1, []),
           ),
         ]
@@ -1162,7 +1176,8 @@ describe("a step gate offers the same actions however it was reached", () => {
         expect(first._tag).toBe("Await")
         if (first._tag !== "Await") continue
         expect(first.next).toStrictEqual(TrakState.AwaitingHuman({ step: 1, kind }))
-        const parked: Trak = { ...emptyTrak(id), plan, state: first.next }
+        const bare: Trak = { ...emptyTrak(id), plan, state: first.next }
+        const parked = kind === "approval" || kind === "checks" ? withFiled(bare, 1) : bare
         const again = decide(parked, Events.restarted(sid))
         expect({ kind, again }).toStrictEqual({ kind, again: first })
       }
@@ -1209,15 +1224,12 @@ describe("a person asking the step to file what it has", () => {
     // answers with the Await it already carries, everything else stands still —
     // including a composer, which the route refuses and `decide` leaves alone.
     for (const state of allStates) {
-      const trak: Trak = { ...emptyTrak(id), plan: proposal(2), state }
+      // Filed wherever a step gate stands, which is the one place a filing is refused.
+      const bare: Trak = { ...emptyTrak(id), plan: proposal(2), state }
+      const trak = state._tag === "AwaitingHuman" ? withFiled(bare, state.step) : bare
       const r = decide(trak, Events.filingAsked(sid, 1))
       // `ConditionRunning` on the stop's terms, one test up.
       if (state._tag === "AgentWorking" || state._tag === "ConditionRunning") continue
-      if (
-        state._tag === "AwaitingHuman" &&
-        (state.kind === "conversation" || state.kind === "answers" || state.kind === "stuck")
-      )
-        continue
       expect({ state: state._tag, next: r.next }).toStrictEqual({ state: state._tag, next: state })
       expect({ state: state._tag, tag: r._tag }).toStrictEqual({
         state: state._tag,
@@ -1226,11 +1238,14 @@ describe("a person asking the step to file what it has", () => {
     }
   })
 
-  it("refuses the two gates with a document on the table, by re-offering them", () => {
+  it("refuses every gate with a document on the table, by re-offering it", () => {
     // Nothing for *file what you have* to ask at a gate where the work is already
-    // filed — the same two gates `Skip` is refused at.
-    for (const kind of ["approval", "checks"] as const) {
-      const at: Trak = { ...workingInMode(), state: TrakState.AwaitingHuman({ step: 1, kind }) }
+    // filed — the same gates `Skip` is refused at, whatever their kind.
+    for (const kind of ["approval", "checks", "conversation", "answers", "stuck"] as const) {
+      const at = withFiled(
+        { ...workingInMode(), state: TrakState.AwaitingHuman({ step: 1, kind }) },
+        1,
+      )
       expect(decide(at, Events.filingAsked(undefined, 1)).next).toStrictEqual(at.state)
     }
   })
@@ -1623,11 +1638,15 @@ describe("Finished is index N", () => {
   })
 
   it("nothing declares Finished — it is simply past the last step", () => {
-    const trak: Trak = {
-      ...emptyTrak(id),
-      plan: proposal(2),
-      state: TrakState.AwaitingHuman({ step: 2, kind: "approval" }),
-    }
+    // Three steps, so step 2 is the last and has filed what its gate holds.
+    const trak = withFiled(
+      {
+        ...emptyTrak(id),
+        plan: proposal(3),
+        state: TrakState.AwaitingHuman({ step: 2, kind: "approval" }),
+      },
+      2,
+    )
     // Approving the last step keeps its own work first, exactly like any other
     // step — see `keepStep`. Only once that commit comes back does `enterStep`
     // run out of plan and reach `Integrating`; see "the tail is committed twice,
@@ -1708,11 +1727,14 @@ describe("a child whose plan runs out", () => {
     // second stages nothing new; deleting either half breaks something else
     // this suite pins (`Abandoning`'s totality, and per-step attribution).
     const n = 2
-    const atLastStep: Trak = {
-      ...emptyTrak(id),
-      plan: proposal(n),
-      state: TrakState.AwaitingHuman({ step: n - 1, kind: "approval" }),
-    }
+    const atLastStep = withFiled(
+      {
+        ...emptyTrak(id),
+        plan: proposal(n),
+        state: TrakState.AwaitingHuman({ step: n - 1, kind: "approval" }),
+      },
+      n - 1,
+    )
     const keeping = decide(atLastStep, acted(n - 1, Actions.approve()))
     expect(keeping).toEqual(
       Decision.Advance({
@@ -2462,11 +2484,15 @@ describe("a merge git refused", () => {
   })
 })
 
-const atApprovalGate = (step: number): Trak => ({
-  ...emptyTrak(id),
-  plan: proposal(2),
-  state: TrakState.AwaitingHuman({ step, kind: "approval" }),
-})
+const atApprovalGate = (step: number): Trak =>
+  withFiled(
+    {
+      ...emptyTrak(id),
+      plan: proposal(2),
+      state: TrakState.AwaitingHuman({ step, kind: "approval" }),
+    },
+    step,
+  )
 
 describe("a human talking to an agent", () => {
   it("talking at a review's gate resumes the REVIEWER, which is what just spoke", () => {
@@ -2586,7 +2612,7 @@ describe("a step that could not do the work", () => {
     expect(trak.reconsult).toBeUndefined()
   })
 
-  it("stays on the table across an argument, so a person can push back and then replan", () => {
+  it("stays on the log across an argument, so a person can push back and then replan", () => {
     const argued = replayHistory(id, [
       create,
       ready,
@@ -2596,7 +2622,9 @@ describe("a step that could not do the work", () => {
       acted(1, Actions.chat("are you sure?")),
       returned(1, message("yes — the fixture is fine")),
     ])
-    expect(argued.state).toEqual(TrakState.AwaitingHuman({ step: 1, kind: "stuck" }))
+    // The reply parks in the conversation, and the account is still the step's filing.
+    expect(argued.state).toEqual(TrakState.AwaitingHuman({ step: 1, kind: "conversation" }))
+    expect(slotAt(argued, 1).filed).toBe("stuck")
     // Kept first, then the composer at the boundary — the route every replan takes.
     const { trak: pressed, decision } = applyEvent(
       argued,
@@ -2752,7 +2780,7 @@ describe("what a replan keeps", () => {
   })
 
   it("keeps the work first where nothing is filed too, the way a skip does", () => {
-    // The gates `skippable` names have no document to keep, and still have a
+    // A step gate where nothing is filed has no document to keep, and still has a
     // checkout: a conversational step edits files before it files anything, and a
     // replan that skipped the commit handed a spawn's children a branch without
     // those edits — every merge back then collided with the parent's own copy.
@@ -3763,14 +3791,21 @@ const afterChatting = (history: readonly Event[]): Trak => replayHistory(id, his
 describe("an agent answering rather than working", () => {
   const untilArtifact = [create, ready, accept(proposal(2)), acted(1, Actions.approve())]
 
-  it("returns to the artifact gate it was called away from", () => {
-    const trak = afterChatting([
-      ...untilArtifact,
-      ...filed(1, artifact("v1")),
-      acted(1, Actions.chat("why two steps?")),
+  it("parks in the conversation, with the artifact it was called away from still on offer", () => {
+    const { decision } = applyEvent(
+      afterChatting([
+        ...untilArtifact,
+        ...filed(1, artifact("v1")),
+        acted(1, Actions.chat("why two steps?")),
+      ]),
       returned(1, message("because the review needs something to read")),
-    ])
-    expect(trak.state).toEqual(TrakState.AwaitingHuman({ step: 1, kind: "approval" }))
+    )
+    expect(decision).toEqual(
+      Decision.Await({
+        next: TrakState.AwaitingHuman({ step: 1, kind: "conversation" }),
+        awaiting: AwaitReason.Human({ actions: ["Approve", "Chat", "Replan"] }),
+      }),
+    )
   })
 
   it("leaves the artifact alone — a conversation is not a new version", () => {
@@ -3809,9 +3844,10 @@ describe("an agent answering rather than working", () => {
     expect(slotAt(trak, 1).session).toBe(other)
   })
 
-  it("keeps an escalation gate intact through being argued with", () => {
-    // The case a display-only "reply" gate gets wrong: land anywhere else and
-    // pressing enter walks FORWARD past an escalation instead of answering it.
+  it("offers no approval after an escalation is argued with", () => {
+    // Land at a gate that approves and pressing enter walks FORWARD past an
+    // escalation instead of answering it. A stuck account is not an artifact, so the
+    // conversation the argument parks in offers `Skip`, never `Approve`.
     const trak = afterChatting([
       create,
       ready,
@@ -3825,10 +3861,11 @@ describe("an agent answering rather than working", () => {
       acted(2, Actions.chat("tests exist, look again")),
       returned(2, message("you are right, I missed them")),
     ])
-    expect(trak.state).toEqual(TrakState.AwaitingHuman({ step: 2, kind: "stuck" }))
+    expect(trak.state).toEqual(TrakState.AwaitingHuman({ step: 2, kind: "conversation" }))
+    expect(decide(trak, acted(2, Actions.approve())).next).toMatchObject({ _tag: "Failed" })
   })
 
-  it("returns to the plan gate when the composer is the one answering", () => {
+  it("parks at the composer's conversation when the composer is the one answering", () => {
     const trak = afterChatting([
       create,
       ready,
@@ -3836,7 +3873,7 @@ describe("an agent answering rather than working", () => {
       acted(1, Actions.chat("why three steps?")),
       Events.composerReturned(sid, message("two, and here is why")),
     ])
-    expect(trak.state).toEqual(TrakState.AwaitingProposal())
+    expect(trak.state).toEqual(TrakState.AwaitingComposerChat())
     // Three entries, not two: the compose that wrote them is one of them. The chat
     // resumed that same session, so it revised its own entry rather than adding one.
     expect(trak.plan?.steps.length).toBe(3)
@@ -3853,17 +3890,20 @@ describe("an agent answering rather than working", () => {
     expect(r).toMatchObject({ _tag: "Advance", next: TrakState.Committing({ step: 1 }) })
   })
 
-  it("fails loudly with no gate to return to, rather than teleporting", () => {
-    // Unreachable through the runtime, which only builds a reply on a turn a human
-    // started. Reachable by a caller assembling the log by hand.
+  it("parks at its own conversation gate with no gate behind it, offering a skip", () => {
+    // Where a person last stood is never read, so a reply with no gate before it lands
+    // where every reply does. Nothing is filed, so `Skip` is the press, not `Approve`.
     const trak: Trak = {
       ...emptyTrak(id),
       plan: proposal(2),
       state: TrakState.AgentWorking({ step: 1 }),
     }
-    const r = decide(trak, returned(1, message("hello")))
-    expect(r._tag).toBe("Settle")
-    expect(r.next._tag).toBe("Failed")
+    expect(decide(trak, returned(1, message("hello")))).toEqual(
+      Decision.Await({
+        next: TrakState.AwaitingHuman({ step: 1, kind: "conversation" }),
+        awaiting: AwaitReason.Human({ actions: ["Chat", "Skip", "Replan"] }),
+      }),
+    )
   })
 })
 
@@ -3967,15 +4007,14 @@ describe("skipping a step", () => {
   })
 
   it("is refused at every gate whose step has already filed", () => {
-    // Not a second `Approve`. The two route identically, so the gate check is the
-    // only thing keeping them apart — and a skip recorded against a step that
-    // produced work would tell the next agent something false.
-    for (const kind of ["approval", "checks"] as const) {
-      const trak: Trak = {
-        ...emptyTrak(id),
-        plan: proposal(2),
-        state: TrakState.AwaitingHuman({ step: 1, kind }),
-      }
+    // Not a second `Approve`. The two route identically, so `stepFiled` is the only
+    // thing keeping them apart — and a skip recorded against a step that produced
+    // work would tell the next agent something false, whatever gate it stands at.
+    for (const kind of ["approval", "checks", "conversation", "answers"] as const) {
+      const trak = withFiled(
+        { ...emptyTrak(id), plan: proposal(2), state: TrakState.AwaitingHuman({ step: 1, kind }) },
+        1,
+      )
       const r = decide(trak, acted(1, Actions.skip()))
       expect(r._tag).toBe("Settle")
       expect(r.next).toMatchObject({ _tag: "Failed", kind: "engine" })
@@ -4021,9 +4060,9 @@ describe("a step whose artifact is not owed on the first turn", () => {
   const untilRiffing = [create, ready, accept(riffing), acted(1, Actions.approve())]
 
   it("parks in the conversation rather than at the gate it was entered from", () => {
-    // `lastGate` here is the PLAN gate — where `Chat` talks to the composer and
-    // `Approve` enters the plan again. Returning there is the bug this kind
-    // exists to prevent, and it is invisible: both are gates, both look parked.
+    // The gate a person last stood at here is the PLAN gate — where `Chat` talks to the
+    // composer and `Approve` enters the plan again. Returning there is the bug this
+    // kind exists to prevent, and it is invisible: both are gates, both look parked.
     const trak = replayHistory(id, [...untilRiffing, returned(1, message("what are we after?"))])
     expect(trak.state).toEqual(TrakState.AwaitingHuman({ step: 1, kind: "conversation" }))
   })
@@ -4041,7 +4080,7 @@ describe("a step whose artifact is not owed on the first turn", () => {
     expect(approved.next).toMatchObject({ _tag: "Failed", kind: "engine" })
   })
 
-  it("goes to its ordinary gate the moment it files, and back there when chatted to", () => {
+  it("goes to its ordinary gate the moment it files, and keeps it on offer when chatted to", () => {
     const settled = replayHistory(id, [
       ...untilRiffing,
       returned(1, message("what are we after?")),
@@ -4050,17 +4089,24 @@ describe("a step whose artifact is not owed on the first turn", () => {
     ])
     expect(settled.state).toEqual(TrakState.AwaitingHuman({ step: 1, kind: "approval" }))
 
-    // Conversational moves the deadline, not the gate: once the document exists a
-    // reply belongs at the approval gate, with the artifact still on the table.
-    const asked = replayHistory(id, [
-      ...untilRiffing,
-      returned(1, message("what are we after?")),
-      acted(1, Actions.chat("scope")),
-      ...filed(1, artifact("v1")),
-      acted(1, Actions.chat("why only list?")),
+    // Once the document exists a reply still parks in the conversation, and the
+    // artifact stays on the table there: `Approve` is offered, `Skip` is not.
+    const { decision } = applyEvent(
+      replayHistory(id, [
+        ...untilRiffing,
+        returned(1, message("what are we after?")),
+        acted(1, Actions.chat("scope")),
+        ...filed(1, artifact("v1")),
+        acted(1, Actions.chat("why only list?")),
+      ]),
       returned(1, message("because")),
-    ])
-    expect(asked.state).toEqual(TrakState.AwaitingHuman({ step: 1, kind: "approval" }))
+    )
+    expect(decision).toEqual(
+      Decision.Await({
+        next: TrakState.AwaitingHuman({ step: 1, kind: "conversation" }),
+        awaiting: AwaitReason.Human({ actions: ["Approve", "Chat", "Replan"] }),
+      }),
+    )
   })
 
   it("says nothing about the step after it, which owes its artifact as usual", () => {
@@ -4072,9 +4118,123 @@ describe("a step whose artifact is not owed on the first turn", () => {
       effectsRan(1),
       returned(2, message("just chatting")),
     ])
-    // Step 1 is not conversational, so a reply there is a reply at a gate — and
-    // the gate it returns to is step 0's, which is where the human last stood.
-    expect(trak.state).toEqual(TrakState.AwaitingHuman({ step: 1, kind: "approval" }))
+    // Step 2 parks at its own conversation gate, never step 1's approval gate, which is
+    // where a person last stood.
+    expect(trak.state).toEqual(TrakState.AwaitingHuman({ step: 2, kind: "conversation" }))
+  })
+})
+
+/** Step 1 parked at its conversation gate, offering `actions`. */
+const atConversation = (actions: readonly HumanAction["_tag"][]): Decision =>
+  Decision.Await({
+    next: TrakState.AwaitingHuman({ step: 1, kind: "conversation" }),
+    awaiting: AwaitReason.Human({ actions }),
+  })
+
+describe("a prose reply parks at the conversation gate, and what is filed decides Approve", () => {
+  /** Two steps, the first conversational. */
+  const riffing = makeProposal("do the thing", [
+    { agent: "a0", instruction: "talk it through", conversational: true },
+    { agent: "a1", instruction: "do step 1" },
+  ])
+  const untilFiled = [
+    create,
+    ready,
+    accept(riffing),
+    acted(1, Actions.approve()),
+    ...filed(1, artifact("v1")),
+  ]
+
+  it("never hands back a question gate whose questions were answered", () => {
+    // The production bug: the step filed, a person chatted, it asked, they answered,
+    // and every prose reply after that rebuilt the `answers` gate — drawing the card
+    // again and taking a second set of answers as a whole new turn.
+    const answered = replayHistory(id, [
+      ...untilFiled,
+      acted(1, Actions.chat("one thing")),
+      returned(1, askPlainly("which subcommands?")),
+      acted(1, Actions.answer(["list only"])),
+    ])
+    const { trak, decision } = applyEvent(answered, returned(1, message("done, list only")))
+    expect(decision).toEqual(atConversation(["Approve", "Chat", "Replan"]))
+    // And every reply after it lands in the same place.
+    const again = applyEvent(
+      applyEvent(trak, acted(1, Actions.chat("thanks"))).trak,
+      returned(1, message("welcome")),
+    )
+    expect(again.decision).toEqual(atConversation(["Approve", "Chat", "Replan"]))
+  })
+
+  it("offers Skip rather than Approve where nothing is filed, and refuses the other", () => {
+    const unfiled = replayHistory(id, [
+      create,
+      ready,
+      accept(riffing),
+      acted(1, Actions.approve()),
+      returned(1, message("what are we after?")),
+    ])
+    expect(unfiled.state).toEqual(TrakState.AwaitingHuman({ step: 1, kind: "conversation" }))
+    expect(decide(unfiled, acted(1, Actions.approve())).next).toMatchObject({
+      _tag: "Failed",
+      kind: "engine",
+    })
+
+    const filedThenTalked = replayHistory(id, [
+      ...untilFiled,
+      acted(1, Actions.chat("why?")),
+      returned(1, message("because")),
+    ])
+    expect(filedThenTalked.state).toEqual(
+      TrakState.AwaitingHuman({ step: 1, kind: "conversation" }),
+    )
+    expect(decide(filedThenTalked, acted(1, Actions.skip())).next).toMatchObject({
+      _tag: "Failed",
+      kind: "engine",
+    })
+    expect(decide(filedThenTalked, acted(1, Actions.approve()))).toEqual(
+      Decision.Advance({
+        next: TrakState.Committing({ step: 1 }),
+        commands: [Command.CommitWork({ step: 1 })],
+      }),
+    )
+  })
+
+  it("parks a filed step's reply on auto too, rather than asking it to file again", () => {
+    // A filed step answers in prose only to a person who typed, so somebody is at
+    // the gate; `Unread` is for a conversation still owed its artifact.
+    const auto = [Events.trakCreated("d", undefined, "auto"), ...untilFiled.slice(1)]
+    const { decision } = applyEvent(
+      replayHistory(id, [...auto, acted(1, Actions.chat("why?"))]),
+      returned(1, message("because")),
+    )
+    expect(decision).toEqual(atConversation(["Approve", "Chat", "Replan"]))
+  })
+
+  it("re-offers the same set on a restart", () => {
+    const parked = replayHistory(id, [
+      ...untilFiled,
+      acted(1, Actions.chat("why?")),
+      returned(1, message("because")),
+    ])
+    expect(decide(parked, Events.restarted(sid))).toEqual(
+      atConversation(["Approve", "Chat", "Replan"]),
+    )
+  })
+
+  it("offers the composer's standing plan at its conversation gate, on a restart too", () => {
+    const talked = replayHistory(id, [
+      create,
+      ready,
+      accept(proposal(1)),
+      acted(0, Actions.chat("why one step?")),
+      Events.composerReturned(sid, message("because it is small")),
+    ])
+    expect(decide(talked, Events.restarted(sid))).toEqual(
+      Decision.Await({
+        next: TrakState.AwaitingComposerChat(),
+        awaiting: AwaitReason.Human({ actions: ["Approve", "Chat"] }),
+      }),
+    )
   })
 })
 
@@ -6740,7 +6900,7 @@ describe("the composer answering a person in prose", () => {
     expect(ended.state).toEqual(TrakState.Finished())
   })
 
-  it("refuses anything but a chat at its conversation gate", () => {
+  it("refuses an approval at its conversation gate while no plan stands", () => {
     const trak = replayHistory(id, opened)
     expect(decide(trak, acted(0, Actions.approve())).next._tag).toBe("Failed")
   })
@@ -6758,15 +6918,26 @@ describe("the composer answering a person in prose", () => {
     )
   })
 
-  it("still returns to the plan gate when the person chatted there", () => {
-    const trak = replayHistory(id, [
-      create,
-      ready,
-      accept(proposal(1)),
-      acted(0, Actions.chat("why one step?")),
+  it("parks at its conversation gate when the person chatted at the plan gate, the plan still on offer", () => {
+    const { trak, decision } = applyEvent(
+      replayHistory(id, [
+        create,
+        ready,
+        accept(proposal(1)),
+        acted(0, Actions.chat("why one step?")),
+      ]),
       talk("because it is small"),
-    ])
-    expect(trak.state).toEqual(TrakState.AwaitingProposal())
+    )
+    expect(decision).toEqual(
+      Decision.Await({
+        next: TrakState.AwaitingComposerChat(),
+        awaiting: AwaitReason.Human({ actions: ["Approve", "Chat"] }),
+      }),
+    )
+    // `Approve` there takes the standing plan, as the plan gate's does.
+    expect(decide(trak, acted(0, Actions.approve()))).toEqual(
+      decide(replayHistory(id, [create, ready, accept(proposal(1))]), acted(0, Actions.approve())),
+    )
   })
 
   it("parks at its conversation gate when it answers a re-entry in prose", () => {

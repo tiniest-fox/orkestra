@@ -167,7 +167,7 @@ describe("a conversation that ends without an artifact", () => {
     )
   })
 
-  it("goes back to its approval gate once it has filed, not into the conversation", async () => {
+  it("parks in the conversation once it has filed, with the artifact still on the table", async () => {
     await runFlowWithAgentLog(
       [
         riffThenWork,
@@ -179,11 +179,10 @@ describe("a conversation that ends without an artifact", () => {
           yield* createAndStart(id, "Add a --json flag")
           const asked = yield* act(id, 1, human.chat("what about the other commands?"))
 
-          // Conversational says the artifact is not owed *yet*, never that this
-          // step has no ordinary gate. Once the document exists, a human talking to
-          // the step is standing at its approval gate and must get it back — with
-          // the artifact still on the table.
-          expectAwaiting(asked, "approval")
+          // A reply parks in the conversation whatever is filed, and the document
+          // stays on the table there for the person to approve.
+          expectAwaiting(asked, "conversation")
+          expect(slotAt(asked, 1).filed).toBe("artifact")
           expect(sectionOf(asked, "1-plan")).toBe("Ship the flag on `list` only")
         }),
     )

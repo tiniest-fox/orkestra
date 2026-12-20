@@ -64,7 +64,7 @@ const EVERY_STATE: readonly TrakStateDto[] = [
   { _tag: "Stopping", step: 1 },
   { _tag: "CheckRunning", step: 1 },
   { _tag: "ConditionRunning", step: 1 },
-  { _tag: "AwaitingHuman", gate: 3, step: 1, kind: "approval" },
+  { _tag: "AwaitingHuman", gate: 3, filed: true, step: 1, kind: "approval" },
   { _tag: "Spawning", step: 1 },
   { _tag: "HandingOff", step: 1 },
   { _tag: "AwaitingChildren", step: 1 },
@@ -96,32 +96,52 @@ describe("planAwaitsApproval", () => {
   })
 
   /**
+   * A person who chatted with the composer about a plan it proposed is answered at its
+   * conversation gate, and `decide` takes the standing plan from there. With no plan yet,
+   * an approval there is settled `Failed{engine}`.
+   */
+  it("offers it at the composer's conversation gate exactly where a plan stands", () => {
+    expect(planAwaitsApproval({ _tag: "AwaitingComposerChat", gate: 3, filed: true })).toBe(true)
+    expect(planAwaitsApproval({ _tag: "AwaitingComposerChat", gate: 3 })).toBe(false)
+  })
+
+  /**
    * `AwaitingHuman` is the state this is most likely to be widened to by accident — it is
    * a gate, it accepts `Approve`, and it is what the *step* pane will eventually draw a
    * press for. It is a different gate with a different step index, and the wrong one sent
    * from here is an event `decide` rejects.
    */
   it("does not answer for the step gate, which is a different approval", () => {
-    expect(planAwaitsApproval({ _tag: "AwaitingHuman", gate: 3, step: 2, kind: "approval" })).toBe(
-      false,
-    )
+    expect(
+      planAwaitsApproval({
+        _tag: "AwaitingHuman",
+        gate: 3,
+        filed: true,
+        step: 2,
+        kind: "approval",
+      }),
+    ).toBe(false)
   })
 })
 
 describe("workAwaitsApproval", () => {
-  it("offers the press at the two gates with a document on the table", () => {
-    for (const kind of ["approval", "checks"] as const) {
-      expect(workAwaitsApproval({ _tag: "AwaitingHuman", gate: 3, step: 2, kind })).toBe(true)
+  it("offers the press wherever the step has filed, whatever the gate's kind", () => {
+    // A step chatted with after it filed answers at its conversation gate, or asks a
+    // question there, and its work is still on the table to take.
+    for (const kind of ["approval", "checks", "conversation", "answers", "stuck"] as const) {
+      expect(
+        workAwaitsApproval({ _tag: "AwaitingHuman", gate: 3, filed: true, step: 2, kind }),
+      ).toBe(true)
     }
   })
 
   /**
-   * The three the engine refuses, and the reason this is the assertion that matters:
-   * `decide` settles an approval at any of them as `Failed{kind:"engine"}` with *nothing
-   * has been filed to take*. So drawing the press there does not earn a refusal — it ends
-   * the trak, at the gate where somebody was reading an account of why it could not.
+   * The gates the engine refuses, and the reason this is the assertion that matters:
+   * `decide` settles an approval where nothing is filed as `Failed{kind:"engine"}` with
+   * *nothing has been filed to take*. So drawing the press there does not earn a refusal —
+   * it ends the trak, at the gate where somebody was reading an account of why it could not.
    */
-  it("offers it at none of the three gates where nothing has been filed", () => {
+  it("offers it at no gate where nothing has been filed", () => {
     for (const kind of ["answers", "conversation", "stuck"] as const) {
       expect(workAwaitsApproval({ _tag: "AwaitingHuman", gate: 3, step: 2, kind })).toBe(false)
     }
@@ -139,9 +159,9 @@ describe("workAwaitsApproval", () => {
    * `Skip` there that `decide` settles as `Failed{engine}`.
    */
   it("takes work its own check disagrees with, which is what that gate is for", () => {
-    expect(workAwaitsApproval({ _tag: "AwaitingHuman", gate: 3, step: 2, kind: "checks" })).toBe(
-      true,
-    )
+    expect(
+      workAwaitsApproval({ _tag: "AwaitingHuman", gate: 3, filed: true, step: 2, kind: "checks" }),
+    ).toBe(true)
   })
 })
 
@@ -339,17 +359,19 @@ describe("fileOffered", () => {
   })
 
   /**
-   * The two document gates have a document on the table, so a filing there has nothing to
-   * ask for and `decide` refuses it — the same two gates `Skip` is refused at.
+   * A gate where the step has filed has a document on the table, so a filing there has
+   * nothing to ask for and `decide` refuses it — the same gates `Skip` is refused at,
+   * a conversation the step was chatted into after it filed among them.
    */
-  it("offers it at neither document gate, driven or not", () => {
-    for (const kind of ["approval", "checks"] as const) {
+  it("offers it at no gate where the step has filed, driven or not", () => {
+    for (const kind of ["approval", "checks", "conversation", "answers"] as const) {
       for (const running of [true, false]) {
-        expect({
+        const state: TrakStateDto = { _tag: "AwaitingHuman", gate: 3, filed: true, step: 2, kind }
+        expect({ kind, running, offered: fileOffered(state, running) }).toEqual({
           kind,
           running,
-          offered: fileOffered({ _tag: "AwaitingHuman", gate: 3, step: 2, kind }, running),
-        }).toEqual({ kind, running, offered: false })
+          offered: false,
+        })
       }
     }
   })
@@ -401,14 +423,29 @@ describe("recomposeOffered", () => {
 })
 
 describe("unfiledGate", () => {
-  it("answers for the three gates with no document card, and no other", () => {
+  it("answers for a step gate where nothing is filed, and no other", () => {
     for (const kind of ["conversation", "answers", "stuck"] as const) {
       expect(unfiledGate({ _tag: "AwaitingHuman", gate: 3, step: 2, kind })).toBe(true)
     }
     for (const kind of ["approval", "checks"] as const) {
-      expect(unfiledGate({ _tag: "AwaitingHuman", gate: 3, step: 2, kind })).toBe(false)
+      expect(unfiledGate({ _tag: "AwaitingHuman", gate: 3, filed: true, step: 2, kind })).toBe(
+        false,
+      )
     }
     expect(EVERY_STATE.filter((s) => unfiledGate(s))).toEqual([])
+  })
+
+  /**
+   * The case the kind got wrong: a step that filed and was then chatted with parks at its
+   * conversation gate, and `decide` offers Approve there and refuses Skip and the filing.
+   * Read off the kind, the page drew Skip and File it instead of Approve.
+   */
+  it("is false for a filed step at its conversation or question gate", () => {
+    for (const kind of ["conversation", "answers"] as const) {
+      expect(unfiledGate({ _tag: "AwaitingHuman", gate: 3, filed: true, step: 2, kind })).toBe(
+        false,
+      )
+    }
   })
 })
 
@@ -743,7 +780,13 @@ describe("destinationAsked", () => {
 })
 
 describe("chatClosed", () => {
-  const GATE: TrakStateDto = { _tag: "AwaitingHuman", gate: 3, step: 1, kind: "approval" }
+  const GATE: TrakStateDto = {
+    _tag: "AwaitingHuman",
+    gate: 3,
+    filed: true,
+    step: 1,
+    kind: "approval",
+  }
 
   it("opens where the trak is being asked, with nobody driving", () => {
     expect(chatClosed(GATE, true, false)).toBeUndefined()

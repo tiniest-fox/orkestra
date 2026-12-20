@@ -80,9 +80,9 @@ const EVERY_STATE: readonly TrakStateDto[] = [
   { _tag: "AgentWorking", step: 0 },
   { _tag: "CheckRunning", step: 0 },
   { _tag: "ConditionRunning", step: 0 },
-  { _tag: "AwaitingHuman", gate: 3, step: 0, kind: "approval" },
+  { _tag: "AwaitingHuman", gate: 3, filed: true, step: 0, kind: "approval" },
   { _tag: "AwaitingHuman", gate: 3, step: 0, kind: "answers" },
-  { _tag: "AwaitingHuman", gate: 3, step: 0, kind: "checks" },
+  { _tag: "AwaitingHuman", gate: 3, filed: true, step: 0, kind: "checks" },
   { _tag: "AwaitingHuman", gate: 3, step: 0, kind: "stuck" },
   { _tag: "AwaitingHuman", gate: 3, step: 0, kind: "conversation" },
   { _tag: "Spawning", step: 0 },
@@ -226,7 +226,13 @@ describe("sectionOf", () => {
  * the state and the rung — the second by the wait's name being the deploy's.
  */
 /** A gate a person answers, which files under *Needs you* for a viewer who can drive it. */
-const APPROVAL: TrakStateDto = { _tag: "AwaitingHuman", gate: 3, step: 1, kind: "approval" }
+const APPROVAL: TrakStateDto = {
+  _tag: "AwaitingHuman",
+  gate: 3,
+  filed: true,
+  step: 1,
+  kind: "approval",
+}
 
 const EVERY_PILE: readonly TrakSummaryDto[] = [
   ...EVERY_STATE.map((state, i) => trak(`t${i}`, state)),
@@ -619,7 +625,13 @@ const ids = (section: Section | undefined): readonly string[] =>
   (section?.rows ?? []).map((row) => row.trak.id)
 
 describe("asSections — idle groups", () => {
-  const gate: TrakStateDto = { _tag: "AwaitingHuman", gate: 3, step: 0, kind: "approval" }
+  const gate: TrakStateDto = {
+    _tag: "AwaitingHuman",
+    gate: 3,
+    filed: true,
+    step: 0,
+    kind: "approval",
+  }
 
   it("sinks idle groups below the live ones in their own section, newest activity first", () => {
     const sections = filed([

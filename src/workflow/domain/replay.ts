@@ -22,7 +22,7 @@ import {
 /** A trak's event log. Named, because it is a domain concept, not just an array. */
 export type History = readonly Event[]
 import { failureSignature } from "./check-progress.js"
-import { decide, type Decision, skippable } from "./decide.js"
+import { decide, type Decision } from "./decide.js"
 import { type Artifact, type Document, documentOf } from "./outputs/artifact.js"
 import type { Correction } from "./outputs/correction.js"
 import {
@@ -73,6 +73,7 @@ import {
   sharesAfter,
   recomposeAt,
   slotAt,
+  stepFiled,
   switchModelAt,
   Mark,
   noteableAt,
@@ -778,13 +779,8 @@ const recordFacts = (t: Trak, e: Exclude<Event, SetupEvent | SeedEvent>): Trak =
     // the unrun tail both doors replace — the composer re-cuts from here, a named
     // agent stands here — so the fact would be left on an index that now names
     // something else. Cleared rather than read around, for `Slot.waiting`'s reason.
-    //
-    // **The last gate goes too.** It belonged to the work that came to rest, and the
-    // composer's prose reply reads an absent one as a conversation the person opened by
-    // re-entering — see `talked` in `decide.ts`. Left, a reply would re-park at a plan
-    // gate whose plan already ran.
     case "Reentered":
-      return { ...reentered(unheld(t), e), lastGate: undefined }
+      return reentered(unheld(t), e)
 
     // The trak stays where it is, and the sweep asks nothing more of the forge about it.
     case "AutoMergeStopped":
@@ -1202,7 +1198,8 @@ const gateTaken = (t: Trak, e: Event): readonly [at: number, why: Warrant] | und
  *   spawn has no human gate on any mode, so nothing stood and nothing was accepted. A
  *   hold that reaches a spawn passes over it and holds the first entry after it that
  *   has a gate.
- * - `Approve` at `AwaitingProposal` — `enterStep` with no commit, so its own arm, and
+ * - `Approve` at `AwaitingProposal`, or at `AwaitingComposerChat` with a plan standing —
+ *   `enterStep` with no commit, so its own arm, and
  *   one that reads the event rather than where it lands: approving enters whatever the
  *   first unrun entry is — a step, a spawn, a compose entry the composer scheduled, or
  *   nothing left — and `Chat` at the same gate lands on `Composing` too, so the pair of
@@ -1221,9 +1218,7 @@ const gateTaken = (t: Trak, e: Event): readonly [at: number, why: Warrant] | und
  * these, so it holds the gated step by construction.
  */
 const accepted = (from: TrakState, e: Event, to: TrakState): boolean => {
-  if (from._tag === "AwaitingProposal") {
-    return e._tag === "HumanActed" && e.action._tag === "Approve"
-  }
+  if (takesPlanFrom(from)) return e._tag === "HumanActed" && e.action._tag === "Approve"
   if (from._tag === to._tag) return false
   if (to._tag === "Committing") return from._tag !== "Failed" && from._tag !== "Joining"
   return atRest(to)
@@ -1235,7 +1230,11 @@ const accepted = (from: TrakState, e: Event, to: TrakState): boolean => {
  * entry at all.
  */
 const acceptedEntry = (t: Trak, from: TrakState, to: TrakState): number | undefined =>
-  to._tag === "Committing" ? to.step : from._tag === "AwaitingProposal" ? planEntryOf(t) : undefined
+  to._tag === "Committing" ? to.step : takesPlanFrom(from) ? planEntryOf(t) : undefined
+
+/** The composer's two gates an `Approve` takes the standing plan at. */
+const takesPlanFrom = (from: TrakState): boolean =>
+  from._tag === "AwaitingProposal" || from._tag === "AwaitingComposerChat"
 
 /** What a press leaves on the trak — see the `HumanActed` arm of `recordFacts`. */
 const pressFacts = (t: Trak, e: Extract<Event, { readonly _tag: "HumanActed" }>): Trak => {
@@ -1252,7 +1251,7 @@ const pressFacts = (t: Trak, e: Extract<Event, { readonly _tag: "HumanActed" }>)
     if (
       waiting !== undefined &&
       t.state._tag === "AwaitingHuman" &&
-      !skippable(t.state.kind) &&
+      stepFiled(t, t.state.step) &&
       t.state.step === waiting.step &&
       e.step === waiting.step
     ) {
@@ -1835,9 +1834,7 @@ export const applyEvent = (
   const decision = decide(absorbed, e)
   // The gate is recorded here, beside the state and from the same decision, so
   // `replayHistory` and `advance` cannot disagree about it any more than they can
-  // about the state itself. It survives everything that is not a gate, which is
-  // what makes it readable two events later when a reply comes back.
-  const lastGate = asGate(decision.next) ?? absorbed.lastGate
+  // about the state itself.
   const gateId = parkedBy(absorbed, decision.next)
   // Recorded here for the same reason and in the same breath as `gate`: this is
   // the only point that sees both the state the trak was in and the decision
@@ -1852,15 +1849,15 @@ export const applyEvent = (
   // with a position it can do nothing with. So `failedFrom` is never itself a
   // `Failed`, which is what keeps every failure retryable.
   //
-  // Not carried forward past a retry, unlike `gate`: a retry's `next` is the
-  // position itself, so leaving `Failed` clears this by construction.
+  // Not carried forward past a retry: a retry's `next` is the position itself, so
+  // leaving `Failed` clears this by construction.
   const failedFrom =
     decision.next._tag === "Failed"
       ? absorbed.state._tag === "Failed"
         ? absorbed.failedFrom
         : absorbed.state
       : undefined
-  // Stamped here for `lastGate`'s reason: this is the moment the rule was asked, and
+  // Stamped here for `gateId`'s reason: this is the moment the rule was asked, and
   // what it read is what a document nobody read has to say for itself. Read back off
   // the trak later, a change of mode would rewrite marks on documents already filed.
   const taken = gateTaken(absorbed, e)
@@ -1894,7 +1891,6 @@ export const applyEvent = (
   return {
     trak: {
       ...reworkSettled(leftStep(moved), e),
-      lastGate,
       gateId,
       logged: absorbed.logged + 1,
       // A conflict's re-entry is over once the trak rests: the next one the engine makes

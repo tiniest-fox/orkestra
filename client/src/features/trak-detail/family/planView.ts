@@ -83,12 +83,17 @@ export const stepAt = (state: TrakStateDto): number | undefined => {
   }
 }
 
-/** Whether the trak is still at the composer — no plan to stand on yet. */
+/**
+ * Whether the trak is at the composer — running it, or standing at one of its three gates.
+ * `AwaitingComposerChat` holds a plan whenever the person talked with the composer about one
+ * it proposed, and the composer's row is still where that conversation is.
+ */
 export const planning = (state: TrakStateDto): boolean =>
   state._tag === "Preparing" ||
   state._tag === "Composing" ||
   state._tag === "AwaitingProposal" ||
-  state._tag === "AwaitingComposerAnswers"
+  state._tag === "AwaitingComposerAnswers" ||
+  state._tag === "AwaitingComposerChat"
 
 /**
  * The entry a failed trak died at.

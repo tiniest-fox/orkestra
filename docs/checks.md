@@ -85,6 +85,7 @@ whatever `worktrees/env.sh` exports. The engine adds:
 | `ORKESTRA_PASSED_TREE` | the tree this check last passed on in this checkout, where it has passed |
 | `ORKESTRA_UNITS_OUT`, `ORKESTRA_UNITS_PROVEN` | the two unit files, on a check with `units:` — see [check-caching.md](check-caching.md#units) |
 | `ORKESTRA_TARGET_BRANCH` | for an effect, the branch a pull request goes into, where the trak's goal has a goal branch |
+| `ORKESTRA_PARENT_BRANCH` | for a child trak, its parent's branch, which the child merges into; the shipped `open-pr` refuses to run where it is set |
 
 An agent can run any check that has `cache: true` during its own turn, through the
 `run_check` tool the engine gives it. A pass recorded that way is reused when the step

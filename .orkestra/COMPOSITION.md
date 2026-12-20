@@ -88,11 +88,11 @@ where you sit.
   which is not in the repository, so there is nothing to open a pull request for. Nor
   is a spawned child: its work folds back into the branch it was cut from, and the
   trak's own last step is where the pull request goes. A child that opens one anyway
-  does damage rather than nothing: its branch was cut from its parent's, so the pull
-  request targets the main line and carries every commit the parent made before the
-  spawn, and merging it lands the child on the parent with none of its code — the
-  parent's later steps then run against a tree missing the piece, holding a document
-  that describes it.
+  is noise to clean up: its branch was cut from its parent's, so the pull request
+  targets the main line and carries every commit the parent made before the spawn. The
+  shipped `open-pr` refuses in a child, the engine never counts a merge on GitHub as a
+  child's landing, and the child's screen still offers the merge into its parent with
+  a warning that a person closes the pull request.
 
 - **The branch after a merge is not a base you can build on.** A trak's branch is cut
   when the trak is created and nothing re-bases it, so a step cannot sit on top of

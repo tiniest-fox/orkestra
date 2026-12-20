@@ -152,6 +152,27 @@ export const standingOf = (forge: Forge): Standing => {
   }
 }
 
+/** A child's pull request — one it should never have opened — as its warning names it. */
+export interface StrayPull {
+  readonly number: number
+  readonly url: string
+  readonly state: "open" | "merged"
+  /** The branch it went into, where the forge said. */
+  readonly base: string | undefined
+}
+
+/**
+ * The pull request on a child's branch, open or merged, off the same answer `cardOf`
+ * reads. A closed one is left out: it holds nothing a person has to act on.
+ */
+export const strayPullOf = (forge: Forge): StrayPull | undefined => {
+  const card = cardOf(forge)
+  const pull =
+    card === "whole" ? pullRequestFound(forge.pull) : card === "row" ? forge.row?.pull : undefined
+  if (pull === undefined || pull.state === "closed") return undefined
+  return { number: pull.number, url: pull.url, state: pull.state, base: pull.base }
+}
+
 /** How the forge merges a pull request on this repository — the wire's three words. */
 export type MergeMethod = NonNullable<PullRequestFoundDto["mergeMethod"]>
 

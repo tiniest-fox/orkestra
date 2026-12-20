@@ -3,7 +3,7 @@
 // is `spawn.test.ts`.
 
 import { seedLog } from "../support/seed.js"
-import { Effect } from "effect"
+import { Effect, Layer } from "effect"
 import { describe, expect, it } from "vitest"
 import {
   afterConflict,
@@ -25,9 +25,11 @@ import {
   act,
 } from "../support/scenario.js"
 import { library } from "../support/library.js"
-import { forgeSaying } from "../support/forge.js"
+import { forgeSaying, refusesMerge, refusesOpen } from "../support/forge.js"
 import { onResume, reply } from "../support/scripted-agent.js"
-import { ForgeAnswer } from "../../src/vcs/index.js"
+import { BranchName, ForgeAnswer, ForgeListing } from "../../src/vcs/index.js"
+import { Forge } from "../../src/vcs/ports/forge.js"
+import { forgeSweep, sweepMemory } from "../../src/app/forge-sweep.js"
 import { SessionId } from "../../src/agent/types/session.js"
 import { slotAt, type Trak, type TrakId } from "../../src/workflow/domain/trak.js"
 import { Store } from "../../src/workflow/ports/store.js"
@@ -45,6 +47,28 @@ const mergedShas = (id: TrakId) =>
     const log = yield* store.events(id)
     return log.flatMap((e) => (e._tag === "ChildrenJoined" ? e.merged : []))
   })
+
+/** The forge's answer for a piece's branch whose pull request already merged into the base. */
+const MERGED_ON_GITHUB = ForgeAnswer.Found({
+  pullRequest: {
+    number: 14,
+    url: "https://forge/pr/14",
+    title: "the piece",
+    state: "merged",
+    mergeCommit: "9f31c07aa11",
+    isDraft: false,
+    merging: "unknown",
+    rollup: "passed",
+    checks: [],
+    reviews: [],
+    conversation: [],
+    truncated: [],
+    mergeMethods: [],
+  },
+})
+
+/** One tick of the forge sweep. */
+const sweep = Effect.flatMap(sweepMemory, forgeSweep)
 
 /** The session a child's turn was using when the process driving it was killed. */
 const CUT_OFF = SessionId.make("00000000-0000-4000-8000-0000000000ff")
@@ -141,51 +165,6 @@ describe("the verdict a human gives a finished child", () => {
       }),
     ))
 
-  it("lands a piece whose pull request merged as landed, not dropped", () =>
-    runFlow(
-      piecesFlow,
-      (id) =>
-        Effect.gen(function* () {
-          // The person presses the drop — but the archive asks GitHub on the way, and
-          // the answer says this piece's work went in over there. `Closed` is literally
-          // the word the parent reads as *dropped*, so the sha is what keeps a merged
-          // piece from reporting as work that vanished.
-          yield* createAndStart(id, "Rate-limit the public API")
-          const parked = yield* act(id, 1, human.approve())
-
-          const run = yield* driveChild(parked, 2, 0)
-          yield* dropChild(yield* approveAll(run.id, run))
-
-          expect((yield* current(run.id)).state).toEqual({
-            _tag: "Merged",
-            sha: "9f31c07aa11",
-          })
-          const landing = slotAt(yield* current(id), 2).children[0]?.landing
-          expect(landing?.sha).toBe("9f31c07aa11")
-        }),
-      undefined,
-      undefined,
-      forgeSaying(
-        ForgeAnswer.Found({
-          pullRequest: {
-            number: 14,
-            url: "https://forge/pr/14",
-            title: "the piece",
-            state: "merged",
-            mergeCommit: "9f31c07aa11",
-            isDraft: false,
-            merging: "unknown",
-            rollup: "passed",
-            checks: [],
-            reviews: [],
-            conversation: [],
-            truncated: [],
-            mergeMethods: [],
-          },
-        }),
-      ),
-    ))
-
   it("merges into the parent cleanly, because the parent's own earlier step is already committed", () =>
     runFlow(piecesFlow, (id) =>
       Effect.gen(function* () {
@@ -226,6 +205,118 @@ describe("the verdict a human gives a finished child", () => {
         expect(yield* mergedShas(id)).toHaveLength(0)
       }),
     ))
+})
+
+/**
+ * A piece whose branch has a pull request of its own, merged into the base on GitHub. A
+ * child lands only by merging into its parent, so no path reads that merge as its landing.
+ */
+describe("a piece whose pull request merged on GitHub", () => {
+  it("drops a piece whose pull request merged on GitHub: that merge is never its landing", () =>
+    runFlow(
+      piecesFlow,
+      (id) =>
+        Effect.gen(function* () {
+          // The person presses the drop, and GitHub says the piece's own pull request
+          // merged — into the base, beside the parent rather than into it. A child lands
+          // only by merging into its parent, so it ends `Closed` and the parent's slot
+          // records a drop, whatever the forge says.
+          yield* createAndStart(id, "Rate-limit the public API")
+          const parked = yield* act(id, 1, human.approve())
+          const parent = worktreeOf(parked)
+
+          const run = yield* driveChild(parked, 2, 0)
+          writeWork(worktreeOf(run), "handler.ts", "export const handler = true\n")
+          yield* dropChild(yield* approveAll(run.id, run))
+
+          expect((yield* current(run.id)).state).toEqual({ _tag: "Closed" })
+          const landing = slotAt(yield* current(id), 2).children[0]?.landing
+          expect(landing).toBeDefined()
+          expect(landing?.sha).toBeUndefined()
+          expect(inWorktree(parent, "handler.ts")).toBe(false)
+        }),
+      undefined,
+      undefined,
+      forgeSaying(MERGED_ON_GITHUB),
+    ))
+
+  it("merges a piece whose pull request merged on GitHub into its parent all the same", () =>
+    runFlow(
+      piecesFlow,
+      (id) =>
+        Effect.gen(function* () {
+          yield* createAndStart(id, "Rate-limit the public API")
+          const parked = yield* act(id, 1, human.approve())
+          const parent = worktreeOf(parked)
+
+          const run = yield* driveChild(parked, 2, 0)
+          writeWork(worktreeOf(run), "handler.ts", "export const handler = true\n")
+          yield* mergeChild(yield* approveAll(run.id, run))
+
+          // The parent has the code, and the landing is the merge on the parent's branch,
+          // never GitHub's merge commit.
+          expect(inWorktree(parent, "handler.ts")).toBe(true)
+          const ended = (yield* current(run.id)).state
+          expect(ended._tag).toBe("Merged")
+          const landing = slotAt(yield* current(id), 2).children[0]?.landing
+          expect(landing?.sha).toBeDefined()
+          expect(landing?.sha).not.toBe("9f31c07aa11")
+        }),
+      undefined,
+      undefined,
+      forgeSaying(MERGED_ON_GITHUB),
+    ))
+
+  it("never lets the forge sweep archive a piece whose pull request merged on GitHub", () => {
+    const forge = { branch: "" }
+    return runFlow(
+      piecesFlow,
+      (id) =>
+        Effect.gen(function* () {
+          yield* createAndStart(id, "Rate-limit the public API")
+          const parked = yield* act(id, 1, human.approve())
+          const driven = yield* driveChild(parked, 2, 0)
+          const run = yield* approveAll(driven.id, driven)
+          expect(run.state._tag).toBe("Finished")
+          forge.branch = worktreeOf(run).branch
+          // Auto-merge on, written straight onto the log so no drive merges it first, which
+          // puts the piece on the sweep's watch list.
+          yield* seedLog(yield* Store, run.id, [Events.autoMergeChanged(true)])
+
+          yield* sweep
+
+          expect((yield* current(run.id)).state._tag).toBe("Finished")
+          expect(slotAt(yield* current(id), 2).children[0]?.landing).toBeUndefined()
+        }),
+      undefined,
+      undefined,
+      Layer.succeed(Forge, {
+        pullRequest: () => Effect.succeed(MERGED_ON_GITHUB),
+        listing: () =>
+          Effect.succeed(
+            ForgeListing.Listed({
+              entries: [
+                {
+                  branch: BranchName.make(forge.branch),
+                  pull: {
+                    number: 14,
+                    title: "the piece",
+                    url: "https://forge/pr/14",
+                    state: "merged",
+                    isDraft: false,
+                    merging: "unknown",
+                    checks: "passed",
+                    mergeCommit: "9f31c07aa11",
+                  },
+                },
+              ],
+            }),
+          ),
+        merge: refusesMerge,
+        openPullRequest: refusesOpen,
+      }),
+    )
+  })
 })
 
 describe("a spawn planned from the middle of a conversation", () => {

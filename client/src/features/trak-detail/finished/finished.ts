@@ -636,6 +636,9 @@ export const pullMergeWords = (
  *
  * `merge` and `archive` are `controls.ts`'s answers for the state and nothing else; the
  * forge, the log and the wait are what this adds.
+ *
+ * **A child reads no standing at all** — see `ownStanding`. It lands only by merging into
+ * its parent, so a pull request it opened by mistake, open or merged, changes nothing here.
  */
 export type EndingCell = "checking" | "mergePull" | "merge" | "archive" | "menu" | "none"
 
@@ -654,18 +657,29 @@ export const endingCell = (f: {
   readonly waiting: boolean
   /** Whether the pane's whole answer about an open pull request is in hand — `pullMergeOf`. */
   readonly pull: boolean
+  /** Whether the trak is a spawned child, which lands in its parent's checkout. */
+  readonly child: boolean
 }): EndingCell => {
-  const settled = f.standing === "merged" || f.landed || !f.moved
+  const standing = ownStanding(f.standing, f.child)
+  const settled = standing === "merged" || f.landed || !f.moved
   if (f.archive && settled && !f.waiting) return "archive"
   // `archive` is the route's one state as well: the forge merge is taken at `Finished` alone.
-  if (f.archive && f.moved && !f.landed && f.standing === "open") {
+  if (f.archive && f.moved && !f.landed && standing === "open") {
     return f.pull ? "mergePull" : "checking"
   }
   const mergeable = f.merge && f.moved && !f.landed
-  if (mergeable && f.standing === "unknown") return "checking"
-  if (mergeable && f.standing === "none") return "merge"
+  if (mergeable && standing === "unknown") return "checking"
+  if (mergeable && standing === "none") return "merge"
   return f.archive ? "menu" : "none"
 }
+
+/**
+ * The standing the pane draws from: the forge's, or `none` for a child. A child's pull
+ * request goes into the base rather than its parent, so the forge's answer about it
+ * decides neither the press, nor the card, nor the words — only `StrayPull`'s warning.
+ */
+export const ownStanding = (standing: Standing, child: boolean): Standing =>
+  child ? "none" : standing
 
 /**
  * The confirmation's one line — true of this trak, not a formula. The merged case is the

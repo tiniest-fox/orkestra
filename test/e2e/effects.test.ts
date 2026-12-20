@@ -14,10 +14,19 @@ import { Effect, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { type HttpServerResponse, toWeb } from "@effect/platform/HttpServerResponse"
 import { RefusalDto } from "@orkestra/shared/dto/common"
-import { composer, runFlowWithAgentLog, step, stepRuns } from "../support/flow.js"
+import {
+  child,
+  childStep,
+  composer,
+  runFlowWithAgentLog,
+  spawn,
+  step,
+  stepRuns,
+} from "../support/flow.js"
 import { worktreeOf } from "../support/git.js"
 import {
   act,
+  approveAll,
   createAndStart,
   expectAwaiting,
   expectState,
@@ -35,7 +44,7 @@ import { BranchName } from "../../src/vcs/index.js"
 import { Events } from "../../src/workflow/domain/event.js"
 import { GoalId, type TrakId } from "../../src/workflow/domain/trak.js"
 import { Store } from "../../src/workflow/ports/store.js"
-import { advance } from "../../src/workflow/runtime.js"
+import { advance, driveChild } from "../../src/workflow/runtime.js"
 
 /** A script declared in the project, under `name`. */
 const script = (name: string, description: string) => ({
@@ -394,5 +403,33 @@ describe("a goal's trak on a goal branch", () => {
 
   it("hands nothing where its goal has no goal branch", async () => {
     expect(await effectEnv()).toBeUndefined()
+  })
+})
+
+describe("a spawned child", () => {
+  it("hands its effects its parent's branch, and the parent's own effects nothing", async () => {
+    let handed: unknown[] = []
+    let parentBranch = ""
+    await runFlowWithAgentLog(
+      [
+        composer("work", spawn(child("work", "the piece"))),
+        step(1, "work", reply.artifact("done")),
+        childStep("work", "the piece", reply.artifact("piece done")),
+      ],
+      (id, _agent, checks) =>
+        Effect.gen(function* () {
+          yield* createAndStart(id, "Add a --json flag")
+          const parked = yield* act(id, 1, human.approve())
+          parentBranch = worktreeOf(parked).branch
+          const run = yield* driveChild(parked, 2, 0)
+          yield* approveAll(run.id, run)
+          handed = []
+          for (const call of (yield* checks).calls)
+            if (call.name === "open-pr") handed.push(call.env)
+        }),
+      acting("open-pr"),
+      { "open-pr": [did(PR_URL), did(PR_URL)] },
+    )
+    expect(handed).toEqual([undefined, { ORKESTRA_PARENT_BRANCH: parentBranch }])
   })
 })

@@ -4,7 +4,12 @@
 import { Effect } from "effect"
 import * as Router from "@effect/platform/HttpRouter"
 import * as ServerResponse from "@effect/platform/HttpServerResponse"
-import { DirtyDto, NotFinishedDto, PullNotMergedDto } from "@orkestra/shared/dto/common"
+import {
+  ChildTrakDto,
+  DirtyDto,
+  NotFinishedDto,
+  PullNotMergedDto,
+} from "@orkestra/shared/dto/common"
 import { type ForgeAnswer, ForgeMerge, githubRefused } from "../../vcs/index.js"
 import { Events } from "../../workflow/domain/event.js"
 import { commitMessage } from "../../workflow/domain/git-message.js"
@@ -107,8 +112,12 @@ const NO_PULL_REQUEST = {
  * The branch stays, as `Forge.merge` leaves it — the archive removes it. A merge that went
  * in starts `HostGit.afterMerge` on the pull request's base, and the 204 does not wait on it.
  *
- * 404 unknown id · 409 `NotFinished` not finished, landed, or no branch · 409
- * `PullNotMerged` no pull request, or the forge's refusal.
+ * **Never a child's.** A child lands by merging into its parent's checkout, and a pull
+ * request on its branch goes into the base instead — one opened by mistake. Merging it
+ * there would put the child's work on the base and still leave the parent without it.
+ *
+ * 404 unknown id · 409 `ChildTrak` a child · 409 `NotFinished` not finished, landed, or no
+ * branch · 409 `PullNotMerged` no pull request, or the forge's refusal.
  */
 const mergePullRequestRoute = Router.post(
   "/api/traks/:id/merge-pull-request",
@@ -121,6 +130,7 @@ const mergePullRequestRoute = Router.post(
     if (events.length === 0) return ServerResponse.empty({ status: 404 })
 
     const trak = replayHistory(id, events)
+    if (trak.parent !== undefined) return yield* refuse(409, ChildTrakDto.make({}))
     const branch = trak.worktree?.branch
     if (trak.state._tag !== "Finished" || trak.landed !== undefined || branch === undefined) {
       return yield* refuse(409, NotFinishedDto.make({}))

@@ -280,7 +280,9 @@ force-pushes with lease, on the drive and under the trak's key, then appends `Re
 with `moved` in the same uninterruptible step — or refuses, appending nothing. A squash
 merge leaves those commits in no history of the base, so a new door that re-enters a
 finished trak goes through `Drives.reenter`, or the next pull request carries work that
-already merged. `decide` never reads `moved`.
+already merged. `decide` never reads `moved`. **Never a child's branch**: a child lands
+only in its parent, so a pull request it opened by mistake that merged moves nothing, and
+neither `RemoveWorktree`, the forge sweep nor the `merged` wait reads it as a landing.
 
 **A wait is not always a script.** `waitingAt` also returns the entry's own clock, under
 the name `wait_until`, which no `checks/` script may take and none answers — so ask

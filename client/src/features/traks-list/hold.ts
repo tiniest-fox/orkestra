@@ -40,14 +40,14 @@
  */
 
 import type { TrakSummaryDto } from "../../api/types"
-import { ASKING, type Rungs } from "./pullRung"
+import { ASKING, asksForge, type Rungs } from "./pullRung"
 import { asSections, placementOf, SECTION_ORDER, type Section } from "./sections"
 import { asTree, type TrakRow } from "./tree"
 
-/** The members the forge was asked about — the same two facts `rungsOf` reads, so a
+/** The members the forge was asked about — `asksForge`, which `rungsOf` reads too, so a
  *  member counted here is one a rung can arrive for. */
 const askedOf = (row: TrakRow): readonly TrakSummaryDto[] =>
-  [row.trak, ...row.band].filter((member) => member.state._tag === "Finished" && member.branchMoved)
+  [row.trak, ...row.band].filter(asksForge)
 
 /** Placed at or below *Ready to merge*, with at least one member the forge was asked
  *  about — the endings a state put down there have none, and neither has RESOLVED;

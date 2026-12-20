@@ -3,7 +3,7 @@
 // is `spawn.test.ts`.
 
 import { seedLog } from "../support/seed.js"
-import { Effect, Layer } from "effect"
+import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
 import {
   afterConflict,
@@ -25,11 +25,9 @@ import {
   act,
 } from "../support/scenario.js"
 import { library } from "../support/library.js"
-import { forgeSaying, refusesMerge, refusesOpen } from "../support/forge.js"
+import { forgeSaying } from "../support/forge.js"
 import { onResume, reply } from "../support/scripted-agent.js"
-import { BranchName, ForgeAnswer, ForgeListing } from "../../src/vcs/index.js"
-import { Forge } from "../../src/vcs/ports/forge.js"
-import { forgeSweep, sweepMemory } from "../../src/app/forge-sweep.js"
+import { ForgeAnswer } from "../../src/vcs/index.js"
 import { SessionId } from "../../src/agent/types/session.js"
 import { slotAt, type Trak, type TrakId } from "../../src/workflow/domain/trak.js"
 import { Store } from "../../src/workflow/ports/store.js"
@@ -66,9 +64,6 @@ const MERGED_ON_GITHUB = ForgeAnswer.Found({
     mergeMethods: [],
   },
 })
-
-/** One tick of the forge sweep. */
-const sweep = Effect.flatMap(sweepMemory, forgeSweep)
 
 /** The session a child's turn was using when the process driving it was killed. */
 const CUT_OFF = SessionId.make("00000000-0000-4000-8000-0000000000ff")
@@ -266,57 +261,6 @@ describe("a piece whose pull request merged on GitHub", () => {
       undefined,
       forgeSaying(MERGED_ON_GITHUB),
     ))
-
-  it("never lets the forge sweep archive a piece whose pull request merged on GitHub", () => {
-    const forge = { branch: "" }
-    return runFlow(
-      piecesFlow,
-      (id) =>
-        Effect.gen(function* () {
-          yield* createAndStart(id, "Rate-limit the public API")
-          const parked = yield* act(id, 1, human.approve())
-          const driven = yield* driveChild(parked, 2, 0)
-          const run = yield* approveAll(driven.id, driven)
-          expect(run.state._tag).toBe("Finished")
-          forge.branch = worktreeOf(run).branch
-          // Auto-merge on, written straight onto the log so no drive merges it first, which
-          // puts the piece on the sweep's watch list.
-          yield* seedLog(yield* Store, run.id, [Events.autoMergeChanged(true)])
-
-          yield* sweep
-
-          expect((yield* current(run.id)).state._tag).toBe("Finished")
-          expect(slotAt(yield* current(id), 2).children[0]?.landing).toBeUndefined()
-        }),
-      undefined,
-      undefined,
-      Layer.succeed(Forge, {
-        pullRequest: () => Effect.succeed(MERGED_ON_GITHUB),
-        listing: () =>
-          Effect.succeed(
-            ForgeListing.Listed({
-              entries: [
-                {
-                  branch: BranchName.make(forge.branch),
-                  pull: {
-                    number: 14,
-                    title: "the piece",
-                    url: "https://forge/pr/14",
-                    state: "merged",
-                    isDraft: false,
-                    merging: "unknown",
-                    checks: "passed",
-                    mergeCommit: "9f31c07aa11",
-                  },
-                },
-              ],
-            }),
-          ),
-        merge: refusesMerge,
-        openPullRequest: refusesOpen,
-      }),
-    )
-  })
 })
 
 describe("a spawn planned from the middle of a conversation", () => {

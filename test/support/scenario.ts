@@ -129,6 +129,14 @@ export const trakToolsServer = (trak: TrakId): McpServer =>
     env: { ORK_TRAK_ID: trak },
   })
 
+/** The same server on its reads side, which every compose turn is handed. */
+export const trakReadsServer = (trak: TrakId): McpServer =>
+  McpServer.Stdio({
+    command: "/bin/orkestra",
+    args: ["trak-tools"],
+    env: { ORK_TRAK_ID: trak, ORK_TRAK_AS: "reads" },
+  })
+
 const FixedIds = Layer.sync(Ids, () => {
   let sessions = 0
   let traks = 0

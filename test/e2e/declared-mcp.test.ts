@@ -25,7 +25,14 @@ import { type TrakId, UserId } from "../../src/workflow/domain/trak.js"
 import { advance } from "../../src/workflow/runtime.js"
 import { Store } from "../../src/workflow/ports/store.js"
 import { composer, composerRuns, runFlowWithAgentLog, step, stepRuns } from "../support/flow.js"
-import { act, createAndStart, human, logTags, trakToolsServer } from "../support/scenario.js"
+import {
+  act,
+  createAndStart,
+  human,
+  logTags,
+  trakReadsServer,
+  trakToolsServer,
+} from "../support/scenario.js"
 import { workDeclaring } from "../support/library.js"
 import { reply } from "../support/scripted-agent.js"
 import { type ConnectionAsk, fakeProxy, hostListing } from "../support/scripted-environment.js"
@@ -93,7 +100,9 @@ describe("servers the host lists", () => {
         Effect.gen(function* () {
           yield* createAndStart(id, "Add a --json flag")
           const log = yield* agentLog
-          expect(serversOf(composerRuns(log))).toEqual([{ linear: LINEAR, files: FILES }])
+          expect(serversOf(composerRuns(log))).toEqual([
+            { linear: LINEAR, files: FILES, "orkestra-trak": trakReadsServer(id) },
+          ])
           expect(serversOf(stepRuns(log))).toEqual([
             { linear: LINEAR, files: FILES, "orkestra-trak": trakToolsServer(id) },
           ])
@@ -118,7 +127,9 @@ describe("servers the host lists", () => {
         Effect.gen(function* () {
           yield* createAndStart(id, "Add a --json flag")
           const log = yield* agentLog
-          expect(serversOf(composerRuns(log))).toEqual([{ files: FILES }])
+          expect(serversOf(composerRuns(log))).toEqual([
+            { files: FILES, "orkestra-trak": trakReadsServer(id) },
+          ])
           expect(serversOf(stepRuns(log))).toEqual([
             { files: FILES, "orkestra-trak": trakToolsServer(id) },
           ])
@@ -145,8 +156,8 @@ describe("servers the host lists", () => {
         Effect.gen(function* () {
           yield* createAndStart(id, "Add a --json flag")
           const log = yield* agentLog
-          // The composer has no server of the engine's, so it is handed none at all.
-          expect(serversOf(composerRuns(log))).toEqual([undefined])
+          // The composer is handed the engine's own server alone.
+          expect(serversOf(composerRuns(log))).toEqual([{ "orkestra-trak": trakReadsServer(id) }])
           expect(serversOf(stepRuns(log))).toEqual([{ "orkestra-trak": trakToolsServer(id) }])
           const line = "The host's MCP servers were left out of this turn: the host did not answer."
           expect(yield* notesOf(id)).toEqual([
@@ -184,7 +195,9 @@ describe("the owner of a trak's turns", () => {
           yield* act(id, 0, human.approve())
           const log = yield* agentLog
           // An offered server is in no session, with the line any server left out has.
-          expect(serversOf(composerRuns(log))).toEqual([{ work: WORK_PROXY }])
+          expect(serversOf(composerRuns(log))).toEqual([
+            { work: WORK_PROXY, "orkestra-trak": trakReadsServer(id) },
+          ])
           expect(serversOf(stepRuns(log))).toEqual([
             { work: WORK_PROXY, "orkestra-trak": trakToolsServer(id) },
           ])
@@ -237,7 +250,9 @@ describe("a project's `.orkestra/mcp.yaml`", () => {
         Effect.gen(function* () {
           yield* createAndStart(id, "Add a --json flag")
           const log = yield* agentLog
-          expect(serversOf(composerRuns(log))).toEqual([{ files: FILES }])
+          expect(serversOf(composerRuns(log))).toEqual([
+            { files: FILES, "orkestra-trak": trakReadsServer(id) },
+          ])
           expect(serversOf(stepRuns(log))).toEqual([
             { files: FILES, "orkestra-trak": trakToolsServer(id) },
           ])

@@ -125,7 +125,12 @@ export { ComposeGoal } from "../workflow/runtime.js"
 // A trak composer's conversation turn, for `composer-drives.ts`, and the decode its
 // `propose_plan` is held to, for `composer-tools.ts` — through here for the same reason. The
 // turn runs beside the trak's drive and takes no custody: the composer permit keeps it single.
-export { COMPOSER_SIDE, ConverseComposer, midStepProposal } from "../workflow/runtime.js"
+export {
+  COMPOSER_SIDE,
+  ConverseComposer,
+  midStepProposal,
+  READS_SIDE,
+} from "../workflow/runtime.js"
 // A lost sandbox made again, for `layers.ts` to hand the sandboxes at boot — through here
 // for the same reason. It runs inside the work that found the loss, and appends nothing.
 export { remakeSandbox, renewSandbox } from "../workflow/runtime.js"

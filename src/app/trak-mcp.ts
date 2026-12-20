@@ -64,7 +64,7 @@ import { TurnTools } from "../workflow/ports/turn-tools.js"
 import { RUN_CHECK, TRAK_TOOLS } from "./drive.js"
 import { goalGate, goalToolCall, goalToolList } from "./goals.js"
 import { version } from "./packaged.js"
-import { composerToolCall, composerToolList } from "./composer-tools.js"
+import { type ComposerSide, composerToolCall, composerToolList } from "./composer-tools.js"
 import { composerAsked, trakToolCall, trakToolList } from "./trak-tools.js"
 
 /** `-32602`: a call naming no tool of the engine's. */
@@ -140,7 +140,7 @@ const connectionResent = (incoming: Incoming) => {
 }
 
 /** The line one message is answered with, or `undefined` for one owed no answer. */
-const answer = (id: TrakId, incoming: Incoming, composer: boolean) => {
+const answer = (id: TrakId, incoming: Incoming, composer: ComposerSide | undefined) => {
   switch (incoming.kind) {
     case "ignored":
       return Effect.succeed<string | undefined>(undefined)
@@ -152,11 +152,11 @@ const answer = (id: TrakId, incoming: Incoming, composer: boolean) => {
       return Effect.succeed(result(incoming.id, {}))
     case "unknown":
       return Effect.succeed(rpcError(incoming.id, NO_METHOD, `no ${incoming.method}`))
-    // The composer side waits for no step's turn: its conversation runs beside one, or none.
+    // A composer side waits for no step's turn: its turns run beside one, or none.
     case "list":
       return Effect.map(
         Effect.gen(function* () {
-          if (composer) return yield* composerToolList
+          if (composer !== undefined) return yield* composerToolList(composer)
           return yield* Effect.zipRight(turnOpened(id), trakToolList(id))
         }),
         (listed) => result(incoming.id, { tools: listed.tools }),
@@ -168,7 +168,8 @@ const answer = (id: TrakId, incoming: Incoming, composer: boolean) => {
       }
       return Effect.map(
         Effect.gen(function* () {
-          if (composer) return yield* composerToolCall(id, incoming.name, call)
+          if (composer !== undefined)
+            return yield* composerToolCall(id, composer, incoming.name, call)
           return yield* Effect.zipRight(turnOpened(id), trakToolCall(id, incoming.name, call))
         }),
         (answered): string | undefined =>
@@ -185,7 +186,12 @@ const answer = (id: TrakId, incoming: Incoming, composer: boolean) => {
  * CLI reads why beside the request that asked — as the shim answers an engine it could
  * not reach.
  */
-const answered = (id: TrakId, message: unknown, resent: boolean, composer: boolean) => {
+const answered = (
+  id: TrakId,
+  message: unknown,
+  resent: boolean,
+  composer: ComposerSide | undefined,
+) => {
   const incoming = readMessage(message)
   // Only a call runs anything; the rest are answered as ever.
   const reply =

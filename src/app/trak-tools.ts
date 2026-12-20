@@ -11,7 +11,8 @@
 //
 //   GET  /api/traks/:id/tools        the tools as MCP lists them, for the turn in flight;
 //                                    `?as=composer` on either route is the composer side,
-//                                    `composer-tools.ts`, for its conversation turn
+//                                    `composer-tools.ts`, for its conversation turn, and
+//                                    `?as=reads` its reads side, for its compose turn
 //   POST /api/traks/:id/tools/:name  one call. A check answers once it has run: a run of
 //                                    minutes holds the request open that long, and the
 //                                    shim's own request has no timeout for that reason
@@ -45,13 +46,14 @@ import {
   offeredChecks,
   COMPOSER_SIDE,
   noteRetitled,
+  READS_SIDE,
   offersEngineTools,
   RUN_CHECK,
   runCheckForTurn,
   turnAgent,
   workdir,
 } from "./drive.js"
-import { composerToolCall, composerToolList } from "./composer-tools.js"
+import { type ComposerSide, composerToolCall, composerToolList } from "./composer-tools.js"
 import { goalOpenedBy, startGoal } from "./goals.js"
 import { isReadTool, READ_TOOLS, readCall, type ReadTool, readToolNames } from "./read-tools.js"
 import { type Answer, did, hidingAnswers, inputSchemaOf, refused, withArgs } from "./tool-answer.js"
@@ -189,19 +191,23 @@ export const trakToolList = (id: TrakId) =>
   })
 
 /**
- * Whether a request is for the composer side — `?as=composer`, which a conversation turn's
- * server is handed — rather than a step's.
+ * Which composer side a request is for — `?as=composer`, which a conversation turn's server
+ * is handed, or `?as=reads`, which a compose turn's is — or `undefined` for a step's.
  */
 export const composerAsked = Effect.map(
   ServerRequest.HttpServerRequest,
-  (request) => new URL(request.url, "http://engine").searchParams.get("as") === COMPOSER_SIDE,
+  (request): ComposerSide | undefined => {
+    const as = new URL(request.url, "http://engine").searchParams.get("as")
+    return as === COMPOSER_SIDE || as === READS_SIDE ? as : undefined
+  },
 )
 
 const listRoute = Router.get(
   "/api/traks/:id/tools",
   Effect.gen(function* () {
     const id = yield* pathTrak
-    const list = (yield* composerAsked) ? yield* composerToolList : yield* trakToolList(id)
+    const side = yield* composerAsked
+    const list = side === undefined ? yield* trakToolList(id) : yield* composerToolList(side)
     return yield* ServerResponse.json(list)
   }),
 )
@@ -450,9 +456,11 @@ const callRoute = Router.post(
     const id = yield* pathTrak
     const name = (yield* Router.params)["name"] ?? ""
     const request = yield* ServerRequest.schemaBodyJson(McpToolCallDto)
-    const answered = (yield* composerAsked)
-      ? yield* composerToolCall(id, name, request)
-      : yield* trakToolCall(id, name, request)
+    const side = yield* composerAsked
+    const answered =
+      side === undefined
+        ? yield* trakToolCall(id, name, request)
+        : yield* composerToolCall(id, side, name, request)
     return answered === undefined
       ? ServerResponse.empty({ status: 404 })
       : yield* ServerResponse.json(answered)

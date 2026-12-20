@@ -196,7 +196,11 @@ and `check_units`, which `src/app/unit-tools.ts` answers; and the read tools —
 `turn_status`, `list_traks`, `read_trak`, `read_artifact`, `list_goals`, `read_goal`,
 `read_transcript`, `read_events`, `engine_log` and `snapshot_logs` — which
 `src/app/read-tools.ts` answers. A goal's composer is offered every read tool but
-`snapshot_logs` beside its own, on its own route, in any goal state and under no permit.
+`snapshot_logs` beside its own, on its own route, in any goal state and under no permit. A
+trak's composer is offered the same reads as the trak, by `People.readable`, on the
+`orkestra-trak` server's composer sides (`src/app/composer-tools.ts`): `?as=composer`, its
+conversation turn's, beside `propose_plan` and `propose_hand_off`, and `?as=reads`, its
+compose turn's, alone.
 **`generic` is the one agent also offered the engine tools that act** — `open_goal`, and
 `name_chat`, which retitles the trak: `offersEngineTools` in `src/workflow/runtime.ts`
 decides it by the engine's own name, so no project file is read.
@@ -229,8 +233,8 @@ never the CLI's session files or the machine's processes.
 `processCall` instead; in `UNIT_TOOLS` and `unitCall`, in `src/app/unit-tools.ts`, where it
 reads the trak's units or its checkout's unit files and changes nothing the engine has loaded
 or runs; or, where it only reads and needs no checkout, in `READ_TOOLS` and `readMove`. A tool in
-`READ_TOOLS` reaches a goal's composer too, which has no checkout and calls it in any goal
-state, unless `goalReadToolNames` leaves it out as it does `snapshot_logs`; its
+`READ_TOOLS` reaches a goal's composer and a trak's too, which may have no checkout and call
+it in any state, unless `composerReadToolNames` leaves it out as it does `snapshot_logs`; its
 description and every result key it renders say "you", never "this trak". Its
 arguments are a `Schema.Struct`:
 Claude Code loads no tool from a server where one tool's input schema has no top-level

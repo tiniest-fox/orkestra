@@ -23,9 +23,9 @@
  * wait: a trak whose branch has a pull request never offers a local merge, because work
  * that went in over there is never merged from here, and nor does a trak that kept nothing
  * on its branch. A child is the exception: it lands only in its parent, so the forge's
- * answer about its branch is a warning above the press rather than a standing. None of those facts is about `TrakStateDto`, so none is given to
- * `mergeOffered` as an argument; that function's docstring records what a control drawn
- * from anything but the state costs.
+ * answer about its branch is a warning above the press rather than a standing. None of
+ * those facts is about `TrakStateDto`, so none is given to `mergeOffered` as an argument;
+ * that function's docstring records what a control drawn from anything but the state costs.
  *
  * **`branchMoved` is read here once and reaches four things**: the words, the card's
  * right-hand side, the ending cell, and the standing — which is what

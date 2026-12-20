@@ -90,7 +90,7 @@ export const composerReadToolNames = (): readonly ReadTool[] =>
 export const isComposerReadTool = (name: string): name is ReadTool =>
   composerReadToolNames().some((read) => read === name)
 
-/** Who makes a read call: a step's turn on its trak, or a goal's composer. */
+/** Who makes a read call: a step's turn or a composer on its trak, or a goal's composer. */
 export type Reader =
   | { readonly kind: "trak"; readonly trak: Trak }
   | { readonly kind: "goal"; readonly goal: Goal }

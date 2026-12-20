@@ -22,9 +22,10 @@
  * widened.** `endingCell` takes the state's two offers and adds the forge, the log and the
  * wait: a trak whose branch has a pull request never offers a local merge, because work
  * that went in over there is never merged from here, and nor does a trak that kept nothing
- * on its branch. None of those facts is about `TrakStateDto`, so none is given to
- * `mergeOffered` as an argument; that function's docstring records what a control drawn
- * from anything but the state costs.
+ * on its branch. A child is the exception: it lands only in its parent, so the forge's
+ * answer about its branch is a warning above the press rather than a standing. None of
+ * those facts is about `TrakStateDto`, so none is given to `mergeOffered` as an argument;
+ * that function's docstring records what a control drawn from anything but the state costs.
  *
  * **`branchMoved` is read here once and reaches four things**: the words, the card's
  * right-hand side, the ending cell, and the standing — which is what
@@ -95,18 +96,28 @@ import {
 } from "../controls"
 import { deployRan, heldOnDeploy } from "../deploy/deploy"
 import DeployBlock from "../deploy/DeployBlock"
-import { branchMoved, destination, ending, endingCell, endingWords, handedUp } from "./finished"
+import {
+  branchMoved,
+  destination,
+  ending,
+  endingCell,
+  endingWords,
+  handedUp,
+  ownStanding,
+} from "./finished"
 import type { EndingCell } from "./finished"
 import FinishedActs, { type AutoMergeOffer } from "./acts/FinishedActs"
 import FinishedMove from "./acts/FinishedMove"
 import HandedUp from "./acts/HandedUp"
+import StrayPull from "./acts/StrayPull"
+import { parentId } from "../family/family"
 import HandOffs from "../cards/plan/HandOffs"
 import ProposedGoal from "../cards/plan/ProposedGoal"
 import { handedOffTraks, openedGoals } from "../cards/plan/handOff"
 import HeldCard from "../waits/HeldCard"
 import MergeRefused from "./merge/MergeRefused"
 import { mergeRefusal } from "./merge/mergeRefusal"
-import { standingOf } from "../pull-request/pullRequest"
+import { standingOf, strayPullOf } from "../pull-request/pullRequest"
 import type { PullMerge, Standing } from "../pull-request/pullRequest"
 import PullRequestPane from "../pull-request/PullRequestPane"
 import { pickAll, removePick, togglePick } from "../pull-request/picks/reentryBody"
@@ -177,6 +188,7 @@ const cellFor = (
   standing: Standing,
   moved: boolean,
   pull: PullMerge | undefined,
+  child: boolean,
 ): EndingCell =>
   endingCell({
     merge: mergeOffered(trak.state),
@@ -186,7 +198,22 @@ const cellFor = (
     landed: trak.landed !== undefined,
     waiting: trak.waiting !== undefined,
     pull: pull !== undefined,
+    child,
   })
+
+/**
+ * What the forge's answer is to the pane — see the comment where it is read. **A child
+ * draws no standing**: it lands only in its parent, so a pull request on its branch is a
+ * stray one the warning names, and the card, the words and the press are the local
+ * merge's — see `ownStanding`.
+ */
+const forgeOf = (trak: TrakDetailDto, forge: Finishing["forge"], moved: boolean) => {
+  const asked = moved && !archiveFailed(trak.state)
+  const child = parentId(trak.log) !== undefined
+  const standing = ownStanding(asked ? standingOf(forge) : "none", child)
+  const stray = child && asked ? strayPullOf(forge) : undefined
+  return { child, standing, stray }
+}
 
 /**
  * The deploy: the wait where it is the deploy's, and the answer where the script ran.
@@ -283,7 +310,7 @@ const FinishedView = ({
   //
   // **Nor is an archive that did not finish** — `finishingLive` withholds the query there
   // too, for the same reason and to the same effect.
-  const standing = moved && !archiveFailed(trak.state) ? standingOf(finishing.forge) : "none"
+  const { child, standing, stray } = forgeOf(trak, finishing.forge, moved)
   // Which is also what says whether the card has a head at all. `none` is the one standing
   // `PullRequestPane` draws nothing for, so asking it here rather than letting the pane
   // return null of its own accord keeps *is there a card above the move* and *is the move a
@@ -353,12 +380,13 @@ const FinishedView = ({
         <FinishedMove state={ended} ending={summary} into={into} foot={forge} moved={moved} />
       </div>
       <Held trak={trak} onDeploy={onDeploy} skipping={finishing.skipping} />
+      {stray !== undefined && <StrayPull pull={stray} />}
       <Overridden names={summary.overrode} />
       {handUp !== undefined && <HandedUp text={handUp} />}
       <OpenedElsewhere log={trak.log} />
       {drives && (
         <FinishedActs
-          cell={cellFor(trak, standing, moved, finishing.pull)}
+          cell={cellFor(trak, standing, moved, finishing.pull, child)}
           doors={picking}
           merged={standing === "merged" || trak.landed !== undefined}
           moved={moved}

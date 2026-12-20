@@ -7,11 +7,12 @@
  * lands in, and a band column has none.
  *
  * **A group's pile is the forge's to decide** when it is placed at or below *Ready to
- * merge* with at least one member the forge was asked about — `Finished`, and something
- * kept on its branch. Below that line every placement comes off such a member's rung —
- * or its absence, which is the bottom rung's own claim — except the piles a *state* put
- * there: the archive, and RESOLVED, whose branch nothing was committed to and
- * which is therefore never asked about at all (`rungsOf`). A member like that gets no
+ * merge* with at least one member the forge was asked about — `Finished`, something
+ * kept on its branch, and no parent (`asksForge`). Below that line every placement comes
+ * off such a member's rung — or its absence, which is the bottom rung's own claim —
+ * except the piles a *state* put there: the archive, and RESOLVED, whose branch nothing
+ * was committed to and which is therefore never asked about at all (`rungsOf`). Nor is
+ * a spawned child, which files `ready` for its parent. A member like that gets no
  * rung of any kind, so counting it would make every page carrying one hold forever —
  * `ASKING` is what *still in the question* is, and it never says that. Such a group is
  * **still in the question** while every asked member's rung is `ASKING`; one member with
@@ -40,14 +41,14 @@
  */
 
 import type { TrakSummaryDto } from "../../api/types"
-import { ASKING, type Rungs } from "./pullRung"
+import { ASKING, asksForge, type Rungs } from "./pullRung"
 import { asSections, placementOf, SECTION_ORDER, type Section } from "./sections"
 import { asTree, type TrakRow } from "./tree"
 
-/** The members the forge was asked about — the same two facts `rungsOf` reads, so a
+/** The members the forge was asked about — `asksForge`, which `rungsOf` reads too, so a
  *  member counted here is one a rung can arrive for. */
 const askedOf = (row: TrakRow): readonly TrakSummaryDto[] =>
-  [row.trak, ...row.band].filter((member) => member.state._tag === "Finished" && member.branchMoved)
+  [row.trak, ...row.band].filter(asksForge)
 
 /** Placed at or below *Ready to merge*, with at least one member the forge was asked
  *  about — the endings a state put down there have none, and neither has RESOLVED;

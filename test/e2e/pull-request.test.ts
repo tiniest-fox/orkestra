@@ -48,8 +48,9 @@ import {
 } from "../../src/vcs/index.js"
 import { apiRouter } from "../../src/app/server.js"
 import { Events } from "../../src/workflow/domain/event.js"
+import { proposal as makeProposal } from "../../src/workflow/domain/outputs/proposal.js"
 import { Store } from "../../src/workflow/ports/store.js"
-import type { TrakId } from "../../src/workflow/domain/trak.js"
+import { TrakId } from "../../src/workflow/domain/trak.js"
 import { advance, type RuntimeError } from "../../src/workflow/runtime.js"
 import { composer, type FlowDeps, runFlow, step } from "../support/flow.js"
 import { forgeSaying, refusesMerge, refusesOpen } from "../support/forge.js"
@@ -1078,6 +1079,42 @@ describe("merging a finished trak's pull request from the band", () => {
       Effect.gen(function* () {
         expect((yield* postMerge("no-such-trak")).status).toBe(404)
       }),
+    )
+  })
+})
+
+describe("merging a child's pull request from the band", () => {
+  it("refuses a child, which lands only in its parent, and appends nothing", async () => {
+    const forge = forgeMerging(READY)
+    const child = TrakId.make("a-piece")
+    await runFlow(
+      ONE_STEP,
+      () =>
+        Effect.gen(function* () {
+          const store = yield* Store
+          yield* seedLog(store, child, [
+            Events.trakCreated("a piece", {
+              parent: { id: TrakId.make("the-parent"), step: 1, child: 0, depth: 1 },
+              plan: makeProposal("a piece", [{ agent: "work", instruction: "do it" }]),
+              base: undefined,
+              decisions: [],
+              artifacts: [],
+              split: {
+                instruction: "one piece",
+                pieces: [{ name: "1.0-work", instruction: "do it" }],
+              },
+            }),
+          ])
+          const before = (yield* store.events(child)).length
+          const response = yield* postMerge(child)
+          expect(response.status).toBe(409)
+          expect((yield* refusalOf(response))._tag).toBe("ChildTrak")
+          expect(forge.merges).toStrictEqual([])
+          expect((yield* store.events(child)).length).toBe(before)
+        }),
+      undefined,
+      undefined,
+      forge.layer,
     )
   })
 })

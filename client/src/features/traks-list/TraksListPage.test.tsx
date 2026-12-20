@@ -1323,7 +1323,8 @@ describe("TraksListPage — the hold", () => {
   /**
    * The hold is by the group, not the trak: a finished piece on a running parent's band
    * has no pile for the forge to decide, so it must not buy a ghost row and must not
-   * leave the band while the block stands — it keeps saying its own asking words there.
+   * leave the band while the block stands. Nor is the forge asked about it: a piece lands
+   * only in its parent, so its column never says it is asking GitHub.
    */
   it("keeps a spawn's band while the block stands", async () => {
     let release: (() => void) | undefined
@@ -1350,13 +1351,13 @@ describe("TraksListPage — the hold", () => {
     renderList()
 
     // The block stands for the flat finished trak — and the spawn is whole above it:
-    // the parent's row, and the finished piece still a column on its band, saying that
-    // it is still being asked about rather than vanishing for the length of the call.
+    // the parent's row, and the finished piece still a column on its band rather than
+    // vanishing for the length of the call.
     await screen.findByText("Fetching status…")
     expect(screen.queryByText("give the drawer its own route")).toBeNull()
     const band = screen.getByRole("list", { name: "Pieces of Review the client end to end" })
     expect(within(band).getByText("review it for performance")).toBeDefined()
-    expect(within(band).getByText("Asking GitHub…")).toBeDefined()
+    expect(within(band).queryByText("Asking GitHub…")).toBeNull()
 
     await waitFor(() => {
       expect(release).toBeDefined()

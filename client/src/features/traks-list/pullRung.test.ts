@@ -678,6 +678,30 @@ describe("rungsOf", () => {
   })
 })
 
+describe("rungsOf on a spawned child", () => {
+  /**
+   * A spawned child lands only in its parent, so a pull request on its branch — open or
+   * merged on GitHub — gives it no rung: it files `ready` for the merge into its parent,
+   * and its Archive confirmation reads `merged` as false.
+   */
+  it("gives no rung to a child whose stray pull request is open or merged", () => {
+    const child = {
+      ...done("c"),
+      parent: { id: "the-parent", step: 2, child: 0, depth: 1 },
+    }
+    for (const state of ["open", "merged"] as const) {
+      const found = rungs([child], makeListing({ entries: [on("trak/c", { state })] }))
+      expect(found.get("c")).toBeUndefined()
+      expect(rungMerged(found.get("c"))).toBe(false)
+      expect(sectionOf({ _tag: "Finished" }, true, found.get("c"))).toBe("ready")
+    }
+    expect(forgeBranches([child])).toStrictEqual([])
+    // The control: the same row with no parent reads the forge as before.
+    const merged = makeListing({ entries: [on("trak/c", { state: "merged" })] })
+    expect(rungs([done("c")], merged).get("c")?.section).toBe("merged")
+  })
+})
+
 describe("rungsOf with no origin", () => {
   /**
    * A project with no `origin`: the engine asked no forge, and no branch can have a pull

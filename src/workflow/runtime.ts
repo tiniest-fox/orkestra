@@ -1101,11 +1101,14 @@ export const workdir = (trak: Trak): string => trak.worktree?.path ?? "."
 
 /**
  * What a trak's checks and effects are told beyond their checkout: the branch its pull
- * request targets, for a trak on a goal branch, so a script opening one can say so. Unset
- * for every other trak, whose scripts run exactly as they would without a goal.
+ * request targets, for a trak on a goal branch, so a script opening one can say so; and
+ * the parent's branch, for a child, which lands in its parent and must open no pull
+ * request. Each is unset where it does not apply, so a script runs as it would without it.
  */
-const targetEnv = (trak: Trak): Readonly<Record<string, string>> =>
-  trak.goalBranch === undefined ? {} : { ORKESTRA_TARGET_BRANCH: trak.goalBranch }
+const targetEnv = (trak: Trak): Readonly<Record<string, string>> => ({
+  ...(trak.goalBranch === undefined ? {} : { ORKESTRA_TARGET_BRANCH: trak.goalBranch }),
+  ...(trak.parent === undefined ? {} : { ORKESTRA_PARENT_BRANCH: branchFor(trak.parent.id) }),
+})
 
 /**
  * The trak's own paperwork, written into the worktree on the way into a turn.
@@ -2585,8 +2588,13 @@ const droppedUnreached = Effect.fn("droppedUnreached")(function* (
  * deletion — GitHub's answer decides what the trak ends as, never how much is
  * deleted. The trak then ends `Closed`, and the row is still there for another
  * press once the forge answers again.
+ *
+ * **Never for a child.** A child lands only by merging into its parent's checkout; a pull
+ * request it opened by mistake that merged into the base on GitHub is not that, and
+ * recording its sha would end the child `Merged` and tell the parent its code arrived.
  */
 const mergedOnForge = Effect.fn("mergedOnForge")(function* (trak: Trak, branch: BranchName) {
+  if (trak.parent !== undefined) return undefined
   if (trak.state._tag !== "Closing" || trak.state.merged !== undefined) return undefined
   const answer = yield* (yield* Forge).pullRequest(branch)
   if (answer._tag !== "Found") return undefined
@@ -4161,6 +4169,9 @@ const mergedAnswer = Effect.fn("mergedAnswer")(function* (trak: Trak) {
       merged: landed,
     } satisfies Asked
   }
+  // A child lands only by merging into its parent, which `landed` above already read: a
+  // pull request of its own that merged on the forge went somewhere else — see `mergedOnForge`.
+  if (trak.parent !== undefined) return notMergedYet("a child lands only in its parent")
   const branch = trak.worktree?.branch
   if (branch === undefined) return notMergedYet("this trak has no branch to ask about")
   const listing = yield* (yield* Forge).listing([branch])

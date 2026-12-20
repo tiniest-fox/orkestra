@@ -79,8 +79,11 @@ import { destinationDirty, wouldConflict } from "./merge-destination.js"
  * Whether the sweep may archive this trak: a goal's, or one merging itself, at
  * `Finished`, resting on no wait. Asked again under the permit before anything is
  * appended, since a person may have pressed anything while the forge answered.
+ * **Never a child**: it lands only by merging into its parent, so a pull request of its
+ * own that merged on the forge is not its landing and archiving it would drop its work.
  */
 const archivable = (trak: Trak): boolean =>
+  trak.parent === undefined &&
   (trak.goal !== undefined || autoMerging(trak)) &&
   trak.state._tag === "Finished" &&
   waitingAt(trak) === undefined

@@ -26,6 +26,7 @@ import {
   makePlan,
   makePullRequest,
   makePullRequestSummary,
+  makeTrakCreated,
   makeWorkCommitted,
   makeWorktree,
 } from "../../../fixtures"
@@ -237,6 +238,64 @@ describe("the pull request's merge press", () => {
     draw(cold({ pull: makePullRequest({ state: "merged", mergeMethod: "squash" }) }))
     expect(screen.queryByRole("button", { name: "Squash and merge" })).toBeNull()
     expect(screen.getByRole("button", { name: "Archive" })).toBeDefined()
+  })
+})
+
+/** A finished child with one commit on its branch, over `forge`. */
+const drawChild = (forge: Forge): void => {
+  render(
+    <FinishedView
+      drives
+      phone={false}
+      onOpenPull={undefined}
+      trak={makeDetail({
+        state: { _tag: "Finished" },
+        worktree: makeWorktree(),
+        log: [
+          makeTrakCreated({ parent: { id: "blank-white-booby", step: 1, child: 0, depth: 1 } }),
+          makeWorkCommitted({ step: 1, sha: "abc1234" }),
+        ],
+      })}
+      finishing={finishing(forge, {
+        preview: { branch: "trak/a", into: "main", parentId: "blank-white-booby" },
+      })}
+      agents={[]}
+    />,
+  )
+}
+const link = (): HTMLElement => screen.getByRole("link", { name: /pull request #41/ })
+
+/**
+ * A spawned child whose branch has a pull request of its own — one opened by mistake. It
+ * lands only in its parent, so the pane offers that merge whatever the forge says, and
+ * names the pull request in a warning for a person to close.
+ */
+describe("a child with a pull request of its own", () => {
+  it("offers the merge into its parent and warns about an open pull request", () => {
+    drawChild(cold({ pull: makePullRequest({ state: "open", base: "main" }) }))
+    expect(screen.getByRole("button", { name: "Merge into its parent" })).toBeDefined()
+    expect(screen.queryByRole("button", { name: /pull request|Squash|Rebase/ })).toBeNull()
+    expect(link().getAttribute("href")).toBe("https://github.com/o/r/pull/41")
+    expect(screen.getByRole("note").textContent).toContain("open on GitHub into main")
+  })
+
+  it("still offers the merge into its parent once its pull request merged on GitHub", () => {
+    drawChild(cold({ pull: makePullRequest({ state: "merged" }) }))
+    expect(screen.getByRole("button", { name: "Merge into its parent" })).toBeDefined()
+    expect(screen.queryByRole("button", { name: "Archive" })).toBeNull()
+    expect(screen.getByRole("note").textContent).toContain("That does not land it")
+    expect(link()).toBeDefined()
+  })
+
+  it("offers the merge before GitHub answers, and warns about nothing it has not heard", () => {
+    drawChild(cold({}))
+    expect(screen.getByRole("button", { name: "Merge into its parent" })).toBeDefined()
+    expect(screen.queryByRole("note")).toBeNull()
+  })
+
+  it("warns about nothing once its pull request is closed", () => {
+    drawChild(cold({ pull: makePullRequest({ state: "closed" }) }))
+    expect(screen.queryByRole("note")).toBeNull()
   })
 })
 

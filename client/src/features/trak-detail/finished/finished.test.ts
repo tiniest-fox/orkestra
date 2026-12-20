@@ -685,7 +685,15 @@ describe("endingCell", () => {
   const FINISHED = { merge: true, archive: true }
   const FAILED = { merge: true, archive: false }
   const REST = { merge: false, archive: false }
-  const AT = { standing: "none", moved: true, landed: false, waiting: false, pull: false } as const
+  const AT = {
+    standing: "none",
+    moved: true,
+    landed: false,
+    waiting: false,
+    pull: false,
+    child: false,
+  } as const
+  const CHILD = { child: true } as const
   const OPEN = { standing: "open", pull: true } as const
 
   const CASES = [
@@ -732,6 +740,20 @@ describe("endingCell", () => {
     ["refused merge, no pull request", { ...FAILED, ...AT }, "merge"],
     ["refused merge, pull request open", { ...FAILED, ...AT, ...OPEN }, "none"],
     ["Merged, Closed, Merging, Closing", { ...REST, ...AT, standing: "unknown" }, "none"],
+    // A child lands only in its parent, so the forge's answer about its branch decides nothing.
+    ["a child, pull request open", { ...FINISHED, ...AT, ...OPEN, ...CHILD }, "merge"],
+    [
+      "a child, pull request merged on the forge",
+      { ...FINISHED, ...AT, ...CHILD, standing: "merged" },
+      "merge",
+    ],
+    ["a child, forge not answered", { ...FINISHED, ...AT, ...CHILD, standing: "unknown" }, "merge"],
+    [
+      "a child, pull request open, landed in its parent",
+      { ...FINISHED, ...AT, ...OPEN, ...CHILD, landed: true },
+      "archive",
+    ],
+    ["a child, refused merge, pull request open", { ...FAILED, ...AT, ...OPEN, ...CHILD }, "merge"],
   ] as const
 
   for (const [at, facts, cell] of CASES)

@@ -27,6 +27,9 @@ import type { Trak } from "../workflow/domain/trak.js"
 export const moveIfMerged = Effect.fn("moveIfMerged")(function* (trak: Trak) {
   const worktree = trak.worktree
   if (trak.state._tag !== "Finished" || worktree === undefined) return goAhead(undefined)
+  // A child's base is its parent's branch, not the one its stray pull request merged into:
+  // moving it onto that would carry the base's history into the parent at the next merge.
+  if (trak.parent !== undefined) return goAhead(undefined)
   const branch = worktree.branch
   const listing = yield* (yield* Forge).listing([branch])
   if (listing._tag === "NoOrigin") return goAhead(undefined)

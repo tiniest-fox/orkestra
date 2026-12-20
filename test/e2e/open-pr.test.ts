@@ -5,6 +5,7 @@
 
 import { spawnSync } from "node:child_process"
 import * as fs from "node:fs"
+import * as os from "node:os"
 import * as path from "node:path"
 import { Effect } from "effect"
 import { afterEach, describe, expect, it } from "vitest"
@@ -106,7 +107,9 @@ const openPr = (target: string | undefined, pulls = "", runs = 1, given: Given =
         const script = path.join(bin, "open-pr.sh")
         fs.copyFileSync(SCRIPT, script)
         const env = Object.fromEntries(
-          Object.entries(process.env).filter(([k]) => k !== "ORKESTRA_TARGET_BRANCH"),
+          Object.entries(process.env).filter(
+            ([k]) => k !== "ORKESTRA_TARGET_BRANCH" && k !== "ORKESTRA_PARENT_BRANCH",
+          ),
         )
         const log = path.join(path.dirname(trak), "gh.log")
         return Array.from({ length: runs }, () => {
@@ -138,6 +141,30 @@ const calls = async (target: string | undefined, pulls = ""): Promise<readonly s
 }
 
 describe("open-pr.sh", () => {
+  it("refuses in a child trak, naming the parent's branch, and pushes nothing", async () => {
+    const marks = fs.mkdtempSync(path.join(os.tmpdir(), "open-pr-"))
+    const pushed = path.join(marks, "pushed")
+    const [run] = await openPr(undefined, "", 1, {
+      env: { ORKESTRA_PARENT_BRANCH: "trak/the-parent" },
+      preReceive: `touch "${pushed}"`,
+    })
+    expect(run?.status).not.toBe(0)
+    expect(run?.stdout).toContain("trak/the-parent")
+    expect(run?.calls).toStrictEqual([])
+    expect(fs.existsSync(pushed)).toBe(false)
+    fs.rmSync(marks, { recursive: true })
+  })
+
+  it("pushes and opens as before where no parent branch is set", async () => {
+    const marks = fs.mkdtempSync(path.join(os.tmpdir(), "open-pr-"))
+    const pushed = path.join(marks, "pushed")
+    const [run] = await openPr(undefined, "", 1, { preReceive: `touch "${pushed}"` })
+    expect(run?.status).toBe(0)
+    expect(run?.calls.at(-1)).toMatch(/^pr create --head trak\/t1/)
+    expect(fs.existsSync(pushed)).toBe(true)
+    fs.rmSync(marks, { recursive: true })
+  })
+
   it("opens the pull request with no --base where no target branch is set", async () => {
     const c = await calls(undefined)
     expect(c.at(-1)).toMatch(/^pr create --head trak\/t1 --title Ship it/)

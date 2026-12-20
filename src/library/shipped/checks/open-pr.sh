@@ -7,7 +7,8 @@
 #   under `checks:` it would run before the gate and send a body nobody approved.
 #   Non-zero means it could not do it and nothing was sent — no document, no title
 #   in it, `gh` missing or unauthenticated, the push refused, or this branch's
-#   newest pull request closed without merging. A merged one is history: the
+#   newest pull request closed without merging, or a child trak, which lands in
+#   its parent and never opens one. A merged one is history: the
 #   branch's next pull request is a fresh one. On success it prints the URL and
 #   whether it opened or updated it.
 # timeout_seconds: 180
@@ -24,13 +25,15 @@
 # without reading what gh said. A local failure, such as `git rev-parse`, prints no such
 # line, so its `fatal:` is never drawn as GitHub refusing.
 #
-# **Nothing is passed in** but one optional variable. Everything else it reads is in
+# **Nothing is passed in** but two optional variables. Everything else it reads is in
 # the directory it runs in: the branch, and `.orkestra/.trak/`, which `RunEffects`
 # rebuilds before this runs so the document the step just filed is on disk. That
 # rebuild is the whole reason an effect can read its own step's artifact and a check
 # cannot. `ORKESTRA_TARGET_BRANCH` is the branch the pull request goes into, set by
 # the engine only for a trak whose goal has a goal branch; unset, the forge's default
-# branch is the base, as `gh` picks it.
+# branch is the base, as `gh` picks it. `ORKESTRA_PARENT_BRANCH` is set only for a
+# child trak, and names its parent's branch: a child lands by merging into that, so
+# this refuses before it pushes or asks the forge anything.
 #
 # **Idempotent by construction, because a restart re-issues it.** Existence is
 # asked of the forge rather than remembered here: a pull request somebody closed
@@ -55,6 +58,12 @@ fail() {
   if [ -n "${2:-}" ]; then printf '\n%s\n' "$2"; fi
   exit 1
 }
+
+# A child's pull request would go into the base branch, beside its parent rather than
+# into it, and a merge there is not the child landing.
+if [ -n "${ORKESTRA_PARENT_BRANCH:-}" ]; then
+  fail "Not opening a pull request: this is a child trak, and its work merges into its parent's branch, $ORKESTRA_PARENT_BRANCH. Nothing was pushed."
+fi
 
 # ----------------------------------------------------------------------------
 # The document

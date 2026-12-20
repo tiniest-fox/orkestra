@@ -46,6 +46,25 @@ const mergedShas = (id: TrakId) =>
     return log.flatMap((e) => (e._tag === "ChildrenJoined" ? e.merged : []))
   })
 
+/** The forge's answer for a piece's branch whose pull request already merged into the base. */
+const MERGED_ON_GITHUB = ForgeAnswer.Found({
+  pullRequest: {
+    number: 14,
+    url: "https://forge/pr/14",
+    title: "the piece",
+    state: "merged",
+    mergeCommit: "9f31c07aa11",
+    isDraft: false,
+    merging: "unknown",
+    rollup: "passed",
+    checks: [],
+    reviews: [],
+    conversation: [],
+    truncated: [],
+    mergeMethods: [],
+  },
+})
+
 /** The session a child's turn was using when the process driving it was killed. */
 const CUT_OFF = SessionId.make("00000000-0000-4000-8000-0000000000ff")
 
@@ -141,51 +160,6 @@ describe("the verdict a human gives a finished child", () => {
       }),
     ))
 
-  it("lands a piece whose pull request merged as landed, not dropped", () =>
-    runFlow(
-      piecesFlow,
-      (id) =>
-        Effect.gen(function* () {
-          // The person presses the drop — but the archive asks GitHub on the way, and
-          // the answer says this piece's work went in over there. `Closed` is literally
-          // the word the parent reads as *dropped*, so the sha is what keeps a merged
-          // piece from reporting as work that vanished.
-          yield* createAndStart(id, "Rate-limit the public API")
-          const parked = yield* act(id, 1, human.approve())
-
-          const run = yield* driveChild(parked, 2, 0)
-          yield* dropChild(yield* approveAll(run.id, run))
-
-          expect((yield* current(run.id)).state).toEqual({
-            _tag: "Merged",
-            sha: "9f31c07aa11",
-          })
-          const landing = slotAt(yield* current(id), 2).children[0]?.landing
-          expect(landing?.sha).toBe("9f31c07aa11")
-        }),
-      undefined,
-      undefined,
-      forgeSaying(
-        ForgeAnswer.Found({
-          pullRequest: {
-            number: 14,
-            url: "https://forge/pr/14",
-            title: "the piece",
-            state: "merged",
-            mergeCommit: "9f31c07aa11",
-            isDraft: false,
-            merging: "unknown",
-            rollup: "passed",
-            checks: [],
-            reviews: [],
-            conversation: [],
-            truncated: [],
-            mergeMethods: [],
-          },
-        }),
-      ),
-    ))
-
   it("merges into the parent cleanly, because the parent's own earlier step is already committed", () =>
     runFlow(piecesFlow, (id) =>
       Effect.gen(function* () {
@@ -225,6 +199,67 @@ describe("the verdict a human gives a finished child", () => {
         expect([...done.artifacts.keys()]).toContain("2.1-review/0-review")
         expect(yield* mergedShas(id)).toHaveLength(0)
       }),
+    ))
+})
+
+/**
+ * A piece whose branch has a pull request of its own, merged into the base on GitHub. A
+ * child lands only by merging into its parent, so no path reads that merge as its landing.
+ */
+describe("a piece whose pull request merged on GitHub", () => {
+  it("drops a piece whose pull request merged on GitHub: that merge is never its landing", () =>
+    runFlow(
+      piecesFlow,
+      (id) =>
+        Effect.gen(function* () {
+          // The person presses the drop, and GitHub says the piece's own pull request
+          // merged — into the base, beside the parent rather than into it. A child lands
+          // only by merging into its parent, so it ends `Closed` and the parent's slot
+          // records a drop, whatever the forge says.
+          yield* createAndStart(id, "Rate-limit the public API")
+          const parked = yield* act(id, 1, human.approve())
+          const parent = worktreeOf(parked)
+
+          const run = yield* driveChild(parked, 2, 0)
+          writeWork(worktreeOf(run), "handler.ts", "export const handler = true\n")
+          yield* dropChild(yield* approveAll(run.id, run))
+
+          expect((yield* current(run.id)).state).toEqual({ _tag: "Closed" })
+          const landing = slotAt(yield* current(id), 2).children[0]?.landing
+          expect(landing).toBeDefined()
+          expect(landing?.sha).toBeUndefined()
+          expect(inWorktree(parent, "handler.ts")).toBe(false)
+        }),
+      undefined,
+      undefined,
+      forgeSaying(MERGED_ON_GITHUB),
+    ))
+
+  it("merges a piece whose pull request merged on GitHub into its parent all the same", () =>
+    runFlow(
+      piecesFlow,
+      (id) =>
+        Effect.gen(function* () {
+          yield* createAndStart(id, "Rate-limit the public API")
+          const parked = yield* act(id, 1, human.approve())
+          const parent = worktreeOf(parked)
+
+          const run = yield* driveChild(parked, 2, 0)
+          writeWork(worktreeOf(run), "handler.ts", "export const handler = true\n")
+          yield* mergeChild(yield* approveAll(run.id, run))
+
+          // The parent has the code, and the landing is the merge on the parent's branch,
+          // never GitHub's merge commit.
+          expect(inWorktree(parent, "handler.ts")).toBe(true)
+          const ended = (yield* current(run.id)).state
+          expect(ended._tag).toBe("Merged")
+          const landing = slotAt(yield* current(id), 2).children[0]?.landing
+          expect(landing?.sha).toBeDefined()
+          expect(landing?.sha).not.toBe("9f31c07aa11")
+        }),
+      undefined,
+      undefined,
+      forgeSaying(MERGED_ON_GITHUB),
     ))
 })
 

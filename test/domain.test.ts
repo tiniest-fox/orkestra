@@ -2780,7 +2780,7 @@ describe("what a replan keeps", () => {
   })
 
   it("keeps the work first where nothing is filed too, the way a skip does", () => {
-    // The gates `skippable` names have no document to keep, and still have a
+    // A step gate where nothing is filed has no document to keep, and still has a
     // checkout: a conversational step edits files before it files anything, and a
     // replan that skipped the commit handed a spawn's children a branch without
     // those edits — every merge back then collided with the parent's own copy.

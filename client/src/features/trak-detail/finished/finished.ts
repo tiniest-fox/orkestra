@@ -105,9 +105,9 @@ export const handedUp = (log: readonly EventDto[]): string | undefined =>
  * So a failure is carried until something resolves it, and what resolves it decides — by
  * what it does to the *failure*, not by what it does to the moment. A `ChecksPassed` at
  * that step with no `skipped` is the re-run passing. A `Replan` sends the step back to the
- * composer, and `Skip` does not arise at all because `skippable` excludes `checks`. A
- * `Chat` resolves nothing: it re-enters the step, and a prose reply hands back the **same**
- * `checks` gate with `Approve` still on offer and no check re-run — so the failure is
+ * composer, and `Skip` does not arise at all because a step at a `checks` gate has filed. A
+ * `Chat` resolves nothing: it re-enters the step, and a prose reply parks at its
+ * conversation gate with `Approve` still on offer and no check re-run — so the failure is
  * carried across it, and an `Approve` after a chat is as much an override as one with no
  * chat before it. A `ChecksCancelled` is `Chat`'s case again: the re-run a person ended
  * said nothing new, and the `checks` gate it parks at still offers the same `Approve`. An

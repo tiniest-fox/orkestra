@@ -365,9 +365,10 @@ const higher = (a: SectionKey, b: SectionKey): SectionKey =>
  * `onDeploy` are the same reads the row's words and mark come off, so a row cannot say
  * *Not live yet* under *Waiting*, or wear the dashed ring under *Has issues*.
  *
- * **Nothing here reaches `rungsOf` or `forgeBranches`.** Both read `state._tag` and
- * `branchMoved` alone, so a pile a rung moved a row into can never decide whether that
- * row's branch is asked about — the loop that would otherwise flip a merged row every poll.
+ * **Nothing here reaches `rungsOf` or `forgeBranches`.** Both read `asksForge` alone —
+ * `state._tag`, `branchMoved` and `parent` — so a pile a rung moved a row into can never
+ * decide whether that row's branch is asked about, the loop that would otherwise flip a
+ * merged row every poll.
  *
  * **An interrupted trak files under *Errors*, ahead of all three.** Its state still names
  * the command that was in flight, so `sectionOf` alone would put it under *In progress* —

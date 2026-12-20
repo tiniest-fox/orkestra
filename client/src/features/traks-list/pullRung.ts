@@ -378,6 +378,13 @@ export const pullRung = (pull: PullRequestSummaryDto): Rung =>
   READY
 
 /**
+ * Whether the forge is asked about this trak's branch at all — see `forgeBranches`. The
+ * hold reads the same answer, so a member nobody asks about is never waited on.
+ */
+export const asksForge = (trak: TrakSummaryDto): boolean =>
+  trak.state._tag === "Finished" && trak.branchMoved && trak.parent === undefined
+
+/**
  * Which branches the forge is asked about — **the question itself, and the gate.**
  *
  * The engine asks about branches by name rather than about the repository, so this is
@@ -387,8 +394,8 @@ export const pullRung = (pull: PullRequestSummaryDto): Rung =>
  * be drawn on.
  *
  * **`state._tag`, `branchMoved` and `parent`, and nothing derived from any of them**, for
- * `rungsOf`'s reason: ask about where rows were filed and the answer that moved them is the answer
- * that stops it being asked. Both are fields the wire carries about the trak itself, so
+ * `rungsOf`'s reason: ask about where rows were filed and the answer that moved them is the
+ * answer that stops it being asked. All three are fields the wire carries about the trak, so
  * none can be moved by anything this file returns — which a section key or a rung
  * could, and which is what makes them the only ones admissible here.
  *
@@ -413,13 +420,6 @@ export const pullRung = (pull: PullRequestSummaryDto): Rung =>
  * hears about, so it reaches `rungsOf` with no entry and reads *Could not ask GitHub* —
  * the same row a branch past the engine's own bound already draws.
  */
-/**
- * Whether the forge is asked about this trak's branch at all — see `forgeBranches`. The
- * hold reads the same answer, so a member nobody asks about is never waited on.
- */
-export const asksForge = (trak: TrakSummaryDto): boolean =>
-  trak.state._tag === "Finished" && trak.branchMoved && trak.parent === undefined
-
 export const forgeBranches = (traks: readonly TrakSummaryDto[]): readonly string[] => {
   const branches = new Set<string>()
   for (const trak of traks) {

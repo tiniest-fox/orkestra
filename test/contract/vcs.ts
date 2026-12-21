@@ -2022,6 +2022,10 @@ const hostStatusOnGit = (inRepo: InRepo): void => {
         landElsewhere(from, "theirs-2.txt")
         commitFile(repo, "mine.txt")
         git(repo, "fetch", "--quiet", "origin")
+        // Git 2.48 and later create `origin/HEAD` on that fetch (`followRemoteHEAD`
+        // defaults to `create`); older git leaves it alone. Remove it so the case
+        // reads the same state on every version. `--no-deref` keeps `origin/main`.
+        git(repo, "update-ref", "--no-deref", "-d", "refs/remotes/origin/HEAD")
 
         expect(git(repo, "status", "-sb").split("\n")[0]).toBe(
           "## main...origin/main [ahead 1, behind 2]",
@@ -2030,7 +2034,6 @@ const hostStatusOnGit = (inRepo: InRepo): void => {
           head: HostHead.Branch({ name: BranchName.make("main") }),
           origin: true,
           upstream: { name: "origin/main", ahead: 1, behind: 2 },
-          // `withOrigin` pushes to a new bare repository, which never sets it.
           originHead: "unset",
         })
       })

@@ -10,7 +10,8 @@
  *
  * It also keeps this frame's share of the back stack the frames have in common: it says
  * whether it holds an entry over the list, and gives that entry up when the page hides it
- * and takes one back when the page shows it again — `api/frame.ts` says why.
+ * and takes one back when the page shows it again or shows its drawer alone — `api/frame.ts`
+ * says why.
  *
  * **And it keeps the drawer-only mode a host's page may ask for**: it tells the page which
  * trak the drawer holds and whether it is wide, opens the trak the page names, and answers

@@ -92,9 +92,17 @@ export const useHostFrame = (): HostFrame => {
             named.current = undefined
             return
           }
-          if (id === undefined || id === named.current) return
+          // The drawer shown alone holds one marked entry over its list, so the browser's
+          // Back closes it. A frame that navigated from its list already has one; a frame
+          // mounted at its trak has none, and its `shown` never changed to take one.
+          // `reclaim` does nothing on the list or on a marked entry.
+          const hold = (): void => reclaim(router.history, router.basepath)
+          if (id === undefined || id === named.current) {
+            hold()
+            return
+          }
           named.current = id
-          void router.navigate({ to: "/traks/$id", params: { id } })
+          void router.navigate({ to: "/traks/$id", params: { id } }).then(hold)
         },
       }),
     [router],

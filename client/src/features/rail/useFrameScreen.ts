@@ -68,7 +68,9 @@ export const useFrameScreen = (
           setScreens((held) => new Map(held).set(screen.base, screen))
         },
         onOpen: (open) => {
-          setWide((held) => new Map(held).set(open.base, open.wide))
+          setWide((held) =>
+            held.get(open.base) === open.wide ? held : new Map(held).set(open.base, open.wide),
+          )
           const now = latest.current
           if (now.placed !== undefined && open.base === now.base)
             now.placed.drawer.onDrawerOpen(now.placed.project.path, open.trak, open.wide)

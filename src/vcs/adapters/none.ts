@@ -93,6 +93,7 @@ export const NoVcsLayer = Layer.succeed(Vcs, {
   // And no remote to name a default branch either, so a hand-off here has nothing to
   // be cut from — the same answer a repository with no `origin` gives.
   defaultBranch: () => Effect.succeed(undefined),
+  repairDefaultBranch: () => Effect.succeed(undefined),
   originTip: () => Effect.succeed(undefined),
   // Nothing branches from anything here, so nothing can be missing from a trak
   // for being uncommitted — and a demo must not write the ignore entries into

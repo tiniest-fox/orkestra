@@ -33,6 +33,7 @@ import {
   Scope,
 } from "effect"
 import {
+  type BranchName,
   type HostStatus,
   type StashedPress,
   StashedSync,
@@ -46,7 +47,8 @@ import { Vcs, type VcsShape } from "../vcs/ports/vcs.js"
 /** How old the last fetch may be before a status read starts another. */
 export const FETCH_STALE_AFTER = Duration.minutes(5)
 
-type GitAction = "fetch" | "pull" | "reconcile" | "push"
+/** `set-head` is the repair of an unset `origin/HEAD`: pressed, or run after a fetch. */
+type GitAction = "fetch" | "pull" | "reconcile" | "push" | "set-head"
 
 /** A press that git refused to carry out, in git's own words. */
 export interface GitFailure {
@@ -83,6 +85,8 @@ export interface HostGitView {
 export interface Pressed {
   readonly refusal?: SyncRefusal
   readonly kept?: readonly [string, ...string[]]
+  /** The default branch a `set-head` press found `origin` naming. */
+  readonly named?: BranchName
 }
 
 /** Whether to set a dirty tree aside for the press and put it back after. */
@@ -110,6 +114,11 @@ export interface HostGitShape {
   readonly pull: (how: How) => Effect.Effect<Pressed>
   readonly reconcile: (how: How) => Effect.Effect<Pressed>
   readonly push: Effect.Effect<Pressed>
+  /**
+   * Set `origin/HEAD` from `origin` where it is unset — `Vcs.repairDefaultBranch`. Writes
+   * one ref and no file, so it takes no turn with the presses that write.
+   */
+  readonly setHead: Effect.Effect<Pressed>
   /**
    * Bring the checkout up to a pull request that has just merged into `base` — a fresh
    * fetch, then the plain pull or reconcile `updateAfterMerge` picks, never a stash.
@@ -223,6 +232,26 @@ const defaultBase = (vcs: VcsShape): Effect.Effect<string | undefined> =>
     Either.isRight(named) ? named.right : undefined,
   )
 
+/** The repair of an unset `origin/HEAD`, recorded under `set-head` as a press is. */
+const repairing = ({ vcs, attempt }: Writer): Effect.Effect<Outcome> =>
+  attempt(
+    "set-head",
+    Effect.map(vcs.repairDefaultBranch(), (named): Pressed =>
+      named === undefined ? NOTHING : { named },
+    ),
+  )
+
+/**
+ * `repair`, where the status says `origin/HEAD` is unset — never where it is set, or where
+ * `origin` has no branch for it to name. A status git cannot read is the bar's own next
+ * read to report.
+ */
+const repairIfUnset = (vcs: VcsShape, repair: Effect.Effect<Outcome>): Effect.Effect<void> =>
+  Effect.gen(function* () {
+    const read = yield* Effect.either(vcs.hostStatus())
+    if (Either.isRight(read) && read.right.originHead === "unset") yield* repair
+  })
+
 /**
  * Run a press that writes to the checkout to its end, whoever stops waiting for it.
  *
@@ -312,11 +341,19 @@ export const HostGitLayer = Layer.scoped(
 
     const writer: Writer = { vcs, held, attempt, writing }
 
+    const repair = repairing(writer)
+
+    /**
+     * A fetch that lands repairs an unset `origin/HEAD` before it answers, so the update
+     * after it reads the default branch that repair named. A repair that fails is the
+     * bar's `set-head` failure and nothing else: the fetch itself went through.
+     */
     const fetchOnce: Effect.Effect<Outcome> = Effect.gen(function* () {
       const outcome = yield* attempt("fetch", Effect.map(vcs.fetch(), refusedOr))
       const at = yield* Clock.currentTimeMillis
       if (Either.isRight(outcome) && outcome.right.refusal === undefined) {
         yield* Ref.update(held, (memory) => ({ ...memory, fetchedAt: at }))
+        yield* repairIfUnset(vcs, repair)
       }
       return outcome
     })
@@ -408,6 +445,7 @@ export const HostGitLayer = Layer.scoped(
       pull: (how) => afterFetch("pull", vcs.pull(), how),
       reconcile: (how) => afterFetch("reconcile", vcs.reconcile(), how),
       push,
+      setHead: Effect.map(repair, answered),
       afterMerge: (base) =>
         Effect.asVoid(
           Effect.forkIn(updateTo(writer, freshFetch, Effect.succeed(base), false), scope),

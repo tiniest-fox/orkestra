@@ -6,7 +6,13 @@
 // than in the adapter so each rule is a function of a status and nothing else, and the
 // adapter's job stays running git.
 
-import { HostHead, type HostStatus, type StashedPress, SyncRefusal } from "../types/host-status.js"
+import {
+  HostHead,
+  type HostStatus,
+  type OriginHead,
+  type StashedPress,
+  SyncRefusal,
+} from "../types/host-status.js"
 import { BranchName, CommitSha } from "../types/worktree.js"
 
 /** One `# branch.<key> <value>` header, or nothing for a line that is not one. */
@@ -43,6 +49,16 @@ export const hostStatusOf = (porcelain: string, origin: boolean): HostStatus => 
       ? {}
       : { upstream: { name: upstream, ahead: Number(counts[1]), behind: Number(counts[2]) } }),
   }
+}
+
+/**
+ * `HostStatus.originHead`, off every ref name under `refs/remotes/origin/` as
+ * `for-each-ref --format=%(refname)` lists them, one a line.
+ */
+export const originHeadOf = (refs: string): OriginHead | undefined => {
+  const names = refs.split("\n").filter((name) => name !== "")
+  if (names.includes("refs/remotes/origin/HEAD")) return undefined
+  return names.length === 0 ? "empty" : "unset"
 }
 
 /**

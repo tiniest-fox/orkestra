@@ -4512,7 +4512,12 @@ const HandOff = Effect.fn("HandOff")(
     const slot = slotAt(trak, cmd.step)
     const named = slot.handedOff
     const vcs = yield* Vcs
-    const base = named?.base ?? (yield* vcs.defaultBranch())
+    // Asked of `origin` only where nothing names it, and a repair that fails refuses as
+    // an `origin` naming nothing does.
+    const base =
+      named?.base ??
+      (yield* vcs.defaultBranch()) ??
+      (yield* Effect.orElseSucceed(vcs.repairDefaultBranch(), () => undefined))
     if (base === undefined)
       return yield* gaveUp(new GitFailed({ op: "read default branch", reason: NO_DEFAULT_BRANCH }))
     const ids = yield* Ids

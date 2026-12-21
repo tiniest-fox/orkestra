@@ -1949,7 +1949,66 @@ const hostStatusOnGit = (inRepo: InRepo): void => {
           head: HostHead.Branch({ name: BranchName.make("main") }),
           origin: true,
           upstream: { name: "origin/main", ahead: 1, behind: 2 },
+          // `withOrigin` pushes to a new bare repository, which never sets it.
+          originHead: "unset",
         })
+      })
+    })
+  })
+
+  it("sets an unset origin/HEAD from origin, and reads none as unset after", async () => {
+    await inRepo(async ({ repo, vcs, run }) => {
+      await withOrigin(repo, async () => {
+        expect(await run(vcs.defaultBranch())).toBeUndefined()
+        expect(await run(vcs.repairDefaultBranch())).toBe("main")
+        expect(git(repo, "symbolic-ref", "refs/remotes/origin/HEAD")).toBe(
+          "refs/remotes/origin/main",
+        )
+        expect((await run(vcs.hostStatus())).originHead).toBeUndefined()
+      })
+    })
+  })
+
+  it("answers an origin/HEAD already set as it stands, without asking origin again", async () => {
+    await inRepo(async ({ repo, vcs, run }) => {
+      await withOrigin(repo, async () => {
+        // `origin` names `main`; a `set-head --auto` would move this back to it.
+        git(repo, "update-ref", "refs/remotes/origin/renamed", "HEAD")
+        git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/renamed")
+        expect(await run(vcs.repairDefaultBranch())).toBe("renamed")
+        expect(git(repo, "symbolic-ref", "refs/remotes/origin/HEAD")).toBe(
+          "refs/remotes/origin/renamed",
+        )
+      })
+    })
+  })
+
+  it("reads an origin with no branches as empty, and repairs nothing there", async () => {
+    await inRepo(async ({ repo, vcs, run }) => {
+      const around = mkdtempSync(join(tmpdir(), "orkestra-empty-origin-"))
+      try {
+        const origin = join(around, "origin.git")
+        const format = git(repo, "rev-parse", "--show-object-format")
+        git(around, "init", "--quiet", "--bare", `--object-format=${format}`, origin)
+        git(repo, "remote", "add", "origin", origin)
+        git(repo, "fetch", "--quiet", "origin")
+        expect((await run(vcs.hostStatus())).originHead).toBe("empty")
+        expect(await run(vcs.repairDefaultBranch())).toBeUndefined()
+      } finally {
+        rmSync(around, { recursive: true, force: true })
+      }
+    })
+  })
+
+  it("fails a repair origin does not answer, and sets nothing", async () => {
+    await inRepo(async ({ repo, vcs, run }) => {
+      await withOrigin(repo, async () => {
+        git(repo, "remote", "set-url", "origin", join(repo, "no-such-remote.git"))
+        const repaired = await run(Effect.either(vcs.repairDefaultBranch()))
+        expect(repaired._tag === "Left" ? repaired.left.op : "repaired").toBe(
+          "set origin's default branch",
+        )
+        expect((await run(vcs.hostStatus())).originHead).toBe("unset")
       })
     })
   })

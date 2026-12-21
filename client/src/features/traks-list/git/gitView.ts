@@ -120,6 +120,7 @@ const VERB: Record<GitActionDto, string> = {
   pull: "Pull",
   reconcile: "Reconcile",
   push: "Push",
+  "set-head": "Set from origin",
 }
 
 const DONE: Record<GitActionDto, string> = {
@@ -127,6 +128,7 @@ const DONE: Record<GitActionDto, string> = {
   pull: "Pulled",
   reconcile: "Reconciled",
   push: "Pushed",
+  "set-head": "Set from origin",
 }
 
 const plural = (n: number, one: string, many: string): string =>

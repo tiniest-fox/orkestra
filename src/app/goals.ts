@@ -622,7 +622,9 @@ const mergeDefaultBranch = (goal: Goal) =>
     const vcs = yield* Vcs
     const merged = yield* Effect.either(
       Effect.gen(function* () {
-        const base = yield* vcs.defaultBranch()
+        const base =
+          (yield* vcs.defaultBranch()) ??
+          (yield* Effect.orElseSucceed(vcs.repairDefaultBranch(), () => undefined))
         if (base === undefined) return undefined
         yield* vcs.fetch()
         const tip = yield* vcs.originTip(base)
@@ -1511,7 +1513,14 @@ const goalPullOpened = (goal: Goal) =>
     if (spec === undefined || branch === undefined) return undefined
     const vcs = yield* Vcs
     const sent = yield* Effect.either(
-      Effect.zipRight(vcs.pushGoal(goal.id, branch), vcs.defaultBranch()),
+      Effect.zipRight(
+        vcs.pushGoal(goal.id, branch),
+        Effect.flatMap(vcs.defaultBranch(), (named) =>
+          named === undefined
+            ? Effect.orElseSucceed(vcs.repairDefaultBranch(), () => undefined)
+            : Effect.succeed(named),
+        ),
+      ),
     )
     if (Either.isLeft(sent))
       return refusedBranch(

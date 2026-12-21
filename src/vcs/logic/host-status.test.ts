@@ -4,6 +4,7 @@ import { BranchName, CommitSha } from "../types/worktree.js"
 import {
   conflictedIn,
   hostStatusOf,
+  originHeadOf,
   pullRefusal,
   pushRefusal,
   reconcileRefusal,
@@ -17,6 +18,14 @@ const onMain = (upstream?: HostStatus["upstream"]): HostStatus => ({
   head: HostHead.Branch({ name: BranchName.make("main") }),
   origin: true,
   ...(upstream === undefined ? {} : { upstream }),
+})
+
+describe("reading why origin names no default branch", () => {
+  it("reads branches without HEAD as unset, none as empty, and a HEAD as nothing to say", () => {
+    expect(originHeadOf("refs/remotes/origin/main\nrefs/remotes/origin/dev")).toBe("unset")
+    expect(originHeadOf("")).toBe("empty")
+    expect(originHeadOf("refs/remotes/origin/HEAD\nrefs/remotes/origin/main")).toBeUndefined()
+  })
 })
 
 describe("reading the host's status off porcelain v2", () => {

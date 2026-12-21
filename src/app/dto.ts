@@ -3083,6 +3083,7 @@ export const toHostGitDto = (view: HostGitView): HostGitDto => ({
   }),
   origin: view.status.origin,
   ...(view.status.upstream === undefined ? {} : { upstream: { ...view.status.upstream } }),
+  ...(view.status.originHead === undefined ? {} : { originHead: view.status.originHead }),
   ...(view.fetchedAt === undefined ? {} : { fetchedAt: view.fetchedAt }),
   fetching: view.fetching,
   ...(view.failure === undefined ? {} : { failure: { ...view.failure } }),
@@ -3093,6 +3094,7 @@ export const toHostGitDto = (view: HostGitView): HostGitDto => ({
 export const toGitPressedDto = (view: HostGitView, pressed: Pressed): GitPressedDto => ({
   ...toHostGitDto(view),
   ...(pressed.kept === undefined ? {} : { stashed: { files: pressed.kept } }),
+  ...(pressed.named === undefined ? {} : { defaultBranch: pressed.named }),
 })
 
 const toPlanUsageDto = (usage: PlanUsage): PlanUsageDto =>

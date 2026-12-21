@@ -48,6 +48,10 @@
  * `circleDashed` because nothing has settled here yet, which is the mark's meaning at
  * every scale it is drawn at.
  *
+ * **Auto-merge is read after the wait, by `autoMerging`.** A finished root the engine is
+ * still merging files under *Waiting* and says `Auto-merge` ahead of the rung's words, in
+ * `working`; a wait that leads keeps the row, and an ending or a draft files by its rung.
+ *
  * **The three readers of the rule are all here or read from here.** `rowWords` and
  * `rowMark` below, and `sections.ts`'s `fileOf`, each ask `waitFirst` and nothing else
  * about who leads — so a row cannot wear the dashed ring under *Has issues*, or say
@@ -107,6 +111,53 @@ const onBranch = (trak: TrakSummaryDto): boolean =>
  */
 export const waitFirst = (trak: TrakSummaryDto, rung: Rung | undefined): boolean =>
   trak.waiting !== undefined && !(onBranch(trak) && rung?.unmerged === true)
+
+/**
+ * Whether auto-merge is the next move on this trak — the engine's rather than a person's.
+ * A finished root with auto-merge on and not stopped, whose pull request is neither an
+ * ending nor a draft: a merged or closed one files by its rung, because the sweep leaves
+ * `autoMerge` set on both and leading with it would hold them under *Waiting* forever, and
+ * a draft is the sweep's *not yet*, which only a person moves. No forge answer at all —
+ * no `origin`, `UNASKED`, `ASKING` — makes no claim against it.
+ *
+ * Read by `fileOf` after `waitFirst`, by `rowWords` for the line and its tone, and by
+ * `RowSquare` for the disc, so the pile and the words cannot disagree.
+ */
+export const autoMerging = (trak: TrakSummaryDto, rung: Rung | undefined): boolean =>
+  trak.parent === undefined &&
+  trak.state._tag === "Finished" &&
+  trak.autoMerge !== undefined &&
+  trak.autoMerge.stopped === undefined &&
+  (rung?.pull === undefined || (rung.pull.state === "open" && !rung.pull.isDraft))
+
+/** `own`'s words joined after `lead`, with nothing dangling where `own` has none. */
+const leading = (lead: string, own: TrakLabel, ...after: readonly string[]): string =>
+  [lead, ...(own.label === undefined ? [] : [own.label]), ...after].join(" · ")
+
+/**
+ * The line auto-merge puts on a finished root, where it has one: `Auto-merge` ahead of the
+ * rung's own phrase and the pull request's number, in `working` — the engine owes the next
+ * move — and a stopped one leading with the sends it spent, in the rung's own tone, since
+ * the row is filed by the rung again.
+ */
+const withAutoMerge = <T extends TrakLabel>(
+  trak: TrakSummaryDto,
+  rung: Rung | undefined,
+  own: T,
+): T => {
+  if (autoMerging(trak, rung)) {
+    const pull = rung?.pull === undefined ? [] : [`#${String(rung.pull.number)}`]
+    return { ...own, label: leading("Auto-merge", own, ...pull), tone: "working" }
+  }
+  const stopped = trak.autoMerge?.stopped === undefined ? undefined : trak.autoMerge
+  if (stopped === undefined || trak.parent !== undefined || trak.state._tag !== "Finished") {
+    return own
+  }
+  return {
+    ...own,
+    label: leading(`Auto-merge stopped after ${String(stopped.sentBack)} sends`, own),
+  }
+}
 
 const DEPLOY_WORDS: Record<Exclude<DeployDto, { answer: "none" }>["answer"], TrakLabel> = {
   live: { label: "Live", tone: "good" },
@@ -222,7 +273,7 @@ export const rowWords = (
 ): TrakLabel & { readonly aside: string | undefined } => {
   if (runInterrupted(trak.state, trak.running)) return { ...STOPPED, aside: undefined }
   if (ownersGate(trak)) return { ...waitingOn(owner), aside: undefined }
-  const own = rung ?? trakLabel(trak.state, trak.branchMoved)
+  const own = withAutoMerge(trak, rung, rung ?? trakLabel(trak.state, trak.branchMoved))
   const wait = waitWords(trak)
   if (wait === undefined) return withPreparing(trak, own)
   if (trak.waiting?.stopped === true) {

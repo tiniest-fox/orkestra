@@ -603,6 +603,18 @@ describe("a write GitHub refused, on the wire", () => {
       },
     })
   })
+
+  it("puts the same auto-merge on the trak's list row, and none where it is off", () => {
+    const trak: Trak = {
+      ...emptyTrak(TrakId.make("t1")),
+      worktree: wt(),
+      autoMerge: { sentBack: 2, stopped: { _tag: "Refused", why: "no" } },
+    }
+    const row = toSummaryDto({ trak, history: [], running: false })
+    expect(row.autoMerge).toStrictEqual(detailOf(trak).autoMerge)
+    expect(row.autoMerge?.sentBack).toBe(2)
+    expect(summaryOf([])).not.toHaveProperty("autoMerge")
+  })
 })
 
 describe("toEventDto — events with no nested output union", () => {

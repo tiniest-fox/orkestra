@@ -110,6 +110,13 @@ export interface Rung {
    * on a forge that has spoken, so a forge nobody could reach leaves the row where it was.
    */
   readonly unmerged: boolean
+  /**
+   * The pull request the rung was read off, in the forge's own words — absent on
+   * `UNASKED` and `ASKING`, which read none. Its number ends an auto-merging row's status
+   * line, and its state and draft flag are what say auto-merge is still the next move
+   * (`autoMerging` in `waitingRow`).
+   */
+  readonly pull?: Pick<PullRequestSummaryDto, "number" | "state" | "isDraft">
 }
 
 /** The answers a list has in hand, by trak id. Absent means no rung — see the header. */
@@ -367,15 +374,17 @@ const READY: Rung = rung("ready", "flag", "Ready to merge", "waiting")
  * **The chain is the ladder, read top to bottom.** First reader that answers wins, and
  * `READY` is what is left when none of them does.
  */
-export const pullRung = (pull: PullRequestSummaryDto): Rung =>
-  ending(pull.state) ??
-  drafted(pull.isDraft) ??
-  refusal(pull.merging) ??
-  objection(pull.decision) ??
-  checkRollup(pull.checks) ??
-  awaitingReview(pull.decision) ??
-  unsettled(pull.merging) ??
-  READY
+export const pullRung = (pull: PullRequestSummaryDto): Rung => ({
+  ...(ending(pull.state) ??
+    drafted(pull.isDraft) ??
+    refusal(pull.merging) ??
+    objection(pull.decision) ??
+    checkRollup(pull.checks) ??
+    awaitingReview(pull.decision) ??
+    unsettled(pull.merging) ??
+    READY),
+  pull: { number: pull.number, state: pull.state, isDraft: pull.isDraft },
+})
 
 /**
  * Whether the forge is asked about this trak's branch at all — see `forgeBranches`. The

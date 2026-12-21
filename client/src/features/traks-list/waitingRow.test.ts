@@ -2,9 +2,15 @@
 // leads it, and what it keeps of the other.
 
 import { describe, expect, it } from "vitest"
-import { makeDeploy, makePullRequestSummary, makeTrak, makeWaiting } from "../../fixtures"
+import {
+  makeDeploy,
+  makeParent,
+  makePullRequestSummary,
+  makeTrak,
+  makeWaiting,
+} from "../../fixtures"
 import { ASKING, pullRung, UNASKED, type Rung } from "./pullRung"
-import { onDeploy, rowMark, rowWords, waitFirst } from "./waitingRow"
+import { autoMerging, onDeploy, rowMark, rowWords, waitFirst } from "./waitingRow"
 
 const merged = pullRung(makePullRequestSummary({ state: "merged" }))
 
@@ -308,5 +314,54 @@ describe("a row whose trak is being prepared", () => {
       tone: "working",
       aside: undefined,
     })
+  })
+})
+
+describe("rowWords on a finished root auto-merge is merging", () => {
+  const merging = makeTrak({
+    state: { _tag: "Finished" },
+    branchMoved: true,
+    autoMerge: { sentBack: 0, limit: 3 },
+  })
+  const running = pullRung(makePullRequestSummary({ number: 725, checks: "running" }))
+
+  it("leads with Auto-merge, then the rung's phrase and the pull request's number, in working", () => {
+    expect(autoMerging(merging, running)).toBe(true)
+    expect(rowWords(merging, running)).toMatchObject({
+      label: "Auto-merge · Checks running · #725",
+      tone: "working",
+      aside: undefined,
+    })
+    expect(rowWords(merging, ready)).toMatchObject({
+      label: "Auto-merge · Ready to merge · #41",
+      tone: "working",
+    })
+  })
+
+  it("leads whatever the line says today where the forge gave no answer", () => {
+    expect(rowWords(merging, undefined).label).toBe("Auto-merge · Ready to merge")
+    expect(rowWords(merging, UNASKED).label).toBe("Auto-merge · Could not ask GitHub")
+    expect(rowWords(merging, ASKING).tone).toBe("working")
+  })
+
+  it("leads with the sends it spent once stopped, in the rung's own tone", () => {
+    const stopped = makeTrak({
+      state: { _tag: "Finished" },
+      branchMoved: true,
+      autoMerge: { sentBack: 3, limit: 3, stopped: { _tag: "Conflict" } },
+    })
+    expect(autoMerging(stopped, conflicts)).toBe(false)
+    expect(rowWords(stopped, conflicts)).toMatchObject({
+      label: "Auto-merge stopped after 3 sends · Conflicts",
+      tone: "bad",
+    })
+  })
+
+  it("leaves a child's words, and an ended or draft pull request's, as they were", () => {
+    const child = makeTrak({ ...merging, parent: makeParent({ id: "p", child: 0 }) })
+    expect(rowWords(child, undefined).label).toBe("Ready to merge")
+    expect(rowWords(merging, merged).label).toBe("Merged — checkout still here")
+    const draft = pullRung(makePullRequestSummary({ isDraft: true }))
+    expect(rowWords(merging, draft)).toMatchObject({ label: "Draft", tone: "neutral" })
   })
 })

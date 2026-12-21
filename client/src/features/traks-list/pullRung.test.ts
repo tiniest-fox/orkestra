@@ -257,11 +257,15 @@ const FALLS_THROUGH: readonly {
  *  here at all; `rungsOf` below is where that is decided. */
 const rungOf = (pull: PullRequestSummaryDto): Rung => pullRung(pull)
 
+/** The rung's own words, without the pull request it carries — which the cases below do
+ *  not vary, and `carries the pull request it was read off` asserts on its own. */
+const wordsOf = (pull: PullRequestSummaryDto): object => ({ ...rungOf(pull), pull: undefined })
+
 describe("pullRung on pending checks", () => {
   /** A commit status that has not settled is not work anybody can see happening — a bot
    *  holding the merge for a sign-off posts the same word — so its edge stays still. */
   it("files pending checks beside running ones, without the moving edge", () => {
-    expect(rungOf(makePullRequestSummary({ checks: "pending" }))).toEqual({
+    expect(wordsOf(makePullRequestSummary({ checks: "pending" }))).toEqual({
       section: "review",
       icon: "shield",
       label: "Checks pending",
@@ -276,9 +280,17 @@ describe("pullRung", () => {
   it.each(LADDER)(
     "rung $rung — $what",
     ({ pull, section, icon, label, tone, running, unmerged }) => {
-      expect(rungOf(pull)).toEqual({ section, icon, label, tone, running, unmerged })
+      expect(wordsOf(pull)).toEqual({ section, icon, label, tone, running, unmerged })
     },
   )
+
+  it("carries the pull request it was read off", () => {
+    expect(rungOf(makePullRequestSummary({ number: 725, isDraft: true })).pull).toStrictEqual({
+      number: 725,
+      state: "open",
+      isDraft: true,
+    })
+  })
 
   /** The one field a wait on the branch going in reads: every rung off an unmerged pull
    *  request says the branch is out, *Ready to merge* included, and the merged rung alone

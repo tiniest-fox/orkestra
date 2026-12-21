@@ -541,6 +541,13 @@ export const TrakSummaryDto = Schema.Struct({
   /** The goal whose composer opened this trak, absent on every other trak. */
   goal: Schema.optional(Schema.String),
   /**
+   * Auto-merge on this trak — the same `AutoMergeDto` the detail carries, repeated here
+   * because the list never fetches a detail. A finished root it is still merging files
+   * under *Waiting*, and a stopped one says how many sends it spent. Absent where
+   * auto-merge is off.
+   */
+  autoMerge: Schema.optional(AutoMergeDto),
+  /**
    * The composer's own sentence for the plan entry the trak is at —
    * `ProposalDto.steps[i].instruction`, which every entry carries, agent and
    * spawn alike.

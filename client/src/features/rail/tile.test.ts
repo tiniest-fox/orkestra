@@ -12,6 +12,18 @@ const project = (over: Partial<RailProjectDto>): RailProjectDto => ({
 })
 
 describe("a tile's count", () => {
+  it("leaves out a finished trak auto-merge is still merging", () => {
+    const traks = [
+      makeTrak({ state: { _tag: "AwaitingProposal", gate: 3 } }),
+      makeTrak({
+        state: { _tag: "Finished" },
+        branchMoved: true,
+        autoMerge: { sentBack: 0, limit: 3 },
+      }),
+    ]
+    expect(owedOf(traks)).toBe(1)
+  })
+
   it("is the traks the list files under its top section", () => {
     const traks = [
       makeTrak({

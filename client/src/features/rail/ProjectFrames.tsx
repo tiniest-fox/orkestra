@@ -1,5 +1,17 @@
 import type { ReactNode } from "react"
 import type { RailProjectDto } from "../../api/types"
+import type { Visit } from "./useVisited"
+
+/** Where one frame's box is: hidden, over the whole pane, or in the drawer's box. */
+const boxClass = (placed: { readonly wide: boolean; readonly phone: boolean } | undefined) => {
+  if (placed === undefined) return "absolute inset-x-0 top-0 bottom-safe-b flex flex-col"
+  if (placed.phone) return "fixed inset-0 z-30 flex flex-col bg-canvas pt-safe-t pb-safe-b"
+  return `absolute inset-y-0 right-0 z-30 flex max-w-full flex-col border-l border-border bg-canvas shadow-modal ${placed.wide ? "w-drawer-wide" : "w-drawer"}`
+}
+
+/** A frame first shown in the drawer's box mounts at its trak, under its project's `href`. */
+const source = (href: string, trak: string | undefined): string =>
+  trak === undefined ? href : `${href.replace(/\/?$/, "/")}traks/${encodeURIComponent(trak)}`
 
 /**
  * The client of every project a host's page has shown, one frame each, over the pane.
@@ -13,35 +25,54 @@ import type { RailProjectDto } from "../../api/types"
  * **Only a project whose engine is started has a frame.** The host answers a project it
  * cannot forward to with a JSON body, and a frame would show it as text; the pane draws
  * the loading frame or the failure instead, and the frame mounts once the engine answers.
+ *
+ * **A frame placed in the drawer's box keeps its element**, and only its box's classes
+ * move: on a desk to the right edge at the drawer's width, the pane pressable beside it
+ * with no scrim; on a phone over the whole screen. The host's strip is the box's first
+ * child, so the frame sits below it by whatever height the strip draws. The strip's slot
+ * is before the frame in every box, so drawing it never moves the frame, which would load
+ * it again.
  */
 const ProjectFrames = ({
   projects,
   visited,
   selected,
+  placed,
 }: {
   readonly projects: readonly RailProjectDto[]
-  readonly visited: readonly string[]
+  readonly visited: readonly Visit[]
   readonly selected: string | undefined
+  /** The project whose frame is in the drawer's box, and how the box is drawn. */
+  readonly placed:
+    | {
+        readonly path: string
+        readonly wide: boolean
+        readonly phone: boolean
+        readonly strip: ReactNode
+      }
+    | undefined
 }): ReactNode =>
-  projects.map((project) =>
-    project.href === undefined ||
-    project.engine !== "started" ||
-    !visited.includes(project.path) ? null : (
+  visited.map(({ path, trak }) => {
+    const project = projects.find((p) => p.path === path)
+    if (project?.href === undefined || project.engine !== "started") return null
+    const here = placed?.path === path ? placed : undefined
+    const shown = path === selected || here !== undefined
+    return (
       // The box is what is positioned, because a frame is a replaced element: placed by its
       // four edges alone it keeps its intrinsic 300×150. It stops short of the home
       // indicator, which a document inside a frame cannot see to pay for itself.
-      <div
-        key={project.path}
-        hidden={project.path !== selected}
-        inert={project.path !== selected}
-        className="absolute inset-x-0 top-0 bottom-safe-b"
-      >
+      <div key={path} hidden={!shown} inert={!shown} className={boxClass(here)}>
+        {here === undefined ? null : <div className="shrink-0">{here.strip}</div>}
         {/* No sandbox, unlike a view's frame: this is the app itself, on this origin, and it
             needs its scripts and its origin both — a sandbox granting the two is none. */}
         {/* oxlint-disable-next-line react/iframe-missing-sandbox -- the frame is this origin's own app */}
-        <iframe src={project.href} title={project.name} className="size-full border-0 bg-canvas" />
+        <iframe
+          src={source(project.href, trak)}
+          title={project.name}
+          className="min-h-0 w-full flex-1 border-0 bg-canvas"
+        />
       </div>
-    ),
-  )
+    )
+  })
 
 export default ProjectFrames

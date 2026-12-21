@@ -23,8 +23,18 @@
  * because both are moves on one history, and a push landing before a pending back would
  * be the entry that back removes.
  *
+ * **A host's page may show one frame's trak drawer alone, over its own pane.** The page
+ * says so (`tellDrawer`, `orkestra:drawer`): the frame then draws only its drawer, filling
+ * the frame, and opens the trak the page names. Every frame says which trak its drawer
+ * holds and whether the drawer is wide (`tellOpen`, `orkestra:open`), since the page
+ * sizes the frame's box to the drawer and closes it when the drawer closes. In that mode
+ * the frame also hands `j` and `k` to the page (`tellStep`, `orkestra:step`), which owns
+ * the order a person steps through traks in. Each is inert on a page that never asks.
+ *
  * Both ends are this origin's own client, so every message is sent to and accepted from
- * this origin alone, and decoded before it is believed.
+ * this origin alone, and decoded before it is believed. A field a newer frame sends is read
+ * as optional on the page, because each project's engine serves its own client, which can
+ * be older than the host's page.
  */
 
 import { Schema } from "effect"
@@ -50,10 +60,37 @@ const ShownMessage = Schema.Struct({
   shown: Schema.Boolean,
 })
 
+const DrawerMessage = Schema.Struct({
+  type: Schema.Literal("orkestra:drawer"),
+  only: Schema.Boolean,
+  /** The trak to open in the drawer; absent leaves the frame where it is. */
+  trak: Schema.optional(Schema.String),
+})
+
+const OpenMessage = Schema.Struct({
+  type: Schema.Literal("orkestra:open"),
+  base: Schema.String,
+  /** The trak the drawer holds; absent once it is closed. */
+  trak: Schema.optional(Schema.String),
+  wide: Schema.optional(Schema.Boolean),
+})
+
+const StepMessage = Schema.Struct({
+  type: Schema.Literal("orkestra:step"),
+  base: Schema.String,
+  step: Schema.Literal("next", "previous"),
+})
+
 const isScreen = Schema.is(ScreenMessage)
 const isShown = Schema.is(ShownMessage)
 const isSearch = Schema.is(SearchMessage)
 const isHeader = Schema.is(HeaderMessage)
+const isDrawer = Schema.is(DrawerMessage)
+const isOpen = Schema.is(OpenMessage)
+const isStep = Schema.is(StepMessage)
+
+/** Which way a person stepped through traks from a drawer shown alone. */
+export type Step = typeof StepMessage.Type.step
 
 /** Whether this page is drawn inside another — a host's frame. */
 export const framed = (): boolean => window.parent !== window
@@ -68,6 +105,23 @@ let shown = true
 /** Whether this page is on screen, as the back stack reads it — `backStack.ts`. */
 export const frameShown = (): boolean => shown
 
+/** Whether the host's page shows this frame's drawer alone — `false` until it says so. */
+let drawerOnly = false
+
+/** A key pressed here types rather than steers: a field, an input, a textarea, rich text. */
+const inField = (target: EventTarget | null): boolean =>
+  target instanceof HTMLElement &&
+  (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))
+
+/** `j` and `k`, bare and outside a field, as the step each asks for. */
+const stepOf = (event: KeyboardEvent): Step | undefined => {
+  if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return undefined
+  if (inField(event.target)) return undefined
+  if (event.key === "j") return "next"
+  if (event.key === "k") return "previous"
+  return undefined
+}
+
 /**
  * Tell the host's page this frame is there, and whether it holds an entry over the list on
  * the shared back stack. An older frame also sends `list`, which decoding ignores.
@@ -81,30 +135,73 @@ export const tellScreen = (held: boolean): void => {
   window.parent.postMessage(message, window.location.origin)
 }
 
+/** Tell the host's page which trak this frame's drawer holds, and whether it is wide. */
+export const tellOpen = (trak: string | undefined, wide: boolean): void => {
+  const message: typeof OpenMessage.Type = {
+    type: "orkestra:open",
+    base: basePath(document.baseURI),
+    wide,
+    ...(trak === undefined ? {} : { trak }),
+  }
+  window.parent.postMessage(message, window.location.origin)
+}
+
+/** Hand the host's page a step through its traks, pressed in a drawer shown alone. */
+export const tellStep = (step: Step): void => {
+  const message: typeof StepMessage.Type = {
+    type: "orkestra:step",
+    base: basePath(document.baseURI),
+    step,
+  }
+  window.parent.postMessage(message, window.location.origin)
+}
+
+/** A step pressed while the drawer is shown alone, handed to the host's page. */
+const keys = (event: KeyboardEvent): void => {
+  const step = drawerOnly ? stepOf(event) : undefined
+  if (step === undefined) return
+  event.preventDefault()
+  tellStep(step)
+}
+
+/** What the host's page asks of this frame — `watchHost`. */
+export interface HostAsks {
+  readonly onSearch: () => void
+  readonly onHeader: (drawn: boolean) => void
+  readonly onShown: (shown: boolean) => void
+  /** Draw the drawer alone, or not; and the trak to open in it, where the page names one. */
+  readonly onDrawer: (only: boolean, trak: string | undefined) => void
+}
+
 /**
  * Every message from the host's page: a request to open search, whether the page is
- * drawing its phone header over this frame, and whether it shows this frame — reported
+ * drawing its phone header over this frame, whether it shows this frame — reported
  * only when that changes, and recorded for `frameShown` before `onShown` runs, since the
- * moves `onShown` makes read it. The page repeats itself, and a repeated hide must not
- * go back twice. Returns the unsubscribe.
+ * moves `onShown` makes read it — and whether it shows the drawer alone. The page repeats
+ * itself, and a repeated hide must not go back twice.
+ *
+ * While the drawer is shown alone, `j` and `k` pressed outside a field are handed to the
+ * page as steps — `tellStep`. Returns the unsubscribe.
  */
-export const watchHost = (
-  onSearch: () => void,
-  onHeader: (drawn: boolean) => void,
-  onShown: (shown: boolean) => void,
-): (() => void) => {
+export const watchHost = ({ onSearch, onHeader, onShown, onDrawer }: HostAsks): (() => void) => {
   const listener = (event: MessageEvent<unknown>): void => {
     if (event.origin !== window.location.origin || event.source !== window.parent) return
     if (isSearch(event.data)) onSearch()
     if (isHeader(event.data)) onHeader(event.data.drawn)
+    if (isDrawer(event.data)) {
+      drawerOnly = event.data.only
+      onDrawer(event.data.only, event.data.trak)
+    }
     if (isShown(event.data) && event.data.shown !== shown) {
       shown = event.data.shown
       onShown(shown)
     }
   }
   window.addEventListener("message", listener)
+  document.addEventListener("keydown", keys)
   return () => {
     window.removeEventListener("message", listener)
+    document.removeEventListener("keydown", keys)
   }
 }
 
@@ -117,15 +214,33 @@ export interface FrameScreen {
   readonly frame: Window
 }
 
-/** Every screen a frame reports, on the host's page. Returns the unsubscribe. */
-export const watchScreens = (onScreen: (screen: FrameScreen) => void): (() => void) => {
+/** Which trak one frame's drawer holds, as it reported it — `tellOpen`. */
+export interface FrameOpen {
+  readonly base: string
+  /** Absent while the drawer is closed. */
+  readonly trak: string | undefined
+  /** Its side panel is open, so it takes the wide drawer's width. */
+  readonly wide: boolean
+}
+
+/** What the frames report to the host's page — `watchScreens`. */
+export interface FrameReports {
+  readonly onScreen: (screen: FrameScreen) => void
+  readonly onOpen?: ((open: FrameOpen) => void) | undefined
+  readonly onStep?: ((base: string, step: Step) => void) | undefined
+}
+
+/** Every screen, open trak and step a frame reports, on the host's page. Returns the unsubscribe. */
+export const watchScreens = ({ onScreen, onOpen, onStep }: FrameReports): (() => void) => {
   const listener = (event: MessageEvent<unknown>): void => {
     const source = event.source
     // `in` rather than `instanceof Window`: a frame's window is from another realm.
     if (event.origin !== window.location.origin || source === null || !("location" in source))
       return
-    if (isScreen(event.data))
-      onScreen({ base: event.data.base, held: event.data.held ?? false, frame: source })
+    const data = event.data
+    if (isScreen(data)) onScreen({ base: data.base, held: data.held ?? false, frame: source })
+    if (isOpen(data)) onOpen?.({ base: data.base, trak: data.trak, wide: data.wide ?? false })
+    if (isStep(data)) onStep?.(data.base, data.step)
   }
   window.addEventListener("message", listener)
   return () => {
@@ -154,5 +269,19 @@ export const tellHeader = (frame: Window, drawn: boolean): void => {
 /** Tell one frame whether this page shows it, which decides whether it may hold a back step. */
 export const tellShown = (frame: Window, visible: boolean): void => {
   const message: typeof ShownMessage.Type = { type: "orkestra:shown", shown: visible }
+  frame.postMessage(message, window.location.origin)
+}
+
+/**
+ * Tell one frame whether this page shows its drawer alone, and the trak to open in it. The
+ * frame opens a named trak only when it differs from the last one named, so a page
+ * repeating itself never reopens a drawer the person has closed.
+ */
+export const tellDrawer = (frame: Window, only: boolean, trak?: string): void => {
+  const message: typeof DrawerMessage.Type = {
+    type: "orkestra:drawer",
+    only,
+    ...(trak === undefined ? {} : { trak }),
+  }
   frame.postMessage(message, window.location.origin)
 }

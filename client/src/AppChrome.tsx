@@ -33,7 +33,8 @@
  * **On a phone the bar names the project. Inside a host's frame it stands down, at any
  * width, once the host's page says it draws the phone's header over the frame** — the
  * page also asks the frame to open search (`hooks/useHostFrame`). The name is read only
- * where the bar draws it.
+ * where the bar draws it. **A frame whose drawer the host's page shows alone draws no bar
+ * and no band**, at any width: the frame is the drawer's box and nothing else.
  *
  * **The new-build band is the chrome's for the stream's reason**: a rebuild is news on
  * every screen, and a band per page would be a check per page. It decides for itself
@@ -156,13 +157,13 @@ const SearchDoor = (): ReactNode => {
 
 const AppChrome = (): ReactNode => {
   const phone = usePhone()
-  const covered = useHostFrame()
+  const { covered, only } = useHostFrame()
   // Here because it needs the router and must be listening on every screen.
   useNotificationOpens()
-  const name = useEngineName(phone && !covered)
+  const name = useEngineName(phone && !covered && !only)
   return (
     <SessionGate
-      layout={covered ? "covered" : phone ? { name } : undefined}
+      layout={covered || only ? "covered" : phone ? { name } : undefined}
       action={
         /* The actions slot the round drew and turned off, because nothing in this
          client could start a trak. It can now — and the gate empties the slot again
@@ -182,7 +183,7 @@ const AppChrome = (): ReactNode => {
       }
     >
       <EngineStream />
-      <NewBuildBand />
+      {!only && <NewBuildBand />}
       <Outlet />
     </SessionGate>
   )

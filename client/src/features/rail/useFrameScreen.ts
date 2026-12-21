@@ -10,24 +10,74 @@
  * **Each frame is also told whether it is shown**, so the frames together hold at most one
  * entry over home on the back stack they share with this page — `api/frame.ts` says how.
  * The shown frame is told only once no other frame holds an entry, and a frame giving its
- * entry up says so in its next report, which is what lets it be told.
+ * entry up says so in its next report, which is what lets it be told. A frame placed in
+ * the drawer's box (`placed`) counts as shown, so Back closes its drawer.
+ *
+ * **The placed frame is told to draw its drawer alone and which trak to open**, and every
+ * frame told so before is told to stop once it is no longer placed. What the placed frame
+ * reports — the trak its drawer holds, whether it is wide, and a step — goes to the host.
  */
 
-import { useEffect, useState } from "react"
-import { askSearch, frameBase, tellHeader, tellShown, watchScreens } from "../../api/frame"
+import { useEffect, useRef, useState } from "react"
+import {
+  askSearch,
+  frameBase,
+  tellDrawer,
+  tellHeader,
+  tellShown,
+  watchScreens,
+} from "../../api/frame"
 import type { FrameScreen } from "../../api/frame"
 import type { RailProjectDto } from "../../api/types"
+import type { HostDrawer } from "../../slots"
+
+/** A project's frame placed in the drawer's box, and what the host asked of it. */
+export interface Placed {
+  readonly project: RailProjectDto
+  readonly drawer: HostDrawer
+}
+
+export interface FrameScreens {
+  /** Ask the selected project's frame to open search; absent where it cannot. */
+  readonly search: (() => void) | undefined
+  /** The placed frame's drawer is wide. */
+  readonly wide: boolean
+}
+
+const baseOf = (project: RailProjectDto | undefined): string | undefined =>
+  project?.engine === "started" && project.href !== undefined ? frameBase(project.href) : undefined
 
 export const useFrameScreen = (
   selected: RailProjectDto | undefined,
   /** This page draws its phone header over every frame. */
   drawn: boolean,
-): (() => void) | undefined => {
+  placed: Placed | undefined,
+): FrameScreens => {
   const [screens, setScreens] = useState<ReadonlyMap<string, FrameScreen>>(new Map())
+  const [wide, setWide] = useState<ReadonlyMap<string, boolean>>(new Map())
+  const drawerBase = baseOf(placed?.project)
+  // The latest placement, read by the one subscription below rather than resubscribing.
+  const latest = useRef({ base: drawerBase, placed })
+  useEffect(() => {
+    latest.current = { base: drawerBase, placed }
+  }, [drawerBase, placed])
   useEffect(
     () =>
-      watchScreens((screen) => {
-        setScreens((held) => new Map(held).set(screen.base, screen))
+      watchScreens({
+        onScreen: (screen) => {
+          setScreens((held) => new Map(held).set(screen.base, screen))
+        },
+        onOpen: (open) => {
+          setWide((held) => new Map(held).set(open.base, open.wide))
+          const now = latest.current
+          if (now.placed !== undefined && open.base === now.base)
+            now.placed.drawer.onDrawerOpen(now.placed.project.path, open.trak, open.wide)
+        },
+        onStep: (base, step) => {
+          const now = latest.current
+          if (now.placed !== undefined && base === now.base)
+            now.placed.drawer.onDrawerStep(now.placed.project.path, step)
+        },
       }),
     [],
   )
@@ -36,10 +86,7 @@ export const useFrameScreen = (
   useEffect(() => {
     for (const screen of screens.values()) tellHeader(screen.frame, drawn)
   }, [screens, drawn])
-  const base =
-    selected?.engine === "started" && selected.href !== undefined
-      ? frameBase(selected.href)
-      : undefined
+  const base = baseOf(selected) ?? drawerBase
   // Every report re-sends both answers; a frame acts only on a change.
   useEffect(() => {
     let held = false
@@ -51,6 +98,20 @@ export const useFrameScreen = (
     const open = base === undefined ? undefined : screens.get(base)
     if (open !== undefined && !held) tellShown(open.frame, true)
   }, [screens, base])
-  const screen = base === undefined ? undefined : screens.get(base)
-  return screen === undefined ? undefined : () => askSearch(screen.frame)
+  // The frames told to draw the drawer alone, so each is told to stop once, and only those.
+  const told = useRef(new Set<string>())
+  const trak = placed?.drawer.trak
+  useEffect(() => {
+    for (const screen of screens.values())
+      if (screen.base === drawerBase) {
+        told.current.add(screen.base)
+        tellDrawer(screen.frame, true, trak)
+      } else if (told.current.delete(screen.base)) tellDrawer(screen.frame, false)
+  }, [screens, drawerBase, trak])
+  const selectedBase = baseOf(selected)
+  const screen = selectedBase === undefined ? undefined : screens.get(selectedBase)
+  return {
+    search: screen === undefined ? undefined : () => askSearch(screen.frame),
+    wide: drawerBase !== undefined && wide.get(drawerBase) === true,
+  }
 }

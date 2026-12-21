@@ -24,11 +24,23 @@ import type { ReactNode } from "react"
  * positioned ancestor — so on the `<li>` it would spread over `below` as well and eat
  * every click in it, and the hover tint would light the row up whenever the cursor was
  * anywhere beneath it.
+ *
+ * **An open row is the one whose item is open beside the list** — a trak in the drawer. It
+ * draws a half-strength `surface-2` ground and a 3px accent bar flush to its left edge,
+ * laid over the padding so nothing in the row moves. The hover tint still has to show on
+ * it, and one background class would replace the other, so on an open row the ground is
+ * the row's background and the tint moves to a `::before` behind the content — `isolate`
+ * is what keeps that layer above the ground rather than under it.
  */
+const SHUT = "hover:bg-hover-row"
+const OPEN =
+  "isolate bg-surface-2/50 before:absolute before:inset-0 before:-z-10 before:transition-colors hover:before:bg-hover-row after:absolute after:inset-y-0 after:left-0 after:w-0.75 after:bg-accent"
+
 export default function Row({
   leading,
   trailing,
   below,
+  open = false,
   children,
 }: {
   /** A status mark, an icon, a dot. Kept out of the text stack so the lines align. */
@@ -39,11 +51,16 @@ export default function Row({
   /** Full width, under the row and inside the same `<li>` — a band of work the row is
    *  waiting on. Outside the row's own hover and click target. */
   below?: ReactNode
+  /** The row's item is open beside the list. */
+  open?: boolean
   children: ReactNode
 }) {
   return (
     <li>
-      <div className="group relative flex items-start gap-4 px-gutter py-2.5 transition-colors hover:bg-hover-row">
+      <div
+        data-open={open ? "" : undefined}
+        className={`group relative flex items-start gap-4 px-gutter py-2.5 transition-colors ${open ? OPEN : SHUT}`}
+      >
         {leading}
         <div className="flex min-w-0 flex-1 flex-col">{children}</div>
         {trailing === undefined ? null : (

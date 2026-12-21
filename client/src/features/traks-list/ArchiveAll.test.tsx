@@ -96,6 +96,7 @@ const drawn = (list: readonly TrakSummaryDto[], { rail = false, phone = false } 
           trakOff={undefined}
           people={undefined}
           files={undefined}
+          open={undefined}
         />
       ),
     }),

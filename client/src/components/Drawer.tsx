@@ -91,6 +91,8 @@ const Drawer = ({
 }): ReactNode => (
   <aside
     aria-label={label}
+    // What `styles.css` fills a frame by when a host's page shows the drawer alone.
+    data-drawer=""
     role={dismiss === undefined ? undefined : "dialog"}
     onKeyDown={
       dismiss === undefined

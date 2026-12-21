@@ -73,6 +73,7 @@ import { useAgents } from "../../hooks/useAgents"
 import { useForgeMemory } from "../../hooks/useForgeMemory"
 import type { DoorsOff } from "../../hooks/useStartDoors"
 import { useStartDoors } from "../../hooks/useStartDoors"
+import { useDrawerOnly, useOpenTrak } from "../../hooks/useHostFrame"
 import { usePhone } from "../../hooks/usePhone"
 import { useWideDrawer } from "../../hooks/useWideDrawer"
 import Button from "../../components/Button"
@@ -175,7 +176,7 @@ const Page = ({
   </>
 )
 
-const TraksListPage = (): ReactNode => {
+const TraksList = ({ opened }: { readonly opened: string | undefined }): ReactNode => {
   const { data, isError, error, refetch } = useTraks()
   // The breakpoint, read once here and passed down as a prop: the views stay views, and
   // the tier-2 tests — where `matchMedia` does not exist — get the desktop layout they
@@ -310,9 +311,20 @@ const TraksListPage = (): ReactNode => {
         trakOff={off.trak}
         people={data.people}
         files={files}
+        open={opened}
       />
     </Page>
   )
+}
+
+/**
+ * The list — or, where a host's page shows this frame's drawer alone, the drawer and
+ * nothing behind it: no list, no git bar, no tools, and none of their reads.
+ */
+const TraksListPage = (): ReactNode => {
+  // The trak in the drawer, whose row is marked open.
+  const opened = useOpenTrak()
+  return useDrawerOnly() ? <Outlet /> : <TraksList opened={opened} />
 }
 
 export default TraksListPage

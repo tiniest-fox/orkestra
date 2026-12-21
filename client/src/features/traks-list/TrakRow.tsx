@@ -117,6 +117,7 @@ const TrakRow = ({
   stacked,
   people,
   files,
+  open = false,
 }: {
   readonly trak: TrakSummaryDto
   readonly band: readonly TrakSummaryDto[]
@@ -137,6 +138,8 @@ const TrakRow = ({
   /** Each row's uncommitted file count, by trak id — `useStepFiles`. `undefined` where the
    *  screen never asks (the goal screen, the palette), which draws no count. */
   readonly files: ReadonlyMap<string, number> | undefined
+  /** This trak is open in the drawer — `Row`'s `open`. Absent where no drawer is beside it. */
+  readonly open?: boolean
 }): ReactNode => {
   const asked = rungs ?? UNASKED_RUNGS
   const rung = asked.get(trak.id)
@@ -157,6 +160,7 @@ const TrakRow = ({
 
   return (
     <Row
+      open={open}
       leading={<RowSquare trak={trak} tone={tone} rung={rung} agents={agents} owner={owner} />}
       trailing={
         <RowTrailing

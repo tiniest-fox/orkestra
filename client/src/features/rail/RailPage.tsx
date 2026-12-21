@@ -18,6 +18,7 @@ import ProjectRail from "./ProjectRail"
 import ProjectSheet from "./ProjectSheet"
 import StartPane from "./StartPane"
 import { useFrameScreen } from "./useFrameScreen"
+import type { Placed } from "./useFrameScreen"
 import { usePane } from "./usePane"
 import { useRail } from "./useRail"
 import { useRailPresses } from "./useRailPresses"
@@ -99,6 +100,22 @@ const Pane = ({
   return <EmptyState loading />
 }
 
+/**
+ * The host's drawer, placed only while no project is selected and only over a project whose
+ * frame can be drawn — a started engine with an `href`.
+ */
+const placedOf = (
+  drawer: HostRail["drawer"],
+  selected: RailProjectDto | undefined,
+  projects: readonly RailProjectDto[],
+): Placed | undefined => {
+  if (drawer === undefined || selected !== undefined) return undefined
+  const project = projects.find((p) => p.path === drawer.path)
+  return project?.engine === "started" && project.href !== undefined
+    ? { project, drawer }
+    : undefined
+}
+
 /** The pane before the rail's first read: loading, or why it could not be read. */
 const Unread = ({ error }: { readonly error: Error | null }): ReactNode =>
   error === null ? (
@@ -148,6 +165,11 @@ const Unread = ({ error }: { readonly error: Error | null }): ReactNode =>
  * strip is drawn only for a list the page frames itself, and while the first read is
  * still out, since a phone that waited on it would draw a desk's rail first.
  *
+ * **A host may show one project's trak drawer alone, over the pane** — the slot's
+ * `drawer`, while no project is selected. That project's frame is placed in the drawer's
+ * box with the host's strip above it, counts as shown on the back stack, and draws only its
+ * drawer; the pane stays drawn beside it on a desk.
+ *
  * **The strip is the whole header** — `ProjectHeader`, which adds the other projects
  * waiting and the frame's search, while the frame draws no bar of its own. It is the same
  * header over every screen of the frame and over every pane without one, the host's
@@ -174,8 +196,12 @@ const RailPage = (): ReactNode => {
   const { select, onMenu } = useRailPresses(edits, presses)
   const open = settingsOpen ? undefined : rail?.selected
   const selected = projects.find((project) => project.path === open)
-  const visited = useVisited(selected?.path)
-  const search = useFrameScreen(selected, compact)
+  const placed = placedOf(cloud.drawer, selected, projects)
+  const visited = useVisited(
+    selected?.path ?? placed?.project.path,
+    selected === undefined ? placed?.drawer.trak : undefined,
+  )
+  const { search, wide } = useFrameScreen(selected, compact, placed)
   return (
     <div className={`flex h-full bg-canvas text-fg ${compact ? "flex-col" : ""}`}>
       {compact ? (
@@ -217,7 +243,16 @@ const RailPage = (): ReactNode => {
             <Unread error={state.error} />
           )}
         </main>
-        <ProjectFrames projects={projects} visited={visited} selected={selected?.path} />
+        <ProjectFrames
+          projects={projects}
+          visited={visited}
+          selected={selected?.path}
+          placed={
+            placed === undefined
+              ? undefined
+              : { path: placed.project.path, wide, phone: compact, strip: placed.drawer.strip }
+          }
+        />
       </div>
       {compact && sheet && (
         <ProjectSheet

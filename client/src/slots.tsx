@@ -1,4 +1,5 @@
 import type { ReactNode } from "react"
+import type { Step } from "./api/frame"
 import type { HostTransport } from "./api/rail"
 import type { RailProjectDto, RailStateDto, TrakDetailDto } from "./api/types"
 import type { Cli } from "./format/modelName"
@@ -87,6 +88,25 @@ export interface HostRailArgs {
   readonly onChosen: () => void
 }
 
+/**
+ * One project's trak drawer, shown alone over the pane while no project is selected — a
+ * host's page that lists traks across projects and opens one where the person already is.
+ * The project's frame is placed in the drawer's box, the pane stays drawn and pressable
+ * beside it on a desk, and `strip` is drawn above the box at its width.
+ */
+export interface HostDrawer {
+  /** The project whose frame is placed — a rail project's `path`. */
+  readonly path: string
+  /** The trak the frame opens. */
+  readonly trak: string
+  /** The host's own band above the box, which sizes itself; the box moves down by it. */
+  readonly strip: ReactNode
+  /** The frame said which trak its drawer holds — `undefined` once it closed — and whether it is wide. */
+  readonly onDrawerOpen: (path: string, trak: string | undefined, wide: boolean) => void
+  /** `j` or `k` was pressed in the frame's drawer. */
+  readonly onDrawerStep: (path: string, step: Step) => void
+}
+
 /** What the rail draws of a host's own: its presses, role, teams, overlays and settings. */
 export interface HostRail {
   /** The host's presses on its list; absent where the page is not a host's. */
@@ -126,6 +146,8 @@ export interface HostRail {
    * while the host's list is empty; absent for public's.
    */
   readonly empty: { readonly title: string; readonly sentence: string } | undefined
+  /** A project's trak drawer shown alone over the pane; absent for none. */
+  readonly drawer: HostDrawer | undefined
 }
 
 const NO_HOST: HostRail = {
@@ -140,6 +162,7 @@ const NO_HOST: HostRail = {
   overlays: null,
   gear: undefined,
   empty: undefined,
+  drawer: undefined,
 }
 
 /**

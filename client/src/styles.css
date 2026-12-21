@@ -624,6 +624,17 @@
   }
 }
 
+/* A frame whose drawer a host's page shows alone — `hooks/useHostFrame`. The frame is the
+ * drawer's box on the host's page, so the drawer fills it at every width, and reaches its
+ * foot, where no git strip is drawn. Unlayered, so it wins over the drawer's utilities. */
+:root[data-drawer-only] {
+  --spacing-drawer: 100vw;
+  --spacing-drawer-wide: 100vw;
+}
+:root[data-drawer-only] [data-drawer] {
+  bottom: 0;
+}
+
 /* The one rule over mermaid's drawing: a state diagram's end dot, filled with the accent
  * like every other arrow-end. Mermaid 11 fills that inner disc from `stateBorder`, which
  * also draws every state box's border, so no theme variable reaches the disc alone —

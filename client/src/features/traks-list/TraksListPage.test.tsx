@@ -369,6 +369,33 @@ describe("TraksListPage", () => {
   })
 })
 
+/** The row a trak's title link sits in — `Row`'s body, which carries the marking. */
+const rowOf = (name: string): Element | null =>
+  screen.getByRole("link", { name }).closest("li")?.firstElementChild ?? null
+
+describe("TraksListPage — the trak open in the drawer", () => {
+  it("marks only that trak's row open", async () => {
+    server.use(
+      answers(traks),
+      http.get("*/api/traks/:id", () => HttpResponse.json(makeDetail({ id: PARENT_ID }))),
+    )
+    renderList(undefined, `/traks/${PARENT_ID}`)
+
+    await screen.findByRole("link", { name: "add a client" })
+    expect(rowOf("add a client")).toHaveAttribute("data-open")
+    expect(rowOf("rewrite the composer prompt")).not.toHaveAttribute("data-open")
+  })
+
+  it("marks no row open with nothing in the drawer", async () => {
+    server.use(answers(traks))
+    renderList()
+
+    await screen.findByRole("link", { name: "add a client" })
+    expect(rowOf("add a client")).not.toHaveAttribute("data-open")
+    expect(rowOf("rewrite the composer prompt")).not.toHaveAttribute("data-open")
+  })
+})
+
 describe("TraksListPage — an idle trak", () => {
   it("draws as one line at its section's foot: the title, the age, and no state word or press", async () => {
     const DAY = 24 * 60 * 60 * 1000

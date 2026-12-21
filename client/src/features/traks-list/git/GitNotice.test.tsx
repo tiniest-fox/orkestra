@@ -1,12 +1,15 @@
 /**
  * Tier 2: the Push bar's notice for a push GitHub refused — GitHub's lines lead under the
- * title, and git's whole text is still there, at desk width and on a phone alike.
+ * title, and git's whole text is still there, at desk width and on a phone alike. Then a
+ * Set from origin that failed: red, git's text, and the press offered again.
  */
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it } from "vitest"
+import { makeHostGit } from "../../../fixtures"
 import GitNotice from "./GitNotice"
-import type { GitProblem } from "./gitView"
+import { gitView } from "./gitView"
+import type { GitFix, GitProblem } from "./gitView"
 
 afterEach(cleanup)
 
@@ -45,6 +48,44 @@ describe("a push GitHub refused, on the Push bar", () => {
       expect(shown.lastIndexOf(MESSAGE)).toBeGreaterThan(shown.indexOf(FIX))
       fireEvent.click(screen.getByRole("button", { name: "Show all of it" }))
       expect(screen.getByRole("button", { name: "Show less" })).toBeDefined()
+    },
+  )
+})
+
+describe("a Set from origin that failed", () => {
+  const GIT = "fatal: unable to access 'https://example.test/acme.git/': Could not resolve host"
+  const failure = { action: "set-head", message: GIT, at: 40 } as const
+  const failed = gitView(
+    makeHostGit({ originHead: "unset", failure }),
+    undefined,
+    undefined,
+    undefined,
+    40,
+  )
+
+  it.each([false, true])(
+    "says so in red, quotes git, and offers the press again (tap %s)",
+    (tap) => {
+      const fixed: GitFix[] = []
+      if (failed.problem === undefined) throw new Error("no problem drawn")
+      render(
+        <GitNotice
+          problem={failed.problem}
+          idle
+          tap={tap}
+          fix={(fix) => fixed.push(fix)}
+          dismiss={() => undefined}
+          resolveOff={undefined}
+        />,
+      )
+      const alert = screen.getByRole("alert")
+      expect(alert.textContent).toContain("Could not ask origin for its default branch")
+      expect(alert.textContent).toContain("Nothing changed, and traks still cannot merge.")
+      expect(alert.textContent).toContain(GIT)
+      expect(alert.querySelector(".text-tone-bad")).not.toBeNull()
+      expect(failed.originHead?.mark).toBe("bad")
+      fireEvent.click(screen.getByRole("button", { name: "Set from origin" }))
+      expect(fixed).toEqual([{ _tag: "SetHead", label: "Set from origin" }])
     },
   )
 })

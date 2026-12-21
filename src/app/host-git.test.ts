@@ -176,13 +176,14 @@ const recorded = (calls: Ref.Ref<readonly string[]>, call: string, count = 1) =>
 
 /**
  * Every call git was asked for once the update has ended, and the failure the bar then
- * holds. The update reads the status under the permit every write takes, so a push asked
+ * holds, after `fetches` fetches. The update reads the status under the permit every write takes, so a push asked
  * for after that read runs once the update is done — and records itself last.
  */
-const settledAfter = (calls: Ref.Ref<readonly string[]>) =>
+const settledAfter = (calls: Ref.Ref<readonly string[]>, fetches = 1) =>
   Effect.gen(function* () {
     const git = yield* HostGit
-    yield* recorded(calls, "status")
+    // Each fetch reads the status once it lands, before the update's own read.
+    yield* recorded(calls, "status", fetches + 1)
     yield* git.push
     const all = yield* Ref.get(calls)
     return { calls: all, failure: (yield* git.status).failure }
@@ -215,14 +216,14 @@ const DIVERGED = { name: "origin/main", ahead: 1, behind: 2 }
 describe("the update after a merge", () => {
   it("fast-forwards a clean checkout on the base that is only behind", async () => {
     expect(await afterMergeOn({ upstream: BEHIND })).toStrictEqual({
-      calls: ["fetch", "status", "pull", "push"],
+      calls: ["fetch", "status", "status", "pull", "push"],
       failure: undefined,
     })
   })
 
   it("reconciles a clean checkout on the base that has diverged", async () => {
     expect(await afterMergeOn({ upstream: DIVERGED })).toStrictEqual({
-      calls: ["fetch", "status", "reconcile", "push"],
+      calls: ["fetch", "status", "status", "reconcile", "push"],
       failure: undefined,
     })
   })
@@ -234,7 +235,7 @@ describe("the update after a merge", () => {
       files: ["README.md"],
     })
     expect(await afterMergeOn({ upstream: DIVERGED, answers })).toStrictEqual({
-      calls: ["fetch", "status", "reconcile", "push"],
+      calls: ["fetch", "status", "status", "reconcile", "push"],
       failure: undefined,
     })
   })
@@ -242,7 +243,7 @@ describe("the update after a merge", () => {
   it("leaves a dirty tree to the person, and never stashes it", async () => {
     const answers = SyncRefusal.Dirty({ files: ["notes.md"] })
     expect(await afterMergeOn({ upstream: BEHIND, answers })).toStrictEqual({
-      calls: ["fetch", "status", "pull", "push"],
+      calls: ["fetch", "status", "status", "pull", "push"],
       failure: undefined,
     })
   })
@@ -250,7 +251,7 @@ describe("the update after a merge", () => {
   it("only fetches where the checkout tracks another branch", async () => {
     const upstream = { name: "origin/feature", ahead: 0, behind: 2 }
     expect(await afterMergeOn({ upstream })).toStrictEqual({
-      calls: ["fetch", "status", "push"],
+      calls: ["fetch", "status", "status", "push"],
       failure: undefined,
     })
   })
@@ -271,11 +272,11 @@ describe("the update after a merge", () => {
         yield* git.afterMerge("main")
         expect(yield* Ref.get(calls)).toStrictEqual(["fetch"])
         yield* Deferred.succeed(firstFetch, undefined)
-        return yield* settledAfter(calls)
+        return yield* settledAfter(calls, 2)
       }),
     )
     expect(after).toStrictEqual({
-      calls: ["fetch", "fetch", "status", "pull", "push"],
+      calls: ["fetch", "status", "fetch", "status", "status", "pull", "push"],
       failure: undefined,
     })
   })
@@ -299,8 +300,8 @@ describe("the update after a merge", () => {
       }),
     )
     expect([
-      ["fetch", "stash", "restore", "status", "pull", "push"],
-      ["fetch", "status", "pull", "stash", "restore", "push"],
+      ["fetch", "status", "stash", "restore", "status", "pull", "push"],
+      ["fetch", "status", "status", "pull", "stash", "restore", "push"],
     ]).toContainEqual(after.calls)
   })
 })
@@ -318,7 +319,7 @@ const autoOn = (checkout: Checkout) =>
       const git = yield* HostGit
       yield* git.status
       yield* recorded(calls, "default")
-      if (checkout.base !== undefined) yield* recorded(calls, "status", 2)
+      if (checkout.base !== undefined) yield* recorded(calls, "status", 3)
       yield* git.push
       return { calls: yield* Ref.get(calls), view: yield* git.status }
     }),
@@ -329,14 +330,14 @@ const ON_MAIN = { base: "main" }
 describe("the fast-forward after the automatic fetch", () => {
   it("pulls a clean checkout on the default branch that is only behind, and says so", async () => {
     const { calls, view } = await autoOn({ ...ON_MAIN, upstream: BEHIND })
-    expect(calls).toStrictEqual(["status", "fetch", "default", "status", "pull", "push"])
+    expect(calls).toStrictEqual(["status", "fetch", "status", "default", "status", "pull", "push"])
     expect(view.pulled).toMatchObject({ upstream: "origin/main", commits: 2 })
     expect(view.failure).toBeUndefined()
   })
 
   it("leaves a diverged branch to the person, and never reconciles it", async () => {
     const { calls, view } = await autoOn({ ...ON_MAIN, upstream: DIVERGED })
-    expect(calls).toStrictEqual(["status", "fetch", "default", "status", "push"])
+    expect(calls).toStrictEqual(["status", "fetch", "status", "default", "status", "push"])
     expect(view.pulled).toBeUndefined()
   })
 
@@ -344,7 +345,7 @@ describe("the fast-forward after the automatic fetch", () => {
   it("pulls nothing over a dirty tree, and neither stashes nor says it pulled", async () => {
     const answers = SyncRefusal.Dirty({ files: ["notes.md"] })
     const { calls, view } = await autoOn({ ...ON_MAIN, upstream: BEHIND, answers })
-    expect(calls).toStrictEqual(["status", "fetch", "default", "status", "pull", "push"])
+    expect(calls).toStrictEqual(["status", "fetch", "status", "default", "status", "pull", "push"])
     expect(view.pulled).toBeUndefined()
     expect(view.failure).toBeUndefined()
   })
@@ -353,20 +354,20 @@ describe("the fast-forward after the automatic fetch", () => {
     const upstream = { name: "origin/feature", ahead: 0, behind: 2 }
     const head = HostHead.Branch({ name: BranchName.make("feature") })
     const { calls, view } = await autoOn({ ...ON_MAIN, upstream, head })
-    expect(calls).toStrictEqual(["status", "fetch", "default", "status", "push"])
+    expect(calls).toStrictEqual(["status", "fetch", "status", "default", "status", "push"])
     expect(view.pulled).toBeUndefined()
   })
 
   it("pulls nothing on a detached HEAD", async () => {
     const head = HostHead.Detached({ sha: CommitSha.make("abc1234") })
     const { calls, view } = await autoOn({ ...ON_MAIN, upstream: BEHIND, head })
-    expect(calls).toStrictEqual(["status", "fetch", "default", "status", "push"])
+    expect(calls).toStrictEqual(["status", "fetch", "status", "default", "status", "push"])
     expect(view.pulled).toBeUndefined()
   })
 
   it("pulls nothing where origin/HEAD is unset", async () => {
     const { calls, view } = await autoOn({ upstream: BEHIND })
-    expect(calls).toStrictEqual(["status", "fetch", "default", "push"])
+    expect(calls).toStrictEqual(["status", "fetch", "status", "default", "push"])
     expect(view.pulled).toBeUndefined()
   })
 
@@ -385,6 +386,122 @@ describe("the fast-forward after the automatic fetch", () => {
         return yield* Ref.get(calls)
       }),
     )
-    expect(asked).toStrictEqual(["fetch", "push"])
+    expect(asked).toStrictEqual(["fetch", "status", "push"])
+  })
+})
+
+/**
+ * A checkout on `main`, behind `origin/main`, whose `origin/HEAD` is unset until the repair
+ * sets it — or fails, where `repair` says so. Records every call as `recordingVcs` does,
+ * the repair as `set-head`.
+ */
+const unsetHeadVcs = (repair: "sets" | "fails", calls: Ref.Ref<readonly string[]>) => {
+  const record = (call: string) => Ref.update(calls, (all) => [...all, call])
+  return Layer.effect(
+    Vcs,
+    Effect.gen(function* () {
+      const none = yield* Vcs
+      const named = yield* Ref.make<BranchName | undefined>(undefined)
+      return {
+        ...none,
+        hostStatus: () =>
+          Effect.zipRight(
+            record("status"),
+            Effect.map(Ref.get(named), (base): HostStatus => ({
+              head: HostHead.Branch({ name: BranchName.make("main") }),
+              origin: true,
+              upstream: BEHIND,
+              ...(base === undefined ? { originHead: "unset" } : {}),
+            })),
+          ),
+        fetch: () => Effect.as(record("fetch"), undefined),
+        defaultBranch: () => Effect.zipRight(record("default"), Ref.get(named)),
+        repairDefaultBranch: () =>
+          Effect.zipRight(
+            record("set-head"),
+            repair === "sets"
+              ? Effect.as(Ref.set(named, BranchName.make("main")), BranchName.make("main"))
+              : Effect.fail(
+                  new GitFailed({ op: "set origin's default branch", reason: "no answer" }),
+                ),
+          ),
+        pull: () => Effect.as(record("pull"), undefined),
+        push: () => Effect.as(record("push"), undefined),
+      }
+    }),
+  ).pipe(Layer.provide(NoVcsLayer))
+}
+
+const onUnsetHead = <A, E>(
+  repair: "sets" | "fails",
+  body: (calls: Ref.Ref<readonly string[]>) => Effect.Effect<A, E, HostGit>,
+) =>
+  Effect.gen(function* () {
+    const calls = yield* Ref.make<readonly string[]>([])
+    return yield* body(calls).pipe(
+      Effect.provide(HostGitLayer.pipe(Layer.provide(unsetHeadVcs(repair, calls)))),
+    )
+  }).pipe(Effect.scoped, Effect.runPromise)
+
+describe("an unset origin/HEAD", () => {
+  it("is set by the automatic fetch, which then pulls onto the branch it names", async () => {
+    const { calls, view } = await onUnsetHead("sets", (asked) =>
+      Effect.gen(function* () {
+        const git = yield* HostGit
+        yield* git.status
+        yield* recorded(asked, "pull")
+        yield* git.push
+        return { calls: yield* Ref.get(asked), view: yield* git.status }
+      }),
+    )
+    expect(calls).toStrictEqual([
+      "status",
+      "fetch",
+      "status",
+      "set-head",
+      "default",
+      "status",
+      "pull",
+      "push",
+    ])
+    expect(view.status.originHead).toBeUndefined()
+    expect(view.failure).toBeUndefined()
+  })
+
+  it("is the bar's set-head failure where the automatic repair fails, and pulls nothing", async () => {
+    const { calls, view } = await onUnsetHead("fails", (asked) =>
+      Effect.gen(function* () {
+        const git = yield* HostGit
+        yield* git.status
+        yield* recorded(asked, "default")
+        yield* git.push
+        return { calls: yield* Ref.get(asked), view: yield* git.status }
+      }),
+    )
+    expect(calls).toStrictEqual(["status", "fetch", "status", "set-head", "default", "push"])
+    expect(view.status.originHead).toBe("unset")
+    expect(view.failure).toMatchObject({
+      action: "set-head",
+      message: "set origin's default branch: no answer",
+    })
+  })
+
+  it("answers the branch a press set it to", async () => {
+    const pressed = await onUnsetHead("sets", () => Effect.flatMap(HostGit, (git) => git.setHead))
+    expect(pressed).toStrictEqual({ named: "main" })
+  })
+
+  it("keeps a failed press as the bar's set-head failure, and answers nothing", async () => {
+    const { pressed, view } = await onUnsetHead("fails", () =>
+      Effect.gen(function* () {
+        const git = yield* HostGit
+        return { pressed: yield* git.setHead, view: yield* git.status }
+      }),
+    )
+    expect(pressed).toStrictEqual({})
+    expect(view.failure).toMatchObject({
+      action: "set-head",
+      message: "set origin's default branch: no answer",
+    })
   })
 })

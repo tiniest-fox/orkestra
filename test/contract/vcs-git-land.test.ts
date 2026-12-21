@@ -171,3 +171,29 @@ describe("whether the default branch holds a commit under an external store", ()
     expect(after).toBe(true)
   }, 30_000)
 })
+
+// The cache was cloned while `origin` was empty, so its `HEAD` names an unborn `main`; `main`
+// and a trak's branch cut from it were then pushed from elsewhere, and the cache fetched
+// them. `origin` holds `main`, but nothing here names it the default branch.
+describe("a landing where origin holds main but the cache names no default branch", () => {
+  it("lands on main rather than refusing", async () => {
+    const p = emptyOrigin()
+    const landed = await landing(
+      p,
+      Effect.gen(function* () {
+        git(p.start, ...ID, "commit", "--quiet", "--allow-empty", "-m", "root")
+        git(p.start, "push", "--quiet", "origin", "main")
+        git(p.start, "checkout", "--quiet", "-b", "trak/t1")
+        writeFileSync(join(p.start, "work.txt"), "work\n")
+        git(p.start, "add", "work.txt")
+        git(p.start, ...ID, "commit", "--quiet", "-m", "work")
+        git(p.start, "push", "--quiet", "origin", "trak/t1")
+        git(p.cache, "fetch", "--quiet", "origin")
+        return yield* Effect.either(merged)
+      }),
+    )
+    expect(landed).toMatchObject({ _tag: "Right", right: { _tag: "Merged" } })
+    const work = git(p.origin, "rev-parse", "refs/heads/trak/t1")
+    git(p.origin, "merge-base", "--is-ancestor", work, "refs/heads/main")
+  }, 30_000)
+})

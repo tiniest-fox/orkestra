@@ -31,7 +31,17 @@ export interface HostStatus {
   /** Whether a remote named `origin` is configured. Nothing here asks the network. */
   readonly origin: boolean
   readonly upstream?: Upstream
+  /**
+   * Where `origin` names no default branch, which of the two this is, off local refs:
+   * `unset` where `refs/remotes/origin/` holds branches but no `HEAD`, as a clone of an
+   * empty repository leaves it once a branch is pushed; `empty` where it holds no branch
+   * at all. Absent where `origin/HEAD` is set, and where there is no `origin`.
+   */
+  readonly originHead?: OriginHead
 }
+
+/** Why `origin` names no default branch — see `HostStatus.originHead`. */
+export type OriginHead = "unset" | "empty"
 
 /**
  * Why a fetch, pull, reconcile or push did not run. Data rather than a `GitFailed`, for

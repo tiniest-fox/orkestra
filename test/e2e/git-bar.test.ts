@@ -1,5 +1,6 @@
 // The git bar's routes: the project checkout's branch and counts, the fetch a poll starts
-// when the last one is stale, and the four presses with what each refuses.
+// when the last one is stale, the four presses with what each refuses, and the repair of an
+// unset `origin/HEAD`.
 //
 // Against the scenario's real repository and a real bare `origin` beside it. What the
 // git does is pinned by the `Vcs` contract; what is pinned here is the surface — the one
@@ -30,7 +31,7 @@ const NOW = Date.UTC(2026, 9, 9, 12)
 const jsonOf = (response: HttpServerResponse) =>
   Effect.promise(async (): Promise<unknown> => JSON.parse(await toWeb(response).text()))
 
-type Action = "fetch" | "pull" | "reconcile" | "push"
+type Action = "fetch" | "pull" | "reconcile" | "push" | "set-head"
 
 /** One request to the bar's routes, with its status and its body decoded as `decode` says. */
 const ask = <A, I>(
@@ -224,6 +225,58 @@ describe("the git bar's presses", () => {
         const fetched = yield* press("fetch")
         expect(fetched.body.failure).toBeUndefined()
         expect(fetched.body.fetchedAt).toBeDefined()
+      }),
+    )
+  })
+})
+
+/** Whether the scenario's repository has `origin/HEAD` set, and to what. */
+const originHead = (repoDir: string): string | undefined => {
+  try {
+    return git(repoDir, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD")
+  } catch {
+    return undefined
+  }
+}
+
+// `addOrigin` pushes `main` to a new bare repository, which never sets `origin/HEAD` — the
+// state a clone of an empty repository is left in once a branch is pushed.
+describe("the git bar's repair of an unset origin/HEAD", () => {
+  it("is made by the first automatic fetch, and the bar then names no trouble", async () => {
+    const clock = settableClock(NOW)
+    await withOrigin((repoDir) =>
+      Effect.gen(function* () {
+        expect(originHead(repoDir)).toBeUndefined()
+        const first = yield* read.pipe(Effect.withClock(clock.clock))
+        expect(first.body.originHead).toBe("unset")
+        const fetched = yield* settled(clock)
+        expect(fetched.body.originHead).toBeUndefined()
+        expect(fetched.body.failure).toBeUndefined()
+        expect(originHead(repoDir)).toBe("refs/remotes/origin/main")
+      }),
+    )
+  })
+
+  it("answers the branch a press set, and carries a press origin did not answer as set-head", async () => {
+    const clock = settableClock(NOW)
+    await withOrigin((repoDir, from) =>
+      Effect.gen(function* () {
+        git(repoDir, "remote", "set-url", "origin", join(repoDir, "no-such-remote.git"))
+        const failed = yield* press("set-head")
+        expect(failed.status).toBe(200)
+        expect(failed.body.originHead).toBe("unset")
+        expect(failed.body.defaultBranch).toBeUndefined()
+        expect(failed.body.failure).toMatchObject({ action: "set-head" })
+        expect(failed.body.failure?.message).toContain("set origin's default branch")
+        expect(originHead(repoDir)).toBeUndefined()
+        // The read that answered the press started a fetch; let it fail before origin is back.
+        yield* settled(clock)
+
+        git(repoDir, "remote", "set-url", "origin", from.origin)
+        const set = yield* press("set-head")
+        expect(set.body.defaultBranch).toBe("main")
+        expect(set.body.originHead).toBeUndefined()
+        expect(set.body.failure?.action).not.toBe("set-head")
       }),
     )
   })

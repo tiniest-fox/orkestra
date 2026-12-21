@@ -113,7 +113,7 @@ const GitStrip = ({
               </span>
             )}
             <Rule />
-            <GitBranchCell view={view} />
+            <GitBranchCell view={view} press={bar.press} />
             <Rule />
             <GitAction view={view} press={bar.press} tap={false} />
             {view.menu && (

@@ -41,10 +41,12 @@ const gitPressed = (pressed: Pressed) =>
     return yield* ServerResponse.json(toGitPressedDto(yield* (yield* HostGit).status, pressed))
   })
 
-const gitPressRoute = (action: "fetch" | "push") =>
+const gitPressRoute = (action: "fetch" | "push" | "set-head") =>
   Router.post(
     `/api/git/${action}`,
-    Effect.flatMap(HostGit, (git) => Effect.flatMap(git[action], gitPressed)),
+    Effect.flatMap(HostGit, (git) =>
+      Effect.flatMap(action === "set-head" ? git.setHead : git[action], gitPressed),
+    ),
   )
 
 /**
@@ -69,4 +71,5 @@ export const gitRoutes = Router.empty.pipe(
   gitStashableRoute("pull"),
   gitStashableRoute("reconcile"),
   gitPressRoute("push"),
+  gitPressRoute("set-head"),
 )

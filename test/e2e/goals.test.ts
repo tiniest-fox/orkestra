@@ -2337,6 +2337,81 @@ describe("merging the default branch into a goal branch", () => {
   })
 })
 
+/**
+ * `origin/HEAD` taken away while `origin` holds `main` — what a clone of an empty repository
+ * is left with once a branch is pushed. `git remote set-head origin --auto` sets it again.
+ */
+const originHeadUnset = (repoDir: string): void => {
+  gitIn(repoDir, "remote", "set-head", "origin", "--delete")
+}
+
+describe("a goal where origin holds main but names no default branch", () => {
+  it("cuts a goal's trak from `origin/main`, not the project checkout's `HEAD`", async () => {
+    await onGit.runFlow([hangsOn(/Compose a pipeline/)], (_id, _agents, _checks, repoDir) =>
+      Effect.gen(function* () {
+        const around = mergedOnOrigin(repoDir)
+        originHeadUnset(repoDir)
+
+        const opened = yield* Effect.orDie(
+          openTrak("Build on the merge", "smart", GoalId.make("g")),
+        )
+        expect(opened._tag).toBe("Opened")
+        if (opened._tag !== "Opened") return
+        yield* logged(opened.id, setUp)
+        const [born] = yield* (yield* Store).events(opened.id)
+        expect(born).toMatchObject({ _tag: "TrakCreated", base: "origin/main" })
+        rmSync(around, { recursive: true, force: true })
+      }),
+    )
+  })
+
+  it("merges the default branch into the goal branch", async () => {
+    const released = Effect.runSync(Deferred.make<void>())
+    await onGit.runFlow([heldChat(released)], (_id, _agents, _checks, repoDir) =>
+      Effect.gen(function* () {
+        const around = mergedOnOrigin(repoDir)
+        yield* Effect.orDie((yield* Vcs).createGoalBranch(BranchName.make(GOAL_BRANCH)))
+        commitOnOrigin(around, "main", "theirs.txt", "theirs\n")
+        originHeadUnset(repoDir)
+        const id = GoalId.make("ship-1")
+        yield* watchingGoal(id, { ...SPEC, branch: GOAL_BRANCH }, [])
+        yield* chattedInto(id)
+
+        const answer = yield* tool(id, "merge_default_branch", "m1", {})
+        expect(answer.text).toContain("Merged `main` into `goal/ship`")
+        expect(answer.isError).toBe(false)
+        yield* Deferred.succeed(released, undefined)
+        rmSync(around, { recursive: true, force: true })
+      }),
+    )
+  })
+
+  it("opens the goal's pull request into `main` at Confirm", async () => {
+    const forge = forgeOpening()
+    await onGit.runFlow(
+      [],
+      (_id, _agents, _checks, repoDir) =>
+        Effect.gen(function* () {
+          const around = mergedOnOrigin(repoDir)
+          originHeadUnset(repoDir)
+          const id = GoalId.make("ship-1")
+          yield* doneGoal(id)
+
+          const confirmed = yield* post(`/${id}/act`, { _tag: "Confirm" })
+          expect(confirmed.status).toBe(202)
+          yield* goalWhere(id, isDone)
+          expect(forge.opened).toEqual([
+            { head: GOAL_BRANCH, base: "main", title: "Ship goals", body: "Goals ship." },
+          ])
+          rmSync(around, { recursive: true, force: true })
+        }),
+      undefined,
+      undefined,
+      forge.layer,
+    )
+  })
+})
+
 describe("a sub-goal's auto-merge", () => {
   it("is turned off by its parent's never, and its own always under that never turns nothing on", async () => {
     const parent = GoalId.make("merging-parent")

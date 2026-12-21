@@ -15,12 +15,15 @@ export const HostDetachedDto = Schema.TaggedStruct("Detached", { sha: Schema.Str
 export const HostHeadDto = Schema.Union(HostBranchDto, HostDetachedDto)
 export type HostHeadDto = Schema.Schema.Type<typeof HostHeadDto>
 
-/** The press whose failure the bar is showing. */
-export const GitActionDto = Schema.Literal("fetch", "pull", "reconcile", "push")
+/**
+ * The press whose failure the bar is showing. `set-head` is the repair of an unset
+ * `origin/HEAD`, pressed or run after a fetch.
+ */
+export const GitActionDto = Schema.Literal("fetch", "pull", "reconcile", "push", "set-head")
 export type GitActionDto = Schema.Schema.Type<typeof GitActionDto>
 
 /**
- * `GET /api/git`, and the whole of what a `POST /api/git/{fetch,pull,reconcile,push}`
+ * `GET /api/git`, and the whole of what a `POST /api/git/{fetch,pull,reconcile,push,set-head}`
  * that was not refused answers but for `GitPressedDto`'s one field — one shape, so the
  * bar redraws from whichever arrived last and a press cannot leave it disagreeing with a
  * poll.
@@ -46,6 +49,13 @@ export const HostGitDto = Schema.Struct({
       behind: Schema.Number,
     }),
   ),
+  /**
+   * Why `origin` names no default branch, read off local refs: `unset` where its branches
+   * are fetched and `origin/HEAD` is not — `POST /api/git/set-head` sets it — and `empty`
+   * where `origin` has no branch yet. Absent where it names one, and where there is no
+   * `origin`. Traks cannot merge into the default branch while it is either.
+   */
+  originHead: Schema.optional(Schema.Literal("unset", "empty")),
   /** When this engine last finished a fetch, epoch milliseconds. Absent since boot until one has. */
   fetchedAt: Schema.optional(Schema.Number),
   /** A fetch is running now — started by a press or by a poll that found the last one stale. */
@@ -83,8 +93,8 @@ export const GitPressRequestDto = Schema.Struct({ stash: Schema.optional(Schema.
 export type GitPressRequestDto = Schema.Schema.Type<typeof GitPressRequestDto>
 
 /**
- * What a press that was not refused answers: the bar as it now stands, and one thing
- * only that press can say.
+ * What a press that was not refused answers: the bar as it now stands, and what only
+ * that press can say.
  *
  * `stashed` is a press with `stash` that landed and could not put the changes back —
  * they would conflict in `files` with what came down, so the tree is clean at the new
@@ -95,5 +105,7 @@ export type GitPressRequestDto = Schema.Schema.Type<typeof GitPressRequestDto>
 export const GitPressedDto = Schema.Struct({
   ...HostGitDto.fields,
   stashed: Schema.optional(Schema.Struct({ files: Schema.NonEmptyArray(Schema.String) })),
+  /** The default branch a `set-head` press found `origin` naming. */
+  defaultBranch: Schema.optional(Schema.String),
 })
 export type GitPressedDto = Schema.Schema.Type<typeof GitPressedDto>

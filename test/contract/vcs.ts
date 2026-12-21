@@ -1929,6 +1929,87 @@ const commitFile = (checkout: string, name: string): void =>
   commitOnHost(checkout, name, `${name}\n`)
 
 /**
+ * `origin/HEAD` against `origin`: the repair of an unset one, and `HostStatus.originHead`
+ * agreeing with `defaultBranch` in every state the ref can be in.
+ */
+const originHeadOnGit = (inRepo: InRepo): void => {
+  it("sets an unset origin/HEAD from origin, and reads none as unset after", async () => {
+    await inRepo(async ({ repo, vcs, run }) => {
+      await withOrigin(repo, async () => {
+        expect(await run(vcs.defaultBranch())).toBeUndefined()
+        expect(await run(vcs.repairDefaultBranch())).toBe("main")
+        expect(git(repo, "symbolic-ref", "refs/remotes/origin/HEAD")).toBe(
+          "refs/remotes/origin/main",
+        )
+        expect((await run(vcs.hostStatus())).originHead).toBeUndefined()
+      })
+    })
+  })
+
+  it("answers an origin/HEAD already set as it stands, without asking origin again", async () => {
+    await inRepo(async ({ repo, vcs, run }) => {
+      await withOrigin(repo, async () => {
+        // `origin` names `main`; a `set-head --auto` would move this back to it.
+        git(repo, "update-ref", "refs/remotes/origin/renamed", "HEAD")
+        git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/renamed")
+        expect(await run(vcs.repairDefaultBranch())).toBe("renamed")
+        expect(git(repo, "symbolic-ref", "refs/remotes/origin/HEAD")).toBe(
+          "refs/remotes/origin/renamed",
+        )
+      })
+    })
+  })
+
+  // As a rename on `origin` leaves it once a fetch prunes the old branch.
+  it("reads an origin/HEAD naming a pruned branch as set, as `defaultBranch` does, and repairs nothing", async () => {
+    await inRepo(async ({ repo, vcs, run }) => {
+      await withOrigin(repo, async () => {
+        git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/master")
+        expect(git(repo, "for-each-ref", "--format=%(refname)", "refs/remotes/origin/")).toBe(
+          "refs/remotes/origin/main",
+        )
+        expect(await run(vcs.defaultBranch())).toBe("master")
+        expect((await run(vcs.hostStatus())).originHead).toBeUndefined()
+        expect(await run(vcs.repairDefaultBranch())).toBe("master")
+        expect(git(repo, "symbolic-ref", "refs/remotes/origin/HEAD")).toBe(
+          "refs/remotes/origin/master",
+        )
+      })
+    })
+  })
+
+  it("reads an origin with no branches as empty, and repairs nothing there", async () => {
+    await inRepo(async ({ repo, vcs, run }) => {
+      const around = mkdtempSync(join(tmpdir(), "orkestra-empty-origin-"))
+      try {
+        const origin = join(around, "origin.git")
+        const format = git(repo, "rev-parse", "--show-object-format")
+        git(around, "init", "--quiet", "--bare", `--object-format=${format}`, origin)
+        git(repo, "remote", "add", "origin", origin)
+        git(repo, "fetch", "--quiet", "origin")
+        expect((await run(vcs.hostStatus())).originHead).toBe("empty")
+        expect(await run(vcs.repairDefaultBranch())).toBeUndefined()
+      } finally {
+        rmSync(around, { recursive: true, force: true })
+      }
+    })
+  })
+
+  it("fails a repair origin does not answer, and sets nothing", async () => {
+    await inRepo(async ({ repo, vcs, run }) => {
+      await withOrigin(repo, async () => {
+        git(repo, "remote", "set-url", "origin", join(repo, "no-such-remote.git"))
+        const repaired = await run(Effect.either(vcs.repairDefaultBranch()))
+        expect(repaired._tag === "Left" ? repaired.left.op : "repaired").toBe(
+          "set origin's default branch",
+        )
+        expect((await run(vcs.hostStatus())).originHead).toBe("unset")
+      })
+    })
+  })
+}
+
+/**
  * The host repository against its remote: where it stands, and the fetch that moves the
  * counts. Against a real bare `origin` rather than refs written by hand, here and in the
  * pull and push cases, because what is pinned is what git does over a remote.
@@ -1941,6 +2022,10 @@ const hostStatusOnGit = (inRepo: InRepo): void => {
         landElsewhere(from, "theirs-2.txt")
         commitFile(repo, "mine.txt")
         git(repo, "fetch", "--quiet", "origin")
+        // Git 2.48 and later create `origin/HEAD` on that fetch (`followRemoteHEAD`
+        // defaults to `create`); older git leaves it alone. Remove it so the case
+        // reads the same state on every version. `--no-deref` keeps `origin/main`.
+        git(repo, "update-ref", "--no-deref", "-d", "refs/remotes/origin/HEAD")
 
         expect(git(repo, "status", "-sb").split("\n")[0]).toBe(
           "## main...origin/main [ahead 1, behind 2]",
@@ -1949,6 +2034,7 @@ const hostStatusOnGit = (inRepo: InRepo): void => {
           head: HostHead.Branch({ name: BranchName.make("main") }),
           origin: true,
           upstream: { name: "origin/main", ahead: 1, behind: 2 },
+          originHead: "unset",
         })
       })
     })
@@ -2481,6 +2567,18 @@ const goalBranchOnGit = (inRepo: InRepo): void => {
     })
   })
 
+  // `withOrigin` alone: `origin` holds `main` and `origin/HEAD` was never set, as a clone of an
+  // empty repository is left once a branch is pushed.
+  it("makes the goal branch from `main` where origin holds it but names no default branch", async () => {
+    await inRepo(async ({ repo, vcs, run }) => {
+      await withOrigin(repo, async (from) => {
+        const made = await run(Effect.either(vcs.createGoalBranch(GOAL)))
+        expect(made).toMatchObject({ _tag: "Right" })
+        expect(git(from.origin, "rev-parse", GOAL)).toBe(git(from.origin, "rev-parse", "main"))
+      })
+    })
+  })
+
   it("refuses the default branch, a name git will not take, and a repository with no origin", async () => {
     await inRepo(async ({ repo, vcs, run }) => {
       const refusal = async (branch: BranchName) => {
@@ -2666,6 +2764,7 @@ export const vcsGitRemoteContract = (c: VcsUnderTest): void => {
   const inRepo = inRepoFor(c)
   describe(`Vcs contract, git only, against a remote: ${c.label}`, () => {
     hostStatusOnGit(inRepo)
+    originHeadOnGit(inRepo)
     pullOnGit(inRepo)
     reconcileOnGit(inRepo)
     describe.skipIf(c.stashes === false)("around a stash", () => {

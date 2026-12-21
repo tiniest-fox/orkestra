@@ -32,6 +32,7 @@ import { collapseGenerated, generatedIn } from "../logic/generated.js"
 import {
   conflictedIn,
   hostStatusOf,
+  originHeadOf,
   pullRefusal,
   pushRefusal,
   reconcileRefusal,
@@ -1339,7 +1340,7 @@ const createGoalBranch = (
     if (!(yield* hasOrigin(proc, repoRoot))) {
       return yield* refuse(`there is no \`origin\` to hold the goal branch \`${branch}\``)
     }
-    const named = yield* defaultBranch(proc, repoRoot)
+    const named = yield* defaultOrRepaired(proc, repoRoot)
     if (named === undefined) {
       return yield* refuse(
         "`origin` names no default branch to cut the goal branch from — `git remote set-head origin --auto` sets one",
@@ -2172,11 +2173,77 @@ const hostStatus = (proc: ProcessShape, repoRoot: string): Effect.Effect<HostSta
     // `--untracked-files=no`: only the header block is read, and listing untracked
     // files is the slow half of a status in a large checkout.
     const args = ["status", "--porcelain=v2", "--branch", "--untracked-files=no"]
-    const [out, origin] = yield* Effect.all(
-      [git(proc, repoRoot, "read host status", args), hasOrigin(proc, repoRoot)],
+    const refsArgs = ["for-each-ref", "--format=%(refname)", "refs/remotes/origin/"]
+    const [out, origin, refs, named] = yield* Effect.all(
+      [
+        git(proc, repoRoot, "read host status", args),
+        hasOrigin(proc, repoRoot),
+        git(proc, repoRoot, "read origin's branches", refsArgs),
+        defaultBranch(proc, repoRoot),
+      ],
       { concurrency: "unbounded" },
     )
-    return hostStatusOf(out, origin)
+    const status = hostStatusOf(out, origin)
+    const originHead = origin ? originHeadOf(named !== undefined, refs) : undefined
+    return originHead === undefined ? status : { ...status, originHead }
+  })
+
+/** The port's two reads of the default branch: as it stands, and repaired where unset. */
+const defaultBranchWith = (
+  proc: ProcessShape,
+  repoRoot: string,
+): Pick<VcsShape, "defaultBranch" | "repairDefaultBranch"> => ({
+  defaultBranch: () => defaultBranch(proc, repoRoot),
+  repairDefaultBranch: () => repairDefaultBranch(proc, repoRoot),
+})
+
+/**
+ * The default branch for a path that refuses without one: `defaultBranch`, or the
+ * repair's answer where that is unset. **A repair that fails is no answer**, so the path
+ * refuses as it does for an `origin` that names nothing — in its own words, which say
+ * what sets one.
+ */
+const defaultOrRepaired = (
+  proc: ProcessShape,
+  repoRoot: string,
+): Effect.Effect<BranchName | undefined, GitFailed> =>
+  Effect.flatMap(defaultBranch(proc, repoRoot), (named) =>
+    named !== undefined
+      ? Effect.succeed(named)
+      : repairDefaultBranch(proc, repoRoot).pipe(
+          Effect.catchTag("GitFailed", (e) =>
+            Effect.as(Effect.logWarning(`origin/HEAD not repaired: ${e.message}`), undefined),
+          ),
+        ),
+  )
+
+/**
+ * The port carries the contract. A `set-head` that fails is asked once more of `origin`
+ * — whether it holds any branch at all — because `set-head --auto` fails the same way
+ * for a remote with nothing to name as for one it could not read, and only the second
+ * is a failure.
+ */
+const repairDefaultBranch = (
+  proc: ProcessShape,
+  repoRoot: string,
+): Effect.Effect<BranchName | undefined, GitFailed> =>
+  Effect.gen(function* () {
+    const named = yield* defaultBranch(proc, repoRoot)
+    if (named !== undefined || !(yield* hasOrigin(proc, repoRoot))) return named
+    const set = yield* Effect.either(
+      gitRemote(proc, repoRoot, "set origin's default branch", [
+        "remote",
+        "set-head",
+        "origin",
+        "--auto",
+      ]),
+    )
+    if (Either.isRight(set)) return yield* defaultBranch(proc, repoRoot)
+    // `set-head`'s own failure stands where this cannot answer either: it is what was asked.
+    const heads = yield* Effect.either(
+      gitRemote(proc, repoRoot, "list origin's branches", ["ls-remote", "--heads", "origin"]),
+    )
+    return Either.isRight(heads) && heads.right === "" ? undefined : yield* Effect.fail(set.left)
   })
 
 const fetchOrigin = (
@@ -4740,9 +4807,9 @@ const cacheHead = (
  * its branch moved merges again from the new tip, up to `LAND_TRIES` times; any other
  * refusal fails the landing, so nothing reports a merge `origin` does not hold.
  *
- * The default branch is the one `origin/HEAD` names. **Where nothing does** — a trak
- * started in an empty repository, whose root commit was never pushed as the default
- * branch — it is the cache checkout's own `HEAD` branch, never one read off `origin`'s
+ * The default branch is the one `origin/HEAD` names, set from `origin` first where it is
+ * unset. **Where nothing does even then** — a trak started in an empty repository, whose
+ * root commit was never pushed as the default branch — it is the cache checkout's own `HEAD` branch, never one read off `origin`'s
  * branches, and its tip goes to `LAND_PROJECT` as `ORKESTRA_ROOT` to make the branch on
  * `origin` from. The cache's `origin/HEAD` then names it.
  *
@@ -4761,7 +4828,7 @@ const landInProject = (
 ): Effect.Effect<MergeOutcome, GitFailed> =>
   Effect.gen(function* () {
     const op = "land in the project's sandbox"
-    const named = into._tag === "Goal" ? into.branch : yield* defaultBranch(proc, repoRoot)
+    const named = into._tag === "Goal" ? into.branch : yield* defaultOrRepaired(proc, repoRoot)
     const root =
       named === undefined && into._tag === "Host" ? yield* cacheHead(proc, repoRoot) : undefined
     const destination = named ?? root?.branch
@@ -5127,7 +5194,7 @@ export const GitCliLayer = (
         pushGoal: (goal, branch) => permits(goal)(pushGoal(proc, repoRoot, goal, branch)),
         removeGoalCheckout: (goal) => permits(goal)(removeGoalCheckout(proc, repoRoot, goal)),
         hostBranch: () => hostBranch(proc, repoRoot),
-        defaultBranch: () => defaultBranch(proc, repoRoot),
+        ...defaultBranchWith(proc, repoRoot),
         originTip: (branch) =>
           refTip(proc, repoRoot, "read origin branch tip", `refs/remotes/origin/${branch}`),
         dirty: (checkout) => dirtyLines(proc, checkout?.path ?? repoRoot),

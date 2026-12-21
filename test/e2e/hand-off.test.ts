@@ -33,7 +33,7 @@ import {
   onGit,
   step,
 } from "../support/flow.js"
-import { git, worktreeOf } from "../support/git.js"
+import { addOrigin, git, worktreeOf } from "../support/git.js"
 import { mount } from "../support/http.js"
 import { trakRoutes } from "../../src/app/routes/trak.js"
 import {
@@ -283,6 +283,22 @@ describe("the gate a hand-off takes", () => {
           "HandedOff",
           "WorkCommitted",
         ])
+      }),
+    ))
+})
+
+describe("a hand-off where origin holds main but names no default branch", () => {
+  it("is named on `main` at the approval, rather than refused", () =>
+    runFlow([composerFinishes("Nothing to build on this branch.", [OFF])], (id, _a, _c, repoDir) =>
+      Effect.gen(function* () {
+        // `origin` holds `main`, and `origin/HEAD` was never set.
+        addOrigin(repoDir)
+        const parked = yield* create(id, "Check the deploy once this is live")
+        expectAwaitingProposal(parked)
+        const done = yield* act(id, 0, human.approve())
+        expectState(done, "Finished")
+        const [named] = yield* handedOff(id)
+        expect(named).toMatchObject({ step: 0, base: "main" })
       }),
     ))
 })

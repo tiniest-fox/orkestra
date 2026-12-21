@@ -740,6 +740,7 @@ const shape = (repo: Repo): VcsShape => ({
   removeGoalCheckout: () => Effect.void,
   hostBranch: () => Effect.succeed(repo.host),
   defaultBranch: () => Effect.succeed(undefined),
+  repairDefaultBranch: () => Effect.succeed(undefined),
   originTip: () => Effect.succeed(undefined),
   dirty: (checkout) => whole("read status", () => dirty(repo, checkout)),
   workingTree: (checkout) =>

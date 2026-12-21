@@ -27,6 +27,13 @@
  * what tells the two apart: the `at` of the failure this session's last press came back
  * with, and no clock is compared, since the browser's and the engine's need not agree.
  *
+ * **`origin` naming no default branch is a standing state of its own** — `originHead` —
+ * because it is drawn apart from the rest: a mark beside the branch and a plate under
+ * whatever else the card says, with the Set from origin press where there is something
+ * to set. What that press earns is a notice that **lives only while it is up**: the
+ * repair landing, or failing. Put away, nothing of it stays on the bar but the mark,
+ * which a failure the engine holds turns red.
+ *
  * **A dismissal is keyed, not a flag.** The engine sends its failure with every poll and
  * a second failure of the same press is a new one, so what is dismissed is one problem's
  * `key`: the press's own start for what a press earned, and the failure's `at`.
@@ -43,6 +50,8 @@ export type Pressed =
   | (Stamped & { readonly refusal: RefusalDto })
   | (Stamped & { readonly unreachable: true })
   | (Stamped & { readonly stashed: readonly string[] })
+  /** Set from origin landed, and `origin/HEAD` now names this branch. */
+  | (Stamped & { readonly repaired: string })
 
 /** The two presses a dirty tree refuses, which are the two that can run around a stash. */
 export type Stashable = "pull" | "reconcile"
@@ -51,6 +60,7 @@ export type Stashable = "pull" | "reconcile"
 export type GitFix =
   | { readonly _tag: "Stash"; readonly action: Stashable; readonly label: string }
   | { readonly _tag: "Resolve"; readonly label: string; readonly description: string }
+  | { readonly _tag: "SetHead"; readonly label: string }
 
 /** What the card says in a plate: the checkout's standing state, or a problem in full. */
 export interface GitSaid {
@@ -61,15 +71,29 @@ export interface GitSaid {
   readonly files: readonly string[]
 }
 
-export interface GitProblem extends GitSaid {
-  readonly tone: "waiting" | "bad"
+export interface GitProblem extends Omit<GitSaid, "tone"> {
+  /** `good` for the repair landing alone, which is said once and leaves nothing behind. */
+  readonly tone: "waiting" | "bad" | "good"
   /** What a dismissal names — see the file's note. */
   readonly key: string
   /** The one word the phone's band has room for once the notice is dismissed. */
-  readonly word: "Refused" | "Conflict" | "Stashed" | "Failed"
+  readonly word: "Refused" | "Conflict" | "Stashed" | "Failed" | "Set"
   readonly fix: GitFix | undefined
   /** GitHub's lines, the fix and git's whole text, where GitHub refused a push — drawn in place of `body`. */
   readonly github?: GitHubWords
+  /** Git's own text under the body, in mono on the tone's fill. */
+  readonly detail?: string
+}
+
+/** Why `origin` names no default branch, as the mark beside the branch and the card's plate. */
+export interface GitOriginHead extends GitSaid {
+  readonly tone: "waiting"
+  /** The mark's tone: red once the last Set from origin failed. */
+  readonly mark: "waiting" | "bad"
+  /** Set from origin is offered — only where `origin` has a branch to name. */
+  readonly press: boolean
+  /** Set from origin is running. */
+  readonly asking: boolean
 }
 
 /** The slot beside the upstream in the card: the counts, or why there can be none. */
@@ -108,6 +132,7 @@ export interface GitView {
   /** Nothing is running, so the cell, the chevron's Fetch and a fix may be pressed. */
   readonly idle: boolean
   readonly standing: GitSaid | undefined
+  readonly originHead: GitOriginHead | undefined
   readonly problem: GitProblem | undefined
   /** A press here earned the problem and it has not been dismissed, so its notice is up. */
   readonly risen: boolean
@@ -120,6 +145,7 @@ const VERB: Record<GitActionDto, string> = {
   pull: "Pull",
   reconcile: "Reconcile",
   push: "Push",
+  "set-head": "Set from origin",
 }
 
 const DONE: Record<GitActionDto, string> = {
@@ -127,6 +153,7 @@ const DONE: Record<GitActionDto, string> = {
   pull: "Pulled",
   reconcile: "Reconciled",
   push: "Pushed",
+  "set-head": "Set from origin",
 }
 
 const plural = (n: number, one: string, many: string): string =>
@@ -179,7 +206,8 @@ const resting = (git: HostGitDto): GitCell => {
  */
 const cellOf = (git: HostGitDto, pending: GitActionDto | undefined): GitCell => {
   const rest = resting(git)
-  if (rest._tag === "None") return rest
+  // Set from origin is the plate's press, and runs there; the cell stays as it was.
+  if (rest._tag === "None" || pending === "set-head") return rest
   if (pending !== undefined && pending !== "fetch") {
     return pending === rest.action
       ? { ...rest, busy: true }
@@ -243,9 +271,21 @@ const refused = (pressed: Stamped, refusal: RefusalDto, cell: GitCell): GitProbl
   }
 }
 
+const SET_HEAD: GitFix = { _tag: "SetHead", label: VERB["set-head"] }
+
 const earned = (pressed: Pressed, cell: GitCell): GitProblem => {
   if ("refusal" in pressed) return refused(pressed, pressed.refusal, cell)
   const key = `press:${String(pressed.at)}`
+  if ("repaired" in pressed)
+    return {
+      key,
+      tone: "good",
+      title: `origin’s default branch is ${pressed.repaired}`,
+      body: `Traks can merge into ${pressed.repaired} again.`,
+      files: [],
+      word: "Set",
+      fix: undefined,
+    }
   if ("stashed" in pressed)
     return {
       key,
@@ -268,7 +308,7 @@ const earned = (pressed: Pressed, cell: GitCell): GitProblem => {
 }
 
 // A push GitHub refused is titled by what GitHub refused, and its lines lead the body.
-const failed = (failure: NonNullable<HostGitDto["failure"]>): GitProblem => ({
+const failedPress = (failure: NonNullable<HostGitDto["failure"]>): GitProblem => ({
   key: `failure:${String(failure.at)}`,
   tone: "bad",
   title:
@@ -279,6 +319,22 @@ const failed = (failure: NonNullable<HostGitDto["failure"]>): GitProblem => ({
   fix: undefined,
   ...(failure.github === undefined ? {} : { github: githubWords(failure.github, failure.message) }),
 })
+
+// Set from origin failing says what it means for traks, git's text under it, and offers
+// the press again.
+const failed = (failure: NonNullable<HostGitDto["failure"]>): GitProblem =>
+  failure.action === "set-head"
+    ? {
+        key: `failure:${String(failure.at)}`,
+        tone: "bad",
+        title: "Could not ask origin for its default branch",
+        body: "Nothing changed, and traks still cannot merge.",
+        detail: failure.message,
+        files: [],
+        word: "Failed",
+        fix: SET_HEAD,
+      }
+    : failedPress(failure)
 
 const said = (title: string, body: string): GitSaid => ({
   tone: "neutral",
@@ -309,6 +365,25 @@ const standingOf = (git: HostGitDto): GitSaid | undefined => {
   return undefined
 }
 
+const originHeadOf = (
+  git: HostGitDto,
+  pending: GitActionDto | undefined,
+): GitOriginHead | undefined => {
+  if (git.originHead === undefined) return undefined
+  const unset = git.originHead === "unset"
+  return {
+    tone: "waiting",
+    title: unset ? "origin names no default branch" : "origin has no branches yet",
+    body: unset
+      ? "Traks cannot merge until it does. The press asks origin which branch that is."
+      : "There is nothing for it to name as default, so traks still cannot merge. Publish a first commit; the press comes back once origin has a branch.",
+    files: [],
+    mark: git.failure?.action === "set-head" ? "bad" : "waiting",
+    press: unset,
+    asking: pending === "set-head",
+  }
+}
+
 const countsOf = (git: HostGitDto): GitCounts => {
   if (!git.origin) return { _tag: "None", said: "no origin" }
   if (git.head._tag === "Detached") return { _tag: "None", said: "detached" }
@@ -328,12 +403,20 @@ export const gitView = (
 ): GitView => {
   const cell = cellOf(git, pending)
   const rest = resting(git)
-  const problem =
+  const told =
     pressed === undefined
       ? git.failure === undefined
         ? undefined
         : failed(git.failure)
       : earned(pressed, rest)
+  const risen =
+    told !== undefined &&
+    told.key !== dismissed &&
+    (pressed !== undefined || git.failure?.at === earnedAt)
+  // What Set from origin earned lives only while its notice is up: put away, the repair
+  // has nothing left to say, and a failure is the mark's to carry.
+  const fleeting = told?.tone === "good" || told?.fix?._tag === "SetHead"
+  const problem = fleeting && !risen ? undefined : told
   return {
     head: git.head._tag === "Branch" ? git.head.name : `HEAD ${git.head.sha.slice(0, SHORT_SHA)}`,
     detached: git.head._tag === "Detached",
@@ -347,11 +430,9 @@ export const gitView = (
     // a push pressed under a running fetch would race it for the same refs.
     idle: !git.fetching && pending === undefined,
     standing: standingOf(git),
+    originHead: originHeadOf(git, pending),
     problem,
-    risen:
-      problem !== undefined &&
-      problem.key !== dismissed &&
-      (pressed !== undefined || git.failure?.at === earnedAt),
+    risen,
   }
 }
 
@@ -395,10 +476,12 @@ export const risenOf = (view: GitView, pulled: GitPulled | undefined): GitRisen 
 
 /**
  * Whether `action` may be pressed now — the guard the hook holds as well as the control.
- * The cell's own action, or Fetch from the chevron's menu, and neither while anything
- * runs. A stash press is its action again, so it is the same question.
+ * The cell's own action, Fetch from the chevron's menu, or Set from origin where the
+ * plate offers it, and none while anything runs. A stash press is its action again, so it is the same question.
  */
 export const pressable = (view: GitView, action: GitActionDto): boolean => {
-  if (!view.idle || view.cell._tag === "None") return false
+  if (!view.idle) return false
+  if (action === "set-head") return view.originHead?.press === true
+  if (view.cell._tag === "None") return false
   return view.cell.action === action || (action === "fetch" && view.menu)
 }

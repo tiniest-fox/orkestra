@@ -629,8 +629,8 @@ reason**: the route claims no custody and appends nothing, and a report is most 
 while a turn misbehaves. It is disabled while its send is in flight and once one went; the
 typed note is kept across a failed send and dropped when the trak changes.
 
-**The git bar's press — Fetch, Pull, Reconcile and Push, in `traks-list/git/useGitBar` —
-is not one of the twenty-three and takes no `running`.** It acts on the project checkout,
+**The git bar's press — Fetch, Pull, Reconcile, Push and Set from origin, in
+`traks-list/git/useGitBar` — is not one of the twenty-three and takes no `running`.** It acts on the project checkout,
 which no trak owns, so its routes claim no custody and no drive can refuse them. The two
 pending-guard halves still hold: one mutation for every press, the stash variant of pull
 and reconcile included, and nothing on the bar pressable while any is in flight or the

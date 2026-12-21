@@ -5,16 +5,28 @@
  * that lands nowhere; the third is `useTapOutside`, because Safari never focuses the
  * branch's button, so a press elsewhere raises no blur. A press inside the card is inside,
  * so a person can select a line of git's output in it without shutting it.
+ *
+ * **A mark follows the name while `origin` names no default branch** — amber, red once
+ * Set from origin failed — spoken as the card's plate title says it.
  */
 
 import type { FocusEvent, KeyboardEvent, ReactNode } from "react"
 import { useCallback, useRef, useState } from "react"
-import { GitBranch } from "lucide-react"
+import { GitBranch, TriangleAlert } from "lucide-react"
+import { toneInk } from "../../../format/tone"
 import { useTapOutside } from "../../../hooks/useTapOutside"
 import GitCard from "./GitCard"
 import type { GitView } from "./gitView"
+import type { GitPress } from "./useGitBar"
 
-const GitBranchCell = ({ view }: { readonly view: GitView }): ReactNode => {
+const GitBranchCell = ({
+  view,
+  press,
+}: {
+  readonly view: GitView
+  readonly press: (press: GitPress) => void
+}): ReactNode => {
+  const mark = view.originHead
   const [card, setCard] = useState(false)
   const root = useRef<HTMLSpanElement>(null)
   const shut = useCallback(() => {
@@ -36,7 +48,7 @@ const GitBranchCell = ({ view }: { readonly view: GitView }): ReactNode => {
     >
       <button
         type="button"
-        aria-label={`Project checkout: ${view.head}`}
+        aria-label={`Project checkout: ${view.head}${mark === undefined ? "" : `, ${mark.title}`}`}
         aria-expanded={card}
         aria-haspopup="dialog"
         onClick={() => {
@@ -50,6 +62,14 @@ const GitBranchCell = ({ view }: { readonly view: GitView }): ReactNode => {
         >
           {view.head}
         </span>
+        {mark !== undefined && (
+          <TriangleAlert
+            size={12}
+            role="img"
+            aria-label={mark.title}
+            className={`shrink-0 ${toneInk[mark.mark]}`}
+          />
+        )}
       </button>
       {card && (
         <div
@@ -58,7 +78,7 @@ const GitBranchCell = ({ view }: { readonly view: GitView }): ReactNode => {
           tabIndex={-1}
           className="absolute right-0 bottom-full mb-2 w-90 rounded-surface border border-border bg-surface p-3 shadow-menu outline-none"
         >
-          <GitCard view={view} />
+          <GitCard view={view} press={press} tap={false} />
         </div>
       )}
     </span>

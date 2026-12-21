@@ -481,6 +481,21 @@ export interface VcsShape {
    */
   readonly defaultBranch: () => Effect.Effect<BranchName | undefined, GitFailed>
   /**
+   * `defaultBranch`, with `origin/HEAD` set from `origin` first where it is unset —
+   * `git remote set-head origin --auto`, which asks the remote. `undefined` where `origin`
+   * holds no branch to name, or where there is no `origin`.
+   *
+   * **It runs `set-head` only while `origin/HEAD` is unset**: one already set is answered
+   * as it stands, never followed to a branch `origin` has since renamed. A clone of an
+   * empty repository never sets it, even once a branch is pushed, which is what this
+   * repairs.
+   *
+   * Only for a path about to refuse for want of a default branch, and for the git bar's
+   * fetch and press. A read made on every poll uses `defaultBranch`, which asks nothing of
+   * the network.
+   */
+  readonly repairDefaultBranch: () => Effect.Effect<BranchName | undefined, GitFailed>
+  /**
    * The commit `origin/<branch>` names in the host repository, as of the last `fetch` —
    * `undefined` where there is no such remote-tracking branch. What a goal composer is told
    * of the default branch a merge into its goal branch conflicted with, so the trak that

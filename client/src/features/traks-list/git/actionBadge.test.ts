@@ -34,4 +34,11 @@ describe("the git-action tab", () => {
     expect(actionBadge(failed)).toEqual({ text: "!", tone: "waiting" })
     expect(actionLabel(failed)).toBe("Pull, failed")
   })
+  it("carries origin naming no default branch as a !, red once Set from origin failed", () => {
+    const unset = view({ ...up(0, 3), originHead: "unset" })
+    expect(actionBadge(unset)).toEqual({ text: "!", tone: "waiting" })
+    expect(actionLabel(unset)).toBe("Pull, 3 behind, origin names no default branch")
+    const failure = { action: "set-head", message: "fatal", at: 40 } as const
+    expect(actionBadge(view({ originHead: "unset", failure }))).toEqual({ text: "!", tone: "bad" })
+  })
 })

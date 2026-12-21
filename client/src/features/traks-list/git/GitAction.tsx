@@ -11,7 +11,7 @@
  */
 
 import type { ReactNode } from "react"
-import { CloudUpload, Download, GitMerge, Loader2, RefreshCw } from "lucide-react"
+import { CloudUpload, Download, GitMerge, Loader2, RefreshCw, Signpost } from "lucide-react"
 import type { GitActionDto } from "../../../api/types"
 import GitCounts from "./GitCounts"
 import GitFetched from "./GitFetched"
@@ -23,6 +23,7 @@ export const GIT_GLYPH = {
   pull: Download,
   reconcile: GitMerge,
   push: CloudUpload,
+  "set-head": Signpost,
 } as const satisfies Record<GitActionDto, unknown>
 
 const GitAction = ({

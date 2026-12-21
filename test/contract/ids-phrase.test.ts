@@ -76,6 +76,7 @@ const gitHolding = (answer: (trakId: string) => Effect.Effect<boolean, GitFailed
     removeGoalCheckout: notAsked,
     hostBranch: notAsked,
     defaultBranch: notAsked,
+    repairDefaultBranch: notAsked,
     originTip: notAsked,
     dirty: notAsked,
     workingTree: notAsked,

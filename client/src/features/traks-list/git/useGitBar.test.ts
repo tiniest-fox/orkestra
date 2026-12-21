@@ -71,12 +71,27 @@ describe("useGitBar", () => {
 
   it("counts a failure as a press's own only where its answer brought a new one", () => {
     // The press failed, or the fetch a pull begins with did.
-    expect(earnedFailure(undefined, failed(40))).toBe(40)
-    expect(earnedFailure(12, failed(40))).toBe(40)
+    expect(earnedFailure("fetch", undefined, failed(40))).toBe(40)
+    expect(earnedFailure("fetch", 12, failed(40))).toBe(40)
     // The press landed, and the engine's older failure rode along on its answer.
-    expect(earnedFailure(40, failed(40))).toBeUndefined()
-    expect(earnedFailure(40, makeHostGit())).toBeUndefined()
+    expect(earnedFailure("fetch", 40, failed(40))).toBeUndefined()
+    expect(earnedFailure("fetch", 40, makeHostGit())).toBeUndefined()
     // Nothing has been pressed in this session at all.
-    expect(earnedFailure(undefined, undefined)).toBeUndefined()
+    expect(earnedFailure(undefined, undefined, undefined)).toBeUndefined()
+  })
+
+  it("raises a failed repair of origin/HEAD for Set from origin alone, never for a fetch's", () => {
+    const repair = makeHostGit({ failure: { action: "set-head", message: "fatal", at: 40 } })
+    expect(earnedFailure("set-head", 12, repair)).toBe(40)
+    expect(earnedFailure("fetch", 12, repair)).toBeUndefined()
+  })
+
+  it("reads the branch Set from origin found off its answer", () => {
+    const answer = { ...makeHostGit(), defaultBranch: "main" }
+    expect(pressedOf("set-head", 7, null, answer)).toEqual({
+      action: "set-head",
+      at: 7,
+      repaired: "main",
+    })
   })
 })

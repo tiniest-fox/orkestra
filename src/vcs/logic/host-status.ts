@@ -6,7 +6,13 @@
 // than in the adapter so each rule is a function of a status and nothing else, and the
 // adapter's job stays running git.
 
-import { HostHead, type HostStatus, type StashedPress, SyncRefusal } from "../types/host-status.js"
+import {
+  HostHead,
+  type HostStatus,
+  type OriginHead,
+  type StashedPress,
+  SyncRefusal,
+} from "../types/host-status.js"
 import { BranchName, CommitSha } from "../types/worktree.js"
 
 /** One `# branch.<key> <value>` header, or nothing for a line that is not one. */
@@ -43,6 +49,23 @@ export const hostStatusOf = (porcelain: string, origin: boolean): HostStatus => 
       ? {}
       : { upstream: { name: upstream, ahead: Number(counts[1]), behind: Number(counts[2]) } }),
   }
+}
+
+/**
+ * `HostStatus.originHead`, off whether `symbolic-ref` finds `origin/HEAD` naming a ref and
+ * every ref name under `refs/remotes/origin/` as `for-each-ref --format=%(refname)` lists
+ * them, one a line.
+ *
+ * **`named` decides, not the list**: `for-each-ref` skips an `origin/HEAD` whose branch was
+ * pruned, and `defaultBranch` still answers that branch, so reading the list alone would
+ * call it unset and offer a repair that changes nothing.
+ */
+export const originHeadOf = (named: boolean, refs: string): OriginHead | undefined => {
+  if (named) return undefined
+  const branches = refs
+    .split("\n")
+    .filter((name) => name !== "" && name !== "refs/remotes/origin/HEAD")
+  return branches.length === 0 ? "empty" : "unset"
 }
 
 /**

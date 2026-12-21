@@ -302,3 +302,83 @@ describe("pulledNotice", () => {
     expect(pulledNotice(makeHostGit(), undefined)).toBeUndefined()
   })
 })
+
+const UNSET = "origin names no default branch"
+const SET_HEAD_FAILED = { action: "set-head", message: "fatal: Not a valid ref", at: 40 } as const
+
+describe("origin naming no default branch", () => {
+  it("marks the bar and offers Set from origin while origin/HEAD is unset", () => {
+    const drawn = view({ originHead: "unset" })
+    expect(drawn.originHead).toMatchObject({
+      tone: "waiting",
+      mark: "waiting",
+      title: UNSET,
+      press: true,
+      asking: false,
+    })
+    expect(pressable(drawn, "set-head")).toBe(true)
+    // Nothing else on the bar changes.
+    expect(drawn.cell).toStrictEqual(press("fetch", "Fetch"))
+    expect(drawn.problem).toBeUndefined()
+  })
+
+  it("points at Publish with no press when origin has no branches, and goes once it has one", () => {
+    const empty = view({ originHead: "empty", upstream: undefined })
+    expect(empty.originHead).toMatchObject({
+      tone: "waiting",
+      mark: "waiting",
+      title: "origin has no branches yet",
+      press: false,
+    })
+    expect(empty.originHead?.body).toContain("Publish a first commit")
+    expect(pressable(empty, "set-head")).toBe(false)
+    expect(empty.cell).toStrictEqual(press("push", "Publish"))
+    // Published and fetched: origin names its branch, and the mark and plate are gone.
+    expect(view(up(0, 0)).originHead).toBeUndefined()
+  })
+
+  it("says Asking origin while the press runs, and leaves the cell as it was", () => {
+    const asking = view({ originHead: "unset" }, undefined, "set-head")
+    expect(asking.originHead?.asking).toBe(true)
+    expect(asking.idle).toBe(false)
+    expect(asking.cell).toStrictEqual(press("fetch", "Fetch"))
+  })
+})
+
+describe("what Set from origin earned", () => {
+  it("says the repair once, in the good tone, and nothing of it once put away", () => {
+    const repaired: Pressed = { action: "set-head", at: 7, repaired: "main" }
+    const drawn = view({}, repaired)
+    expect(drawn.problem).toMatchObject({
+      tone: "good",
+      title: "origin’s default branch is main",
+      body: "Traks can merge into main again.",
+    })
+    expect(drawn.risen).toBe(true)
+    expect(drawn.originHead).toBeUndefined()
+    expect(view({}, repaired, undefined, "press:7").problem).toBeUndefined()
+  })
+
+  it("raises a failed press with git's text and the press again, and turns the mark red", () => {
+    const git = { originHead: "unset", failure: SET_HEAD_FAILED } as const
+    const drawn = view(git, undefined, undefined, undefined, 40)
+    expect(drawn.problem).toMatchObject({
+      tone: "bad",
+      title: "Could not ask origin for its default branch",
+      body: "Nothing changed, and traks still cannot merge.",
+      detail: "fatal: Not a valid ref",
+      fix: { _tag: "SetHead", label: "Set from origin" },
+    })
+    expect(drawn.risen).toBe(true)
+    expect(drawn.originHead?.mark).toBe("bad")
+  })
+
+  it("leaves a failed repair nobody pressed, or one put away, to the red mark alone", () => {
+    const git = { originHead: "unset", failure: SET_HEAD_FAILED } as const
+    for (const drawn of [view(git), view(git, undefined, undefined, "failure:40", 40)]) {
+      expect(drawn.problem).toBeUndefined()
+      expect(drawn.risen).toBe(false)
+      expect(drawn.originHead?.mark).toBe("bad")
+    }
+  })
+})

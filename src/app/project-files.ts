@@ -286,7 +286,7 @@ const holding = (boot: Held, from: Effect.Effect<Held, Unloaded> | Committed) =>
  * in the repository it works in: a fetch, a pull or a reconcile, a push, a merge — which,
  * under an external store, lands on `origin` and fetches — a branch moved onto its base,
  * a goal branch cut, and a trak's work brought in, which under an external store pushes
- * `trak/<id>` and fetches. A refresh that finds the branch where it was costs two reads of
+ * `trak/<id>` and fetches, and `origin/HEAD` set from `origin`. A refresh that finds the branch where it was costs two reads of
  * a ref, and nothing at all without an external store.
  */
 export const refreshingVcs = <E, R>(
@@ -313,6 +313,7 @@ export const refreshingVcs = <E, R>(
         moveOntoBase: then(inner.moveOntoBase),
         createGoalBranch: then(inner.createGoalBranch),
         fetchWork: then(inner.fetchWork),
+        repairDefaultBranch: then(inner.repairDefaultBranch),
       } satisfies VcsShape
     }),
   ).pipe(Layer.provide(vcs))

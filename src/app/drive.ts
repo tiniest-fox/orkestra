@@ -1522,7 +1522,10 @@ const handOffNow = (trak: Trak, id: string) =>
  */
 export const openHandOff = (from: Trak, hand: HandOffProposal, by?: UserId) =>
   Effect.gen(function* () {
-    const base = yield* (yield* Vcs).defaultBranch()
+    const vcs = yield* Vcs
+    const base =
+      (yield* vcs.defaultBranch()) ??
+      (yield* Effect.orElseSucceed(vcs.repairDefaultBranch(), () => undefined))
     if (base === undefined) return { _tag: "NoDefaultBranch" } satisfies HandOffAnswer
     const decided: HandOffAnswer = { _tag: "Decided" }
     const already = hand.outcome._tag === "Opened" ? hand.outcome.trak : undefined
@@ -1696,7 +1699,10 @@ const goalBase = (goalBranch: BranchName | undefined) =>
         ),
       )
     if (refused !== undefined) return undefined
-    const named = goalBranch ?? (yield* vcs.defaultBranch())
+    const named =
+      goalBranch ??
+      (yield* vcs.defaultBranch()) ??
+      (yield* Effect.orElseSucceed(vcs.repairDefaultBranch(), () => undefined))
     return named === undefined ? undefined : BranchName.make(`origin/${named}`)
   })
 

@@ -171,7 +171,7 @@ const GitDock = ({
           {view === undefined ? (
             <p className="text-base text-fg-muted">Could not read the project checkout’s git.</p>
           ) : (
-            <GitCard view={view}>
+            <GitCard view={view} press={bar.press} tap>
               <SheetPresses view={view} bar={bar} />
             </GitCard>
           )}

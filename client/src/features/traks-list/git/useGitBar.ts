@@ -1,5 +1,5 @@
 /**
- * The git bar's data: the project checkout's status, polled, and the four presses.
+ * The git bar's data: the project checkout's status, polled, and the five presses.
  *
  * **The poll is what fetches.** `GET /api/git` starts a fetch on the engine when the last
  * one began five or more minutes ago, and the fast-forward the engine makes after it where
@@ -45,7 +45,8 @@ export interface GitBar {
   /** Press one. Does nothing while that control is disabled. */
   readonly press: (press: GitPress) => void
   /**
-   * Take a problem's way through. The stash press is the action again, around a stash.
+   * Take a problem's way through. The stash press is the action again, around a stash;
+   * Set from origin is that press again.
    * *Resolve in a Trak* hands the engine's request to the caller and starts nothing —
    * and puts the notice away, which on a desk stands over the page that opens.
    */
@@ -77,7 +78,10 @@ export const gitPressMutationOptions = (
   },
 })
 
-/** What a press has to say for itself — a refusal, no answer at all, or a kept stash. */
+/**
+ * What a press has to say for itself — a refusal, no answer at all, a kept stash, or the
+ * default branch Set from origin found.
+ */
 export const pressedOf = (
   action: GitActionDto,
   at: number,
@@ -87,6 +91,7 @@ export const pressedOf = (
   if (error instanceof RefusedError) return { action, at, refusal: error.refusal }
   if (error !== null) return { action, at, unreachable: true }
   if (answer?.stashed !== undefined) return { action, at, stashed: answer.stashed.files }
+  if (answer?.defaultBranch !== undefined) return { action, at, repaired: answer.defaultBranch }
   return undefined
 }
 
@@ -95,13 +100,19 @@ export const pressedOf = (
  * the bar already held when the press was made. A press that lands answers with the
  * whole status, so an older failure of another action rides along on it unearned — and
  * a pull whose fetch failed is answered with the fetch's, which that press did earn.
+ *
+ * **The repair a fetch runs after it is not the press's to raise.** A pressed Fetch that
+ * lands and whose repair of `origin/HEAD` fails earned the failure in time, but nobody
+ * asked for the repair: it turns the mark red, as the automatic one does, and no more.
  */
 export const earnedFailure = (
+  action: GitActionDto | undefined,
   before: number | undefined,
   answer: GitPressedDto | undefined,
 ): number | undefined => {
-  const at = answer?.failure?.at
-  return at === before ? undefined : at
+  const failure = answer?.failure
+  if (failure?.action === "set-head" && action !== "set-head") return undefined
+  return failure?.at === before ? undefined : failure?.at
 }
 
 export const useGitBar = (
@@ -128,7 +139,13 @@ export const useGitBar = (
   const view =
     status.data === undefined
       ? undefined
-      : gitView(status.data, pressed, pending, dismissed, earnedFailure(before, mutation.data))
+      : gitView(
+          status.data,
+          pressed,
+          pending,
+          dismissed,
+          earnedFailure(action, before, mutation.data),
+        )
   const pulled =
     status.data === undefined || quiet === undefined
       ? undefined
@@ -150,6 +167,10 @@ export const useGitBar = (
     fix: (fix) => {
       if (fix._tag === "Stash") {
         press({ action: fix.action, stash: true })
+        return
+      }
+      if (fix._tag === "SetHead") {
+        press({ action: "set-head", stash: false })
         return
       }
       dismiss()

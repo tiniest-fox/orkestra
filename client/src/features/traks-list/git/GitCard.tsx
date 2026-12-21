@@ -2,21 +2,29 @@
  * The bar's state said in full: the upstream, the counts, the age of the last fetch, and
  * one plate under them — the problem the last press earned, where there is one, and
  * otherwise what the checkout's own state needs saying. The strip opens it upward; the
- * phone's sheet holds it with the presses under it. It holds no press of its own: a
- * problem's way through is in the notice that rose with it.
+ * phone's sheet holds it with the presses under it. **Its one press is Set from origin**,
+ * in the plate under the rest where `origin` names no default branch — `GitOriginPlate`.
+ * Every other way through is in the notice that rose with it.
  */
 
 import type { ReactNode } from "react"
-import { GitBranch, TriangleAlert } from "lucide-react"
+import { CircleCheck, GitBranch, TriangleAlert } from "lucide-react"
+import type { Tone } from "../../../format/tone"
 import { toneFill, toneInk } from "../../../format/tone"
 import GitCounts from "./GitCounts"
 import GitFetched from "./GitFetched"
+import GitOriginPlate from "./GitOriginPlate"
 import type { GitSaid, GitView } from "./gitView"
+import type { GitPress } from "./useGitBar"
 
-const Notice = ({ notice }: { readonly notice: GitSaid }): ReactNode => (
+// A problem's tone may be `good`: Set from origin landing, while its notice is up.
+type Said = Omit<GitSaid, "tone"> & { readonly tone: Tone }
+
+const Notice = ({ notice }: { readonly notice: Said }): ReactNode => (
   <div className={`rounded-control px-3 py-2 ${toneFill[notice.tone]}`}>
     <div className={`flex items-start gap-2 ${toneInk[notice.tone]}`}>
-      {notice.tone !== "neutral" && (
+      {notice.tone === "good" && <CircleCheck size={13} aria-hidden className="mt-0.5 shrink-0" />}
+      {notice.tone !== "neutral" && notice.tone !== "good" && (
         <TriangleAlert size={13} aria-hidden className="mt-0.5 shrink-0" />
       )}
       <div className="min-w-0">
@@ -38,9 +46,14 @@ const Notice = ({ notice }: { readonly notice: GitSaid }): ReactNode => (
 
 const GitCard = ({
   view,
+  press,
+  tap,
   children,
 }: {
   readonly view: GitView
+  readonly press: (press: GitPress) => void
+  /** The phone's sheet: the plate's press at the 44px floor. */
+  readonly tap: boolean
   /** What goes under the notice — the phone's presses. */
   readonly children?: ReactNode
 }): ReactNode => {
@@ -66,6 +79,16 @@ const GitCard = ({
         <GitFetched view={view} lead="fetched " />
       </div>
       {said !== undefined && <Notice notice={said} />}
+      {view.originHead !== undefined && (
+        <GitOriginPlate
+          said={view.originHead}
+          idle={view.idle}
+          tap={tap}
+          onPress={() => {
+            press({ action: "set-head", stash: false })
+          }}
+        />
+      )}
       {children}
     </div>
   )

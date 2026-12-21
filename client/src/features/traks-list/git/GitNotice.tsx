@@ -5,27 +5,31 @@
  * floats it over the bar's right end; the phone's dock draws it `tap`, as a row above the
  * band.
  *
- * **The fix press is drawn here rather than as a `Button`**, because the round settled it
- * in the problem's tone and no variant carries one. It is a quiet button's plate and edge
- * with the tone's ink.
+ * **The fix press is `GitFixPress`**, in the problem's tone.
+ *
+ * **Set from origin says its outcome here too**: the repair landing, in the good tone with
+ * a check, and its failure, with git's text under the sentence on the tone's fill and the
+ * press offered again.
  *
  * **A push GitHub refused draws GitHub's lines under the title**, then the fix and git's
  * whole text faded — `GitHubRefusal`. The notice grows taller for it.
  *
- * **Neither press spends.** The stash press is `git` against the project checkout, and
+ * **No press spends.** The stash press and Set from origin are `git` against the project
+ * checkout, and
  * *Resolve in a Trak* opens the New Trak page with the request written — the person
  * starts that trak there.
  */
 
 import type { ReactNode } from "react"
-import { Archive, Bot, TriangleAlert, X } from "lucide-react"
+import { Archive, Bot, CircleCheck, Signpost, TriangleAlert, X } from "lucide-react"
 import { toneFill, toneInk } from "../../../format/tone"
 import BlockedDoor, { MUTED } from "../../../components/BlockedDoor"
 import GitHubRefusal from "../../../components/GitHubRefusal"
 import type { StartBlock } from "../../../slots"
+import GitFixPress, { fixLook } from "./GitFixPress"
 import type { GitFix, GitProblem } from "./gitView"
 
-const FIX_GLYPH = { Stash: Archive, Resolve: Bot } as const
+const FIX_GLYPH = { Stash: Archive, Resolve: Bot, SetHead: Signpost } as const
 
 const GitNotice = ({
   problem,
@@ -51,14 +55,12 @@ const GitNotice = ({
 }): ReactNode => {
   const way = problem.fix
   const Glyph = way === undefined ? undefined : FIX_GLYPH[way._tag]
-  const look = `inline-flex shrink-0 items-center gap-1.5 rounded-control border border-border bg-surface font-medium whitespace-nowrap transition-colors ${
-    tap ? "h-11 px-4 text-base" : "h-7 px-2.5 text-sm"
-  } ${toneInk[problem.tone]}`
   const off = way?._tag === "Resolve" ? resolveOff : undefined
+  const Mark = problem.tone === "good" ? CircleCheck : TriangleAlert
   return (
-    <div role="alert" className="flex flex-col gap-2">
+    <div role={problem.tone === "good" ? "status" : "alert"} className="flex flex-col gap-2">
       <div className={`flex items-start gap-2 ${toneInk[problem.tone]}`}>
-        <TriangleAlert size={13} aria-hidden className="mt-0.5 shrink-0" />
+        <Mark size={13} aria-hidden className="mt-0.5 shrink-0" />
         <div className="min-w-0 flex-1">
           <div className="text-sm font-medium">{problem.title}</div>
           {problem.github === undefined ? (
@@ -89,11 +91,18 @@ const GitNotice = ({
           ))}
         </ul>
       )}
+      {problem.detail !== undefined && (
+        <pre
+          className={`max-h-40 overflow-y-auto rounded-control px-2 py-1.5 font-mono text-2xs break-words whitespace-pre-wrap text-fg ${toneFill[problem.tone]}`}
+        >
+          {problem.detail}
+        </pre>
+      )}
       {way !== undefined && Glyph !== undefined && off !== undefined && (
         <span className="flex">
           <BlockedDoor block={off} at="above-start">
             {(press) => (
-              <button type="button" {...press} className={`${look} ${MUTED}`}>
+              <button type="button" {...press} className={`${fixLook(problem.tone, tap)} ${MUTED}`}>
                 <Glyph size={tap ? 16 : 13} aria-hidden />
                 {way.label}
               </button>
@@ -102,19 +111,17 @@ const GitNotice = ({
         </span>
       )}
       {way !== undefined && Glyph !== undefined && off === undefined && (
-        <span className="flex">
-          <button
-            type="button"
-            disabled={!idle}
-            onClick={() => {
-              fix(way)
-            }}
-            className={`${look} hover:border-accent/60 disabled:cursor-not-allowed disabled:opacity-45`}
-          >
-            <Glyph size={tap ? 16 : 13} aria-hidden />
-            {way.label}
-          </button>
-        </span>
+        <GitFixPress
+          glyph={Glyph}
+          label={way.label}
+          tone={problem.tone}
+          tap={tap}
+          disabled={!idle}
+          busy={undefined}
+          onClick={() => {
+            fix(way)
+          }}
+        />
       )}
     </div>
   )

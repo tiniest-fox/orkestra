@@ -2481,6 +2481,18 @@ const goalBranchOnGit = (inRepo: InRepo): void => {
     })
   })
 
+  // `withOrigin` alone: `origin` holds `main` and `origin/HEAD` was never set, as a clone of an
+  // empty repository is left once a branch is pushed.
+  it("makes the goal branch from `main` where origin holds it but names no default branch", async () => {
+    await inRepo(async ({ repo, vcs, run }) => {
+      await withOrigin(repo, async (from) => {
+        const made = await run(Effect.either(vcs.createGoalBranch(GOAL)))
+        expect(made).toMatchObject({ _tag: "Right" })
+        expect(git(from.origin, "rev-parse", GOAL)).toBe(git(from.origin, "rev-parse", "main"))
+      })
+    })
+  })
+
   it("refuses the default branch, a name git will not take, and a repository with no origin", async () => {
     await inRepo(async ({ repo, vcs, run }) => {
       const refusal = async (branch: BranchName) => {

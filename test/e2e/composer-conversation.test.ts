@@ -10,7 +10,7 @@ import { Deferred, Effect, Schedule } from "effect"
 import { toWeb, type HttpServerResponse } from "@effect/platform/HttpServerResponse"
 import { describe, expect, it } from "vitest"
 import { composer, onGit, runFlowWithAgentLog, step, stepHangs } from "../support/flow.js"
-import { git } from "../support/git.js"
+import { addOrigin, git } from "../support/git.js"
 import { gated, mount } from "../support/http.js"
 import { act, create, human, idle } from "../support/scenario.js"
 import { type AgentLog, failsToStartOn, reply, type Turn } from "../support/scripted-agent.js"
@@ -898,6 +898,26 @@ describe("two presses on one proposed hand-off at once", () => {
             _tag: "Opened",
             trak: born[0]?.id,
           })
+          yield* Deferred.succeed(talk, undefined)
+          yield* Deferred.succeed(step1, undefined)
+          yield* idle(id)
+        }),
+    )
+  })
+
+  it("opens on `main` where origin holds it but names no default branch", async () => {
+    const step1 = Effect.runSync(Deferred.make<void>())
+    const talk = Effect.runSync(Deferred.make<void>())
+    await onGit.runFlowWithAgentLog(
+      [composer("work"), hearing(step1), conversation(talk), composer("work")],
+      (id, _agent, _checks, repoDir) =>
+        Effect.gen(function* () {
+          // `origin` holds `main`, and `origin/HEAD` was never set.
+          addOrigin(repoDir)
+          yield* runningAndTalking(id)
+          const { trak, hand } = yield* proposedHandOff(id)
+          const answer = yield* openHandOff(trak, hand, PERSON).pipe(Effect.orDie)
+          expect(answer._tag).toBe("Opened")
           yield* Deferred.succeed(talk, undefined)
           yield* Deferred.succeed(step1, undefined)
           yield* idle(id)

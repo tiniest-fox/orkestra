@@ -715,3 +715,84 @@ describe("asSections — a gate on a trak the viewer cannot drive", () => {
     expect(rowWords(theirs, undefined).label).toBe("Waiting on its owner")
   })
 })
+
+describe("fileOf — a finished root auto-merge is still merging", () => {
+  const on = { sentBack: 0, limit: 3 }
+  const merging = (extra: Partial<TrakSummaryDto> = {}): TrakSummaryDto =>
+    trak("am", { _tag: "Finished" }, { branchMoved: true, autoMerge: on, ...extra })
+  const OPEN: readonly { readonly what: string; readonly rung: Rung | undefined }[] = [
+    { what: "no forge answer", rung: undefined },
+    { what: "a forge nobody could ask", rung: UNASKED },
+    { what: "a forge still being asked", rung: ASKING },
+    { what: "checks running", rung: rungFor(makePullRequestSummary({ checks: "running" })) },
+    {
+      what: "review pending",
+      rung: rungFor(makePullRequestSummary({ decision: "reviewRequired" })),
+    },
+    { what: "ready to merge", rung: rungFor(makePullRequestSummary()) },
+  ]
+
+  it.each(OPEN)("files under Waiting on $what", ({ rung }) => {
+    expect(fileOf(merging(), rung)).toBe("waiting")
+  })
+
+  /** Each exit files exactly where the same trak without auto-merge does. */
+  const EXITS: readonly {
+    readonly what: string
+    readonly member: TrakSummaryDto
+    readonly rung: Rung | undefined
+  }[] = [
+    {
+      what: "auto-merge stopped",
+      member: merging({ autoMerge: { ...on, stopped: { _tag: "Conflict" } } }),
+      rung: rungFor(makePullRequestSummary({ merging: "conflicting" })),
+    },
+    {
+      what: "auto-merge turned off",
+      member: trak("am", { _tag: "Finished" }, { branchMoved: true }),
+      rung: rungFor(makePullRequestSummary({ checks: "running" })),
+    },
+    {
+      what: "the pull request merged",
+      member: merging(),
+      rung: rungFor(makePullRequestSummary({ state: "merged" })),
+    },
+    {
+      what: "the pull request closed",
+      member: merging(),
+      rung: rungFor(makePullRequestSummary({ state: "closed" })),
+    },
+    {
+      what: "a draft pull request",
+      member: merging(),
+      rung: rungFor(makePullRequestSummary({ isDraft: true })),
+    },
+  ]
+
+  it.each(EXITS)("files by the rung once $what", ({ member, rung }) => {
+    const { autoMerge: _off, ...without } = member
+    expect(fileOf(member, rung)).toBe(fileOf(without, rung))
+    expect(fileOf(member, rung)).not.toBe("waiting")
+  })
+
+  it("leaves a wait that leads the row to file it", () => {
+    expect(fileOf(merging({ waiting: makeWaiting({ name: "deployed" }) }), undefined)).toBe(
+      "deploying",
+    )
+    expect(fileOf(merging({ waiting: makeWaiting() }), rungFor(makePullRequestSummary()))).toBe(
+      "waiting",
+    )
+  })
+
+  it("leaves a spawned child where it files without auto-merge", () => {
+    const child = merging({ parent: from("parent", 0) })
+    const { autoMerge: _off, ...without } = child
+    expect(fileOf(child, undefined)).toBe(fileOf(without, undefined))
+    expect(fileOf(child, undefined)).toBe("ready")
+  })
+
+  it("puts the group under Waiting rather than Ready to merge", () => {
+    const sections = filed([merging()])
+    expect(sections.map((s) => s.key)).toEqual(["waiting"])
+  })
+})

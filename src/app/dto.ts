@@ -2167,6 +2167,9 @@ export const toSummaryDto = ({
     // and one whose log predates `at` has no touch time.
     ...(trak.parent === undefined ? {} : { parent: ParentDto.make({ ...trak.parent }) }),
     ...(trak.goal === undefined ? {} : { goal: trak.goal }),
+    ...(trak.autoMerge === undefined
+      ? {}
+      : { autoMerge: toAutoMergeDto(trak.autoMerge, trak.worktree?.branch) }),
     ...(trak.plan === undefined ? {} : { title: trak.plan.title }),
     ...(instruction === undefined ? {} : { instruction }),
     ...(agent === undefined ? {} : { agent }),

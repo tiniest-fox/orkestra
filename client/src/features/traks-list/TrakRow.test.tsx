@@ -8,6 +8,7 @@
 
 import { afterEach, describe, expect, it } from "vitest"
 import { cleanup, render, screen } from "@testing-library/react"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import {
   RouterProvider,
   createMemoryHistory,
@@ -15,7 +16,8 @@ import {
   createRouter,
 } from "@tanstack/react-router"
 import type { PersonDto, TrakSummaryDto } from "../../api/types"
-import { makeTrak } from "../../fixtures"
+import { makePullRequestSummary, makeTrak } from "../../fixtures"
+import { pullRung, type Rungs } from "./pullRung"
 import TrakRow from "./TrakRow"
 
 afterEach(cleanup)
@@ -33,7 +35,7 @@ const GATE: TrakSummaryDto["state"] = {
 }
 
 /** The row inside a router, because its title is a link. */
-const drawn = async (trak: TrakSummaryDto): Promise<void> => {
+const drawn = async (trak: TrakSummaryDto, rungs?: Rungs): Promise<void> => {
   const router = createRouter({
     routeTree: createRootRoute({
       component: () => (
@@ -41,7 +43,7 @@ const drawn = async (trak: TrakSummaryDto): Promise<void> => {
           <TrakRow
             trak={trak}
             band={[]}
-            rungs={undefined}
+            rungs={rungs}
             agents={[]}
             phone={false}
             stacked={false}
@@ -53,7 +55,13 @@ const drawn = async (trak: TrakSummaryDto): Promise<void> => {
     }),
     history: createMemoryHistory({ initialEntries: ["/"] }),
   })
-  render(<RouterProvider router={router} />)
+  // A finished row offers Archive, whose press reads the query client.
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  )
   await screen.findByText(trak.description)
 }
 
@@ -98,5 +106,28 @@ describe("a row the viewer owns", () => {
     expect(screen.queryByTitle("@maya’s trak")).toBeNull()
     expect(screen.queryByRole("img", { name: "maya" })).toBeNull()
     expect(screen.getByRole("link", { name: "Review — Session cookies" })).toBeDefined()
+  })
+})
+
+describe("a finished root auto-merge is merging", () => {
+  const auto = makeTrak({
+    id: "am",
+    description: "Lazy thumbnails",
+    state: { _tag: "Finished" },
+    branchMoved: true,
+    autoMerge: { sentBack: 0, limit: 3 },
+  })
+
+  it("says Auto-merge ahead of the rung's phrase and the pull request's number", async () => {
+    const pull = makePullRequestSummary({ number: 725, checks: "running" })
+    await drawn(auto, new Map([["am", pullRung(pull)]]))
+    expect(screen.getByText("Auto-merge · Checks running · #725")).toBeDefined()
+    expect(screen.getByRole("img", { name: "Auto-merge" })).toBeDefined()
+  })
+
+  it("says how many sends it spent once stopped, and draws no disc", async () => {
+    await drawn({ ...auto, autoMerge: { sentBack: 2, limit: 3, stopped: { _tag: "Blocked" } } })
+    expect(screen.getByText("Auto-merge stopped after 2 sends · Ready to merge")).toBeDefined()
+    expect(screen.queryByRole("img", { name: "Auto-merge" })).toBeNull()
   })
 })

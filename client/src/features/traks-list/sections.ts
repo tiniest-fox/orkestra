@@ -52,7 +52,7 @@ import type { Rung, Rungs } from "./pullRung"
 import type { IconName } from "./stateIcon"
 import { activeOf, idleOf, newestOf } from "./idle"
 import { asTree, type TrakRow } from "./tree"
-import { onDeploy, ownersGate, waitFirst } from "./waitingRow"
+import { autoMerging, onDeploy, ownersGate, waitFirst } from "./waitingRow"
 
 export type SectionKey =
   | "attention"
@@ -378,12 +378,17 @@ const higher = (a: SectionKey, b: SectionKey): SectionKey =>
  *
  * **A gate on a trak the viewer cannot drive files under *Shared with you*, next.** It is
  * the owner's to answer, and `ownersGate` is the same read the row's words come off.
+ *
+ * **A finished root auto-merge is still merging files under *Waiting*, after the wait.**
+ * The engine owes its next move, not a person — `autoMerging` is the same read the row's
+ * words, tone and disc come off.
  */
 export const fileOf = (member: TrakSummaryDto, rung: Rung | undefined): SectionKey => {
   if (runInterrupted(member.state, member.running)) return "errors"
   if (ownersGate(member)) return "shared"
-  if (!waitFirst(member, rung)) return sectionOf(member.state, member.branchMoved, rung)
-  return onDeploy(member) ? "deploying" : "waiting"
+  if (waitFirst(member, rung)) return onDeploy(member) ? "deploying" : "waiting"
+  if (autoMerging(member, rung)) return "waiting"
+  return sectionOf(member.state, member.branchMoved, rung)
 }
 
 /**

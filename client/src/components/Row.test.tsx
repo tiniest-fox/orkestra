@@ -6,7 +6,7 @@
 
 import { afterEach, describe, expect, it } from "vitest"
 import { cleanup, render, screen } from "@testing-library/react"
-import Row from "./Row"
+import Row, { ROW_OPEN, ROW_SHUT } from "./Row"
 
 afterEach(cleanup)
 
@@ -46,5 +46,22 @@ describe("Row", () => {
     expect(row()).not.toHaveAttribute("data-open")
     expect(row().classList).toContain("hover:bg-hover-row")
     expect(row().classList).not.toContain("after:bg-accent")
+  })
+
+  // A host marks its own lines with the exported strings, so they must be what `Row` draws.
+  it("carries every class of the exported open and shut strings", () => {
+    render(
+      <ul>
+        <Row open>One trak</Row>
+      </ul>,
+    )
+    for (const name of ROW_OPEN.split(" ")) expect(row().classList).toContain(name)
+    cleanup()
+    render(
+      <ul>
+        <Row>One trak</Row>
+      </ul>,
+    )
+    for (const name of ROW_SHUT.split(" ")) expect(row().classList).toContain(name)
   })
 })

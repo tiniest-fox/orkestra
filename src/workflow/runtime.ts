@@ -125,7 +125,7 @@ import {
   type Trigger,
   Triggers,
 } from "./domain/trigger.js"
-import { applyEvent, replayHistory } from "./domain/replay.js"
+import { applyEvent, type History, replayHistory } from "./domain/replay.js"
 import { autoMerging, childMerging, sendsSpent } from "./domain/attention.js"
 import { dialogueSince } from "./domain/dialogue.js"
 import {
@@ -2547,12 +2547,14 @@ const CommitWork = Effect.fn("CommitWork")(function* (
 })
 
 /**
- * A drop's commit whose sandbox could not be reached, or whose sandbox's `HEAD` is unborn.
- * Where nothing ran in an unreached checkout since the last commit there is nothing for it
- * to commit, and an unborn one never has anything on the trak's branch to commit, so the
- * drop carries on to the removal at that commit — and the removal releases the sandbox
- * only once this machine's branch is confirmed there. Anything else gives up, as every
- * other commit does, an unborn `HEAD` outside a drop included.
+ * A drop's commit whose sandbox could not be reached, whose sandbox's `HEAD` is unborn, or
+ * whose trak has no sandbox at all. Where nothing ran in an unreached checkout since the
+ * last commit there is nothing for it to commit, and an unborn one never has anything on
+ * the trak's branch to commit, so the drop carries on to the removal at that commit — and
+ * the removal releases the sandbox only once this machine's branch is confirmed there. An
+ * absent sandbox carries on only where nothing can be lost with it — see `droppedAbsent`.
+ * Anything else gives up, as every other commit does, an unborn `HEAD` or an absent
+ * sandbox outside a drop included.
  */
 const droppedUnreached = Effect.fn("droppedUnreached")(function* (
   trak: Trak,
@@ -2568,11 +2570,44 @@ const droppedUnreached = Effect.fn("droppedUnreached")(function* (
     )
     return Events.workCommitted(head)
   }
+  if (e.absent === true) return yield* droppedAbsent(trak, worktree, history, e)
   if (!isUnreached(e.runner)) return yield* gaveUp(e)
   const kept = atLastCommit(trak, history)
   if (kept._tag !== "At") return yield* gaveUp(e)
   yield* Effect.logWarning(
     `${trak.id}: the drop's commit could not reach the sandbox, and nothing ran in it since ${kept.head}; the removal checks this machine holds that commit: ${e.reason}`,
+  )
+  return Events.workCommitted(kept.head === worktree.base ? undefined : kept.head)
+})
+
+/**
+ * A drop's commit whose trak has no sandbox — a person landed its work by hand, and the
+ * sandbox and this machine's branch went with it. The drive is already stopped, so no
+ * turn runs; nothing can be lost where nothing ran since the log's last commit and the
+ * target branch holds that commit, read off the graph where commits are recorded rather
+ * than off this machine's `trak/<id>`, which may be gone or stale. Anything short of
+ * that gives up with the commit's own failure, which names what is gone.
+ */
+const droppedAbsent = Effect.fn("droppedAbsent")(function* (
+  trak: Trak,
+  worktree: Worktree,
+  history: History,
+  e: GitFailed,
+) {
+  const kept = atLastCommit(trak, history)
+  if (kept._tag !== "At") return yield* gaveUp(e)
+  const into = yield* mergeDestination(trak)
+  if (into === undefined) return yield* gaveUp(e)
+  const held = yield* Effect.either((yield* Vcs).holdsCommit(into, kept.head))
+  if (held._tag === "Left") {
+    yield* Effect.logWarning(
+      `${trak.id}: could not tell whether its target branch holds ${kept.head}, so the drop gives up: ${held.left.op}: ${held.left.reason}`,
+    )
+    return yield* gaveUp(e)
+  }
+  if (!held.right) return yield* gaveUp(e)
+  yield* Effect.logWarning(
+    `${trak.id}: the drop commits nothing, because the trak has no sandbox; nothing ran since ${kept.head}, and its target branch already holds that commit: ${e.reason}`,
   )
   return Events.workCommitted(kept.head === worktree.base ? undefined : kept.head)
 })

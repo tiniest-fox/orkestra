@@ -1583,6 +1583,42 @@ const contains = (
   ])
 
 /**
+ * `Vcs.holdsCommit`. Under an external store a `Host` or `Goal` destination is `origin`'s
+ * branch, fetched first, since `origin` is where the work is recorded and the cache
+ * checkout's own `HEAD` is not where a landing goes. No default branch holds nothing.
+ */
+const holdsCommit = (
+  proc: ProcessShape,
+  repoRoot: string,
+  record: RecordedOn,
+  into: MergeInto,
+  commit: CommitSha,
+): Effect.Effect<boolean, GitFailed> =>
+  Effect.gen(function* () {
+    const op = "holds commit"
+    const target =
+      record === "here" || into._tag === "Checkout"
+        ? destinationRef(into)
+        : yield* fetchedOnOrigin(proc, repoRoot, into)
+    if (target === undefined) return false
+    return yield* gitAnswers(proc, repoRoot, op, ["merge-base", "--is-ancestor", commit, target])
+  })
+
+/** `origin`'s copy of a `Host` or `Goal` destination, fetched now — `undefined` with no default branch. */
+const fetchedOnOrigin = (
+  proc: ProcessShape,
+  repoRoot: string,
+  into: MergeInto,
+): Effect.Effect<string | undefined, GitFailed> =>
+  Effect.gen(function* () {
+    const branch = into._tag === "Goal" ? into.branch : yield* defaultBranch(proc, repoRoot)
+    if (branch === undefined) return undefined
+    const args = ["fetch", "--quiet", "origin", branch]
+    yield* gitRemote(proc, repoRoot, "fetch target branch", args)
+    return remoteRefFor(branch)
+  })
+
+/**
  * What every diff here is invoked with, so no repository's own configuration can
  * change the shape of the answer.
  *
@@ -3828,7 +3864,8 @@ const discardWith =
 
 /**
  * `commitWork` under a runner: the commit in the sandbox, then the fetch — from the
- * sandbox, or through `origin` — then the answer off this machine's copy. **A fetch that
+ * sandbox, or through `origin` — then the answer off this machine's copy. A trak with no
+ * sandbox fails, marked `absent` — see `absentAtCommit`. **A fetch that
  * fails fails the commit**: the answer is read off a copy the fetch did not bring up to
  * date, and a stale copy reads committed work as none — which `removeWorktree` would
  * later delete as an empty branch. A push that fails fails it too, so no event names a
@@ -3859,6 +3896,8 @@ const commitSandboxed = (
  * machine's copy**: whatever the sandbox held past that copy is gone, and a stale copy
  * reads lost work as nothing to commit. `lost` first, so the next `awake` asks the runner
  * again — and the work that meets the absent sandbox there is told what it starts from.
+ * Marked `absent`, so an archive can carry on where the log's last commit is already in
+ * the trak's target branch — see `droppedUnreached`; every other commit gives up on it.
  */
 const absentAtCommit = (
   proc: ProcessShape,
@@ -3874,6 +3913,7 @@ const absentAtCommit = (
       new GitFailed({
         op: "commit work",
         reason: `${trakId} has no sandbox, so whatever it held past this machine's ${worktree.branch} at ${tip ?? "nothing"} is gone and nothing was committed`,
+        absent: true,
       }),
     )
   })
@@ -5082,6 +5122,7 @@ export const GitCliLayer = (
         merge: mergeWith(held, where, proc, repoRoot, permits, checkouts, record),
         wouldConflict: (into, branch) => wouldConflict(proc, repoRoot, into, branch),
         contains: (into, branch) => contains(proc, repoRoot, into, branch),
+        holdsCommit: (into, commit) => holdsCommit(proc, repoRoot, record, into, commit),
         createGoalBranch: (branch, from) => createGoalBranch(proc, repoRoot, branch, from),
         pushGoal: (goal, branch) => permits(goal)(pushGoal(proc, repoRoot, goal, branch)),
         removeGoalCheckout: (goal) => permits(goal)(removeGoalCheckout(proc, repoRoot, goal)),

@@ -1,7 +1,7 @@
 // A merge onto the default branch under an external store, landed in the project's sandbox
 // when `origin` names no default branch yet — as a trak started in an empty repository
 // leaves it: the cache's unborn branch given a root commit, and only the trak's branch
-// pushed.
+// pushed. And whether the default branch holds a commit, read off `origin` there.
 //
 // Real git throughout. The project's sandbox is the cache checkout itself, so the landing
 // script runs in a clone of `origin` as it does on the runner's machine.
@@ -15,7 +15,7 @@ import { NodeProcessLayer } from "../../src/agent/adapters/process-node.js"
 import { GitCliLayer } from "../../src/vcs/adapters/git-cli.js"
 import { Sandboxes, type SandboxesShape } from "../../src/vcs/ports/sandboxes.js"
 import { Vcs } from "../../src/vcs/ports/vcs.js"
-import { BranchName, MergeInto } from "../../src/vcs/types/worktree.js"
+import { BranchName, CommitSha, MergeInto } from "../../src/vcs/types/worktree.js"
 import { git } from "../support/git.js"
 
 const unused = Effect.die("not reached by a landing")
@@ -147,5 +147,27 @@ describe("a landing onto the default branch where origin names none", () => {
     expect(first).toEqual({ _tag: "Merged", sha: tip })
     expect(second).toEqual({ _tag: "Merged", sha: tip })
     expect(git(p.origin, "rev-list", "--count", "refs/heads/main")).toBe("3")
+  }, 30_000)
+})
+
+describe("whether the default branch holds a commit under an external store", () => {
+  it("reads origin's branch, fetched, and not the cache's", async () => {
+    const p = emptyOrigin()
+    const { before, after } = await landing(
+      p,
+      Effect.gen(function* () {
+        yield* startedAndPushed(p)
+        const sha = CommitSha.make(git(p.cache, "rev-parse", "trak/t1"))
+        const vcs = yield* Vcs
+        const unlanded = yield* vcs.holdsCommit(MergeInto.Host(), sha)
+        // A person lands the trak's branch on `origin` by hand, past the cache.
+        git(p.start, "fetch", "--quiet", "origin", "trak/t1")
+        git(p.start, "push", "--quiet", "origin", "FETCH_HEAD:refs/heads/main")
+        git(p.cache, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+        return { before: unlanded, after: yield* vcs.holdsCommit(MergeInto.Host(), sha) }
+      }),
+    )
+    expect(before).toBe(false)
+    expect(after).toBe(true)
   }, 30_000)
 })

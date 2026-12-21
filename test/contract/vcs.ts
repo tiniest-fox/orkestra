@@ -563,6 +563,22 @@ const containmentCases = (inRepo: InRepo): void => {
       expect(await run(vcs.contains(MergeInto.Host(), child.branch))).toBe(false)
     })
   })
+
+  it("holds a commit once its branch merged, and still once the branch is gone", async () => {
+    await inRepo(async ({ vcs, run }) => {
+      const worktree = await run(vcs.createWorktree("t1"))
+      writeFileSync(join(worktree.path, "flag.ts"), "export const json = true\n")
+      const sha = await run(vcs.commitWork(worktree, "add a flag"))
+      if (sha === undefined) throw new Error("the commit kept nothing")
+      expect(await run(vcs.holdsCommit(MergeInto.Host(), worktree.base))).toBe(true)
+      expect(await run(vcs.holdsCommit(MergeInto.Host(), sha))).toBe(false)
+      await run(vcs.merge(MergeInto.Host(), worktree.branch, "merge the trak"))
+      await run(vcs.removeWorktree(worktree, REACH))
+      await run(vcs.deleteBranch(worktree))
+      expect(await run(vcs.hasBranch("t1"))).toBe(false)
+      expect(await run(vcs.holdsCommit(MergeInto.Host(), sha))).toBe(true)
+    })
+  })
 }
 
 /**

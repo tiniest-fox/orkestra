@@ -32,6 +32,11 @@ export class GitFailed extends Data.TaggedError("GitFailed")<{
    * out, so nothing made there is on the trak's branch, and nothing was committed.
    */
   readonly unborn?: true
+  /**
+   * Set where a commit found its trak with no sandbox: nothing was committed, and whatever
+   * the sandbox held past this machine's copy of the branch is gone.
+   */
+  readonly absent?: true
 }> {
   /** That `op: reason` line, as the `Error` message — `GitCliLayer` can fail a boot with
    * this, and `serve.ts` reports one by rendering the `Cause`. */

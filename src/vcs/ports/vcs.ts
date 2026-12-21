@@ -446,6 +446,15 @@ export interface VcsShape {
    */
   readonly contains: (into: MergeInto, branch: BranchName) => Effect.Effect<boolean, GitFailed>
   /**
+   * Does the destination's tip have `commit` among its ancestors, or stand at it? `contains`
+   * asked of one commit rather than a branch, so it answers where the trak's own branch is
+   * gone. The tip is read where commits are recorded: this repository, or — under an
+   * external store, for a `Host` or `Goal` destination — `origin`, fetched first, at its
+   * default branch or the goal branch. A `Checkout` destination is its branch here either
+   * way, as `contains` reads it.
+   */
+  readonly holdsCommit: (into: MergeInto, commit: CommitSha) => Effect.Effect<boolean, GitFailed>
+  /**
    * The branch the host repository is currently on, or `undefined` on a detached
    * `HEAD`.
    *

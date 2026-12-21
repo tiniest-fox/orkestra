@@ -285,3 +285,32 @@ describe("a sandbox holding the trak's branch while its HEAD is unborn", () => {
     )
   }, 20_000)
 })
+
+describe("a commit whose trak has no sandbox", () => {
+  it("fails marked absent, naming what is gone, with nothing read off this machine's branch", async () => {
+    expect.hasAssertions()
+    const released = Effect.runSync(Ref.make(0))
+    const gone: SandboxesShape = {
+      ...sandboxHere(released),
+      status: () => Effect.succeed("absent"),
+      lost: () => Effect.void,
+    }
+    const sandboxed = Layer.merge(NodeProcessLayer, Layer.succeed(Sandboxes, gone))
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.flatMap(testRepo, (repo) =>
+          Effect.gen(function* () {
+            const base = CommitSha.make(gitIn(repo, "rev-parse", "main"))
+            const path = WorktreePath.make(join(repo, "gone"))
+            const worktree = { path, branch: branchFor("t1"), base }
+            const commit = yield* Effect.flip((yield* Vcs).commitWork(worktree, "1-work"))
+            expect(commit).toMatchObject({ op: "commit work", absent: true })
+            expect(commit.reason).toBe(
+              "t1 has no sandbox, so whatever it held past this machine's trak/t1 at nothing is gone and nothing was committed",
+            )
+          }).pipe(Effect.provide(GitCliLayer(repo).pipe(Layer.provide(sandboxed)))),
+        ),
+      ),
+    )
+  }, 20_000)
+})

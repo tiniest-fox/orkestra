@@ -22,9 +22,18 @@ const onMain = (upstream?: HostStatus["upstream"]): HostStatus => ({
 
 describe("reading why origin names no default branch", () => {
   it("reads branches without HEAD as unset, none as empty, and a HEAD as nothing to say", () => {
-    expect(originHeadOf("refs/remotes/origin/main\nrefs/remotes/origin/dev")).toBe("unset")
-    expect(originHeadOf("")).toBe("empty")
-    expect(originHeadOf("refs/remotes/origin/HEAD\nrefs/remotes/origin/main")).toBeUndefined()
+    expect(originHeadOf(false, "refs/remotes/origin/main\nrefs/remotes/origin/dev")).toBe("unset")
+    expect(originHeadOf(false, "")).toBe("empty")
+    expect(originHeadOf(true, "refs/remotes/origin/HEAD\nrefs/remotes/origin/main")).toBeUndefined()
+  })
+
+  // `for-each-ref` leaves out an `origin/HEAD` whose branch is gone; `symbolic-ref` still names it.
+  it("reads a HEAD naming a pruned branch as nothing to say, as `defaultBranch` does", () => {
+    expect(originHeadOf(true, "refs/remotes/origin/main")).toBeUndefined()
+  })
+
+  it("counts no HEAD a symbolic-ref did not name as a branch", () => {
+    expect(originHeadOf(false, "refs/remotes/origin/HEAD")).toBe("empty")
   })
 })
 

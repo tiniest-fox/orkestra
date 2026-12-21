@@ -2174,16 +2174,17 @@ const hostStatus = (proc: ProcessShape, repoRoot: string): Effect.Effect<HostSta
     // files is the slow half of a status in a large checkout.
     const args = ["status", "--porcelain=v2", "--branch", "--untracked-files=no"]
     const refsArgs = ["for-each-ref", "--format=%(refname)", "refs/remotes/origin/"]
-    const [out, origin, refs] = yield* Effect.all(
+    const [out, origin, refs, named] = yield* Effect.all(
       [
         git(proc, repoRoot, "read host status", args),
         hasOrigin(proc, repoRoot),
         git(proc, repoRoot, "read origin's branches", refsArgs),
+        defaultBranch(proc, repoRoot),
       ],
       { concurrency: "unbounded" },
     )
     const status = hostStatusOf(out, origin)
-    const originHead = origin ? originHeadOf(refs) : undefined
+    const originHead = origin ? originHeadOf(named !== undefined, refs) : undefined
     return originHead === undefined ? status : { ...status, originHead }
   })
 

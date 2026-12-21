@@ -1929,33 +1929,10 @@ const commitFile = (checkout: string, name: string): void =>
   commitOnHost(checkout, name, `${name}\n`)
 
 /**
- * The host repository against its remote: where it stands, and the fetch that moves the
- * counts. Against a real bare `origin` rather than refs written by hand, here and in the
- * pull and push cases, because what is pinned is what git does over a remote.
+ * `origin/HEAD` against `origin`: the repair of an unset one, and `HostStatus.originHead`
+ * agreeing with `defaultBranch` in every state the ref can be in.
  */
-const hostStatusOnGit = (inRepo: InRepo): void => {
-  it("reads the branch and both counts the way `git status -sb` does", async () => {
-    await inRepo(async ({ repo, vcs, run }) => {
-      await withOrigin(repo, async (from) => {
-        landElsewhere(from, "theirs-1.txt")
-        landElsewhere(from, "theirs-2.txt")
-        commitFile(repo, "mine.txt")
-        git(repo, "fetch", "--quiet", "origin")
-
-        expect(git(repo, "status", "-sb").split("\n")[0]).toBe(
-          "## main...origin/main [ahead 1, behind 2]",
-        )
-        expect(await run(vcs.hostStatus())).toStrictEqual({
-          head: HostHead.Branch({ name: BranchName.make("main") }),
-          origin: true,
-          upstream: { name: "origin/main", ahead: 1, behind: 2 },
-          // `withOrigin` pushes to a new bare repository, which never sets it.
-          originHead: "unset",
-        })
-      })
-    })
-  })
-
+const originHeadOnGit = (inRepo: InRepo): void => {
   it("sets an unset origin/HEAD from origin, and reads none as unset after", async () => {
     await inRepo(async ({ repo, vcs, run }) => {
       await withOrigin(repo, async () => {
@@ -1978,6 +1955,24 @@ const hostStatusOnGit = (inRepo: InRepo): void => {
         expect(await run(vcs.repairDefaultBranch())).toBe("renamed")
         expect(git(repo, "symbolic-ref", "refs/remotes/origin/HEAD")).toBe(
           "refs/remotes/origin/renamed",
+        )
+      })
+    })
+  })
+
+  // As a rename on `origin` leaves it once a fetch prunes the old branch.
+  it("reads an origin/HEAD naming a pruned branch as set, as `defaultBranch` does, and repairs nothing", async () => {
+    await inRepo(async ({ repo, vcs, run }) => {
+      await withOrigin(repo, async () => {
+        git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/master")
+        expect(git(repo, "for-each-ref", "--format=%(refname)", "refs/remotes/origin/")).toBe(
+          "refs/remotes/origin/main",
+        )
+        expect(await run(vcs.defaultBranch())).toBe("master")
+        expect((await run(vcs.hostStatus())).originHead).toBeUndefined()
+        expect(await run(vcs.repairDefaultBranch())).toBe("master")
+        expect(git(repo, "symbolic-ref", "refs/remotes/origin/HEAD")).toBe(
+          "refs/remotes/origin/master",
         )
       })
     })
@@ -2009,6 +2004,35 @@ const hostStatusOnGit = (inRepo: InRepo): void => {
           "set origin's default branch",
         )
         expect((await run(vcs.hostStatus())).originHead).toBe("unset")
+      })
+    })
+  })
+}
+
+/**
+ * The host repository against its remote: where it stands, and the fetch that moves the
+ * counts. Against a real bare `origin` rather than refs written by hand, here and in the
+ * pull and push cases, because what is pinned is what git does over a remote.
+ */
+const hostStatusOnGit = (inRepo: InRepo): void => {
+  it("reads the branch and both counts the way `git status -sb` does", async () => {
+    await inRepo(async ({ repo, vcs, run }) => {
+      await withOrigin(repo, async (from) => {
+        landElsewhere(from, "theirs-1.txt")
+        landElsewhere(from, "theirs-2.txt")
+        commitFile(repo, "mine.txt")
+        git(repo, "fetch", "--quiet", "origin")
+
+        expect(git(repo, "status", "-sb").split("\n")[0]).toBe(
+          "## main...origin/main [ahead 1, behind 2]",
+        )
+        expect(await run(vcs.hostStatus())).toStrictEqual({
+          head: HostHead.Branch({ name: BranchName.make("main") }),
+          origin: true,
+          upstream: { name: "origin/main", ahead: 1, behind: 2 },
+          // `withOrigin` pushes to a new bare repository, which never sets it.
+          originHead: "unset",
+        })
       })
     })
   })
@@ -2737,6 +2761,7 @@ export const vcsGitRemoteContract = (c: VcsUnderTest): void => {
   const inRepo = inRepoFor(c)
   describe(`Vcs contract, git only, against a remote: ${c.label}`, () => {
     hostStatusOnGit(inRepo)
+    originHeadOnGit(inRepo)
     pullOnGit(inRepo)
     reconcileOnGit(inRepo)
     describe.skipIf(c.stashes === false)("around a stash", () => {

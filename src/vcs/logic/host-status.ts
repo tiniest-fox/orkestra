@@ -52,13 +52,20 @@ export const hostStatusOf = (porcelain: string, origin: boolean): HostStatus => 
 }
 
 /**
- * `HostStatus.originHead`, off every ref name under `refs/remotes/origin/` as
- * `for-each-ref --format=%(refname)` lists them, one a line.
+ * `HostStatus.originHead`, off whether `symbolic-ref` finds `origin/HEAD` naming a ref and
+ * every ref name under `refs/remotes/origin/` as `for-each-ref --format=%(refname)` lists
+ * them, one a line.
+ *
+ * **`named` decides, not the list**: `for-each-ref` skips an `origin/HEAD` whose branch was
+ * pruned, and `defaultBranch` still answers that branch, so reading the list alone would
+ * call it unset and offer a repair that changes nothing.
  */
-export const originHeadOf = (refs: string): OriginHead | undefined => {
-  const names = refs.split("\n").filter((name) => name !== "")
-  if (names.includes("refs/remotes/origin/HEAD")) return undefined
-  return names.length === 0 ? "empty" : "unset"
+export const originHeadOf = (named: boolean, refs: string): OriginHead | undefined => {
+  if (named) return undefined
+  const branches = refs
+    .split("\n")
+    .filter((name) => name !== "" && name !== "refs/remotes/origin/HEAD")
+  return branches.length === 0 ? "empty" : "unset"
 }
 
 /**

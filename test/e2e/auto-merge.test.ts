@@ -130,6 +130,54 @@ const tick = (memory: Parameters<typeof forgeSweep>[0]) =>
     yield* idle(id)
   })
 
+/**
+ * A forge whose pull request waits on `checks` for approval until `approve`, after which it
+ * is `next`. `silent` answers the listing and nothing about the checks.
+ */
+const forgeHolding = (checks: readonly string[], silent = false) => {
+  const state: { held: readonly string[]; pull: PullRequestSummary; silent: boolean } = {
+    held: checks,
+    pull: open({ merging: "blocked", checks: "running", held: true }),
+    silent,
+  }
+  const merged: string[] = []
+  const layer = Layer.succeed(Forge, {
+    listing: () =>
+      Effect.sync(() => ForgeListing.Listed({ entries: [{ branch: BRANCH, pull: state.pull }] })),
+    pullRequest: () =>
+      Effect.sync(() =>
+        state.silent
+          ? ForgeAnswer.Unavailable({ why: "timed out" })
+          : ForgeAnswer.Found({
+              pullRequest: {
+                number: 7,
+                title: "Work",
+                url: "https://forge/pr/7",
+                state: "open",
+                isDraft: false,
+                merging: "blocked",
+                rollup: "running",
+                checks: [
+                  { id: "run:v", name: "verify", verdict: "running" as const },
+                  ...state.held.map((name) => ({ id: name, name, verdict: "held" as const })),
+                ],
+                reviews: [],
+                conversation: [],
+                truncated: [],
+                mergeMethods: [],
+              },
+            }),
+      ),
+    merge: (branch) =>
+      Effect.sync(() => {
+        merged.push(branch)
+        return ForgeMerge.Merged()
+      }),
+    openPullRequest: refusesOpen,
+  })
+  return { layer, merged, state }
+}
+
 /** Two ticks: a `passed` or `none` reading is recorded on the first and acted on by the second. */
 const twoTicks = (memory: Parameters<typeof forgeSweep>[0]) =>
   Effect.zipRight(tick(memory), tick(memory))
@@ -445,6 +493,111 @@ describe("a merge the forge holds", () => {
           })
           yield* tick(memory)
           expect(forge.merged).toHaveLength(3)
+        }),
+      undefined,
+      undefined,
+      forge.layer,
+    )
+  })
+})
+
+describe("a merge a check holds for approval", () => {
+  const heldEvents = Effect.map(
+    Effect.flatMap(Store, (store) => store.events(id)),
+    (log) => log.filter((e) => e._tag === "AutoMergeHeld"),
+  )
+
+  it("is recorded once, clears once the forge stops reporting it, and merges by itself", async () => {
+    const forge = forgeHolding(["docs", "deploy"])
+    await runFlow(
+      WORK,
+      () =>
+        Effect.gen(function* () {
+          yield* finish(mergingItself())
+          const memory = yield* sweepMemory
+          yield* twoTicks(memory)
+          const held = yield* replayed
+          expect(held.state._tag).toBe("Finished")
+          expect(held.autoMerge).toEqual({
+            sentBack: 0,
+            stopped: undefined,
+            held: ["deploy", "docs"],
+          })
+          // The second tick read the same checks and wrote nothing.
+          expect(yield* heldEvents).toHaveLength(1)
+          // One approved, one still waiting.
+          forge.state.held = ["docs"]
+          yield* tick(memory)
+          expect((yield* replayed).autoMerge?.held).toEqual(["docs"])
+          // Both approved and running again.
+          forge.state.pull = open({ merging: "blocked", checks: "running" })
+          yield* tick(memory)
+          expect((yield* replayed).autoMerge).toStrictEqual({ sentBack: 0, stopped: undefined })
+          forge.state.pull = open()
+          yield* twoTicks(memory)
+          expect(forge.merged).toEqual([BRANCH])
+        }),
+      undefined,
+      undefined,
+      forge.layer,
+    )
+  })
+
+  it("records nothing on a draft, which its person has to mark ready first", async () => {
+    const draft = open({ checks: "running", held: true, isDraft: true })
+    expect(await tickAgainst(draft)).toEqual({ merged: [], moved: false })
+  })
+
+  it("keeps what it recorded while the forge does not answer about the checks", async () => {
+    const forge = forgeHolding(["deploy"])
+    await runFlow(
+      WORK,
+      () =>
+        Effect.gen(function* () {
+          yield* finish(mergingItself())
+          const memory = yield* sweepMemory
+          yield* tick(memory)
+          forge.state.silent = true
+          yield* tick(memory)
+          expect((yield* replayed).autoMerge?.held).toEqual(["deploy"])
+          expect(yield* heldEvents).toHaveLength(1)
+        }),
+      undefined,
+      undefined,
+      forge.layer,
+    )
+  })
+
+  it.each(["merged", "closed"] as const)("clears once the pull request is %s", async (state) => {
+    const forge = forgeHolding(["deploy"])
+    await runFlow(
+      WORK,
+      () =>
+        Effect.gen(function* () {
+          yield* finish(mergingItself())
+          const memory = yield* sweepMemory
+          yield* tick(memory)
+          expect((yield* replayed).autoMerge?.held).toEqual(["deploy"])
+          forge.state.pull = open({ state })
+          yield* tick(memory)
+          expect((yield* replayed).autoMerge).toStrictEqual({ sentBack: 0, stopped: undefined })
+        }),
+      undefined,
+      undefined,
+      forge.layer,
+    )
+  })
+
+  it("is dropped by a send-back, which the sweep would not clear", async () => {
+    const forge = forgeHolding(["deploy"])
+    await runFlow(
+      [...WORK, afterReentry("work")],
+      () =>
+        Effect.gen(function* () {
+          yield* finish(mergingItself())
+          yield* tick(yield* sweepMemory)
+          yield* advance(id, Events.reentered("Try it another way."))
+          expect((yield* replayed).autoMerge).toStrictEqual({ sentBack: 0, stopped: undefined })
         }),
       undefined,
       undefined,

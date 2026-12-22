@@ -24,6 +24,15 @@ describe("a tile's count", () => {
     expect(owedOf(traks)).toBe(1)
   })
 
+  it("counts a finished trak whose auto-merge is held for approval on GitHub", () => {
+    const held = makeTrak({
+      state: { _tag: "Finished" },
+      branchMoved: true,
+      autoMerge: { sentBack: 0, limit: 3, held: ["deploy"] },
+    })
+    expect(owedOf([held])).toBe(1)
+  })
+
   it("is the traks the list files under its top section", () => {
     const traks = [
       makeTrak({

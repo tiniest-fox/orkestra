@@ -20,10 +20,12 @@ const NO_RUNGS: Rungs = new Map()
  * where the shell has no list for the project, which is not zero: a project that is not
  * started, or whose engine refuses the app's credential, has not said.
  *
- * **Counted from each trak's state alone.** The list also files a row by what the forge
- * says of its pull request, and none of those piles is the top one — so a count here can
- * only differ from the list's header where a rung has moved a row *out* of it, which no
- * rung does.
+ * **Counted from each trak's summary alone.** The list also files a row by what the forge
+ * says of its pull request, and none of those piles is the top one. The one forge fact that
+ * does file a row there, an auto-merge held for approval on GitHub, is on the summary, so it
+ * is counted here. The count can differ from the list's header only until the engine's sweep
+ * clears that fact: a rung saying the pull request has since merged, closed or gone back to
+ * draft moves the row out of the pile, and the rail holds no rung to say so.
  *
  * **An idle group is not counted**, though the list still files it under *Needs you*: a
  * gate nobody has touched in three days is not what the rail is asking the person to look

@@ -58,6 +58,7 @@ import { childMerging, planWarrant, warrantFor } from "./attention.js"
 import { editedPlan } from "./plan-edit.js"
 import { parentKeyOf } from "./projection.js"
 import {
+  type AutoMerge,
   asGate,
   sameGate,
   atRest,
@@ -68,6 +69,7 @@ import {
   goalProposalPending,
   handOffPending,
   type Landing,
+  mergesPastWait,
   type ReentryCause,
   planEntryOf,
   sharesAfter,
@@ -262,6 +264,18 @@ const sentBack = (t: Trak, cause: ReentryCause | undefined): Trak =>
         ...t,
         autoMerge: { ...t.autoMerge, sentBack: t.autoMerge.sentBack + 1 },
         resolving: cause._tag === "Conflict",
+      }
+
+/** The checks the forge holds for approval now, in place of the ones it held before. */
+const heldFor = (t: Trak, checks: AutoMerge["held"]): Trak =>
+  t.autoMerge === undefined
+    ? t
+    : {
+        ...t,
+        autoMerge: {
+          ...Struct.omit(t.autoMerge, "held"),
+          ...(checks === undefined ? {} : { held: checks }),
+        },
       }
 
 /** A child's own merge conflicted with auto-merge on: one send spent, and the gates taken. */
@@ -787,6 +801,9 @@ const recordFacts = (t: Trak, e: Exclude<Event, SetupEvent | SeedEvent>): Trak =
       return t.autoMerge === undefined
         ? t
         : { ...t, autoMerge: { ...t.autoMerge, stopped: e.cause } }
+
+    case "AutoMergeHeld":
+      return heldFor(t, e.checks)
 
     // The session the failed turn was talking to, filed so a retry resumes that
     // conversation instead of paying to rebuild it. `step` absent means the
@@ -1821,6 +1838,21 @@ const haltedBy = (t: Trak, e: Event): Trak => {
   return { ...t, stopped }
 }
 
+/**
+ * The trak without `AutoMerge.held` wherever the forge sweep would not ask about it again,
+ * and the trak as it stands otherwise. Nothing but the sweep clears it, so one kept past
+ * the sweep's last pass — a send-back, a stop, a landing, a wait the merge does not
+ * answer — would say a person is needed for good.
+ */
+const holdKept = (t: Trak): Trak =>
+  t.autoMerge?.held === undefined ||
+  (t.state._tag === "Finished" &&
+    t.autoMerge.stopped === undefined &&
+    t.landed === undefined &&
+    mergesPastWait(t))
+    ? t
+    : { ...t, autoMerge: Struct.omit(t.autoMerge, "held") }
+
 export const applyEvent = (
   t: Trak,
   e: Event,
@@ -1890,7 +1922,7 @@ export const applyEvent = (
     e._tag === "ChecksPassed" && taken !== undefined ? noteFired(settled, taken[0]) : settled
   return {
     trak: {
-      ...reworkSettled(leftStep(moved), e),
+      ...holdKept(reworkSettled(leftStep(moved), e)),
       gateId,
       logged: absorbed.logged + 1,
       // A conflict's re-entry is over once the trak rests: the next one the engine makes

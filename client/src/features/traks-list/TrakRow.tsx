@@ -153,7 +153,8 @@ const TrakRow = ({
   // fact about the state, and a held trak's *Archive* is the one press this list must
   // not raise — it would drop the step the row says is waiting.
   // A gate the viewer cannot drive is its owner's to answer, so the row offers no press.
-  const action = trak.waiting === undefined && !ownersGate(trak) ? rowAction(trak.state) : undefined
+  const action =
+    trak.waiting === undefined && !ownersGate(trak, rung) ? rowAction(trak.state) : undefined
   const name = trak.title ?? trak.description
   const collapsed = band.length > 0
   const activity = activityOf(trak)

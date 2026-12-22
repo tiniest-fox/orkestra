@@ -10,7 +10,7 @@ import {
   makeWaiting,
 } from "../../fixtures"
 import { ASKING, pullRung, UNASKED, type Rung } from "./pullRung"
-import { autoMerging, onDeploy, rowMark, rowWords, waitFirst } from "./waitingRow"
+import { autoMerging, heldForApproval, onDeploy, rowMark, rowWords, waitFirst } from "./waitingRow"
 
 const merged = pullRung(makePullRequestSummary({ state: "merged" }))
 
@@ -363,5 +363,58 @@ describe("rowWords on a finished root auto-merge is merging", () => {
     expect(rowWords(merging, merged).label).toBe("Merged — checkout still here")
     const draft = pullRung(makePullRequestSummary({ isDraft: true }))
     expect(rowWords(merging, draft)).toMatchObject({ label: "Draft", tone: "neutral" })
+  })
+})
+
+describe("a finished root whose auto-merge a check holds for approval", () => {
+  const held = makeTrak({
+    state: { _tag: "Finished" },
+    branchMoved: true,
+    autoMerge: { sentBack: 0, limit: 3, held: ["deploy"] },
+  })
+  const running = pullRung(makePullRequestSummary({ number: 725, checks: "running" }))
+
+  it("says it waits for approval, naming the check, in waiting — with and without a rung", () => {
+    expect(rowWords(held, running)).toMatchObject({
+      label: "Waiting for approval on GitHub · deploy · #725",
+      tone: "waiting",
+      aside: undefined,
+    })
+    expect(rowWords(held, undefined)).toMatchObject({
+      label: "Waiting for approval on GitHub · deploy",
+      tone: "waiting",
+    })
+  })
+
+  it("names the first check and counts the rest", () => {
+    const three = makeTrak({
+      ...held,
+      autoMerge: { sentBack: 0, limit: 3, held: ["deploy", "docs", "e2e"] },
+    })
+    expect(rowWords(three, undefined).label).toBe("Waiting for approval on GitHub · deploy +2")
+  })
+
+  it("is not auto-merging, and its mark stands still", () => {
+    for (const rung of [running, undefined, UNASKED, ASKING]) {
+      expect(heldForApproval(held, rung)).toBe(true)
+      expect(autoMerging(held, rung)).toBe(false)
+      expect(rowMark(held, rung)).toEqual({ icon: "shieldAlert", running: false })
+    }
+  })
+
+  it("leads a wait on the merge, which becomes the aside", () => {
+    const waitingToo = makeTrak({ ...held, waiting: makeWaiting({ name: "merged" }) })
+    expect(waitFirst(waitingToo, undefined)).toBe(false)
+    expect(rowWords(waitingToo, undefined)).toMatchObject({
+      label: "Waiting for approval on GitHub · deploy",
+      tone: "waiting",
+      aside: "Held on a condition",
+    })
+  })
+
+  it("reads by the rung once the pull request has ended or is a draft", () => {
+    expect(rowWords(held, merged).label).toBe("Merged — checkout still here")
+    const draft = pullRung(makePullRequestSummary({ isDraft: true }))
+    expect(rowWords(held, draft)).toMatchObject({ label: "Draft", tone: "neutral" })
   })
 })

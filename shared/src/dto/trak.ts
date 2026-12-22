@@ -543,7 +543,8 @@ export const TrakSummaryDto = Schema.Struct({
   /**
    * Auto-merge on this trak — the same `AutoMergeDto` the detail carries, repeated here
    * because the list never fetches a detail. A finished root it is still merging files
-   * under *Waiting*, and a stopped one says how many sends it spent. Absent where
+   * under *Waiting* — or *Needs you* while `held` names a check waiting for approval on
+   * GitHub — and a stopped one says how many sends it spent. Absent where
    * auto-merge is off.
    */
   autoMerge: Schema.optional(AutoMergeDto),

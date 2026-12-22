@@ -107,16 +107,26 @@ describe("countedVerdicts", () => {
     expect(countedVerdicts([makePullRequestCheck({ verdict: "passed" })])).toBe("1 passed")
   })
 
-  it("names all six as themselves", () => {
-    const all = ["passed", "failed", "running", "pending", "skipped", "unknown"] as const
+  it("names all seven as themselves", () => {
+    const all = ["passed", "failed", "running", "held", "pending", "skipped", "unknown"] as const
     expect(all.map(verdictWord)).toEqual([
       "passed",
       "failed",
       "running",
+      "waiting for approval",
       "pending",
       "skipped",
       "not known",
     ])
+  })
+
+  it("tones the headline waiting where a check is held for approval, beside one still running", () => {
+    const held = makePullRequestCheck({ name: "deploy", verdict: "held" })
+    const running = makePullRequestCheck({ name: "verify", verdict: "running" })
+    expect(checksHeadline([running, held])).toEqual({
+      text: "1 waiting for approval · 1 running",
+      tone: "waiting",
+    })
   })
 })
 

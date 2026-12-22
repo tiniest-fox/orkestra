@@ -1,7 +1,7 @@
 // Pure domain types. Imports nothing outside effect.
 
 import type { Attachment } from "./attachment.js"
-import { Data, Schema } from "effect"
+import { type Array as Arr, Data, Schema } from "effect"
 import type { ApiErrorKind, CannotRun } from "../../agent/types/provider-event.js"
 import type { RunnerFailure } from "../../agent/types/runner-failure.js"
 import type { SessionId } from "../../agent/types/session.js"
@@ -362,10 +362,16 @@ export type StopCause = Schema.Schema.Type<typeof StopCause>
  * A trak whose pull request the engine merges on its own. `sentBack` is how many times
  * the engine has re-entered it because the forge would not merge it; `stopped` is set
  * once it has given up, with why.
+ *
+ * `held` names the checks the forge will not start until a person approves them there,
+ * absent where none is. Set and cleared by `AutoMergeHeld`, and dropped by `applyEvent`
+ * wherever the sweep would no longer ask about it — see `holdKept`. It changes nothing the
+ * engine does: it is what says the next move is a person's.
  */
 export interface AutoMerge {
   readonly sentBack: number
   readonly stopped: StopCause | undefined
+  readonly held?: Arr.NonEmptyReadonlyArray<string>
 }
 
 /**
@@ -935,7 +941,7 @@ export interface Trak {
    * The engine merges this trak's pull request on the forge, and `undefined` where it
    * does not. Set by `TrakCreated` and by a person's `AutoMergeChanged`, which starts it
    * afresh; counted by every `Reentered` that carries a cause, and stopped by
-   * `AutoMergeStopped`. Read by the forge sweep, and by
+   * `AutoMergeStopped`; `AutoMergeHeld` keeps its `held`. Read by the forge sweep, and by
    * `outcomeOf`, which hears a stopped one as `stuck`.
    */
   readonly autoMerge: AutoMerge | undefined

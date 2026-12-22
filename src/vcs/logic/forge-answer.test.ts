@@ -293,6 +293,12 @@ describe("the checks", () => {
   })
 })
 
+/** The verdict on one check run the forge reports in `status`. */
+const verdictFor = (status: string) =>
+  found({
+    commits: rolledUp("PENDING", [{ id: "CR_1", name: "deploy", status, conclusion: NOTHING }]),
+  }).checks.map((c) => c.verdict)
+
 describe("a check that only waits", () => {
   /**
    * The forge says `PENDING` over both of these, and only the page can tell them apart: a
@@ -317,6 +323,20 @@ describe("a check that only waits", () => {
       ]),
     })
     expect(pull.rollup).toBe("running")
+  })
+
+  it("reads a check run waiting for approval as held, and every other unfinished one as running", () => {
+    expect(verdictFor("WAITING")).toStrictEqual(["held"])
+    for (const status of ["QUEUED", "IN_PROGRESS", "PENDING", "REQUESTED"]) {
+      expect(verdictFor(status)).toStrictEqual(["running"])
+    }
+  })
+
+  it("keeps the rollup running over a held check, beside a pending status or alone", () => {
+    const held = { id: "CR_1", name: "deploy", status: "WAITING", conclusion: NOTHING }
+    const status = { name: "sign-off", state: "PENDING" }
+    expect(found({ commits: rolledUp("PENDING", [held]) }).rollup).toBe("running")
+    expect(found({ commits: rolledUp("PENDING", [held, status]) }).rollup).toBe("running")
   })
 
   it("stays running where the page was cut, since a check run may be past it", () => {
@@ -754,12 +774,22 @@ describe("the listing", () => {
 const pendingChecksOf = (nodes: readonly unknown[], hasNextPage = false) =>
   only([row({ commits: rolled("PENDING", nodes, hasNextPage) })])?.pull?.checks
 
+const pullOf = (nodes: readonly unknown[]) =>
+  only([row({ commits: rolled("PENDING", nodes) })])?.pull
+
 describe("the listing's checks", () => {
   it("tells a pending status from a running check run, as the pane does", () => {
     const waiting = { state: "PENDING" }
     expect(pendingChecksOf([waiting, { status: "COMPLETED" }])).toBe("pending")
     expect(pendingChecksOf([waiting, { status: "QUEUED" }])).toBe("running")
     expect(pendingChecksOf([waiting], true)).toBe("running")
+  })
+
+  it("flags a check held for approval, and nothing else unfinished", () => {
+    expect(pullOf([{ status: "WAITING" }])).toMatchObject({ held: true, checks: "running" })
+    expect(
+      pullOf([{ status: "QUEUED" }, { status: "IN_PROGRESS" }, { state: "PENDING" }]),
+    ).not.toHaveProperty("held")
   })
 })
 
@@ -856,6 +886,21 @@ describe("the forge's verdict on a merge pressed now", () => {
         { cause: "checks", names: ["verify"] },
         { cause: "waiting", names: ["lint", "sign-off"] },
       ],
+    })
+  })
+
+  it("counts a required check held for approval among the unfinished ones", () => {
+    const pull = found({
+      mergeStateStatus: "BLOCKED",
+      baseRef: { branchProtectionRule: { requiredStatusCheckContexts: ["deploy"] } },
+      commits: rolledUp("PENDING", [
+        { id: "CR_1", name: "deploy", status: "WAITING", conclusion: NOTHING },
+      ]),
+    })
+    expect(pull.checks.map((c) => c.verdict)).toStrictEqual(["held"])
+    expect(pull.mergeVerdict).toStrictEqual({
+      _tag: "Blocked",
+      holds: [{ cause: "waiting", names: ["deploy"] }],
     })
   })
 

@@ -153,6 +153,7 @@ import {
   HumanActedDto,
   AbandonedDto,
   ReenteredDto,
+  AutoMergeHeldDto,
   AutoMergeStoppedDto,
   MessageDto,
   ParentDto,
@@ -1377,6 +1378,16 @@ const toSettingDto = (event: SettingEvent): EventDto => {
   }
 }
 
+type AutoMergeEvent = Extract<Event, { readonly _tag: "AutoMergeStopped" | "AutoMergeHeld" }>
+const isAutoMergeEvent = (event: Event): event is AutoMergeEvent =>
+  event._tag === "AutoMergeStopped" || event._tag === "AutoMergeHeld"
+
+/** What the engine records of its own merging: a stop, or the checks held for approval. */
+const toAutoMergeEventDto = (event: AutoMergeEvent): EventDto =>
+  event._tag === "AutoMergeStopped"
+    ? AutoMergeStoppedDto.make({ cause: event.cause })
+    : AutoMergeHeldDto.make(event.checks === undefined ? {} : { checks: event.checks })
+
 /** A stop's events and a filing's — each the interrupted turn's ending and spend, where it carries one. */
 const toStopDto = (
   event: Extract<Event, { readonly _tag: "StopRequested" | "Stopped" | "FilingAsked" }>,
@@ -1513,6 +1524,7 @@ const checkoutBody = (
 
 const eventBody = (event: Event, was: TrakState | undefined): EventDto => {
   if (isSetupEvent(event) || isSeedEvent(event)) return toBesideDto(event)
+  if (isAutoMergeEvent(event)) return toAutoMergeEventDto(event)
   if (isSetting(event)) return toSettingDto(event)
   if (isConversation(event)) return conversationBody(event)
   if (isUnitEvent(event) || event._tag === "StageTimed") return checkoutBody(event)
@@ -1607,8 +1619,6 @@ const eventBody = (event: Event, was: TrakState | undefined): EventDto => {
       return ChangesDroppedDto.make({ reason: event.reason })
     case "Reentered":
       return toReenteredDto(event)
-    case "AutoMergeStopped":
-      return AutoMergeStoppedDto.make({ cause: event.cause })
   }
 }
 
@@ -2377,6 +2387,7 @@ const toAutoMergeDto = (a: AutoMerge, branch: string | undefined): AutoMergeDto 
     sentBack: a.sentBack,
     limit: AUTO_MERGE_SENDS,
     ...(a.stopped === undefined ? {} : { stopped: toStopCauseDto(a.stopped, branch) }),
+    ...(a.held === undefined ? {} : { held: a.held }),
   })
 
 const toStopCauseDto = (

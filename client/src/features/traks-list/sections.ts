@@ -33,7 +33,8 @@
  * while the forge says it is out: `merged` and `deployed` cannot pass until the pull
  * request does, so such a row files by the pull request — *Has issues* for its conflicts,
  * *Ready to merge* for the press it is waiting on — and returns to its wait's pile once the
- * forge says merged. `waitFirst` is that rule, and the words and the mark read it too.
+ * forge says merged. `waitFirst` is that rule, and the words and the mark read it too. An
+ * auto-merge held for a person's approval on GitHub files under *Needs you* ahead of both.
  *
  * **Custody is read before either.** A state with a command in flight and nothing carrying
  * it files under *Errors* rather than by its state — `fileOf` says why.
@@ -52,7 +53,7 @@ import type { Rung, Rungs } from "./pullRung"
 import type { IconName } from "./stateIcon"
 import { activeOf, idleOf, newestOf } from "./idle"
 import { asTree, type TrakRow } from "./tree"
-import { autoMerging, onDeploy, ownersGate, waitFirst } from "./waitingRow"
+import { autoMerging, heldForApproval, onDeploy, ownersGate, waitFirst } from "./waitingRow"
 
 export type SectionKey =
   | "attention"
@@ -382,10 +383,15 @@ const higher = (a: SectionKey, b: SectionKey): SectionKey =>
  * **A finished root auto-merge is still merging files under *Waiting*, after the wait.**
  * The engine owes its next move, not a person — `autoMerging` is the same read the row's
  * words, tone and disc come off.
+ *
+ * **One whose merge a GitHub check holds for approval files under *Needs you*, before the
+ * wait.** Nothing moves until a person approves it. `heldForApproval` reads that off the
+ * summary, so it files the same with no rung.
  */
 export const fileOf = (member: TrakSummaryDto, rung: Rung | undefined): SectionKey => {
   if (runInterrupted(member.state, member.running)) return "errors"
-  if (ownersGate(member)) return "shared"
+  if (ownersGate(member, rung)) return "shared"
+  if (heldForApproval(member, rung)) return "attention"
   if (waitFirst(member, rung)) return onDeploy(member) ? "deploying" : "waiting"
   if (autoMerging(member, rung)) return "waiting"
   return sectionOf(member.state, member.branchMoved, rung)

@@ -342,7 +342,8 @@ export const syncedLine = (
 type CheckVerdict = PullRequestCheckDto["verdict"]
 
 /**
- * The six verdicts in words, all first-class. `pending` is a commit status that has not
+ * The seven verdicts in words, all first-class. `held` is a check run waiting on a person's
+ * approval on GitHub. `pending` is a commit status that has not
  * settled, and never *held*: some CI reports through statuses while it really runs.
  *
  * `unknown` is *not known* rather than a failure or a pass: it is what the forge reports
@@ -356,6 +357,8 @@ export const verdictWord = (verdict: CheckVerdict): string => {
       return "failed"
     case "running":
       return "running"
+    case "held":
+      return "waiting for approval"
     case "pending":
       return "pending"
     case "skipped":
@@ -373,6 +376,8 @@ export const verdictTone = (verdict: CheckVerdict): Tone => {
       return "bad"
     case "running":
       return "working"
+    case "held":
+      return "waiting"
     case "pending":
     case "skipped":
     case "unknown":
@@ -383,6 +388,7 @@ export const verdictTone = (verdict: CheckVerdict): Tone => {
 /** The order a reader meets them, which is also the order a summary lists them in. */
 const VERDICTS: readonly CheckVerdict[] = [
   "failed",
+  "held",
   "running",
   "pending",
   "passed",
@@ -451,7 +457,8 @@ export const coarseChecks = (checks: PullRequestSummaryDto["checks"]): Verdict =
  * the press that opens the grid of every check, so the count is said once on one line
  * rather than as a verdict and a fold summary that print the same string an inch apart.
  * It is `countedVerdicts` rather than a pass count so that a run of skipped and
- * unrecognised nodes cannot read as a clean sweep; the tone is what is still moving.
+ * unrecognised nodes cannot read as a clean sweep; the tone is a check waiting for a
+ * person's approval first, then what is still moving.
  */
 export const checksHeadline = (checks: readonly PullRequestCheckDto[]): Verdict => {
   if (checks.length === 0) return { text: "No checks have run", tone: "neutral" }
@@ -460,11 +467,13 @@ export const checksHeadline = (checks: readonly PullRequestCheckDto[]): Verdict 
     return { text: `${String(failing)} failing of ${String(checks.length)}`, tone: "bad" }
   return {
     text: countedVerdicts(checks),
-    tone: checks.some((check) => check.verdict === "running")
-      ? "working"
-      : checks.every((check) => check.verdict === "passed")
-        ? "good"
-        : "neutral",
+    tone: checks.some((check) => check.verdict === "held")
+      ? "waiting"
+      : checks.some((check) => check.verdict === "running")
+        ? "working"
+        : checks.every((check) => check.verdict === "passed")
+          ? "good"
+          : "neutral",
   }
 }
 

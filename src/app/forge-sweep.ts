@@ -18,7 +18,9 @@
 // sweep records that it stopped. It stops as well where nothing the trak pushes could help:
 // a merge the forge's protection holds with the checks green, or `MERGE_REFUSALS` merges in
 // a row the forge turned down. A mergeability the forge has not worked out yet, a check
-// still running and a draft are all *not yet*: asked again next tick, and never counted.
+// still running and a draft are all *not yet*: asked again next tick, and never counted. A
+// check the forge holds for a person's approval is *not yet* too, and the one the sweep
+// records — `AutoMergeHeld`, on a change alone — since only a person moves it.
 //
 // **With no `origin` the auto-merge arm is local.** There is no forge to ask, so a trak that
 // merges itself is merged into the branch the project's checkout is on, as the Merge press
@@ -244,6 +246,46 @@ const failedChecks = (branch: BranchName) =>
         : [],
   )
 
+/**
+ * The checks on the head commit that wait for a person's approval, by name — one more call,
+ * made only where the listing saw one. `undefined` where the forge did not answer, which is
+ * no word on the hold. Required or not: the sweep merges on a finished rollup, so any held
+ * check keeps the merge waiting.
+ */
+const heldChecks = (branch: BranchName) =>
+  Effect.map(
+    Effect.flatMap(Forge, (forge) => forge.pullRequest(branch)),
+    (answer) =>
+      answer._tag === "Found"
+        ? [
+            ...new Set(
+              answer.pullRequest.checks.filter((c) => c.verdict === "held").map((c) => c.name),
+            ),
+          ].toSorted()
+        : undefined,
+  )
+
+/** Record the checks held for approval, where they are not the ones the log already says. */
+const recordHeld = (trak: Trak, held: readonly string[]) => {
+  const before = trak.autoMerge?.held ?? []
+  return before.length === held.length && before.every((name, i) => name === held[i])
+    ? Effect.void
+    : Effect.flatMap(Drives, (drives) =>
+        Effect.asVoid(drives.startIfStill(trak.id, Events.autoMergeHeld(held), stillMerging)),
+      )
+}
+
+/**
+ * What a pull request that is not going in yet says about approval. A draft is recorded as
+ * held by nothing, since marking it ready is the person's move before any approval is. The
+ * forge failing to name the checks leaves the record as it was.
+ */
+const noteHeld = (trak: Trak, branch: BranchName, pull: PullRequestSummary) =>
+  Effect.gen(function* () {
+    const held = pull.held === true && !pull.isDraft ? yield* heldChecks(branch) : []
+    if (held !== undefined) yield* recordHeld(trak, held)
+  })
+
 /** Stop merging the trak on its own, saying why. */
 const stop = (trak: Trak, cause: StopCause) =>
   Effect.flatMap(Drives, (drives) =>
@@ -298,7 +340,7 @@ const autoMerge = (
     // Asked on every tick, whatever the mergeability, so the head is recorded on its first
     // `none` or `passed` reading and the second can settle it.
     const verdict = verdictOf(pull, yield* settled(memory, trak, pull))
-    if (verdict === "wait") return undefined
+    if (verdict === "wait") return yield* noteHeld(trak, branch, pull)
     if (verdict === "Blocked") return yield* stop(trak, { _tag: "Blocked" })
     if (verdict === "Conflict") return yield* sendBackPull(trak, pull, { _tag: "Conflict" })
     if (verdict === "Checks") {
@@ -311,6 +353,7 @@ const autoMerge = (
 /**
  * What one trak's pull request asks of the sweep. A merged one is a goal's to archive —
  * a trak outside a goal stays finished for its person — and an open one is auto-merge's.
+ * One that has ended, or is gone, holds nothing for approval any more.
  */
 const answer = (
   memory: Ref.Ref<Memory>,
@@ -321,11 +364,12 @@ const answer = (
   if (pull?.state === "merged") {
     return trak.goal !== undefined && archivable(trak) && pull.mergeCommit !== undefined
       ? Effect.asVoid(archive(trak, CommitSha.make(pull.mergeCommit)))
-      : Effect.void
+      : recordHeld(trak, [])
   }
-  return pull?.state === "open" && stillMerging(trak)
-    ? autoMerge(memory, trak, branch, pull)
-    : Effect.void
+  if (!stillMerging(trak)) return Effect.void
+  return pull?.state === "open"
+    ? Effect.asVoid(autoMerge(memory, trak, branch, pull))
+    : recordHeld(trak, [])
 }
 
 /**
@@ -388,8 +432,9 @@ const answerFromForge = (memory: Ref.Ref<Memory>, traks: readonly Trak[]) =>
       return
     }
     for (const { trak, branch } of branched) {
-      const pull = listing.entries.find((e) => e.branch === branch)?.pull
-      yield* answer(memory, trak, branch, pull)
+      const entry = listing.entries.find((e) => e.branch === branch)
+      // No entry is a branch the forge was not heard on, which says nothing about it.
+      if (entry !== undefined) yield* answer(memory, trak, branch, entry.pull)
     }
   })
 

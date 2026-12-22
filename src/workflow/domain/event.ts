@@ -1462,6 +1462,20 @@ const AutoMergeStopped = Schema.TaggedStruct("AutoMergeStopped", {
 })
 
 /**
+ * The checks holding this trak's pull request for a person's approval on the forge changed,
+ * as the forge sweep read them. `checks` names the ones held now; absent is the forge no
+ * longer reporting any. Written only on a change, never once per pass.
+ *
+ * **Not a stop**: auto-merge stays on and no send is counted, since the merge goes in on its
+ * own once the approval lands. Moves nothing, for `ModeChanged`'s reason. See
+ * `AutoMerge.held`.
+ */
+const AutoMergeHeld = Schema.TaggedStruct("AutoMergeHeld", {
+  ...recorded,
+  checks: Schema.optional(Schema.NonEmptyArray(Schema.String)),
+})
+
+/**
  * A person said something while the trak was being driven, and nobody has read it yet.
  *
  * **Every message sent off a gate is recorded here first, whatever happens to it
@@ -1677,6 +1691,7 @@ export const Event = Schema.Union(
   ChangesDropped,
   Reentered,
   AutoMergeStopped,
+  AutoMergeHeld,
 )
 export type Event = Schema.Schema.Type<typeof Event>
 
@@ -2362,6 +2377,8 @@ export const Events = {
   sentBack: (pull: string, cause: ReentryCause, base?: string): Event =>
     Reentered.make({ what: pull, cause, ...(base === undefined ? {} : { base }) }),
   autoMergeStopped: (cause: StopCause): Event => AutoMergeStopped.make({ cause }),
+  autoMergeHeld: (checks: readonly string[]): Event =>
+    AutoMergeHeld.make(Arr.isNonEmptyReadonlyArray(checks) ? { checks } : {}),
 }
 
 /**

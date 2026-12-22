@@ -174,8 +174,7 @@ const leading = (lead: string, own: TrakLabel, ...after: readonly string[]): str
  * The line auto-merge puts on a finished root, where it has one: `Auto-merge` ahead of the
  * rung's own phrase and the pull request's number, in `working` — the engine owes the next
  * move. One held for approval says so instead, naming the check, in `neutral`, as *Checks
- * pending* does. A stopped one
- * leads with the sends it spent, in the rung's own tone, since
+ * pending* does. A stopped one leads with the sends it spent, in the rung's own tone, since
  * the row is filed by the rung again.
  */
 const withAutoMerge = <T extends TrakLabel>(
@@ -329,8 +328,8 @@ export const rowWords = (
 
 /**
  * The mark the row wears and whether its segment travels: the dashed ring while the wait
- * leads, the plain shield, still, while a check is held for approval, and `stateIcon`'s answer — the rung's on a finished row — everywhere else. Read
- * by `TrakMark`.
+ * leads, the plain shield, still, while a check is held for approval, and `stateIcon`'s
+ * answer — the rung's on a finished row — everywhere else. Read by `TrakMark`.
  *
  * An interrupted trak keeps its state's glyph with the segment stopped: the segment says
  * *this is happening now*, and nothing is.

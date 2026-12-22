@@ -374,15 +374,15 @@ describe("a finished root whose auto-merge a check holds for approval", () => {
   })
   const running = pullRung(makePullRequestSummary({ number: 725, checks: "running" }))
 
-  it("says it waits for approval, naming the check, in waiting — with and without a rung", () => {
+  it("says it waits for approval, naming the check, in neutral — with and without a rung", () => {
     expect(rowWords(held, running)).toMatchObject({
       label: "Waiting for approval on GitHub · deploy · #725",
-      tone: "waiting",
+      tone: "neutral",
       aside: undefined,
     })
     expect(rowWords(held, undefined)).toMatchObject({
       label: "Waiting for approval on GitHub · deploy",
-      tone: "waiting",
+      tone: "neutral",
     })
   })
 
@@ -394,11 +394,11 @@ describe("a finished root whose auto-merge a check holds for approval", () => {
     expect(rowWords(three, undefined).label).toBe("Waiting for approval on GitHub · deploy +2")
   })
 
-  it("is not auto-merging, and its mark stands still", () => {
+  it("is not auto-merging, and its mark is the plain shield, standing still", () => {
     for (const rung of [running, undefined, UNASKED, ASKING]) {
       expect(heldForApproval(held, rung)).toBe(true)
       expect(autoMerging(held, rung)).toBe(false)
-      expect(rowMark(held, rung)).toEqual({ icon: "shieldAlert", running: false })
+      expect(rowMark(held, rung)).toEqual({ icon: "shield", running: false })
     }
   })
 
@@ -407,7 +407,7 @@ describe("a finished root whose auto-merge a check holds for approval", () => {
     expect(waitFirst(waitingToo, undefined)).toBe(false)
     expect(rowWords(waitingToo, undefined)).toMatchObject({
       label: "Waiting for approval on GitHub · deploy",
-      tone: "waiting",
+      tone: "neutral",
       aside: "Held on a condition",
     })
   })

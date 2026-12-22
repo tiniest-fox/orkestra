@@ -54,8 +54,10 @@
  *
  * **A merge held for approval on GitHub beats both, by `heldForApproval`.** GitHub will not
  * start the check until a person approves it, so the next move is theirs: the row files
- * under *Needs you* and says so in `waiting`. It beats a wait too, since the engine records
- * the hold only where the merge is what the wait is for.
+ * under *Needs you* and says so in `neutral`, under the plain still shield a *Checks
+ * pending* rung wears — a check waiting on a reviewer is not an alarm, so it never wears
+ * the engine's own checks gate. It beats a wait too, since the engine records the hold
+ * only where the merge is what the wait is for.
  *
  * **The three readers of the rule are all here or read from here.** `rowWords` and
  * `rowMark` below, and `sections.ts`'s `fileOf`, each ask `waitFirst` and nothing else
@@ -80,8 +82,11 @@ const GAVE_UP: TrakLabel = { label: "Gave up", tone: "bad" }
 
 const WAITING_ICON: StateIcon = { icon: "circleDashed", running: false }
 
-/** The checks' shield with the segment stopped, as at the engine's own checks gate. */
-const HELD_ICON: StateIcon = { icon: "shieldAlert", running: false }
+/**
+ * The plain shield, still, as a *Checks pending* rung wears it — not `shieldAlert`, which is
+ * the engine's own checks gate and reads as something gone wrong.
+ */
+const HELD_ICON: StateIcon = { icon: "shield", running: false }
 
 /** A command was in flight and nothing is carrying it — the detail page's stopped notice. */
 const STOPPED: TrakLabel = { label: stoppedWords.chip, tone: "bad" }
@@ -168,7 +173,8 @@ const leading = (lead: string, own: TrakLabel, ...after: readonly string[]): str
 /**
  * The line auto-merge puts on a finished root, where it has one: `Auto-merge` ahead of the
  * rung's own phrase and the pull request's number, in `working` — the engine owes the next
- * move. One held for approval says so instead, naming the check, in `waiting`. A stopped one
+ * move. One held for approval says so instead, naming the check, in `neutral`, as *Checks
+ * pending* does. A stopped one
  * leads with the sends it spent, in the rung's own tone, since
  * the row is filed by the rung again.
  */
@@ -180,7 +186,7 @@ const withAutoMerge = <T extends TrakLabel>(
   const pull = rung?.pull === undefined ? [] : [`#${String(rung.pull.number)}`]
   if (heldForApproval(trak, rung) && trak.autoMerge?.held !== undefined) {
     const words = ["Waiting for approval on GitHub", heldNames(trak.autoMerge.held), ...pull]
-    return { ...own, label: words.join(" · "), tone: "waiting" }
+    return { ...own, label: words.join(" · "), tone: "neutral" }
   }
   if (autoMerging(trak, rung)) {
     return { ...own, label: leading("Auto-merge", own, ...pull), tone: "working" }
@@ -323,7 +329,7 @@ export const rowWords = (
 
 /**
  * The mark the row wears and whether its segment travels: the dashed ring while the wait
- * leads, a still shield while a check is held for approval, and `stateIcon`'s answer — the rung's on a finished row — everywhere else. Read
+ * leads, the plain shield, still, while a check is held for approval, and `stateIcon`'s answer — the rung's on a finished row — everywhere else. Read
  * by `TrakMark`.
  *
  * An interrupted trak keeps its state's glyph with the segment stopped: the segment says

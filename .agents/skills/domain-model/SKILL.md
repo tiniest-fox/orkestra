@@ -21,7 +21,8 @@ for an entry's own `wait_until`, its clock — and appends only where the answer
 met, given up, a time passed with a condition still holding the step, or a not-yet whose
 output differs from the one on the log — a word-for-word repeat appends nothing. The forge sweep
 (`src/app/forge-sweep.ts`) asks GitHub about every `Finished` trak a goal opened or set to
-auto-merge, never a child, and appends only an archive, a send-back or a stop — or, with no `origin`,
+auto-merge, never a child, and appends only an archive, a send-back, a stop or a change in the checks held for
+approval (`AutoMergeHeld`) — or, with no `origin`,
 asks nothing and appends the local `Merged` the Merge press appends.
 
 **`advance` holds the trak's *log* permit across the read, the decision and the append**,

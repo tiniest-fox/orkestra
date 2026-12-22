@@ -796,3 +796,37 @@ describe("fileOf — a finished root auto-merge is still merging", () => {
     expect(sections.map((s) => s.key)).toEqual(["waiting"])
   })
 })
+
+const heldTrak = (extra: Partial<TrakSummaryDto> = {}): TrakSummaryDto =>
+  trak(
+    "held",
+    { _tag: "Finished" },
+    { branchMoved: true, autoMerge: { sentBack: 0, limit: 3, held: ["deploy"] }, ...extra },
+  )
+
+describe("fileOf — a finished root whose auto-merge is held for approval", () => {
+  const running = rungFor(makePullRequestSummary({ checks: "running" }))
+
+  it("files under Needs you, with a rung and without one", () => {
+    for (const rung of [running, undefined, UNASKED, ASKING]) {
+      expect(fileOf(heldTrak(), rung)).toBe("attention")
+    }
+  })
+
+  it("files there past a wait on the merge", () => {
+    for (const name of ["merged", "deployed"]) {
+      expect(fileOf(heldTrak({ waiting: makeWaiting({ name }) }), undefined)).toBe("attention")
+    }
+  })
+
+  it("files by the rung once the pull request has ended or is a draft", () => {
+    for (const over of [{ state: "merged" }, { state: "closed" }, { isDraft: true }] as const) {
+      const rung = rungFor(makePullRequestSummary(over))
+      expect(fileOf(heldTrak(), rung)).toBe(rung.section)
+    }
+  })
+
+  it("is its owner's for a viewer who cannot drive it", () => {
+    expect(fileOf(heldTrak({ owner: "gh:1", level: "watch" }), undefined)).toBe("shared")
+  })
+})

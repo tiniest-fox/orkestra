@@ -114,7 +114,7 @@ export interface Rung {
    * The pull request the rung was read off, in the forge's own words — absent on
    * `UNASKED` and `ASKING`, which read none. Its number ends an auto-merging row's status
    * line, and its state and draft flag are what say auto-merge is still the next move
-   * (`autoMerging` in `waitingRow`).
+   * (`mergesItself` in `waitingRow`).
    */
   readonly pull?: Pick<PullRequestSummaryDto, "number" | "state" | "isDraft">
 }

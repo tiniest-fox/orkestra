@@ -535,6 +535,7 @@ const everyEvent: Record<Event["_tag"], readonly Event[]> = {
     Events.sentBack("https://forge/pr/7", { _tag: "Checks", failed: ["test"] }),
   ],
   AutoMergeStopped: [Events.autoMergeStopped({ _tag: "Conflict" })],
+  AutoMergeHeld: [Events.autoMergeHeld(["deploy"]), Events.autoMergeHeld([])],
 }
 
 const allStates: readonly TrakState[] = Object.values(everyState)

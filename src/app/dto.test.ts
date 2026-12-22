@@ -544,6 +544,13 @@ describe("the append frame and the detail are one projection", () => {
   })
 })
 
+const autoMergeRow = (autoMerge: NonNullable<Trak["autoMerge"]>) =>
+  toSummaryDto({
+    trak: { ...emptyTrak(TrakId.make("t1")), autoMerge },
+    history: [],
+    running: false,
+  }).autoMerge
+
 describe("a write GitHub refused, on the wire", () => {
   const denied = "remote: Permission to acme/widgets.git denied to dana-k."
 
@@ -614,6 +621,13 @@ describe("a write GitHub refused, on the wire", () => {
     expect(row.autoMerge).toStrictEqual(detailOf(trak).autoMerge)
     expect(row.autoMerge?.sentBack).toBe(2)
     expect(summaryOf([])).not.toHaveProperty("autoMerge")
+  })
+
+  it("puts the checks held for approval on the row, and no field where none is", () => {
+    expect(autoMergeRow({ sentBack: 0, stopped: undefined, held: ["deploy"] })?.held).toEqual([
+      "deploy",
+    ])
+    expect(autoMergeRow({ sentBack: 0, stopped: undefined })).not.toHaveProperty("held")
   })
 })
 

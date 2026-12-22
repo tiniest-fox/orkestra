@@ -231,8 +231,9 @@ type RollupNode = Schema.Schema.Type<typeof RollupNode>
 // ============================================================================
 
 /**
- * A check run that has not reached `COMPLETED` is running whatever its
- * conclusion currently says, so the status is read before the conclusion.
+ * A check run that has not reached `COMPLETED` is unfinished whatever its
+ * conclusion currently says, so the status is read before the conclusion:
+ * `held` for `WAITING`, `running` for every other — see `verdictOf`.
  *
  * Anything unrecognised is `unknown` rather than absent: a forge that ships a
  * sixth conclusion should draw a row saying so, not silently shorten the list.
@@ -345,8 +346,15 @@ const epoch = (iso: string | undefined): number | undefined => {
 /** What a forge shows for an account that has since gone. */
 const GONE = "ghost"
 
+/**
+ * One node's verdict. `WAITING` is the forge's status for a job a protection rule gates —
+ * an environment's required reviewers — so nothing is running and a person has to act.
+ * Every other unfinished status, `PENDING` and `REQUESTED` included, is the forge's own to
+ * move and reads `running`.
+ */
 const verdictOf = (node: CheckNode): PullRequestCheck["verdict"] => {
   if (node.status !== undefined) {
+    if (node.status === "WAITING") return "held"
     if (node.status !== "COMPLETED") return "running"
     return named(CONCLUSIONS, node.conclusion) ?? "unknown"
   }
@@ -368,7 +376,8 @@ const verdictOf = (node: CheckNode): PullRequestCheck["verdict"] => {
  * the page decides: `pending` only where every unsettled check on it is a status. A
  * page that was cut stays `running`, because a check run may be past it, and so does
  * a page with nothing unsettled on it — the forge's word stands where the page cannot
- * contradict it.
+ * contradict it. A held check run reads `running` here: the word is about the commit, and
+ * the check's own verdict is what says it is held.
  */
 const checksOf = (rollup: RollupNode | undefined): PullRequest["rollup"] => {
   if (rollup === undefined) return "none"
@@ -376,7 +385,7 @@ const checksOf = (rollup: RollupNode | undefined): PullRequest["rollup"] => {
   if (word !== "running" || rollup.contexts.pageInfo.hasNextPage) return word
   const unsettled = rollup.contexts.nodes
     .map(verdictOf)
-    .filter((verdict) => verdict === "running" || verdict === "pending")
+    .filter((verdict) => verdict === "running" || verdict === "held" || verdict === "pending")
   return unsettled.length > 0 && unsettled.every((verdict) => verdict === "pending")
     ? "pending"
     : "running"
@@ -645,7 +654,8 @@ const methodsOf = (repository: RepositoryMethodsNode, rules: BaseRules): readonl
   )
 
 /**
- * The required checks in one state, by name, once each. `waiting` counts a required check
+ * The required checks in one state, by name, once each. `waiting` counts every unfinished
+ * one alike — running, pending, or held for approval — and a required check
  * that has not reported at all — but only where the page of checks was whole, since one
  * past the page has reported something this answer cannot see.
  */
@@ -660,7 +670,9 @@ const requiredIn = (
     const runs = checks.filter((check) => check.name === name)
     if (runs.some((run) => run.verdict === "failed")) failing.push(name)
     else if (
-      runs.some((run) => run.verdict === "running" || run.verdict === "pending") ||
+      runs.some(
+        (run) => run.verdict === "running" || run.verdict === "held" || run.verdict === "pending",
+      ) ||
       (runs.length === 0 && !cut)
     ) {
       waiting.push(name)
@@ -911,6 +923,8 @@ type SummaryNode = Schema.Schema.Type<typeof SummaryNode>
 const toSummary = (node: SummaryNode): PullRequestSummary => {
   const decision = named(DECISIONS, node.reviewDecision)
   const mergeCommit = node.mergeCommit?.oid
+  const rollup = node.commits.nodes[0]?.commit.statusCheckRollup
+  const held = rollup?.contexts.nodes.some((check) => verdictOf(check) === "held") === true
   return {
     number: node.number,
     url: node.url,
@@ -923,7 +937,8 @@ const toSummary = (node: SummaryNode): PullRequestSummary => {
       named(MERGE_STATES, node.mergeStateStatus) ?? named(MERGEABLE, node.mergeable) ?? "unknown",
     ...(decision === undefined ? {} : { decision }),
     ...(node.baseRefName === undefined ? {} : { base: node.baseRefName }),
-    checks: checksOf(node.commits.nodes[0]?.commit.statusCheckRollup),
+    checks: checksOf(rollup),
+    ...(held ? { held } : {}),
     ...(node.headRefOid === undefined ? {} : { head: node.headRefOid }),
   }
 }

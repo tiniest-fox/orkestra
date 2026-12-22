@@ -657,11 +657,16 @@ export type StopCauseDto = Schema.Schema.Type<typeof StopCauseDto>
 /**
  * A trak whose pull request the engine merges on its own: how many times it has sent the
  * trak back, out of `limit`, and why it stopped where it has.
+ *
+ * `held` names the checks GitHub will not start until a person approves them there, as the
+ * engine's sweep last read them; absent where there are none. **Not a stop**: auto-merge is
+ * still on, and merges by itself once they are approved and pass.
  */
 export const AutoMergeDto = Schema.Struct({
   sentBack: Schema.Number,
   limit: Schema.Number,
   stopped: Schema.optional(StopCauseDto),
+  held: Schema.optional(Schema.NonEmptyArray(Schema.String)),
 })
 export type AutoMergeDto = Schema.Schema.Type<typeof AutoMergeDto>
 
@@ -1616,6 +1621,16 @@ export const AutoMergeStoppedDto = Schema.TaggedStruct("AutoMergeStopped", {
   ...recorded,
 })
 
+/**
+ * The checks holding an auto-merging trak's pull request for a person's approval on GitHub
+ * changed: `checks` names the ones held now, and is absent once none is. Moves nothing. What
+ * stands now is `AutoMergeDto.held`; a surface does not fold these.
+ */
+export const AutoMergeHeldDto = Schema.TaggedStruct("AutoMergeHeld", {
+  checks: Schema.optional(Schema.NonEmptyArray(Schema.String)),
+  ...recorded,
+})
+
 export const EventDto = Schema.Union(
   TrakCreatedDto,
   ComposerReturnedDto,
@@ -1686,5 +1701,6 @@ export const EventDto = Schema.Union(
   MergedDto,
   ReenteredDto,
   AutoMergeStoppedDto,
+  AutoMergeHeldDto,
 )
 export type EventDto = Schema.Schema.Type<typeof EventDto>

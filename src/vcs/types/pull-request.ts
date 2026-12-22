@@ -88,7 +88,12 @@ export interface PullRequestCheck {
    */
   readonly id: string
   readonly name: string
-  readonly verdict: "passed" | "failed" | "running" | "pending" | "skipped" | "unknown"
+  /**
+   * `held` is a check run the forge will not start until a person approves it — a job
+   * gated on an environment's reviewers or another protection rule. Never `running`:
+   * nothing moves until somebody acts on the forge.
+   */
+  readonly verdict: "passed" | "failed" | "running" | "held" | "pending" | "skipped" | "unknown"
   /** Absent while the check has not finished. */
   readonly at?: number
   /** Where to read the run. **Never an identity** — see `id`. */
@@ -198,7 +203,8 @@ export const MERGE_METHOD = Schema.Literal("merge", "squash", "rebase")
  * One reason the forge refuses a merge, in our words — a surface words each one.
  *
  * `checks` names the required checks that failed, and `waiting` the required checks that
- * have not finished. `reviewRequired` carries the approvals the base's rules ask for, where
+ * have not finished — running, pending, held for approval or not reported, so the cause
+ * alone never says a person is needed; a check's own `held` does. `reviewRequired` carries the approvals the base's rules ask for, where
  * they name a count. `rule` is a refusal nothing the forge returns explains.
  */
 export type MergeHold =
@@ -284,6 +290,13 @@ export interface PullRequestSummary {
   /** `PullRequest.base`: what a send-back after a refusal names as the branch to merge. */
   readonly base?: string
   readonly checks: PullRequest["rollup"]
+  /**
+   * Set where the page of checks holds one that reads `held`. A flag rather than names: a
+   * run a later one replaced is still on the page, so whoever acts on it asks for the
+   * whole answer, which drops those. `checks` reads `running` beside it. The engine's
+   * alone — no surface is sent it.
+   */
+  readonly held?: true
   /**
    * The head commit's sha, which `checks` was read against. What tells the forge sweep a
    * `none` that has held on one commit from the `none` a push leaves before its checks are

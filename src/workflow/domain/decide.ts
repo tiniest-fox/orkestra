@@ -691,7 +691,8 @@ const runEffects = (i: number): Decision =>
  * own `Approve` sends it back to the composer to be reworked. A stop of auto-merge changes `Trak.autoMerge` alone, and is read
  * by the forge sweep and the goal's watcher — except in `Merging`, where it is a child's own
  * merge giving up, and settles the child at `Finished`; a person turning it on or off changes it too,
- * and turning it off clears `Trak.resolving`, which the next gate reads. Setup starting
+ * and turning it off clears `Trak.resolving`, which the next gate reads. A check held for
+ * approval changes it as well, and is read by surfaces alone. Setup starting
  * or passing changes `Trak.setup` alone: the work already went on beside it. Never `unexpected`: each may arrive in any state a person can
  * see, and a healthy trak settled `Failed{engine}` for being told to slow down is
  * `onStopped`'s failure again. A gate re-offers itself with the same press on it, which
@@ -713,6 +714,7 @@ type Inert = Extract<
       | "MessageWaiting"
       | "MessageDelivered"
       | "AutoMergeStopped"
+      | "AutoMergeHeld"
       | "SetupStarted"
       | "SetupPassed"
       | "SeedStarted"
@@ -746,6 +748,7 @@ const movesNothing = (e: Event): e is Inert =>
   e._tag === "MessageWaiting" ||
   e._tag === "MessageDelivered" ||
   e._tag === "AutoMergeStopped" ||
+  e._tag === "AutoMergeHeld" ||
   e._tag === "SetupStarted" ||
   e._tag === "SetupPassed" ||
   e._tag === "SeedStarted" ||

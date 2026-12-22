@@ -52,6 +52,11 @@
  * still merging files under *Waiting* and says `Auto-merge` ahead of the rung's words, in
  * `working`; a wait that leads keeps the row, and an ending or a draft files by its rung.
  *
+ * **A merge held for approval on GitHub beats both, by `heldForApproval`.** GitHub will not
+ * start the check until a person approves it, so the next move is theirs: the row files
+ * under *Needs you* and says so in `waiting`. It beats a wait too, since the engine records
+ * the hold only where the merge is what the wait is for.
+ *
  * **The three readers of the rule are all here or read from here.** `rowWords` and
  * `rowMark` below, and `sections.ts`'s `fileOf`, each ask `waitFirst` and nothing else
  * about who leads — so a row cannot wear the dashed ring under *Has issues*, or say
@@ -74,6 +79,9 @@ const WAITING: TrakLabel = { label: "Held on a condition", tone: "working" }
 const GAVE_UP: TrakLabel = { label: "Gave up", tone: "bad" }
 
 const WAITING_ICON: StateIcon = { icon: "circleDashed", running: false }
+
+/** The checks' shield with the segment stopped, as at the engine's own checks gate. */
+const HELD_ICON: StateIcon = { icon: "shieldAlert", running: false }
 
 /** A command was in flight and nothing is carrying it — the detail page's stopped notice. */
 const STOPPED: TrakLabel = { label: stoppedWords.chip, tone: "bad" }
@@ -101,34 +109,57 @@ const onBranch = (trak: TrakSummaryDto): boolean =>
   trak.waiting?.name === "merged" || onDeploy(trak)
 
 /**
+ * Whether auto-merge is on for this finished root and its pull request may still go in: not
+ * stopped, not a child, and neither an ending nor a draft where the forge has answered. No
+ * forge answer at all — no `origin`, `UNASKED`, `ASKING` — makes no claim against it.
+ */
+const mergesItself = (trak: TrakSummaryDto, rung: Rung | undefined): boolean =>
+  trak.parent === undefined &&
+  trak.state._tag === "Finished" &&
+  trak.autoMerge !== undefined &&
+  trak.autoMerge.stopped === undefined &&
+  (rung?.pull === undefined || (rung.pull.state === "open" && !rung.pull.isDraft))
+
+/**
+ * Whether a finished root's auto-merge waits for a person to approve a check on GitHub.
+ * **Read off the summary, never the rung**: the forge's coarse answer says only *Checks
+ * running*, and the rail counts with no rungs at all.
+ */
+export const heldForApproval = (trak: TrakSummaryDto, rung: Rung | undefined): boolean =>
+  mergesItself(trak, rung) && trak.autoMerge?.held !== undefined
+
+/**
  * Whether the wait leads the row over the forge's answer — the one place the two
  * overrides are ordered. `false` where there is no wait at all, so a caller can read it as
  * *the row is the wait's* without first asking whether there is one.
  *
  * The pull request leads only on a wait on the branch going in, and only where the forge
  * has said the branch is out — `Rung.unmerged` carries why the merged rung, `UNASKED` and
- * `ASKING` all read as *not said*.
+ * `ASKING` all read as *not said*. A merge held for approval leads any wait, with no rung
+ * to say so: the engine read the open pull request itself.
  */
 export const waitFirst = (trak: TrakSummaryDto, rung: Rung | undefined): boolean =>
-  trak.waiting !== undefined && !(onBranch(trak) && rung?.unmerged === true)
+  trak.waiting !== undefined &&
+  !heldForApproval(trak, rung) &&
+  !(onBranch(trak) && rung?.unmerged === true)
 
 /**
  * Whether auto-merge is the next move on this trak — the engine's rather than a person's.
  * A finished root with auto-merge on and not stopped, whose pull request is neither an
  * ending nor a draft: a merged or closed one files by its rung, because the sweep leaves
  * `autoMerge` set on both and leading with it would hold them under *Waiting* forever, and
- * a draft is the sweep's *not yet*, which only a person moves. No forge answer at all —
- * no `origin`, `UNASKED`, `ASKING` — makes no claim against it.
+ * a draft is the sweep's *not yet*, which only a person moves — `mergesItself`. False while
+ * a check is held for approval, which only a person moves either: `heldForApproval`.
  *
  * Read by `fileOf` after `waitFirst`, by `rowWords` for the line and its tone, and by
  * `RowSquare` for the disc, so the pile and the words cannot disagree.
  */
 export const autoMerging = (trak: TrakSummaryDto, rung: Rung | undefined): boolean =>
-  trak.parent === undefined &&
-  trak.state._tag === "Finished" &&
-  trak.autoMerge !== undefined &&
-  trak.autoMerge.stopped === undefined &&
-  (rung?.pull === undefined || (rung.pull.state === "open" && !rung.pull.isDraft))
+  mergesItself(trak, rung) && !heldForApproval(trak, rung)
+
+/** `deploy`, or `deploy +2`: the first held check, and how many are held beside it. */
+const heldNames = ([first, ...rest]: readonly [string, ...string[]]): string =>
+  rest.length === 0 ? first : `${first} +${String(rest.length)}`
 
 /** `own`'s words joined after `lead`, with nothing dangling where `own` has none. */
 const leading = (lead: string, own: TrakLabel, ...after: readonly string[]): string =>
@@ -137,7 +168,8 @@ const leading = (lead: string, own: TrakLabel, ...after: readonly string[]): str
 /**
  * The line auto-merge puts on a finished root, where it has one: `Auto-merge` ahead of the
  * rung's own phrase and the pull request's number, in `working` — the engine owes the next
- * move — and a stopped one leading with the sends it spent, in the rung's own tone, since
+ * move. One held for approval says so instead, naming the check, in `waiting`. A stopped one
+ * leads with the sends it spent, in the rung's own tone, since
  * the row is filed by the rung again.
  */
 const withAutoMerge = <T extends TrakLabel>(
@@ -145,8 +177,12 @@ const withAutoMerge = <T extends TrakLabel>(
   rung: Rung | undefined,
   own: T,
 ): T => {
+  const pull = rung?.pull === undefined ? [] : [`#${String(rung.pull.number)}`]
+  if (heldForApproval(trak, rung) && trak.autoMerge?.held !== undefined) {
+    const words = ["Waiting for approval on GitHub", heldNames(trak.autoMerge.held), ...pull]
+    return { ...own, label: words.join(" · "), tone: "waiting" }
+  }
   if (autoMerging(trak, rung)) {
-    const pull = rung?.pull === undefined ? [] : [`#${String(rung.pull.number)}`]
     return { ...own, label: leading("Auto-merge", own, ...pull), tone: "working" }
   }
   const stopped = trak.autoMerge?.stopped === undefined ? undefined : trak.autoMerge
@@ -244,11 +280,13 @@ const atGate = (state: TrakStateDto): boolean => {
 }
 
 /**
- * A gate on a trak the viewer cannot drive. It is its owner's to answer, so the row files
+ * A gate on a trak the viewer cannot drive, or an auto-merge there held for approval on
+ * GitHub. It is its owner's to answer, so the row files
  * under *Shared with you*, says who it waits on in `neutral`, and offers no press: a trak
  * the viewer cannot drive never claims to need them.
  */
-export const ownersGate = (trak: TrakSummaryDto): boolean => !drives(trak) && atGate(trak.state)
+export const ownersGate = (trak: TrakSummaryDto, rung: Rung | undefined): boolean =>
+  !drives(trak) && (atGate(trak.state) || heldForApproval(trak, rung))
 
 /**
  * The status line, its tone, and whichever of the wait and the forge's answer was
@@ -272,7 +310,7 @@ export const rowWords = (
   owner?: string,
 ): TrakLabel & { readonly aside: string | undefined } => {
   if (runInterrupted(trak.state, trak.running)) return { ...STOPPED, aside: undefined }
-  if (ownersGate(trak)) return { ...waitingOn(owner), aside: undefined }
+  if (ownersGate(trak, rung)) return { ...waitingOn(owner), aside: undefined }
   const own = withAutoMerge(trak, rung, rung ?? trakLabel(trak.state, trak.branchMoved))
   const wait = waitWords(trak)
   if (wait === undefined) return withPreparing(trak, own)
@@ -285,7 +323,7 @@ export const rowWords = (
 
 /**
  * The mark the row wears and whether its segment travels: the dashed ring while the wait
- * leads, and `stateIcon`'s answer — the rung's on a finished row — everywhere else. Read
+ * leads, a still shield while a check is held for approval, and `stateIcon`'s answer — the rung's on a finished row — everywhere else. Read
  * by `TrakMark`.
  *
  * An interrupted trak keeps its state's glyph with the segment stopped: the segment says
@@ -293,6 +331,7 @@ export const rowWords = (
  */
 export const rowMark = (trak: TrakSummaryDto, rung: Rung | undefined): StateIcon => {
   if (waitFirst(trak, rung)) return WAITING_ICON
+  if (heldForApproval(trak, rung)) return HELD_ICON
   const mark = stateIcon(trak.state, rung)
   return runInterrupted(trak.state, trak.running) ? { ...mark, running: false } : mark
 }

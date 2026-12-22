@@ -94,6 +94,7 @@ const RAN_IN_CHECKOUT: Readonly<Record<Event["_tag"], boolean>> = {
   ChangesDropped: false,
   Reentered: false,
   AutoMergeStopped: false,
+  AutoMergeHeld: false,
 }
 
 /**

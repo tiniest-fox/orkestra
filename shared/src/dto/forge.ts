@@ -92,7 +92,7 @@ export type ReviewDto = Schema.Schema.Type<typeof ReviewDto>
  * the name, when it ended and a link to the run; fetching a failing check's log would
  * cost a second call to the forge per failing check, where the whole read is one call.
  *
- * All six verdicts are first-class, `unknown` included — it is the answer for a node
+ * All seven verdicts are first-class, `unknown` included — it is the answer for a node
  * the forge reports that nothing here classifies, and those arrive mixed in with the
  * green ones. A surface folding a remainder therefore counts by verdict; *all passing*
  * would be asserting something the wire never said.
@@ -103,6 +103,10 @@ export type ReviewDto = Schema.Schema.Type<typeof ReviewDto>
  * and a bot holding a merge until somebody signs off reports through one too. So it is
  * *pending* — never *held*, which would be wrong for the first — and its `description`
  * is the poster's own words for what it is waiting on.
+ *
+ * **`held` is a check run the forge will not start until a person approves it there** — a
+ * job gated on an environment's reviewers or another protection rule. It is told apart from
+ * `running` because nothing moves until somebody acts.
  *
  * `at` is absent while a check has not finished, and `url` where the forge gives no link.
  */
@@ -120,7 +124,7 @@ export const PullRequestCheckDto = Schema.Struct({
    */
   id: Schema.String,
   name: Schema.String,
-  verdict: Schema.Literal("passed", "failed", "running", "pending", "skipped", "unknown"),
+  verdict: Schema.Literal("passed", "failed", "running", "held", "pending", "skipped", "unknown"),
   at: Schema.optional(Schema.Number),
   /** Where to read the run on the forge. **Never an identity** — see `id`. */
   url: Schema.optional(Schema.String),
@@ -136,7 +140,8 @@ export type PullRequestCheckDto = Schema.Schema.Type<typeof PullRequestCheckDto>
  * thing it cannot tell into a verdict.
  *
  * `pending` is the forge's `PENDING` where every unfinished check is a commit status —
- * see `PullRequestCheckDto` for why that is not `running`.
+ * see `PullRequestCheckDto` for why that is not `running`. A `held` check run reads
+ * `running` here.
  *
  * One Schema for the summary's `checks` and the whole answer's `rollup`, so the two
  * cannot drift: a browser files the whole answer into the same store the summaries live
@@ -195,7 +200,8 @@ export type ForgeNoOriginDto = Schema.Schema.Type<typeof ForgeNoOriginDto>
 
 /**
  * One reason the forge refuses a merge. `checks` names the required checks that failed and
- * `waiting` those not finished; `reviewRequired` carries the approvals the base's rules ask
+ * `waiting` those not finished, whether running, pending or held for approval — so the
+ * cause alone never says a person is needed; `reviewRequired` carries the approvals the base's rules ask
  * for, where they name a count; `rule` is a refusal nothing the forge returns explains. A
  * surface words each one.
  */

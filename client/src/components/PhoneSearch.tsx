@@ -7,7 +7,7 @@ import { Search } from "lucide-react"
  * draws it over a project's frame, which is where the palette it opens lives.
  *
  * **Drawn in every state of the host's header, and disabled where nothing is searched** —
- * the host's settings, no project, or a project with no client yet. The press stays put
+ * a pane of the host's own, no project, or a project with no client yet. The press stays put
  * so the header does not change shape as a project starts.
  */
 const PhoneSearch = ({ onSearch }: { readonly onSearch: (() => void) | undefined }): ReactNode => (

@@ -143,8 +143,9 @@ const Unread = ({ error }: { readonly error: Error | null }): ReactNode =>
  * the person's GitHub repos, the tile's menu and the remove it confirms are the page's own
  * (the host's presses and overlays), and the rail ends in a gear that opens the host's settings
  * in the pane. **Every part only a host draws is the host's to provide**, reached through one slot,
- * `useHostRail` in `slots.tsx`, whose public answer draws nothing. **While they are open no project is selected**, so every frame is hidden
- * and none covers them; a press on a tile closes them. A project's own settings open in the
+ * `useHostRail` in `slots.tsx`, whose public answer draws nothing. **While a pane of the host's own is open,
+ * its settings or another, no project is selected**, so every frame is hidden and none covers it;
+ * a press on a tile closes it. A project's own settings open in the
  * same pane, from its tile's menu.
  *
  * **A host's member is offered only what a member may do** — the slot's role: no Add, no
@@ -172,8 +173,8 @@ const Unread = ({ error }: { readonly error: Error | null }): ReactNode =>
  *
  * **The strip is the whole header** — `ProjectHeader`, which adds the other projects
  * waiting and the frame's search, while the frame draws no bar of its own. It is the same
- * header over every screen of the frame and over every pane without one, the host's
- * settings among them.
+ * header over every screen of the frame and over every pane without one, a host's
+ * own among them, which it draws by the slot's `title` and `icon`.
  */
 const RailPage = (): ReactNode => {
   const { state, presses } = useRail()
@@ -191,10 +192,10 @@ const RailPage = (): ReactNode => {
     phone: compact,
     onChosen: () => setSheet(false),
   })
-  const settingsOpen = cloud.open
+  const hostOpen = cloud.open
   const edits = cloud.presses
   const { select, onMenu } = useRailPresses(edits, presses)
-  const open = settingsOpen ? undefined : rail?.selected
+  const open = hostOpen ? undefined : rail?.selected
   const selected = projects.find((project) => project.path === open)
   const placed = placedOf(cloud.drawer, selected, projects)
   const visited = useVisited(
@@ -207,7 +208,8 @@ const RailPage = (): ReactNode => {
       {compact ? (
         <ProjectHeader
           project={selected}
-          settings={cloud.title}
+          title={cloud.title}
+          icon={cloud.icon}
           projects={projects}
           search={search}
           onOpen={() => setSheet(true)}
@@ -227,7 +229,7 @@ const RailPage = (): ReactNode => {
       )}
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col pb-safe-b">
         <main ref={pane} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-          {settingsOpen ? (
+          {hostOpen ? (
             cloud.pane
           ) : rail !== undefined ? (
             <Pane

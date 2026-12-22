@@ -1,6 +1,6 @@
 /**
  * The rail page's presses that differ between the shell and a host: selecting a project,
- * which closes the host's settings first; and a tile's menu, the shell's native one or the
+ * which closes the host's open pane first; and a tile's menu, the shell's native one or the
  * page's own.
  */
 

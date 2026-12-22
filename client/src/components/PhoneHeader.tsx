@@ -27,7 +27,7 @@ const PhoneHeader = ({
 }: {
   /** What a screen reader calls the header; the page's own landmark where absent. */
   readonly label?: string
-  /** What stands for what is open, drawn in a 28px box: a picture, a gear or the mark. */
+  /** What stands for what is open, drawn in a 28px box: a picture, an icon or the mark. */
   readonly subject: ReactNode
   /** Nothing while it is not known, which keeps the line's height. */
   readonly name: string | undefined

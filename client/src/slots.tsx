@@ -1,4 +1,5 @@
 import type { ReactNode } from "react"
+import type { LucideIcon } from "lucide-react"
 import type { Step } from "./api/frame"
 import type { HostTransport } from "./api/rail"
 import type { RailProjectDto, RailStateDto, TrakDetailDto } from "./api/types"
@@ -72,7 +73,7 @@ export interface HostPresses {
   readonly answering: string | undefined
   /** Why the last start or cancel was refused, and the project it was for. */
   readonly answerSaid: { readonly path: string; readonly said: string } | undefined
-  /** The settings pane gives way to a project being selected. */
+  /** The host's open pane, its settings or another, gives way to a project being selected. */
   readonly closeSettings: () => void
   /** Open a tile's menu at a point, the page's own rather than the shell's. */
   readonly openMenu: (at: { readonly path: string; readonly x: number; readonly y: number }) => void
@@ -107,7 +108,7 @@ export interface HostDrawer {
   readonly onDrawerStep: (path: string, step: Step) => void
 }
 
-/** What the rail draws of a host's own: its presses, role, teams, overlays and settings. */
+/** What the rail draws of a host's own: its presses, role, teams, overlays, settings and panes. */
 export interface HostRail {
   /** The host's presses on its list; absent where the page is not a host's. */
   readonly presses: HostPresses | undefined
@@ -127,11 +128,13 @@ export interface HostRail {
         add: (label: string, press: () => void) => ReactNode,
       ) => ReactNode)
     | undefined
-  /** The settings are open in the pane, in a project's place: no project is selected. */
+  /** A pane of the host's own is open in a project's place, its settings or another: no project is selected. */
   readonly open: boolean
-  /** What the phone's strip calls the open settings. */
+  /** What the phone's strip calls the open pane. */
   readonly title: string | undefined
-  /** What the pane draws while they are open. */
+  /** The icon the phone's strip draws for the open pane, beside `title`; `undefined` for the settings gear. */
+  readonly icon: LucideIcon | undefined
+  /** What is drawn in the project's place while `open` is set. */
   readonly pane: ReactNode
   /**
    * The host's overlays over the whole page — the repo search, a tile's or a team's menu, the
@@ -158,6 +161,7 @@ const NO_HOST: HostRail = {
   sections: undefined,
   open: false,
   title: undefined,
+  icon: undefined,
   pane: null,
   overlays: null,
   gear: undefined,

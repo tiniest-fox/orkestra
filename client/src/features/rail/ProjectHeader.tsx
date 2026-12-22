@@ -1,5 +1,6 @@
 import type { ReactNode } from "react"
 import { Settings } from "lucide-react"
+import type { LucideIcon } from "lucide-react"
 import Mark from "../../components/Mark"
 import PhoneHeader from "../../components/PhoneHeader"
 import PhoneSearch from "../../components/PhoneSearch"
@@ -14,8 +15,9 @@ import { tileLabel } from "./tile"
  * person, and the frame's search on the right, over the frame, whose own bar stands down.
  *
  * The left side is the open project's picture, greyed in its ring while it clones; the
- * gear and *Settings* or a team's settings while those are open; the mark and *Projects* before anything
- * is chosen. Every one of them is the press that opens the sheet.
+ * icon and name of a pane of the host's own while one is open, the settings gear where the host
+ * gives no icon; the mark and *Projects* before anything is chosen. Every one of them is the
+ * press that opens the sheet.
  *
  * Search asks the open project's frame to open its palette, so it is disabled wherever
  * no frame is there to ask — `PhoneSearch` says why it stays drawn.
@@ -26,14 +28,17 @@ import { tileLabel } from "./tile"
  */
 const ProjectHeader = ({
   project,
-  settings,
+  title,
+  icon: Icon = Settings,
   projects,
   search,
   onOpen,
 }: {
   readonly project: RailProjectDto | undefined
-  /** The name of the settings open in the pane — the host's or a team's — or `undefined`. */
-  readonly settings: string | undefined
+  /** The name of the host's own pane open in a project's place, or `undefined` for none. */
+  readonly title: string | undefined
+  /** The icon drawn for that pane, the settings gear when `undefined`; ignored without a `title`. */
+  readonly icon: LucideIcon | undefined
   readonly projects: readonly RailProjectDto[]
   /** Open the frame's palette; absent where there is no frame to ask. */
   readonly search: (() => void) | undefined
@@ -42,9 +47,9 @@ const ProjectHeader = ({
   <PhoneHeader
     label="Projects"
     subject={
-      settings !== undefined ? (
+      title !== undefined ? (
         <span className="flex size-full items-center justify-center bg-surface-2 text-fg-muted">
-          <Settings size={16} aria-hidden />
+          <Icon size={16} aria-hidden />
         </span>
       ) : project === undefined ? (
         <Mark size={28} />
@@ -56,11 +61,11 @@ const ProjectHeader = ({
         </CloneRing>
       )
     }
-    name={settings ?? project?.name ?? "Projects"}
+    name={title ?? project?.name ?? "Projects"}
     pick={{
       label:
-        settings !== undefined
-          ? `${settings} — switch project`
+        title !== undefined
+          ? `${title} — switch project`
           : project === undefined
             ? "Choose a project"
             : `${tileLabel(project)} — switch project`,

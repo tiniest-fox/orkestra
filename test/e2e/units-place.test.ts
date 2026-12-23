@@ -14,7 +14,7 @@
 import { createServer } from "node:net"
 import { readFileSync } from "node:fs"
 import { basename, join } from "node:path"
-import { Effect, Layer, Ref, Stream } from "effect"
+import { Effect, Layer, Ref, Schedule, Stream } from "effect"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { Process } from "../../src/agent/ports/process.js"
 import { Lib } from "../../src/library/ports/library.js"
@@ -126,6 +126,13 @@ const allPassed = (checkout: string, names: readonly string[]) =>
 const tags = (events: Ref.Ref<readonly Event[]>) =>
   Effect.map(Ref.get(events), (all) => all.map((e) => `${e._tag} ${"unit" in e ? e.unit : ""}`))
 
+/** Wait until each of `names` is reported passed, which follows its status file reading so. */
+const passesReported = (events: Ref.Ref<readonly Event[]>, names: readonly string[]) =>
+  Effect.repeat(tags(events), {
+    until: (now) => names.every((n) => now.includes(`UnitPassed ${n}`)),
+    schedule: Schedule.spaced("50 millis"),
+  })
+
 describe.each(PLACES)("a checkout's units $where", ({ here, flag }) => {
   it(`tell a job's run and a tool's install ${flag}`, async () => {
     const dir = scratch("told-")
@@ -171,6 +178,7 @@ describe.each(PLACES)("a checkout's units $where", ({ here, flag }) => {
       Effect.gen(function* () {
         const events = yield* prepared(checkout, src)
         yield* allPassed(checkout, ["mine", "after", "mine-tool"])
+        yield* passesReported(events, ["mine", "after", "mine-tool"])
         // The shims first, then the real programs, as a turn on this machine finds them.
         const shimsFirst = { PATH: `${shimmed(checkout)["PATH"] ?? ""}:${real}` }
         const ran = [

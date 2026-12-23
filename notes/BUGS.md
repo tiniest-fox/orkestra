@@ -6,3 +6,10 @@
   composer proposal landing between the two withdraws the plan: replay ignores the approval,
   `decide` reparks the step without the plan's instruction, and the route answers 202. Found by
   reading, in review; not reproduced — the window is between two appends.
+- **Three cases in `test/e2e/units.test.ts` can fail when a unit's report is late.** They
+  read the reported events once a status file, or a command waiting on it, says the unit
+  ended, and `runOne` in `src/workflow/adapters/units-shell.ts` reports the end after it
+  writes that file: "makes a command through a shebang script wait…", "never runs where
+  setup.sh failed…" and "runs once a failed setup.sh is retried…". Reproduced by pausing
+  700 ms between the two; not seen failing without the pause. Waiting for the events each
+  asserts, as `units-place.test.ts` does, fixes them.

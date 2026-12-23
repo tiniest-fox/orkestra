@@ -1,1 +1,13 @@
+test/contract/provider-claude-fixtures.test.ts
+test/contract/provider-codex-fixtures.test.ts
 test/domain.test.ts
+test/e2e/auto-merge.test.ts
+test/e2e/composer-conversation.test.ts
+test/e2e/deploy.test.ts
+test/e2e/engine-tools.test.ts
+test/e2e/goals.test.ts
+test/e2e/http-api.test.ts
+test/e2e/pull-request.test.ts
+test/e2e/run-mode.test.ts
+test/e2e/runner-codex.test.ts
+test/e2e/worktrees.test.ts

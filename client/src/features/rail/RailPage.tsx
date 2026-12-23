@@ -166,8 +166,8 @@ const Unread = ({ error }: { readonly error: Error | null }): ReactNode =>
  * strip is drawn only for a list the page frames itself, and while the first read is
  * still out, since a phone that waited on it would draw a desk's rail first.
  *
- * **A host may show one project's trak drawer alone, over the pane** — the slot's
- * `drawer`, while no project is selected. That project's frame is placed in the drawer's
+ * **A host may show one project's drawer alone, holding a trak or a goal, over the pane** —
+ * the slot's `drawer`, while no project is selected. That project's frame is placed in the drawer's
  * box with the host's strip above it, counts as shown on the back stack, and draws only its
  * drawer; the pane stays drawn beside it on a desk.
  *
@@ -201,6 +201,7 @@ const RailPage = (): ReactNode => {
   const visited = useVisited(
     selected?.path ?? placed?.project.path,
     selected === undefined ? placed?.drawer.trak : undefined,
+    selected === undefined ? placed?.drawer.goal : undefined,
   )
   const { search, wide } = useFrameScreen(selected, compact, placed)
   return (

@@ -62,16 +62,33 @@ describe("a frame's report of its drawer, on the host's page", () => {
     deliver(post.at(-1), frame)
 
     expect(onOpen.mock.calls).toEqual([
-      [{ base: "/", trak: "t-1", wide: true }],
-      [{ base: "/", trak: undefined, wide: false }],
+      [{ base: "/", trak: "t-1", goal: undefined, wide: true }],
+      [{ base: "/", trak: undefined, goal: undefined, wide: false }],
     ])
   })
 
-  it("reads a report with no width as narrow, as an older frame's", () => {
+  it("carries the goal the drawer holds, and no trak beside it", () => {
+    const post = catchPosts()
+    const onOpen = vi.fn<(open: FrameOpen) => void>()
+    stops.push(watchScreens({ onScreen: () => {}, onOpen }))
+
+    tellOpen(undefined, false, "g-1")
+    deliver(post.at(-1), fakeFrame())
+
+    expect(post.at(-1)).toEqual({ type: "orkestra:open", base: "/", goal: "g-1", wide: false })
+    expect(onOpen).toHaveBeenCalledWith({ base: "/", trak: undefined, goal: "g-1", wide: false })
+  })
+
+  it("reads a report with no width and no goal field, as an older frame's", () => {
     const onOpen = vi.fn<(open: FrameOpen) => void>()
     stops.push(watchScreens({ onScreen: () => {}, onOpen }))
     deliver({ type: "orkestra:open", base: "/p/x/", trak: "t-1" }, fakeFrame())
-    expect(onOpen).toHaveBeenCalledWith({ base: "/p/x/", trak: "t-1", wide: false })
+    expect(onOpen).toHaveBeenCalledWith({
+      base: "/p/x/",
+      trak: "t-1",
+      goal: undefined,
+      wide: false,
+    })
   })
 
   it("carries a step", () => {
@@ -93,6 +110,7 @@ describe("a frame's report of its drawer, on the host's page", () => {
     deliver({ type: "orkestra:open", base: "/", trak: "t-1" }, fakeFrame(), "https://elsewhere")
     deliver({ type: "orkestra:step", base: "/", step: "next" }, null)
     deliver({ type: "orkestra:open", base: 1 }, fakeFrame())
+    deliver({ type: "orkestra:open", base: "/", goal: 1 }, fakeFrame())
     deliver({ type: "orkestra:step", base: "/", step: "sideways" }, fakeFrame())
 
     expect(onOpen).not.toHaveBeenCalled()
@@ -101,7 +119,7 @@ describe("a frame's report of its drawer, on the host's page", () => {
 })
 
 describe("the page's word on drawer-only mode, in the frame", () => {
-  it("reaches the frame with the trak to open, and without one when it ends", () => {
+  it("reaches the frame with the trak or the goal to open, and with neither when it ends", () => {
     const on = asks()
     stops.push(watchHost(on))
     const frame = fakeFrame()
@@ -113,12 +131,17 @@ describe("the page's word on drawer-only mode, in the frame", () => {
 
     tellDrawer(frame, true, "t-1")
     deliver(told[0], window.parent)
-    tellDrawer(frame, false)
+    tellDrawer(frame, true, undefined, "g-1")
     deliver(told[1], window.parent)
+    tellDrawer(frame, false)
+    deliver(told[2], window.parent)
 
+    // A trak's message is the one a client that knows no goals reads.
+    expect(told[0]).toEqual({ type: "orkestra:drawer", only: true, trak: "t-1" })
     expect(on.onDrawer.mock.calls).toEqual([
-      [true, "t-1"],
-      [false, undefined],
+      [true, "t-1", undefined],
+      [true, undefined, "g-1"],
+      [false, undefined, undefined],
     ])
   })
 

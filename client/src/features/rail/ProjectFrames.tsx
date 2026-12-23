@@ -9,9 +9,13 @@ const boxClass = (placed: { readonly wide: boolean; readonly phone: boolean } | 
   return `absolute inset-y-0 right-0 z-30 flex max-w-full flex-col border-l border-border bg-canvas shadow-modal ${placed.wide ? "w-drawer-wide" : "w-drawer"}`
 }
 
-/** A frame first shown in the drawer's box mounts at its trak, under its project's `href`. */
-const source = (href: string, trak: string | undefined): string =>
-  trak === undefined ? href : `${href.replace(/\/?$/, "/")}traks/${encodeURIComponent(trak)}`
+/** A frame first shown in the drawer's box mounts at its trak or goal, under its project's `href`. */
+const source = (href: string, { trak, goal }: Visit): string => {
+  const id = trak ?? goal
+  if (id === undefined) return href
+  const screen = trak === undefined ? "goals" : "traks"
+  return `${href.replace(/\/?$/, "/")}${screen}/${encodeURIComponent(id)}`
+}
 
 /**
  * The client of every project a host's page has shown, one frame each, over the pane.
@@ -52,7 +56,8 @@ const ProjectFrames = ({
       }
     | undefined
 }): ReactNode =>
-  visited.map(({ path, trak }) => {
+  visited.map((visit) => {
+    const { path } = visit
     const project = projects.find((p) => p.path === path)
     if (project?.href === undefined || project.engine !== "started") return null
     const here = placed?.path === path ? placed : undefined
@@ -67,7 +72,7 @@ const ProjectFrames = ({
             needs its scripts and its origin both — a sandbox granting the two is none. */}
         {/* oxlint-disable-next-line react/iframe-missing-sandbox -- the frame is this origin's own app */}
         <iframe
-          src={source(project.href, trak)}
+          src={source(project.href, visit)}
           title={project.name}
           className="min-h-0 w-full flex-1 border-0 bg-canvas"
         />

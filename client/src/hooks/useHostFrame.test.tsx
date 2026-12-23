@@ -1,11 +1,12 @@
 /**
- * Tier 2: a frame's share of the back stack when a host's page shows its drawer alone. The
- * frame is mounted straight at a trak, as a host's page mounts a project it has not shown
+ * Tier 2: a frame whose drawer a host's page shows alone — its share of the back stack, and
+ * what it opens and reports. The frame is mounted straight at a trak or a goal, as a host's page mounts a project it has not shown
  * before, under the back-stack rule the app's router has (`backStack.ts`). happy-dom's
- * `window.parent` is the window itself, so the page's word is a message from this window.
+ * `window.parent` is the window itself, so the page's word is a message from this window,
+ * `framed` is answered for it, and what the frame tells the page is caught on `postMessage`.
  */
 
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { act, cleanup, render, waitFor } from "@testing-library/react"
 import {
   Outlet,
@@ -16,16 +17,22 @@ import {
   createRouter,
 } from "@tanstack/react-router"
 import type { ReactNode } from "react"
+import type * as Frame from "../api/frame"
 import { frameShown } from "../api/frame"
 import { withBackStack } from "../backStack"
 import { useHostFrame } from "./useHostFrame"
+
+vi.mock("../api/frame", async (real) => ({
+  ...(await real<typeof Frame>()),
+  framed: () => true,
+}))
 
 const Probe = (): ReactNode => {
   useHostFrame()
   return <Outlet />
 }
 
-/** The app's two screens that matter here — the list and a trak — under the frame hook. */
+/** The app's two screens that matter here — the list, a trak and a goal — under the frame hook. */
 const mountAt = (path: string) => {
   const root = createRootRoute({ component: Probe })
   const shell = createRoute({ getParentRoute: () => root, id: "shell" })
@@ -34,6 +41,7 @@ const mountAt = (path: string) => {
       shell.addChildren([
         createRoute({ getParentRoute: () => shell, path: "/", component: () => null }),
         createRoute({ getParentRoute: () => shell, path: "/traks/$id", component: () => null }),
+        createRoute({ getParentRoute: () => shell, path: "/goals/$id", component: () => null }),
       ]),
     ]),
     history: withBackStack(createMemoryHistory({ initialEntries: [path] }), "/", frameShown),
@@ -42,12 +50,15 @@ const mountAt = (path: string) => {
   return router
 }
 
-/** The host's page saying whether it shows this frame's drawer alone, and which trak. */
-const drawer = (only: boolean, trak?: string): void => {
+/** The host's page saying whether it shows this frame's drawer alone, and what it names. */
+const say = (
+  only: boolean,
+  named: { readonly trak?: string; readonly goal?: string } = {},
+): void => {
   act(() => {
     window.dispatchEvent(
       new MessageEvent("message", {
-        data: { type: "orkestra:drawer", only, ...(trak === undefined ? {} : { trak }) },
+        data: { type: "orkestra:drawer", only, ...named },
         origin: window.location.origin,
         source: window.parent,
       }),
@@ -55,9 +66,35 @@ const drawer = (only: boolean, trak?: string): void => {
   })
 }
 
+const drawer = (only: boolean, trak?: string): void => say(only, trak === undefined ? {} : { trak })
+
+/** Every message the frame posted to the host's page. */
+const posted: unknown[] = []
+
+const field = (message: unknown, key: string): unknown =>
+  typeof message === "object" && message !== null ? Reflect.get(message, key) : undefined
+
+/** Each report of the drawer, in order: `trak <id>`, `goal <id>`, or `closed`. */
+const reports = (): readonly string[] =>
+  posted
+    .filter((message) => field(message, "type") === "orkestra:open")
+    .map((message) => {
+      const trak = field(message, "trak")
+      const goal = field(message, "goal")
+      if (typeof trak === "string") return `trak ${trak}`
+      return typeof goal === "string" ? `goal ${goal}` : "closed"
+    })
+
+beforeEach(() => {
+  posted.length = 0
+  vi.spyOn(window, "postMessage").mockImplementation((message: unknown) => {
+    posted.push(message)
+  })
+})
 afterEach(() => {
   drawer(false)
   cleanup()
+  vi.restoreAllMocks()
 })
 
 describe("a frame whose drawer a host's page shows alone", () => {
@@ -99,5 +136,97 @@ describe("a frame whose drawer a host's page shows alone", () => {
 
     expect(router.history.location.state.overList).not.toBe(true)
     expect(router.history.length).toBe(1)
+  })
+})
+
+describe("a goal in a drawer a host's page shows alone", () => {
+  it("opens the goal the page names, reports it, and closes on Back", async () => {
+    const router = mountAt("/")
+    await waitFor(() => expect(reports()).toEqual(["closed"]))
+
+    say(true, { goal: "g-1" })
+
+    await waitFor(() => expect(reports()).toEqual(["closed", "goal g-1"]))
+    expect(router.history.location.pathname).toBe("/goals/g-1")
+    expect(router.history.location.state.overList).toBe(true)
+
+    act(() => {
+      router.history.back()
+    })
+    await waitFor(() => expect(reports()).toEqual(["closed", "goal g-1", "closed"]))
+    expect(router.history.location.pathname).toBe("/")
+  })
+
+  it("takes an entry over its list when it mounted at the goal, and never reports it closed", async () => {
+    const router = mountAt("/goals/g-1")
+    await waitFor(() => expect(reports()).toEqual(["goal g-1"]))
+
+    say(true, { goal: "g-1" })
+
+    await waitFor(() => expect(router.history.location.state.overList).toBe(true))
+    await waitFor(() => expect(router.state.status).toBe("idle"))
+    expect(router.history.location.pathname).toBe("/goals/g-1")
+    expect(reports()).toEqual(["goal g-1"])
+
+    act(() => {
+      router.history.back()
+    })
+    await waitFor(() => expect(reports()).toEqual(["goal g-1", "closed"]))
+  })
+
+  it("stays closed when the page repeats the goal's name", async () => {
+    const router = mountAt("/")
+    await waitFor(() => expect(reports()).toEqual(["closed"]))
+    say(true, { goal: "g-1" })
+    await waitFor(() => expect(reports().at(-1)).toBe("goal g-1"))
+    act(() => {
+      router.history.back()
+    })
+    await waitFor(() => expect(reports().at(-1)).toBe("closed"))
+
+    say(true, { goal: "g-1" })
+    await act(() => router.load())
+
+    expect(router.history.location.pathname).toBe("/")
+    expect(reports().at(-1)).toBe("closed")
+  })
+
+  it("opens a goal named after a trak of the same id, and the reverse, with no close between", async () => {
+    const router = mountAt("/")
+    await waitFor(() => expect(reports()).toEqual(["closed"]))
+    say(true, { trak: "x" })
+    await waitFor(() => expect(reports().at(-1)).toBe("trak x"))
+    say(true, { goal: "x" })
+    await waitFor(() => expect(reports().at(-1)).toBe("goal x"))
+    say(true, { trak: "x" })
+    await waitFor(() => expect(reports().at(-1)).toBe("trak x"))
+
+    expect(reports()).toEqual(["closed", "trak x", "goal x", "trak x"])
+    expect(router.history.location.pathname).toBe("/traks/x")
+  })
+
+  it("reports a link followed to the goal's trak and back, with no close between", async () => {
+    const router = mountAt("/goals/g-1")
+    await waitFor(() => expect(reports()).toEqual(["goal g-1"]))
+    say(true, { goal: "g-1" })
+    await waitFor(() => expect(router.history.location.state.overList).toBe(true))
+
+    await act(() => router.navigate({ to: "/traks/$id", params: { id: "t-1" } }))
+    // The host follows the report by naming what the drawer now holds.
+    say(true, { trak: "t-1" })
+    await act(() => router.navigate({ to: "/goals/$id", params: { id: "g-1" } }))
+    say(true, { goal: "g-1" })
+
+    await waitFor(() => expect(reports()).toEqual(["goal g-1", "trak t-1", "goal g-1"]))
+  })
+
+  it("hands j to the page as a step", async () => {
+    mountAt("/goals/g-1")
+    await waitFor(() => expect(reports()).toEqual(["goal g-1"]))
+    say(true, { goal: "g-1" })
+
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "j", bubbles: true }))
+
+    expect(posted).toContainEqual({ type: "orkestra:step", base: "/", step: "next" })
   })
 })

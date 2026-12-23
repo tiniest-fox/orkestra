@@ -14,7 +14,7 @@
  * says why.
  *
  * **And it keeps the drawer-only mode a host's page may ask for**: it tells the page which
- * trak the drawer holds and whether it is wide, opens the trak the page names, and answers
+ * trak or goal the drawer holds and whether it is wide, opens the one the page names, and answers
  * whether the drawer is shown alone, which the chrome and the list read to draw nothing but
  * it. `data-drawer-only` on the root is what `styles.css` widens the drawer to the frame by.
  *
@@ -52,6 +52,10 @@ const setOnly = (next: boolean): void => {
 export const useOpenTrak = (): string | undefined =>
   useMatch({ from: "/shell/traks/$id", shouldThrow: false })?.params.id
 
+/** The goal open in the drawer, read off the route; absent on any other screen. */
+const useOpenGoal = (): string | undefined =>
+  useMatch({ from: "/shell/goals/$id", shouldThrow: false })?.params.id
+
 /** `true` while a host's page shows this frame's drawer alone. */
 export const useDrawerOnly = (): boolean => useSyncExternalStore(subscribe, () => only)
 
@@ -66,16 +70,20 @@ export const useHostFrame = (): HostFrame => {
   const router = useRouter()
   const held = useRouterState({ select: (s) => s.location.state.overList === true })
   const trak = useOpenTrak()
+  const goal = useOpenGoal()
   const wide = useWideDrawer()
   const [covered, setCovered] = useState(false)
-  // The trak the page last named, so a page repeating itself never reopens a closed drawer.
+  // What the page last named, so a page repeating itself never reopens a closed drawer. Its
+  // kind is kept with its id, so a goal named after a trak always reads as another one.
   const named = useRef<string | undefined>(undefined)
   useEffect(() => {
     if (inFrame) tellScreen(held)
   }, [held])
+  // One effect for both, so a move between a trak and a goal is one report of the new one:
+  // a report of neither says the drawer closed, and the host closes its own on it.
   useEffect(() => {
-    if (inFrame) tellOpen(trak, wide)
-  }, [trak, wide])
+    if (inFrame) tellOpen(trak, wide, goal)
+  }, [trak, goal, wide])
   // Listened for whether framed or not: only a parent's message is believed, and a page
   // with no parent is its own, which never sends one.
   useEffect(
@@ -87,7 +95,7 @@ export const useHostFrame = (): HostFrame => {
           if (shown) reclaim(router.history, router.basepath)
           else release(router.history, router.basepath)
         },
-        onDrawer: (next, id) => {
+        onDrawer: (next, trakId, goalId) => {
           setOnly(next)
           if (!next) {
             named.current = undefined
@@ -95,15 +103,17 @@ export const useHostFrame = (): HostFrame => {
           }
           // The drawer shown alone holds one marked entry over its list, so the browser's
           // Back closes it. A frame that navigated from its list already has one; a frame
-          // mounted at its trak has none, and its `shown` never changed to take one.
+          // mounted at its trak or goal has none, and its `shown` never changed to take one.
           // `reclaim` does nothing on the list or on a marked entry.
           const hold = (): void => reclaim(router.history, router.basepath)
-          if (id === undefined || id === named.current) {
+          const id = trakId ?? goalId
+          const to = trakId === undefined ? "/goals/$id" : "/traks/$id"
+          if (id === undefined || `${to} ${id}` === named.current) {
             hold()
             return
           }
-          named.current = id
-          void router.navigate({ to: "/traks/$id", params: { id } }).then(hold)
+          named.current = `${to} ${id}`
+          void router.navigate({ to, params: { id } }).then(hold)
         },
       }),
     [router],

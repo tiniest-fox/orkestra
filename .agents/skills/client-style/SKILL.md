@@ -831,7 +831,7 @@ into `common.ts` only when neither may import the other. A shape that would make
 import one it otherwise has no use for gets a slice of its own, and so does a shape a
 reader outside the client takes off an engine: `reload.ts` holds the answer the `fleet`
 group's `POST /api/reload` sends, so its reader does not import `fleet.ts`, and
-`trak-frames.ts` holds the four stream frames a watcher decodes, so it does not import
+`trak-frames.ts` holds the stream frames a watcher decodes, so it does not import
 `stream.ts` and every slice a frame carries.
 
 **`report.ts` is also a contract with receivers outside Orkestra, and what it carries

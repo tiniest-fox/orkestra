@@ -8,23 +8,26 @@
 // says the engine could not replay the gap, is answered by reading the list and
 // telling any trak whose state moved.
 //
-// The same subscriber keeps the caller's view of the project level with the engine: the list
-// is read on every connection and again after any frame that can change what a row says,
-// and handed to `listed`. Read whole each time, `client-style`'s rule for the list — a
-// summary's fields are projections the engine computes.
+// The same subscriber keeps the caller's view of the project level with the engine: the trak
+// list and the goal list are each read on every connection and again after any frame that can
+// change what one of its rows says, and handed to `listed` and `goalsListed`. Read whole each
+// time, `client-style`'s rule for the list — a row's fields are projections the engine
+// computes. The two are read apart, so neither waits on the other or fails with it.
 //
 // **A 401 is a settled answer, not a dropped stream.** The bearer off `daemon.json` goes
 // on every request; an engine that still refuses it will refuse the next try too, so the
 // watch stops and says so once rather than retrying on the drop timer for ever.
 
 import { setTimeout as sleep } from "node:timers/promises"
-import { Schema } from "effect"
+import { type Either, type ParseResult, Schema } from "effect"
 import {
   AppendedFrameDto,
   DriveFrameDto,
+  GoalFrameDto,
   RemovedFrameDto,
   ResyncFrameDto,
 } from "@orkestra/shared/dto/trak-frames"
+import { type GoalDto, GoalListDto } from "@orkestra/shared/dto/goals"
 import { TrakListDto, type TrakStateDto, type TrakSummaryDto } from "@orkestra/shared/dto/trak"
 import { credential, type Engine } from "./engine.js"
 import { changed, type Notice, noticeFor, phaseOf, type Wait } from "./notice.js"
@@ -32,7 +35,7 @@ import { parseSse } from "./sse.js"
 
 const RECONNECT_MS = 2000
 const LIST_TIMEOUT_MS = 3000
-/** How long frames are gathered before the list is read for them: a busy turn writes many. */
+/** How long frames are gathered before a list is read for them: a busy turn writes many. */
 const RELIST_MS = 300
 
 /** What a refused credential means for the watch: it ends, and the person is told. */
@@ -44,8 +47,8 @@ class Refused extends Error {}
 
 /**
  * The frames the watch acts on, out of the whole stream: the ones after which a row of the
- * list may read differently. Any other frame fails to decode and is skipped, as a frame
- * this build cannot read is.
+ * trak list or the goal list may read differently. Any other frame fails to decode and is
+ * skipped, as a frame this build cannot read is.
  * Not `EngineFrameDto`: that union pulls in every slice a frame carries, so an edit to
  * the usage frame would rerun every host test.
  */
@@ -54,36 +57,47 @@ const WatchedFrameDto = Schema.Union(
   RemovedFrameDto,
   ResyncFrameDto,
   DriveFrameDto,
+  GoalFrameDto,
 )
 type WatchedFrameDto = Schema.Schema.Type<typeof WatchedFrameDto>
 
 const decodeFrame = Schema.decodeUnknownEither(WatchedFrameDto)
-const decodeList = Schema.decodeUnknownEither(TrakListDto)
+const decodeTraks = Schema.decodeUnknownEither(TrakListDto)
+const decodeGoals = Schema.decodeUnknownEither(GoalListDto)
 
 /** A pause the stop cuts short; an abort is the answer wanted, not an error. */
 const wait = (ms: number, signal: AbortSignal): Promise<void> =>
   sleep(ms, undefined, { signal }).catch(() => undefined)
 
-/** The live rows of `/api/traks`, or `undefined` when the engine cannot be asked — never
- *  a throw. An archived trak is not among them; the notice names such a trak by its id. */
-const summaries = async (w: Watching): Promise<readonly TrakSummaryDto[] | undefined> => {
+/** What a list route answers, decoded, or `undefined` when the engine cannot be asked or
+ *  the answer cannot be read — never a throw. */
+const answered = async <A>(
+  w: Watching,
+  list: "trak" | "goal",
+  decode: (body: unknown) => Either.Either<A, ParseResult.ParseError>,
+): Promise<A | undefined> => {
   const { engine } = w
   try {
-    const response = await fetch(`${engine.url}api/traks`, {
+    const response = await fetch(`${engine.url}api/${list}s`, {
       headers: credential(engine),
       signal: AbortSignal.timeout(LIST_TIMEOUT_MS),
     })
     if (!response.ok) return undefined
-    const decoded = decodeList(await response.json())
+    const decoded = decode(await response.json())
     if (decoded._tag === "Left") {
-      w.log(`the trak list from ${engine.root} cannot be read: ${decoded.left.message}`)
+      w.log(`the ${list} list from ${engine.root} cannot be read: ${decoded.left.message}`)
       return undefined
     }
-    return decoded.right.traks
+    return decoded.right
   } catch {
     return undefined
   }
 }
+
+/** The live rows of `/api/traks`. An archived trak is not among them; the notice names such
+ *  a trak by its id. */
+const summaries = async (w: Watching): Promise<readonly TrakSummaryDto[] | undefined> =>
+  (await answered(w, "trak", decodeTraks))?.traks
 
 /** The words a person knows the trak by, or its id when the list cannot be read. */
 const nameOf = (list: readonly TrakSummaryDto[] | undefined, trak: string): string => {
@@ -97,8 +111,10 @@ export interface WatchListeners {
   readonly notify: (notice: Notice) => void
   /** The engine refused the credential; the watch has ended. Told once. */
   readonly refused: (reason: string) => void
-  /** The engine's list, on every connection and after every frame that can change it. */
+  /** The engine's trak list, on every connection and after every frame that can change it. */
   readonly listed: (traks: readonly TrakSummaryDto[]) => void
+  /** The engine's goal list, on every connection and after every frame that can change it. */
+  readonly goalsListed: (goals: readonly GoalDto[]) => void
   /** A line for the operator: a dropped stream, or a list this build cannot read. */
   readonly log: (line: string) => void
 }
@@ -106,8 +122,10 @@ export interface WatchListeners {
 /** What one engine's watcher holds between frames. */
 interface Watching extends WatchListeners {
   readonly engine: Engine
-  /** The list read a frame has asked for and that has not run yet. */
+  /** The trak list read a frame has asked for and that has not run yet. */
   relisting: ReturnType<typeof setTimeout> | undefined
+  /** The same for the goal list. */
+  relistingGoals: ReturnType<typeof setTimeout> | undefined
   /** Each trak's last seen phase (`phaseOf`); a transition is a change of it. */
   readonly last: Map<string, string>
   readonly signal: AbortSignal
@@ -154,13 +172,19 @@ const level = async (w: Watching, tell: boolean): Promise<void> => {
   )
 }
 
-/** Read the list and hand it on. A list that cannot be read leaves the last one standing. */
+/** Read the trak list and hand it on. One that cannot be read leaves the last one standing. */
 const relist = async (w: Watching): Promise<void> => {
   const list = await summaries(w)
   if (list !== undefined && !w.signal.aborted) w.listed(list)
 }
 
-/** Ask for a list read soon; a read already asked for covers this frame too. */
+/** `relist` for the goal list. */
+const relistGoals = async (w: Watching): Promise<void> => {
+  const list = await answered(w, "goal", decodeGoals)
+  if (list !== undefined && !w.signal.aborted) w.goalsListed(list.goals)
+}
+
+/** Ask for a trak list read soon; a read already asked for covers this frame too. */
 const relistSoon = (w: Watching): void => {
   w.relisting ??= setTimeout(() => {
     w.relisting = undefined
@@ -168,9 +192,19 @@ const relistSoon = (w: Watching): void => {
   }, RELIST_MS)
 }
 
+/** `relistSoon` for the goal list: a composer's turn sends a frame per transcript line. */
+const relistGoalsSoon = (w: Watching): void => {
+  w.relistingGoals ??= setTimeout(() => {
+    w.relistingGoals = undefined
+    void relistGoals(w)
+  }, RELIST_MS)
+}
+
 const arrived = async (w: Watching, frame: WatchedFrameDto): Promise<void> => {
-  // Every watched frame is one after which a row of the list may read differently: its
-  // state, or who holds it.
+  if (frame._tag === "Goal" || frame._tag === "Resync") relistGoalsSoon(w)
+  if (frame._tag === "Goal") return
+  // Every other watched frame is one after which a row of the trak list may read
+  // differently: its state, or who holds it.
   relistSoon(w)
   if (frame._tag === "Resync") return level(w, true)
   if (frame._tag === "Removed") {
@@ -234,6 +268,7 @@ const connection = async (w: Watching): Promise<void> => {
   if (!response.ok || body === null) {
     throw new Error(`the stream answered ${String(response.status)}`)
   }
+  void relistGoals(w)
   if (w.lastId === undefined) await level(w, false)
   void relist(w)
   return drain(w, body.getReader(), new TextDecoder(), "")
@@ -273,6 +308,7 @@ export const watchEngine = (engine: Engine, listeners: WatchListeners): (() => v
     ...listeners,
     engine,
     relisting: undefined,
+    relistingGoals: undefined,
     last: new Map(),
     signal: controller.signal,
     lastId: undefined,
@@ -280,6 +316,7 @@ export const watchEngine = (engine: Engine, listeners: WatchListeners): (() => v
   void keepWatching(w)
   return () => {
     clearTimeout(w.relisting)
+    clearTimeout(w.relistingGoals)
     controller.abort()
   }
 }

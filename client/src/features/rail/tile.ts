@@ -3,7 +3,9 @@
  * project. Kind `pure`.
  */
 
-import type { RailProjectDto, TrakSummaryDto } from "../../api/types"
+import type { GoalDto, RailProjectDto, TrakSummaryDto } from "../../api/types"
+import { goalAsk } from "../../format/goal"
+import { mayDrive } from "../../format/sharing"
 import type { Rungs } from "../traks-list/pullRung"
 import { idleOf } from "../traks-list/idle"
 import { asSections } from "../traks-list/sections"
@@ -15,10 +17,8 @@ import { asSections } from "../traks-list/sections"
 const NO_RUNGS: Rungs = new Map()
 
 /**
- * How many traks in the project need the person — the live groups in the list's own top
- * section, taken from the list's own sectioning so the two cannot drift. `undefined`
- * where the shell has no list for the project, which is not zero: a project that is not
- * started, or whose engine refuses the app's credential, has not said.
+ * How many traks need the person — the live groups in the list's own top section, taken
+ * from the list's own sectioning so the two cannot drift.
  *
  * **Counted from each trak's summary alone.** The list also files a row by what the forge
  * says of its pull request, and none of those piles is the top one. The one forge fact that
@@ -40,12 +40,37 @@ const NO_RUNGS: Rungs = new Map()
  * The one import across features in `client/`: the sectioning is the list's, and a copy
  * of it here would be a second answer to which traks are waiting on a person.
  */
-export const owedOf = (traks: readonly TrakSummaryDto[] | undefined): number | undefined =>
-  traks === undefined
+const owedTraks = (traks: readonly TrakSummaryDto[]): number =>
+  asSections(traks, NO_RUNGS)
+    .find((section) => section.key === "attention")
+    ?.rows.filter((row) => !idleOf(row)).length ?? 0
+
+/**
+ * How many goals need the person: each one that asks for something (`goalAsk`) and that the
+ * viewer may drive, for the reason `owedTraks` leaves out a gate that is its owner's.
+ *
+ * **An idle goal is counted, and age never drops one.** An idle trak is a gate nobody has
+ * touched in days; an idle goal has nothing running and nothing coming until the person
+ * says what is next.
+ */
+const owedGoals = (goals: readonly GoalDto[]): number =>
+  goals.filter((goal) => goalAsk(goal) !== undefined && mayDrive(goal.level)).length
+
+/**
+ * What waits on the person in the project: its traks and its goals, each counted on its own,
+ * so a goal and the trak it asks about are two, and a parent and its sub-goal are two.
+ *
+ * `undefined` where the project has neither list, which is not zero: a project that is not
+ * started, or whose engine refuses the app's credential, has not said. The lists are read
+ * apart, so one that is missing leaves the other's count standing.
+ */
+export const owedOf = ({
+  traks,
+  goals,
+}: Pick<RailProjectDto, "traks" | "goals">): number | undefined =>
+  traks === undefined && goals === undefined
     ? undefined
-    : (asSections(traks, NO_RUNGS)
-        .find((section) => section.key === "attention")
-        ?.rows.filter((row) => !idleOf(row)).length ?? 0)
+    : owedTraks(traks ?? []) + owedGoals(goals ?? [])
 
 /** Whether anything in the project is being driven right now — custody, never state. */
 export const runningOf = (traks: readonly TrakSummaryDto[] | undefined): boolean =>
@@ -82,7 +107,7 @@ const PHASE: Record<NonNullable<RailProjectDto["phase"]> | "unsaid", string> = {
  * project with nothing waiting and nothing running, which is the tile with no marks.
  */
 export const statusOf = (project: RailProjectDto): string | undefined => {
-  const owed = owedOf(project.traks) ?? 0
+  const owed = owedOf(project) ?? 0
   const said: Record<RailProjectDto["engine"], string | undefined> = {
     off: "not started",
     starting:

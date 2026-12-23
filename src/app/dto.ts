@@ -234,10 +234,14 @@ import {
   SeamStatusFrameDto,
   ProcessFrameDto,
   ProcessOutputFrameDto,
-  GoalFrameDto,
   type EngineFrameDto,
 } from "@orkestra/shared/dto/stream"
-import { AppendedFrameDto, DriveFrameDto, RemovedFrameDto } from "@orkestra/shared/dto/trak-frames"
+import {
+  AppendedFrameDto,
+  DriveFrameDto,
+  GoalFrameDto,
+  RemovedFrameDto,
+} from "@orkestra/shared/dto/trak-frames"
 import {
   AgentWorkingDto,
   AwaitingChildrenDto,

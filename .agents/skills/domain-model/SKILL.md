@@ -955,6 +955,7 @@ never sees it.
   person**: a gate, a failed turn, or idle — watching, not paused, with no live trak and no
   live sub-goal. `applyGoalEvent` keeps `Goal.waitingSince` by it and the client's `goalAsk`
   words it, so the time and the ask cannot disagree. A new `GoalState` or gate answers there.
+  A reader asks `goalAsk`, never whether `waitingSince` is set: a log with no times has none.
   A host keys a dismissal on `waitingSince`, so an event that leaves the need as it was must
   not move it, and a new request must pass through a state that needs nobody.
 - **`applyGoalEvent` is total.** An event that does not apply where the goal stands

@@ -357,6 +357,11 @@ way and for the same reason; what is Electron's — its own Node under
 `ELECTRON_RUN_AS_NODE`, the login shell's `PATH` — the shell hands `startEngine` as
 options.
 
+**`watchEngine` in `src/supervisor/watch.ts` hands on the trak list and the goal list, each
+read whole and apart from the other.** A frame after which a row of either may read
+differently joins `WatchedFrameDto`, and `arrived` asks for that list alone; one left out
+leaves the rail's count stale until another frame comes.
+
 **A window the shell puts up draws a page of `client/`, never markup written here.** The
 launch window is `client/launcher.html` and every other window's own page — the project
 rail — is `client/rail.html`, both built with the client and loaded off disk; what

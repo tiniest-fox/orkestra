@@ -108,9 +108,10 @@ for tool in git sh sleep bash cat tar pwd; do SKORE+=(--seal "$tool"); done
 # A failed sync costs the skips and never the check: skore prints one line on stderr, `skore:
 # did not sync with origin: …`, and exits with the run's own code.
 #
-# **A run publishes to a public repository**: the names of the test files and stages that
-# passed, the text of source files they depend on, work not pushed or merged yet included,
-# and file paths, including paths under the home directory of the machine that ran it.
+# **A run publishes to a public repository**: the names of the test files that passed, a hash
+# for each static stage that did, the text of source files the tests depend on, work not
+# pushed or merged yet included, and file paths, including paths under the home directory of
+# the machine that ran it.
 #
 # The guard is required. The engine runs the default branch's copy of this script in a
 # checkout whose installed skore may be too old for the option, and such a skore exits 2 on

@@ -84,12 +84,13 @@ esac
 
 # **Every stage runs through skore**, the version this checkout's lockfile pins. It leaves
 # out the test files `ORKESTRA_UNITS_PROVEN` lists, those its own store proved on exactly
-# this tree under the label, and those whose print still holds; it records each file that
-# passes, appends it to `ORKESTRA_UNITS_OUT` when the stage ends, and prints the stage's
-# pass line or its report on each failing test. It skips a static stage that passed on this
-# exact tree. A bare run, as GitHub's is, has neither unit variable and an empty store, so
-# every suite runs whole. skore splits each command on spaces, so no word passed it may hold
-# one — a path from this checkout holds none.
+# this tree under the label, and those whose print still holds; it records each file as it
+# passes, there and in `ORKESTRA_UNITS_OUT`, and prints the stage's pass line or its report
+# on each failing test. It skips a static stage that passed on this exact tree. A run by hand
+# has neither unit variable, and still skips on the records in the store and on `origin`.
+# GitHub runs `pnpm verify` and not this script, so every suite runs whole there. skore
+# splits each command on spaces, so no word passed it may hold one — a path from this
+# checkout holds none.
 #
 # `--label vitest` on every call, so every stage shares one set of unit proofs, as the
 # header's `units: vitest` does for the engine's. `--across os` and `--ignore-generated`
@@ -101,6 +102,20 @@ esac
 ROOT=$PWD
 SKORE=("$ROOT/node_modules/.bin/skore" --label vitest --across os --ignore-generated)
 for tool in git sh sleep bash cat tar pwd; do SKORE+=(--seal "$tool"); done
+
+# **`--sync origin` shares those records between sandboxes**: skore fetches them from
+# `refs/skore/` on `origin` before the run, and publishes what it proved during and after it.
+# A failed sync costs the skips and never the check: skore prints one line on stderr, `skore:
+# did not sync with origin: …`, and exits with the run's own code.
+#
+# **A run publishes to a public repository**: the names of the test files and stages that
+# passed, the text of source files they depend on, work not pushed or merged yet included,
+# and file paths, including paths under the home directory of the machine that ran it.
+#
+# The guard is required. The engine runs the default branch's copy of this script in a
+# checkout whose installed skore may be too old for the option, and such a skore exits 2 on
+# it. Given no command, skore prints its usage, which lists the option only where it exists.
+case "$("${SKORE[0]}" 2>&1)" in *'--sync <remote>'*) SKORE+=(--sync origin) ;; esac
 
 # A root script as a light-tier stage, where any changed file reaches a project.
 reaching_any() {

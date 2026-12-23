@@ -422,12 +422,20 @@ describe("a check handed units", () => {
   })
 })
 
-const handedBy = async (part: string, shard = "", durations = ""): Promise<string[]> => {
+/** A `skore` that prints the arguments it was handed, one a line. */
+const PRINTS_ARGUMENTS = `printf '%s\\n' "$@"`
+
+const handedBy = async (
+  part: string,
+  shard = "",
+  durations = "",
+  fake = PRINTS_ARGUMENTS,
+): Promise<string[]> => {
   const dir = join(scratch, "verify-full")
   mkdirSync(join(dir, "node_modules", ".bin"), { recursive: true })
   copyFileSync(join(process.cwd(), ".orkestra", "checks", "verify.sh"), join(dir, "verify.sh"))
   const skore = join(dir, "node_modules", ".bin", "skore")
-  writeFileSync(skore, `#!/bin/bash\nprintf '%s\\n' "$@"\n`)
+  writeFileSync(skore, `#!/bin/bash\n${fake}\n`)
   chmodSync(skore, 0o755)
   const env = `VERIFY_PART=${part} VERIFY_SHARD=${shard} TEST_DURATIONS_OUT=${durations}`
   const check = script(
@@ -485,5 +493,24 @@ describe("verify.sh's full tier", () => {
       "pnpm --filter @orkestra/client verify",
       "pnpm --filter @orkestra/desktop verify",
     ])
+  })
+
+  it("syncs with origin where the installed skore's usage lists the option", async () => {
+    const syncs = `if [ $# -eq 0 ]; then echo '  --sync <remote>  fetch and publish records' >&2; exit 2; fi
+${PRINTS_ARGUMENTS}`
+    expect(await handedBy("all", "", "", syncs)).toEqual([
+      ...flags,
+      "--sync",
+      "origin",
+      "--parallel",
+      "pnpm verify",
+    ])
+  })
+
+  it("does not sync, and passes, where the installed skore refuses the option", async () => {
+    const refuses = `if [ $# -eq 0 ]; then echo 'usage: skore [options] <command>…' >&2; exit 2; fi
+for word in "$@"; do if [ "$word" = --sync ]; then exit 2; fi; done
+${PRINTS_ARGUMENTS}`
+    expect(await handedBy("all", "", "", refuses)).toEqual([...flags, "--parallel", "pnpm verify"])
   })
 })

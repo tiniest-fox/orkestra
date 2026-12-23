@@ -46,8 +46,8 @@ importers:
         version: 2.9.1
     devDependencies:
       '@tiniestfox/skore':
-        specifier: ^0.1.1
-        version: 0.1.1(vitest@5.1.2(@types/node@26.6.12)(happy-dom@21.0.4)(msw@3.0.10(@types/node@26.6.12)(typescript@7.0.2)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)))(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)))
+        specifier: ^0.6.0
+        version: 0.6.0(vitest@5.1.2(@types/node@26.6.12)(happy-dom@21.0.4)(msw@3.0.10(@types/node@26.6.12)(typescript@7.0.2)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)))(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)))
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.12
@@ -1506,8 +1506,8 @@ packages:
     peerDependencies:
       '@testing-library/dom': '>=7.21.4'
 
-  '@tiniestfox/skore@0.1.1':
-    resolution: {integrity: sha512-GK8VpAfz9rU29U0pJXV9x18JxMClXQDSpn2SeUElwSDGDjYVkPSD8PgvWKjCsmKfmdGAWZOB0Rnlht/kUcshFA==}
+  '@tiniestfox/skore@0.6.0':
+    resolution: {integrity: sha512-6SmXblhmou/chMVCbjUtVd2rexcVGtAgdiraQlaTjinm/MIvwuZzHEOTAgiIWEerpQAOjG9Mg3/SnPGDZj9Adw==}
     engines: {node: '>=24'}
     hasBin: true
     peerDependencies:
@@ -4251,7 +4251,7 @@ snapshots:
     dependencies:
       '@testing-library/dom': 10.4.2
 
-  '@tiniestfox/skore@0.1.1(vitest@5.1.2(@types/node@26.6.12)(happy-dom@21.0.4)(msw@3.0.10(@types/node@26.6.12)(typescript@7.0.2)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)))(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)))':
+  '@tiniestfox/skore@0.6.0(vitest@5.1.2(@types/node@26.6.12)(happy-dom@21.0.4)(msw@3.0.10(@types/node@26.6.12)(typescript@7.0.2)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)))(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)))':
     optionalDependencies:
       vitest: 5.1.2(@types/node@26.6.12)(happy-dom@21.0.4)(msw@3.0.10(@types/node@26.6.12)(typescript@7.0.2)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)))(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
 

@@ -61,7 +61,7 @@
     "yaml": "^2.9.1"
   },
   "devDependencies": {
-    "@tiniestfox/skore": "^0.1.1",
+    "@tiniestfox/skore": "^0.6.0",
     "@types/node": "^26.6.11",
     "@types/web-push": "^3.6.4",
     "concurrently": "^10.1.0",

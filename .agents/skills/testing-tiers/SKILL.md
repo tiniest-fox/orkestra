@@ -199,7 +199,8 @@ or helper goes in `test/support/`**, never copied between themes.
 **A test reads no `process.env`, clock or randomness that `vitest.config.ts`'s `env` does
 not pin.** Both test checks run their suites through skore, whose recording hook records
 none of the three, so a test whose answer depends on one is skipped on its print when it
-should have run.
+should have run. Sandboxes share their records through `origin`, so the wrong skip reaches
+every sandbox, and only GitHub's full run, which uses no skore records, can catch it.
 
 **A test file is skipped on its print only when skore's hook saw every input.** Anything it
 cannot see makes the file unsure, and an unsure file runs every time:
@@ -208,7 +209,8 @@ cannot see makes the file unsure, and an unsure file runs every time:
   name no fixed path such as `/srv/repo`. A write elsewhere under the temp directory is the
   `tmpdir` assumption, and a write anywhere else is unsure.
 - **Spawn only Node, or a tool `verify.sh` seals with `--seal`.** A Node child records
-  itself, and so does a script whose `#!` line runs `node` — write a fake CLI that way. A
+  itself, unless it runs vitest or loads a file of the project's own with `--require` or
+  `--loader`, and so does a script whose `#!` line runs `node` — write a fake CLI that way. A
   script the test wrote into its own directory and runs by its path counts as its `#!`
   interpreter running it, where the hook is handed on — the environment inherited, or one
   that names `NODE_OPTIONS`. A shell script's own reads, a native binary such as `esbuild`, a
@@ -328,7 +330,7 @@ reports each passing file as a unit under `units: vitest`, keyed with `cache_acr
 suite `verify.sh` runs any other way neither skips nor records a file, and a vitest config
 here names no recording setup file, because skore lists it. So a test's result has to follow from the tracked files and the
 OS: one that reads an ignored or `linguist-generated` file, the network, or the
-architecture passes once and is then skipped until the tree changes.
+architecture passes once and is then skipped, in every sandbox, until the tree changes.
 
 ## When a check runs or skips the wrong test files
 
@@ -353,5 +355,14 @@ branch base is `ORKESTRA_BASE_COMMIT`, else the merge base with `origin/HEAD` �
 where that is unset — then with `main`; a checkout that has none of these takes `HEAD`, and counts only uncommitted changes.
 
 skore keeps its records in `<git common dir>/skore`, which every worktree of this repository
-shares. To run without them, add `--no-units`, `--no-prints` or `--no-pass-cache` to the
-call; deleting the store makes every other trak's next check run whole.
+shares, and `verify.sh` passes `--sync origin`, which shares them between sandboxes: skore
+fetches them from `refs/skore/` on `origin` before a run and publishes what it proved during
+and after it. A fresh sandbox therefore skips what another one proved. A failed sync prints
+`skore: did not sync with origin: …` on stderr and costs only the skips. To run without the
+records, add `--no-units`, `--no-prints` or `--no-pass-cache` to the call; deleting the store
+does not, because the next run fetches them again.
+
+**Running `verify.sh` or `verify-light.sh` publishes to the public repository**, by hand too.
+The comment above `--sync` in `verify.sh` lists what the records hold, which includes the text
+of source files not pushed yet. Never run either script from a test against the real
+`origin`: use a fake skore, or a scratch repository with an `origin` of its own.

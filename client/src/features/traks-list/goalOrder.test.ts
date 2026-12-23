@@ -6,7 +6,7 @@ describe("goalOrder", () => {
   it("puts a goal that owes the person first, then the going oldest first, then the ended newest first", () => {
     const live = { id: "t", title: "t", mode: "smart", status: "live" } as const
     const old = makeGoal({ id: "old", state: { _tag: "Watching" }, traks: [live], startedAt: 1 })
-    // Watching with no trak open is idle, which is owed like a gate.
+    // Watching with no trak or sub-goal open is idle, which is owed like a gate.
     const idle = makeGoal({ id: "idle", state: { _tag: "Watching" }, startedAt: 8 })
     const young = makeGoal({ id: "young", state: { _tag: "Composing" }, startedAt: 5 })
     const gate = makeGoal({ id: "gate", state: { _tag: "AtGate", gate: "plan" }, startedAt: 9 })

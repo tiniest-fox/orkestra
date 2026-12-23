@@ -20,6 +20,7 @@ import {
   owesTurn,
   replayGoal,
   sharedBudget,
+  stampedGoal,
   subgoalOutcome,
   subgoalSpec,
   unread,
@@ -1045,5 +1046,107 @@ describe("sharing a goal", () => {
     })
     expect(old).toMatchObject({ _tag: "GoalActed" })
     expect(old).not.toHaveProperty("by")
+  })
+})
+
+/** `events` a second apart, the first at 1000. */
+const timed = (...events: readonly GoalEvent[]): readonly GoalEvent[] =>
+  events.map((e, i) => stampedGoal(e, (i + 1) * 1000))
+
+const waitingAfter = (...events: readonly GoalEvent[]) =>
+  replayGoal(GoalId.make("g-1"), events)?.waitingSince
+
+describe("when a goal began needing a person", () => {
+  const SUB = GoalId.make("g-2")
+  const start = GoalEvents.started(SPEC)
+  const ends = GoalEvents.turnEnded(SESSION, 0, undefined)
+  const failed = GoalEvents.turnFailed(SESSION, 0, "lost", undefined)
+  const chat = GoalEvents.acted({ _tag: "Chat", message: "go on" })
+  const escalated = GoalEvents.escalated("c1", undefined, WHICH)
+  const answered = GoalEvents.acted({ _tag: "Answer", answers: ["this"] })
+  const trakOpened = GoalEvents.trakOpened("c2", A, "A", "smart")
+  const subgoalOpened = GoalEvents.subgoalOpened("c3", SUB, "S")
+
+  it.each([
+    ["file", [GoalEvents.asked("Do it", ["smart"]), GoalEvents.drafted("c1", SPEC), ends]],
+    ["plan", [start, GoalEvents.planProposed("c1", [PLANNED], undefined), ends]],
+    ["escalation", [start, escalated, ends]],
+    ["action", [start, GoalEvents.actionRequested("c1", REQUEST), ends]],
+    ["done", [start, GoalEvents.doneProposed("c1", "All done."), ends]],
+  ] as const)("is when the turn that opened the %s gate ended", (gate, log) => {
+    const goal = replayGoal(GoalId.make("g-1"), timed(...log))
+    expect(goal?.state).toEqual({ _tag: "AtGate", gate })
+    expect(goal?.waitingSince).toBe(3000)
+  })
+
+  it("is when a turn failed, and when a goal went idle", () => {
+    expect(waitingAfter(...timed(start, failed))).toBe(2000)
+    expect(waitingAfter(...timed(start, ends))).toBe(2000)
+  })
+
+  it("is when the last trak or sub-goal under a watching goal went", () => {
+    const archived = GoalEvents.trakDropped(undefined, A, "archived by a person")
+    expect(waitingAfter(...timed(start, trakOpened, ends, archived))).toBe(4000)
+    const dropped = GoalEvents.subgoalDropped("c4", SUB, "not needed")
+    expect(waitingAfter(...timed(start, subgoalOpened, ends, dropped))).toBe(4000)
+    expect(waitingAfter(...timed(start, trakOpened, subgoalOpened, ends, archived))).toBeUndefined()
+  })
+
+  it("is when the parent went idle again, after the turn its last sub-goal's end woke", () => {
+    for (const kind of ["done", "dropped"] as const) {
+      const woke = GoalEvents.subgoalWoke(SUB, kind, 3, undefined)
+      const log = [start, subgoalOpened, ends, woke] as const
+      expect(waitingAfter(...timed(...log))).toBeUndefined()
+      expect(waitingAfter(...timed(...log, GoalEvents.turnEnded(SESSION, 1, undefined)))).toBe(5000)
+    }
+  })
+
+  it("is absent while the goal needs nobody", () => {
+    expect(waitingAfter(...timed(start))).toBeUndefined()
+    expect(waitingAfter(...timed(start, escalated))).toBeUndefined()
+    expect(waitingAfter(...timed(start, trakOpened, ends))).toBeUndefined()
+    expect(waitingAfter(...timed(start, subgoalOpened, ends))).toBeUndefined()
+    expect(waitingAfter(...timed(start, ends, GoalEvents.paused([])))).toBeUndefined()
+    expect(waitingAfter(...timed(start, ends, GoalEvents.dropped("enough")))).toBeUndefined()
+    const confirmed = GoalEvents.acted({ _tag: "Confirm" })
+    const proposedDone = GoalEvents.doneProposed("c1", "All done.")
+    expect(waitingAfter(...timed(start, proposedDone, ends, confirmed))).toBeUndefined()
+  })
+
+  it("is absent where the event that began the spell has no time, whatever follows it", () => {
+    expect(waitingAfter(start, escalated, ends)).toBeUndefined()
+    const later = { ...GoalEvents.settingsChanged({ parallel: 2 }), at: 9000 }
+    expect(waitingAfter(start, escalated, ends, later)).toBeUndefined()
+  })
+
+  const unmoving = [
+    GoalEvents.settingsChanged({ parallel: 2 }),
+    GoalEvents.ownerChanged(undefined, UserId.make("gh:1")),
+    GoalEvents.shareChanged(UserId.make("gh:2"), "drive"),
+    GoalEvents.messageWaiting("k1", "also the docs"),
+    GoalEvents.messageHeard("k1"),
+  ]
+  const pauses = [GoalEvents.paused([]), GoalEvents.resumed([])]
+
+  it("holds through every event that leaves the goal in the same spell", () => {
+    const stays = (...log: readonly GoalEvent[]) => {
+      const began = log.length * 1000
+      const all = timed(...log, ...unmoving, ...pauses)
+      for (let n = log.length; n <= all.length; n++) {
+        expect(waitingAfter(...all.slice(0, n))).toBe(began)
+      }
+    }
+    stays(start, escalated, ends)
+    stays(start, failed)
+    expect(waitingAfter(...timed(start, ends, ...unmoving))).toBe(2000)
+  })
+
+  it("is new when the same gate, a failure or an idle spell comes again", () => {
+    expect(waitingAfter(...timed(start, escalated, ends, answered, escalated, ends))).toBe(6000)
+    const retry = GoalEvents.acted({ _tag: "Retry" })
+    expect(waitingAfter(...timed(start, failed, retry, failed))).toBe(4000)
+    expect(waitingAfter(...timed(start, ends, chat, ends))).toBe(4000)
+    // Resuming owes a turn, so what follows it is another idle spell.
+    expect(waitingAfter(...timed(start, ends, ...pauses, ends))).toBe(5000)
   })
 })

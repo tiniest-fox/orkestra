@@ -3,8 +3,8 @@
  * inside it.
  *
  * The track is dashed while nothing is planned, and on a dropped goal. A composer turn
- * opens a gap in the inner ring and turns it; waiting on traks holds it still around
- * their count. A gate puts a blinking eye there, the trak
+ * opens a gap in the inner ring and turns it; waiting on traks or sub-goals holds it still
+ * around their count. A gate puts a blinking eye there, the trak
  * rows' own approval mark. Done closes the ring solid around a check. The door wears the
  * same ring, grey and empty.
  *

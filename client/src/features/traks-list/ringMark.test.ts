@@ -6,40 +6,71 @@ import { ringMark } from "./ringMark"
 const trak = (status: "live" | "landed" | "dropped") =>
   ({ id: "t", title: "t", mode: "smart", status }) as const
 
+const subgoal = (status: "live" | "done") => ({ id: "s", title: "s", status }) as const
+
 describe("ringMark", () => {
   it("turns for a composer turn, even with traks open, and stops for a pause", () => {
-    expect(ringMark({ state: { _tag: "Composing" }, paused: false, traks: [] })).toBe("spin")
-    expect(ringMark({ state: { _tag: "Composing" }, paused: false, traks: [trak("live")] })).toBe(
+    expect(ringMark({ state: { _tag: "Composing" }, paused: false, traks: [], subgoals: [] })).toBe(
       "spin",
     )
-    expect(ringMark({ state: { _tag: "Watching" }, paused: true, traks: [] })).toBe("pause")
+    expect(
+      ringMark({
+        state: { _tag: "Composing" },
+        paused: false,
+        traks: [trak("live")],
+        subgoals: [],
+      }),
+    ).toBe("spin")
+    expect(ringMark({ state: { _tag: "Watching" }, paused: true, traks: [], subgoals: [] })).toBe(
+      "pause",
+    )
   })
 
   it("holds still around the open-trak count while the goal waits on its traks", () => {
     const traks = [trak("live"), trak("live"), trak("landed"), trak("dropped")]
-    expect(ringMark({ state: { _tag: "Watching" }, paused: false, traks })).toEqual({ open: 2 })
-    expect(ringMark({ state: { _tag: "Watching" }, paused: false, traks: [] })).toEqual({
+    expect(ringMark({ state: { _tag: "Watching" }, paused: false, traks, subgoals: [] })).toEqual({
+      open: 2,
+    })
+    expect(
+      ringMark({ state: { _tag: "Watching" }, paused: false, traks: [], subgoals: [] }),
+    ).toEqual({
       open: 0,
     })
   })
 
+  it("counts live sub-goals only where no trak is open, as the words do", () => {
+    const subgoals = [subgoal("live"), subgoal("live"), subgoal("done")]
+    const watching = { state: { _tag: "Watching" }, paused: false } as const
+    expect(ringMark({ ...watching, traks: [trak("landed")], subgoals })).toEqual({ open: 2 })
+    expect(ringMark({ ...watching, traks: [trak("live")], subgoals })).toEqual({ open: 1 })
+    expect(ringMark({ ...watching, traks: [], subgoals: [subgoal("done")] })).toEqual({ open: 0 })
+  })
+
   it("keeps the eye at a gate while paused, since the gate is still owed", () => {
-    expect(ringMark({ state: { _tag: "AtGate", gate: "plan" }, paused: true, traks: [] })).toBe(
-      "eye",
-    )
+    expect(
+      ringMark({ state: { _tag: "AtGate", gate: "plan" }, paused: true, traks: [], subgoals: [] }),
+    ).toBe("eye")
   })
 
   it("says how a goal ended, or that its turn failed", () => {
-    expect(ringMark({ state: { _tag: "Done" }, paused: false, traks: [] })).toBe("done")
+    expect(ringMark({ state: { _tag: "Done" }, paused: false, traks: [], subgoals: [] })).toBe(
+      "done",
+    )
     expect(
       ringMark({
         state: { _tag: "Dropped", reason: "no longer wanted" },
         paused: false,
         traks: [],
+        subgoals: [],
       }),
     ).toBe("dropped")
-    expect(ringMark({ state: { _tag: "Failed", reason: "lost" }, paused: false, traks: [] })).toBe(
-      "fail",
-    )
+    expect(
+      ringMark({
+        state: { _tag: "Failed", reason: "lost" },
+        paused: false,
+        traks: [],
+        subgoals: [],
+      }),
+    ).toBe("fail")
   })
 })

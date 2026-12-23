@@ -36,6 +36,7 @@ import {
   GoalActionDto,
   GoalSettingsDto,
   type GoalDetailDto,
+  type GoalDto,
   type GoalListDto,
   McpToolCallDto,
   type McpToolListDto,
@@ -1267,20 +1268,24 @@ const subgoalDtos = (goal: Goal) =>
  */
 export const goalGate = hiddenUnseen("/api/goals/:id", (id) => ({ goal: GoalId.make(id) }))
 
-/** Every goal this project has started that the viewer sees, newest first. */
+/** Every goal this project has started that the viewer sees, newest first, at their level on it. */
 const goalsRoute = Router.get(
   "/api/goals",
   Effect.gen(function* () {
     const store = yield* GoalStore
     const levelOf = yield* levelsHere
-    const seen = yield* Effect.filter(yield* store.list(), (id) =>
-      Effect.map(levelOf({ goal: id }), (level) => level !== undefined),
+    const found = yield* Effect.forEach(yield* store.list(), (id) =>
+      Effect.gen(function* () {
+        const level = yield* levelOf({ goal: id })
+        if (level === undefined) return []
+        const goal = yield* goalOf(store, id)
+        return goal === undefined ? [] : [{ goal, level }]
+      }),
     )
-    const found = yield* Effect.forEach(seen, (id) => goalOf(store, id))
-    const goals = found
-      .flatMap((g) => (g === undefined ? [] : [g]))
-      .sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0))
-    const rows = yield* Effect.forEach(goals, goalDto)
+    const seen = found.flat().sort((a, b) => (b.goal.startedAt ?? 0) - (a.goal.startedAt ?? 0))
+    const rows = yield* Effect.forEach(seen, ({ goal, level }) =>
+      Effect.map(goalDto(goal), (row): GoalDto => ({ ...row, level })),
+    )
     const people = yield* listedPeople(rows.map((g) => g.sharedWith))
     const list: GoalListDto = { goals: rows, ...(people === undefined ? {} : { people }) }
     return yield* ServerResponse.json(list)

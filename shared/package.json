@@ -27,6 +27,10 @@
       "types": "./src/extract.ts",
       "default": "./src/extract.ts"
     },
+    "./goal-need": {
+      "types": "./src/goal-need.ts",
+      "default": "./src/goal-need.ts"
+    },
     "./github": {
       "types": "./src/github.ts",
       "default": "./src/github.ts"

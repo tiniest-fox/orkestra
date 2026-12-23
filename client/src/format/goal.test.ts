@@ -7,21 +7,25 @@ import { goalAsk, goalEnding, goalWords, pastWhen } from "./goal"
 const trak = (status: "live" | "landed" | "dropped") =>
   ({ id: "t", title: "t", mode: "smart", status }) as const
 
-/** A goal in `state`, not paused and with no traks — all `goalAsk` reads beside the state. */
-const goalIn = (state: GoalStateDto) => ({ state, paused: false, traks: [] })
+/** A goal in `state`, not paused and with nothing under it — all `goalAsk` reads beside the state. */
+const goalIn = (state: GoalStateDto) => ({ state, paused: false, traks: [], subgoals: [] })
 
 const watchingWith = (paused: boolean, traks: ReturnType<typeof trak>[]) =>
-  goalAsk({ state: { _tag: "Watching" }, paused, traks })
+  goalAsk({ state: { _tag: "Watching" }, paused, traks, subgoals: [] })
 
 const watching = (traks: ReturnType<typeof trak>[]) =>
-  goalWords({ state: { _tag: "Watching" }, paused: false, traks })
+  goalWords({ state: { _tag: "Watching" }, paused: false, traks, subgoals: [] })
+
+const subgoal = (status: "live" | "done" | "dropped") => ({ id: "s", title: "s", status }) as const
 
 describe("goalWords", () => {
   it("lets a pause speak for a goal that is not at a gate", () => {
-    expect(goalWords({ state: { _tag: "Watching" }, paused: true, traks: [] }).label).toBe("Paused")
-    expect(goalWords({ state: { _tag: "Composing" }, paused: true, traks: [] }).label).toBe(
-      "Paused",
-    )
+    expect(
+      goalWords({ state: { _tag: "Watching" }, paused: true, traks: [], subgoals: [] }).label,
+    ).toBe("Paused")
+    expect(
+      goalWords({ state: { _tag: "Composing" }, paused: true, traks: [], subgoals: [] }).label,
+    ).toBe("Paused")
   })
 
   it("keeps a gate's words while paused, since the gate is still owed", () => {
@@ -29,6 +33,7 @@ describe("goalWords", () => {
       state: { _tag: "AtGate", gate: "escalation" },
       paused: true,
       traks: [],
+      subgoals: [],
     })
     expect(words).toEqual({ label: "Needs you", ink: "waiting" })
   })
@@ -39,6 +44,7 @@ describe("goalWords", () => {
       paused: false,
       file: "search",
       traks: [trak("live"), trak("live")],
+      subgoals: [],
     })
     expect(words).toEqual({ label: "Composing", ink: "composer" })
   })
@@ -75,13 +81,50 @@ describe("goalAsk", () => {
   })
 })
 
+/** A goal watching over `traks` and `subgoals`. */
+const parent = (traks: ReturnType<typeof trak>[], subgoals: ReturnType<typeof subgoal>[]) => ({
+  ...goalIn({ _tag: "Watching" }),
+  traks,
+  subgoals,
+})
+
+describe("a goal with sub-goals", () => {
+  it("waits on its sub-goals with no trak open, asking nothing", () => {
+    const one = parent([trak("landed")], [subgoal("live"), subgoal("done")])
+    expect(goalWords(one)).toEqual({ label: "1 sub-goal running", ink: "working" })
+    expect(goalAsk(one)).toBeUndefined()
+    const two = parent([], [subgoal("live"), subgoal("live")])
+    expect(goalWords(two).label).toBe("2 sub-goals running")
+  })
+
+  it("keeps the traks' words with both open", () => {
+    const both = parent([trak("live")], [subgoal("live"), subgoal("live")])
+    expect(goalWords(both)).toEqual({ label: "1 trak running", ink: "working" })
+    expect(goalAsk(both)).toBeUndefined()
+  })
+
+  it("is idle again once the last sub-goal is done or dropped", () => {
+    for (const status of ["done", "dropped"] as const) {
+      const over = parent([], [subgoal(status)])
+      expect(goalWords(over)).toEqual({ label: "Idle", ink: "waiting" })
+      expect(goalAsk(over)).toBe("Nothing is running. Tell the composer what next")
+    }
+  })
+})
+
 describe("a goal with no file yet", () => {
   it("is drafting while it composes, and asks for the file at its first gate", () => {
-    expect(goalWords({ state: { _tag: "Composing" }, paused: false, traks: [] }).label).toBe(
-      "Drafting",
-    )
     expect(
-      goalWords({ state: { _tag: "Composing" }, paused: false, file: "search", traks: [] }).label,
+      goalWords({ state: { _tag: "Composing" }, paused: false, traks: [], subgoals: [] }).label,
+    ).toBe("Drafting")
+    expect(
+      goalWords({
+        state: { _tag: "Composing" },
+        paused: false,
+        file: "search",
+        traks: [],
+        subgoals: [],
+      }).label,
     ).toBe("Composing")
     expect(goalAsk(goalIn({ _tag: "AtGate", gate: "file" }))).toBe("Approve the goal file")
   })

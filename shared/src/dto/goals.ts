@@ -6,7 +6,7 @@ import { AttachmentDto, AttachmentIdsDto } from "./attachments.js"
 import { RunModeDto } from "./common.js"
 import { QuestionDto, UsageDto, VoiceDto } from "./log.js"
 import { TranscriptEntryDto, WaitingMessageDto } from "./transcript.js"
-import { PersonDto, SpeakersDto, TrakSummaryDto } from "./trak.js"
+import { AccessLevelDto, PersonDto, SpeakersDto, TrakSummaryDto } from "./trak.js"
 
 // ============================================================================
 // Goals — a direction that outlasts any one trak, and the traks it opens
@@ -238,6 +238,13 @@ export const GoalDto = Schema.Struct({
   startedAt: Schema.optional(Schema.Number),
   /** When it came to rest — confirmed done, or dropped. */
   endedAt: Schema.optional(Schema.Number),
+  /**
+   * When the goal began needing a person: the time of the log event that began the gate, the
+   * failed turn or the idle spell it stands at (`goalNeed`). It holds through the whole
+   * spell, and the next one has its own. Absent while the goal needs nobody, and where that
+   * event recorded no time — so an ask is read off `goalNeed`, never off this.
+   */
+  waitingSince: Schema.optional(Schema.Number),
   /** At rest and taken off the traks list; reached only by its address after that. */
   dismissed: Schema.Boolean,
   /**
@@ -245,6 +252,11 @@ export const GoalDto = Schema.Struct({
    * logins are the list's `people`. Absent on a sub-goal, which takes its root's.
    */
   sharedWith: Schema.optional(Schema.Array(Schema.String)),
+  /**
+   * The level this request's viewer holds on the goal, on a row of `GET /api/goals` alone.
+   * It is the viewer's, never the goal's, so the engine sets it on each list.
+   */
+  level: Schema.optional(AccessLevelDto),
 })
 export type GoalDto = Schema.Schema.Type<typeof GoalDto>
 

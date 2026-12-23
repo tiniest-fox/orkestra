@@ -10,6 +10,7 @@ import { Deferred, Effect, Schedule, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { toWeb, type HttpServerResponse } from "@effect/platform/HttpServerResponse"
 import { RefusalDto } from "@orkestra/shared/dto/common"
+import { GoalListDto } from "@orkestra/shared/dto/goals"
 import { TrakAccessDto, TrakDetailDto } from "@orkestra/shared/dto/trak"
 import { SessionId } from "../../src/agent/types/session.js"
 import { USER_HEADER } from "../../src/app/access.js"
@@ -383,6 +384,65 @@ describe("the share routes' refusals", () => {
           })
           expect(yield* accessOf(BOB, `goals/${goal}`)).toMatchObject({ level: "ask" })
           expect((yield* chat(BOB, id)).status).not.toBe(403)
+        }),
+      ),
+    )
+  })
+})
+
+/** Each goal the list answers `user`, by id: their level on it, and when it began waiting. */
+const listed = (user: UserId | undefined) =>
+  Effect.gen(function* () {
+    const response = yield* request(user, "GET", "goals")
+    const { goals } = Schema.decodeUnknownSync(GoalListDto)(yield* jsonOf(response))
+    return new Map(goals.map((g) => [g.id, { level: g.level, since: g.waitingSince }]))
+  })
+
+describe("the goal list", () => {
+  const goal = GoalId.make("ship-it")
+  const sub = GoalId.make("ship-it-part")
+  const log = [
+    GoalEvents.started({ file: "g", title: "G", line: "l", finished: "done", limits: {} }, ALICE),
+    GoalEvents.subgoalOpened("c1", sub, "Part"),
+    { ...GoalEvents.turnEnded(sid, 0, undefined), at: 2000 },
+    GoalEvents.shareChanged(BOB, "ask"),
+  ]
+  const part = [
+    GoalEvents.started(
+      subgoalSpec({ title: "Part", line: "l", finished: "done" }, undefined),
+      ALICE,
+      { parent: goal, call: "c1" },
+    ),
+    { ...GoalEvents.turnEnded(sid, 0, undefined), at: 3000 },
+  ]
+  const seeded = Effect.gen(function* () {
+    const goals = yield* GoalStore
+    yield* seedLog(goals, goal, log)
+    yield* seedLog(goals, sub, part)
+  })
+
+  it("carries each viewer's own level, and leaves out a goal they cannot see", async () => {
+    await runFlow([], () =>
+      hosted(
+        Effect.gen(function* () {
+          yield* seeded
+          expect((yield* listed(ALICE)).get(goal)?.level).toBe("owner")
+          expect((yield* listed(BOB)).get(goal)?.level).toBe("ask")
+          expect((yield* listed(BOB)).get(sub)?.level).toBe("ask")
+          expect(yield* listed(CAROL)).toEqual(new Map())
+        }),
+      ),
+    )
+  })
+
+  it("carries when each goal began waiting, a sub-goal's its own", async () => {
+    await runFlow([], () =>
+      hosted(
+        Effect.gen(function* () {
+          yield* seeded
+          const rows = yield* listed(ALICE)
+          expect(rows.get(goal)).toEqual({ level: "owner", since: undefined })
+          expect(rows.get(sub)?.since).toBe(3000)
         }),
       ),
     )

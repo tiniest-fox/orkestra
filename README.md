@@ -89,8 +89,8 @@ behind a rail of tiles down its left edge, and each project is on its own engine
 when its tile is first selected, or attached to if something is already serving that
 repository. Switching tiles keeps each project where you left it. A tile's picture is the
 favicon-like file highest in the checkout, else two letters on a colour; it carries a
-count of the traks waiting on you, leaving out idle ones, and a moving edge while one is
-running. A project sits in one window only, and opening one another window holds brings
+count of the traks and goals waiting on you, leaving out idle traks, and a moving edge while
+a trak is running. A project sits in one window only, and opening one another window holds brings
 that window forward.
 Removing a project from its window, closing the window and quitting each stop the engines
 the app started. Quitting keeps every open window for the next launch, which starts only

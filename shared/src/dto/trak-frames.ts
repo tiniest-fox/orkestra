@@ -1,6 +1,7 @@
-// The stream frames that say a trak moved: what it became, that it is gone, that the
-// stream dropped frames, and who drives it. A slice of their own, apart from `stream.ts`,
-// because the host's watcher reads only these and has no use for the rest of the stream.
+// The stream frames that say a row of the trak list or the goal list may read differently:
+// what a trak became, that it is gone, who drives it, that a goal moved, and that the
+// stream dropped frames. A slice of their own, apart from `stream.ts`, because the host's
+// watcher reads only these and has no use for the rest of the stream.
 // Part of the wire contract; `common.ts` says how the slices fit together.
 
 import { Schema } from "effect"
@@ -70,3 +71,11 @@ export const DriveFrameDto = Schema.TaggedStruct("Drive", {
   custody: CustodyDto,
 })
 export type DriveFrameDto = Schema.Schema.Type<typeof DriveFrameDto>
+
+/**
+ * A goal's log or transcript grew: re-read `GET /api/goals/:id`, and the goal list. It
+ * carries nothing to patch with — a goal screen re-reads the goal whole, which keeps
+ * its projection the engine's alone.
+ */
+export const GoalFrameDto = Schema.TaggedStruct("Goal", { goal: Schema.String })
+export type GoalFrameDto = Schema.Schema.Type<typeof GoalFrameDto>

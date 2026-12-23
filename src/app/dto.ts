@@ -234,10 +234,14 @@ import {
   SeamStatusFrameDto,
   ProcessFrameDto,
   ProcessOutputFrameDto,
-  GoalFrameDto,
   type EngineFrameDto,
 } from "@orkestra/shared/dto/stream"
-import { AppendedFrameDto, DriveFrameDto, RemovedFrameDto } from "@orkestra/shared/dto/trak-frames"
+import {
+  AppendedFrameDto,
+  DriveFrameDto,
+  GoalFrameDto,
+  RemovedFrameDto,
+} from "@orkestra/shared/dto/trak-frames"
 import {
   AgentWorkingDto,
   AwaitingChildrenDto,
@@ -3285,6 +3289,7 @@ export const toGoalDto = (goal: Goal, running: boolean, parent?: Goal): GoalDto 
   messages: goal.messages.map(waitingDto),
   ...(goal.startedAt === undefined ? {} : { startedAt: goal.startedAt }),
   ...(goal.endedAt === undefined ? {} : { endedAt: goal.endedAt }),
+  ...(goal.waitingSince === undefined ? {} : { waitingSince: goal.waitingSince }),
   dismissed: goal.dismissed,
   ...(goal.parent === undefined ? sharedWithField(goal.shares) : {}),
 })

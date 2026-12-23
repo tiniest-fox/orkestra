@@ -165,7 +165,7 @@ exists only under an external store, so `drive.ts` reads `OtherCopies`, built ov
 about 13 files rather than 98.
 
 **A module that decodes some members of a wire union imports those members from a slice of
-their own**, never the whole union. The supervisor's watcher decodes four stream frames, from
+their own**, never the whole union. The supervisor's watcher decodes its stream frames from
 `trak-frames.ts`. Decoding all of `stream.ts` puts every test of the watcher in the selection
 of each slice a frame carries.
 

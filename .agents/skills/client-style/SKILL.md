@@ -622,7 +622,8 @@ rather than comparing `access.level` itself, so a watcher is never drawn a contr
 engine answers with `403 BelowLevel`; an access still unanswered withholds nothing. Every
 face, Share, band and driver line is also gated on `sharingDrawn`, which is `false` on an
 engine serving one person, and a message's face is `faceOf`, which draws none for a
-composer's message.
+composer's message. A goal's level is on the rows of `GET /api/goals` alone, as
+`GoalDto.level`; a goal read any other way takes it from `useAccess`.
 
 **`useReport` — Send on a trak's report pane — takes no `running`, for `useProcessPress`'s
 reason**: the route claims no custody and appends nothing, and a report is most wanted
@@ -831,7 +832,7 @@ into `common.ts` only when neither may import the other. A shape that would make
 import one it otherwise has no use for gets a slice of its own, and so does a shape a
 reader outside the client takes off an engine: `reload.ts` holds the answer the `fleet`
 group's `POST /api/reload` sends, so its reader does not import `fleet.ts`, and
-`trak-frames.ts` holds the four stream frames a watcher decodes, so it does not import
+`trak-frames.ts` holds the stream frames a watcher decodes, so it does not import
 `stream.ts` and every slice a frame carries.
 
 **`report.ts` is also a contract with receivers outside Orkestra, and what it carries
@@ -1100,6 +1101,10 @@ frames itself — one frame per project shown, hidden and `inert` rather than un
 each keeps its place — and a host's list is `host`. The open project is `?project=<id>` in
 the page's address.
 
+**A project's count is `owedOf` in `features/rail/tile.ts`, wherever it is drawn or
+spoken.** It adds the traks in the list's top section, less the idle ones, to the goals
+`goalAsk` words and `mayDrive` allows, and is `undefined` only where the project has neither list.
+
 `features/rail/` imports the list's sectioning and the launch window's rows and hooks —
 the imports across features in `client/`, each because a copy would be a second answer.
 
@@ -1126,6 +1131,11 @@ with the same props. No registry and no lookup at runtime.
 
 - **A new host part of the rail is a field of `HostRail`, not a new slot.** `NO_HOST` in
   `slots.tsx` answers the field with nothing.
+- **`HostRail.drawer` holds a trak or a goal, one at a time, and is closed only when the
+  frame reports neither.** A host closes its drawer on that report, so `useHostFrame` sends
+  the trak and the goal from one effect: an effect each would report a closed drawer between
+  the two. A field added to a message in `api/frame.ts` is optional, because a project's
+  engine can serve an older client than the host's page.
 - **`useStartBlock` is told a CLI and nothing else.** A host's fill takes `"claude"` or
   `"codex"` and answers `undefined`, meaning a start may go ahead, or a `StartBlock`: the
   host's sentence and one action, a label and an `href`. Public draws the sentence as text

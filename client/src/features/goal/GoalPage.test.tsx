@@ -1258,6 +1258,9 @@ describe("a parent goal and its sub-goals", () => {
   it("leads the parent's Traks tab with its sub-goals, asking first, and folds a done one into Landed", async () => {
     serving(makeGoalDetail({ goal: parent, subgoals: [accounts, storage, audit] }))
     renderAt("/goals/gp")
+    // Its live sub-goals keep it from idle, so the page opens on Chat and calls nothing out.
+    await userEvent.click(await screen.findByRole("button", { name: "Traks" }))
+    expect(screen.queryByRole("region", { name: /Nothing is running/ })).toBeNull()
     const group = await screen.findByRole("region", { name: "Sub-goals" })
     const rows = within(group).getAllByRole("listitem")
     expect(rows.map((r) => r.textContent)).toEqual([

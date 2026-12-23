@@ -1,8 +1,8 @@
 /**
  * The mark inside `GoalRing`, which says what the goal is doing. Each path is drawn on the
  * ring's 20-unit box, in `currentColor`. The eye blinks and the composer's ring turns, both
- * only where motion is welcome. Open traks are a still count, a bare numeral — over nine
- * reads `9+` — and with none open, the center dot alone.
+ * only where motion is welcome. What the goal waits on is a still count, a bare numeral —
+ * over nine reads `9+` — and with nothing open, the center dot alone.
  */
 
 import { Eye } from "lucide-react"

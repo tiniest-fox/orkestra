@@ -48,7 +48,7 @@ const ProjectTile = ({
   /** Absent where there is no menu, and the browser's own is left alone. */
   readonly onMenu: ((path: string, x: number, y: number) => void) | undefined
 }): ReactNode => {
-  const owed = owedOf(project.traks) ?? 0
+  const owed = owedOf(project) ?? 0
   const running = runningOf(project.traks)
   const stopped = project.engine === "failed" || project.engine === "refused"
   const cloning = project.progress !== undefined

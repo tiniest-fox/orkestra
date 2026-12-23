@@ -1,6 +1,6 @@
 /**
  * Tier 2: the real page on a host's list with the `useHostRail` slot answering a `drawer` —
- * one project's trak drawer shown alone over the pane, while no project is selected. The
+ * one project's drawer shown alone over the pane, while no project is selected. The
  * rail's state arrives over a fake bridge with `host` set, as `EmptyWindow.test.tsx` has it.
  *
  * The frame is a stand-in window that reports itself to the page as a project's client
@@ -167,11 +167,61 @@ describe("RailPage, with a host's drawer and no project selected", () => {
     expect(told).toContainEqual({ type: "orkestra:drawer", only: true, trak: "t-1" })
 
     report(view, { type: "orkestra:open", base: "/p/orkestra/", trak: "t-1", wide: true })
-    expect(placed.onDrawerOpen).toHaveBeenCalledWith(ORKESTRA.path, "t-1", true)
+    expect(placed.onDrawerOpen).toHaveBeenCalledWith(ORKESTRA.path, "t-1", true, undefined)
     expect(boxOf(frame).classList).toContain("w-drawer-wide")
 
     report(view, { type: "orkestra:step", base: "/p/orkestra/", step: "next" })
     expect(placed.onDrawerStep).toHaveBeenCalledWith(ORKESTRA.path, "next")
+  })
+
+  it("mounts the project's frame at a goal, its id encoded", async () => {
+    slot.drawer = drawer({ trak: undefined, goal: "g/1" })
+    fakeHost()
+    mount()
+
+    expect(await findFrame()).toHaveAttribute("src", "/p/orkestra/goals/g%2F1")
+  })
+
+  it("names the goal to the frame, and hands the host a goal, its trak and the close", async () => {
+    const placed = drawer({ trak: undefined, goal: "g-1" })
+    slot.drawer = placed
+    fakeHost()
+    mount()
+    await findFrame()
+    const { view, told } = fakeFrame()
+    report(view, { type: "orkestra:screen", base: "/p/orkestra/", held: false })
+    expect(told).toContainEqual({ type: "orkestra:drawer", only: true, goal: "g-1" })
+
+    report(view, { type: "orkestra:open", base: "/p/orkestra/", goal: "g-1", wide: false })
+    report(view, { type: "orkestra:open", base: "/p/orkestra/", trak: "t-1", wide: true })
+    // What a client that sends no goal field says of a closed drawer.
+    report(view, { type: "orkestra:open", base: "/p/orkestra/", wide: false })
+    expect(vi.mocked(placed.onDrawerOpen).mock.calls).toEqual([
+      [ORKESTRA.path, undefined, false, "g-1"],
+      [ORKESTRA.path, "t-1", true, undefined],
+      [ORKESTRA.path, undefined, false, undefined],
+    ])
+
+    report(view, { type: "orkestra:step", base: "/p/orkestra/", step: "previous" })
+    expect(placed.onDrawerStep).toHaveBeenCalledWith(ORKESTRA.path, "previous")
+  })
+
+  it("names a goal after a trak without loading the frame again", async () => {
+    slot.drawer = drawer()
+    const { push } = fakeHost()
+    mount()
+    const frame = await findFrame()
+    const { view, told } = fakeFrame()
+    report(view, { type: "orkestra:screen", base: "/p/orkestra/", held: false })
+
+    slot.drawer = drawer({ trak: undefined, goal: "g-1" })
+    push()
+
+    await waitFor(() =>
+      expect(told.at(-1)).toEqual({ type: "orkestra:drawer", only: true, goal: "g-1" }),
+    )
+    expect(await findFrame()).toBe(frame)
+    expect(frame).toHaveAttribute("src", "/p/orkestra/traks/t-1")
   })
 
   it("tells the frame to stop drawing its drawer alone once the placement ends", async () => {

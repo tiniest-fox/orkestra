@@ -7,9 +7,9 @@ import { owedOf } from "./tile"
 const MOST = 3
 
 /**
- * The other projects with traks waiting on the person, on a phone's header: up to three
- * 22px pictures overlapped by a third of their side, then one `+n` tile for the rest. No
- * number beside them — the pictures alone, as *Waiting Elsewhere* was saved. Nothing at
+ * The other projects with traks or goals waiting on the person, on a phone's header: up to
+ * three 22px pictures overlapped by a third of their side, then one `+n` tile for the rest.
+ * No number beside them — the pictures alone, as *Waiting Elsewhere* was saved. Nothing at
  * all where no other project is waiting, which gives the name the width.
  *
  * Waiting is the rail tile's own count (`owedOf`), and the order is the rail's.
@@ -26,11 +26,11 @@ const WaitingStack = ({
   readonly projects: readonly RailProjectDto[]
   readonly onOpen: () => void
 }): ReactNode => {
-  const waiting = projects.filter((project) => (owedOf(project.traks) ?? 0) > 0)
+  const waiting = projects.filter((project) => (owedOf(project) ?? 0) > 0)
   if (waiting.length === 0) return undefined
   const shown = waiting.slice(0, MOST)
   const more = waiting.length - shown.length
-  const owed = waiting.reduce((sum, project) => sum + (owedOf(project.traks) ?? 0), 0)
+  const owed = waiting.reduce((sum, project) => sum + (owedOf(project) ?? 0), 0)
   const projectsWord = waiting.length === 1 ? "project" : "projects"
   return (
     <button

@@ -951,6 +951,13 @@ never sees it.
   opens from `GoalTurnEnded`, so nobody is asked about a move still being made.
 - **`goalOffers(state)` is the one list of presses.** The act route refuses by it and the
   client draws `GoalDto.offers` from it; a second predicate is a second answer.
+- **`goalNeed` in `shared/src/goal-need.ts` is the one rule for when a goal needs a
+  person**: a gate, a failed turn, or idle — watching, not paused, with no live trak and no
+  live sub-goal. `applyGoalEvent` keeps `Goal.waitingSince` by it and the client's `goalAsk`
+  words it, so the time and the ask cannot disagree. A new `GoalState` or gate answers there.
+  A reader asks `goalAsk`, never whether `waitingSince` is set: a log with no times has none.
+  A host keys a dismissal on `waitingSince`, so an event that leaves the need as it was must
+  not move it, and a new request must pass through a state that needs nobody.
 - **`applyGoalEvent` is total.** An event that does not apply where the goal stands
   leaves it as it was, so every writer checks before it appends.
 - **The log is a goal's only copy of its spec.** Approving the drafted file appends it as

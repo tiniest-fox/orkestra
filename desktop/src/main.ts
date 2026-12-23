@@ -88,12 +88,13 @@ interface Win {
   closing: boolean
 }
 
-/** One project on a window's rail. The first five fields are what the rail is told. */
+/** One project on a window's rail. The first six fields are what the rail is told. */
 interface Project extends Tile {
   state: Tile["state"]
   failure: Tile["failure"]
   icon: Tile["icon"]
   traks: Tile["traks"]
+  goals: Tile["goals"]
   /** The window whose rail holds it. A project sits in one window only. */
   readonly home: Win
   /** Present once the engine has answered; an attached one has no `child`. */
@@ -104,7 +105,7 @@ interface Project extends Tile {
   host: PageHost | undefined
   /** Whether `view` is on screen: the project is the one its window has selected. */
   visible: boolean
-  /** Ends the stream subscription behind the notifications and the tile's list. */
+  /** Ends the stream subscription behind the notifications and the tile's lists. */
   unwatch: (() => void) | undefined
   /** What `page-view.ts` asked to hear when the project leaves its window. */
   readonly leaving: (() => void)[]
@@ -569,6 +570,10 @@ const startOnce = async (project: Project): Promise<void> => {
           project.traks = traks
           pushState(home)
         },
+        goalsListed: (goals) => {
+          project.goals = goals
+          pushState(home)
+        },
         log: (line) => console.error(line),
       })
       await rememberOpened(root)
@@ -613,6 +618,7 @@ const addProject = (win: Win, root: string): void => {
     failure: undefined,
     icon: undefined,
     traks: undefined,
+    goals: undefined,
     home: win,
     engine: undefined,
     view: undefined,

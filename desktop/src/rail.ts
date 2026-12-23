@@ -4,6 +4,7 @@
 
 import { basename } from "node:path"
 import type { RailProjectDto } from "@orkestra/shared/rail"
+import type { GoalDto } from "@orkestra/shared/dto/goals"
 import type { TrakSummaryDto } from "@orkestra/shared/dto/trak"
 
 /** Why a project has no client to show: the sentence, and what its engine last printed. */
@@ -19,6 +20,7 @@ export interface Tile {
   readonly failure: Failure | undefined
   readonly icon: string | undefined
   readonly traks: readonly TrakSummaryDto[] | undefined
+  readonly goals: readonly GoalDto[] | undefined
 }
 
 /** `path` as a person reads it — `recents.ts`'s rule for the launch window's rows. */
@@ -57,4 +59,5 @@ export const railProject = (tile: Tile, home: string): RailProjectDto => ({
         },
       }),
   ...(tile.traks === undefined ? {} : { traks: tile.traks }),
+  ...(tile.goals === undefined ? {} : { goals: tile.goals }),
 })

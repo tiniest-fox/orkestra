@@ -13,9 +13,9 @@
  * entry up says so in its next report, which is what lets it be told. A frame placed in
  * the drawer's box (`placed`) counts as shown, so Back closes its drawer.
  *
- * **The placed frame is told to draw its drawer alone and which trak to open**, and every
+ * **The placed frame is told to draw its drawer alone and which trak or goal to open**, and every
  * frame told so before is told to stop once it is no longer placed. What the placed frame
- * reports — the trak its drawer holds, whether it is wide, and a step — goes to the host.
+ * reports — the trak or goal its drawer holds, whether it is wide, and a step — goes to the host.
  */
 
 import { useEffect, useRef, useState } from "react"
@@ -73,7 +73,7 @@ export const useFrameScreen = (
           )
           const now = latest.current
           if (now.placed !== undefined && open.base === now.base)
-            now.placed.drawer.onDrawerOpen(now.placed.project.path, open.trak, open.wide)
+            now.placed.drawer.onDrawerOpen(now.placed.project.path, open.trak, open.wide, open.goal)
         },
         onStep: (base, step) => {
           const now = latest.current
@@ -103,13 +103,14 @@ export const useFrameScreen = (
   // The frames told to draw the drawer alone, so each is told to stop once, and only those.
   const told = useRef(new Set<string>())
   const trak = placed?.drawer.trak
+  const goal = placed?.drawer.goal
   useEffect(() => {
     for (const screen of screens.values())
       if (screen.base === drawerBase) {
         told.current.add(screen.base)
-        tellDrawer(screen.frame, true, trak)
+        tellDrawer(screen.frame, true, trak, goal)
       } else if (told.current.delete(screen.base)) tellDrawer(screen.frame, false)
-  }, [screens, drawerBase, trak])
+  }, [screens, drawerBase, trak, goal])
   const selectedBase = baseOf(selected)
   const screen = selectedBase === undefined ? undefined : screens.get(selectedBase)
   return {

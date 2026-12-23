@@ -5,7 +5,13 @@ import { Schema, SchemaAST } from "effect"
 import { TurnInFlightDto } from "./log.js"
 import { TranscriptEntryDto } from "./transcript.js"
 import { CheckRunDto, HostedProcessDto, PreparingPhaseDto, SeamStatusDto } from "./trak.js"
-import { AppendedFrameDto, DriveFrameDto, RemovedFrameDto, ResyncFrameDto } from "./trak-frames.js"
+import {
+  AppendedFrameDto,
+  DriveFrameDto,
+  GoalFrameDto,
+  RemovedFrameDto,
+  ResyncFrameDto,
+} from "./trak-frames.js"
 import { UsageFrameDto } from "./usage.js"
 
 // ============================================================================
@@ -126,14 +132,6 @@ export const ProcessOutputFrameDto = Schema.TaggedStruct("ProcessOutput", {
   chunk: Schema.String,
 })
 export type ProcessOutputFrameDto = Schema.Schema.Type<typeof ProcessOutputFrameDto>
-
-/**
- * A goal's log or transcript grew: re-read `GET /api/goals/:id`, and the goal list. It
- * carries nothing to patch with — a goal screen re-reads the goal whole, which keeps
- * its projection the engine's alone.
- */
-export const GoalFrameDto = Schema.TaggedStruct("Goal", { goal: Schema.String })
-export type GoalFrameDto = Schema.Schema.Type<typeof GoalFrameDto>
 
 export const EngineFrameDto = Schema.Union(
   AppendedFrameDto,

@@ -20,6 +20,7 @@
 // held on `Goal.pending` until the turn ends, so nobody is asked about a move the composer
 // is still making.
 
+import { goalNeed } from "@orkestra/shared/goal-need"
 import { Data, ParseResult, Schema } from "effect"
 import { SessionId } from "../../agent/types/session.js"
 import { Usage } from "../../agent/types/usage.js"
@@ -865,6 +866,12 @@ export interface Goal {
   readonly startedAt: number | undefined
   /** When it came to rest — the confirm or the drop. */
   readonly endedAt: number | undefined
+  /**
+   * The `at` of the event that began what the goal needs a person for now — `goalNeed`. Set
+   * by `applyGoalEvent` alone. `undefined` while it needs nobody, and where that event
+   * carries no time.
+   */
+  readonly waitingSince: number | undefined
   /** At rest and taken off the traks list by the person. */
   readonly dismissed: boolean
   /**
@@ -922,6 +929,7 @@ const fresh = (id: GoalId, first: Opening): Goal => ({
   owed: GoalTrigger.Started(),
   startedAt: first.at,
   endedAt: undefined,
+  waitingSince: undefined,
   dismissed: false,
   logged: 1,
   owner: first.owner,
@@ -1201,8 +1209,21 @@ const requestOf = ({ trak, title, steps, why }: typeof ActionRequested.Type): Ac
 /**
  * One event applied. Total: an event that does not apply where the goal stands leaves it
  * as it was — every writer checks before it appends, and a log is never refused on replay.
+ *
+ * `waitingSince` is set here, over every event alike: an event that changes what the goal
+ * needs begins a spell at its own time, and one that leaves the need as it was — a setting, a
+ * share, a pause at a gate — leaves the time too. A press that answers a gate leaves the goal
+ * composing, which needs nobody, so the same gate reached again is a new spell.
  */
 export const applyGoalEvent = (goal: Goal, event: GoalEvent): Goal => {
+  const next = moved(goal, event)
+  const need = goalNeed(next)
+  if (need === undefined) return { ...next, waitingSince: undefined }
+  return { ...next, waitingSince: need === goalNeed(goal) ? goal.waitingSince : event.at }
+}
+
+/** `applyGoalEvent` for everything but `waitingSince`. */
+const moved = (goal: Goal, event: GoalEvent): Goal => {
   // Dismissing is the one thing a goal at rest takes, and only at rest.
   if (event._tag === "GoalDismissed")
     return goalAtRest(goal.state) ? { ...goal, dismissed: true } : goal

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { makeTrak } from "../../fixtures"
+import { makeGoal, makeTrak } from "../../fixtures"
 import type { RailProjectDto } from "../../api/types"
 import { formOfPixels, hueOf, initialsOf, owedOf, runningOf, tileLabel } from "./tile"
 
@@ -21,7 +21,7 @@ describe("a tile's count", () => {
         autoMerge: { sentBack: 0, limit: 3 },
       }),
     ]
-    expect(owedOf(traks)).toBe(1)
+    expect(owedOf({ traks })).toBe(1)
   })
 
   it("counts a finished trak whose auto-merge is held for approval on GitHub", () => {
@@ -30,7 +30,7 @@ describe("a tile's count", () => {
       branchMoved: true,
       autoMerge: { sentBack: 0, limit: 3, held: ["deploy"] },
     })
-    expect(owedOf([held])).toBe(1)
+    expect(owedOf({ traks: [held] })).toBe(1)
   })
 
   it("is the traks the list files under its top section", () => {
@@ -42,7 +42,7 @@ describe("a tile's count", () => {
       makeTrak({ state: { _tag: "AgentWorking", step: 0 }, running: true }),
       makeTrak({ state: { _tag: "Finished" } }),
     ]
-    expect(owedOf(traks)).toBe(2)
+    expect(owedOf({ traks })).toBe(2)
   })
 
   it("leaves out idle traks, so a project with only idle ones waiting wears no count", () => {
@@ -53,7 +53,7 @@ describe("a tile's count", () => {
       }),
       makeTrak({ state: { _tag: "AwaitingProposal", gate: 3 }, idle: true }),
     ]
-    expect(owedOf(traks)).toBe(0)
+    expect(owedOf({ traks })).toBe(0)
     expect(tileLabel(project({ traks }))).toBe("harbor-web")
   })
 
@@ -70,7 +70,7 @@ describe("a tile's count", () => {
       }),
       ...idle,
     ]
-    expect(owedOf(traks)).toBe(1)
+    expect(owedOf({ traks })).toBe(1)
     expect(tileLabel(project({ traks }))).toBe("harbor-web, 1 waiting on you")
   })
 
@@ -81,14 +81,79 @@ describe("a tile's count", () => {
       makeTrak({ state: gate, owner: "gh:1", level: "ask" }),
       makeTrak({ state: gate, owner: "gh:1", level: "drive" }),
     ]
-    expect(owedOf(traks)).toBe(1)
-    expect(owedOf(traks.slice(0, 2))).toBe(0)
+    expect(owedOf({ traks })).toBe(1)
+    expect(owedOf({ traks: traks.slice(0, 2) })).toBe(0)
     expect(tileLabel(project({ traks: traks.slice(0, 2) }))).toBe("harbor-web")
   })
 
   it("is zero for a project with nothing waiting, and absent for one that has not said", () => {
-    expect(owedOf([makeTrak({ state: { _tag: "Finished" } })])).toBe(0)
-    expect(owedOf(undefined)).toBeUndefined()
+    expect(owedOf({ traks: [makeTrak({ state: { _tag: "Finished" } })] })).toBe(0)
+    expect(owedOf({})).toBeUndefined()
+  })
+})
+
+describe("the goals in a tile's count", () => {
+  const LIVE = { id: "t1", title: "Session cookie", mode: "smart", status: "live" } as const
+
+  it.each([
+    ["at its file gate", { state: { _tag: "AtGate", gate: "file" } }],
+    ["at its plan gate", { state: { _tag: "AtGate", gate: "plan" } }],
+    ["at an escalation", { state: { _tag: "AtGate", gate: "escalation" } }],
+    ["at an action", { state: { _tag: "AtGate", gate: "action" } }],
+    ["proposed done", { state: { _tag: "AtGate", gate: "done" } }],
+    ["paused at a gate", { state: { _tag: "AtGate", gate: "plan" }, paused: true }],
+    ["whose composer's turn failed", { state: { _tag: "Failed", reason: "lost" } }],
+    ["idle", { state: { _tag: "Watching" } }],
+  ] as const)("take in one %s, though it says no time", (_, over) => {
+    const goals = [makeGoal(over)]
+    expect(owedOf({ goals })).toBe(1)
+    expect(tileLabel(project({ goals }))).toBe("harbor-web, 1 waiting on you")
+  })
+
+  it.each([
+    ["composing", { state: { _tag: "Composing" } }],
+    ["with a live trak", { traks: [LIVE] }],
+    ["with a live sub-goal", { subgoals: [{ id: "s1", title: "Accounts", status: "live" }] }],
+    ["paused with nothing running", { paused: true }],
+    ["at rest", { state: { _tag: "Done" } }],
+  ] as const)("leave out one %s", (_, over) => {
+    expect(owedOf({ goals: [makeGoal(over)] })).toBe(0)
+  })
+
+  it("leave out one the viewer may only watch or ask about", () => {
+    const levels = ["watch", "ask", "drive", "owner"] as const
+    expect(levels.map((level) => owedOf({ goals: [makeGoal({ level })] }))).toEqual([0, 0, 1, 1])
+  })
+
+  it("count a goal and the trak it asks about, and a parent and its sub-goal", () => {
+    const traks = [
+      makeTrak({
+        id: "t1",
+        state: { _tag: "AwaitingHuman", gate: 3, filed: true, step: 1, kind: "approval" },
+      }),
+    ]
+    const goals = [
+      makeGoal({
+        id: "g1",
+        state: { _tag: "AtGate", gate: "escalation" },
+        traks: [LIVE],
+        subgoals: [{ id: "g2", title: "Accounts", status: "live" }],
+      }),
+      makeGoal({
+        id: "g2",
+        parent: { id: "g1", title: "Search" },
+        state: { _tag: "AtGate", gate: "plan" },
+      }),
+    ]
+    expect(owedOf({ traks, goals: goals.slice(0, 1) })).toBe(2)
+    expect(owedOf({ traks, goals })).toBe(3)
+  })
+
+  it("count without the trak list, and leave its count standing when they are missing", () => {
+    const traks = [makeTrak({ state: { _tag: "AwaitingProposal", gate: 3 } })]
+    expect(owedOf({ goals: [makeGoal()] })).toBe(1)
+    expect(owedOf({ traks })).toBe(1)
+    expect(owedOf({ goals: [] })).toBe(0)
   })
 })
 

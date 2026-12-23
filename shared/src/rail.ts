@@ -16,6 +16,7 @@
 // host rather than the shell.
 
 import { Schema } from "effect"
+import { GoalDto } from "./dto/goals.js"
 import { TrakSummaryDto } from "./dto/trak.js"
 import type { PageBounds } from "./page.js"
 
@@ -31,7 +32,8 @@ import type { PageBounds } from "./page.js"
  * `icon` is a `data:` address for the picture found in the checkout, absent where none
  * was. `traks` is the engine's own list, absent until a started engine has answered —
  * and for as long as it refuses the app's credential — so a tile with none draws no count
- * rather than a zero.
+ * rather than a zero. `goals` is the same for the engine's goals. Each is read apart, so
+ * either may be here without the other.
  *
  * `progress` is how far a clone has come, 0–100, on a host project still `starting`
  * because it is being cloned — present for the whole clone, so its presence is what says
@@ -61,6 +63,7 @@ export const RailProjectDto = Schema.Struct({
     Schema.Struct({ reason: Schema.String, output: Schema.optional(Schema.String) }),
   ),
   traks: Schema.optional(Schema.Array(TrakSummaryDto)),
+  goals: Schema.optional(Schema.Array(GoalDto)),
   progress: Schema.optional(Schema.Number),
   phase: Schema.optional(Schema.Literal("engine")),
   owned: Schema.optional(Schema.Boolean),

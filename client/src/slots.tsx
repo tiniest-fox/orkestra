@@ -90,8 +90,9 @@ export interface HostRailArgs {
 }
 
 /**
- * One project's trak drawer, shown alone over the pane while no project is selected — a
- * host's page that lists traks across projects and opens one where the person already is.
+ * One project's drawer, shown alone over the pane while no project is selected — a host's
+ * page that lists traks and goals across projects and opens one where the person already is.
+ * It holds a trak or a goal, one at a time, so a host names one of the two.
  * The project's frame is placed in the drawer's box, the pane stays drawn and pressable
  * beside it on a desk, and `strip` is drawn above the box at its width.
  */
@@ -99,11 +100,22 @@ export interface HostDrawer {
   /** The project whose frame is placed — a rail project's `path`. */
   readonly path: string
   /** The trak the frame opens. */
-  readonly trak: string
+  readonly trak?: string | undefined
+  /** The goal the frame opens. Ignored while `trak` is set. */
+  readonly goal?: string | undefined
   /** The host's own band above the box, which sizes itself; the box moves down by it. */
   readonly strip: ReactNode
-  /** The frame said which trak its drawer holds — `undefined` once it closed — and whether it is wide. */
-  readonly onDrawerOpen: (path: string, trak: string | undefined, wide: boolean) => void
+  /**
+   * The frame said which trak or which goal its drawer holds, and whether it is wide. **Both
+   * are `undefined` once it closed**, so `trak` alone being `undefined` is not a closed drawer:
+   * a person can follow a link from a trak to its goal.
+   */
+  readonly onDrawerOpen: (
+    path: string,
+    trak: string | undefined,
+    wide: boolean,
+    goal: string | undefined,
+  ) => void
   /** `j` or `k` was pressed in the frame's drawer. */
   readonly onDrawerStep: (path: string, step: Step) => void
 }
@@ -149,7 +161,7 @@ export interface HostRail {
    * while the host's list is empty; absent for public's.
    */
   readonly empty: { readonly title: string; readonly sentence: string } | undefined
-  /** A project's trak drawer shown alone over the pane; absent for none. */
+  /** A project's drawer shown alone over the pane; absent for none. */
   readonly drawer: HostDrawer | undefined
 }
 

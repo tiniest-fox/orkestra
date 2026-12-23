@@ -28,7 +28,7 @@ const ProjectRow = ({
   /** Absent where the list has no menu, which draws no `⋯`. */
   readonly onMenu: ((path: string, x: number, y: number) => void) | undefined
 }): ReactNode => {
-  const owed = owedOf(project.traks) ?? 0
+  const owed = owedOf(project) ?? 0
   const status = statusOf(project)
   return (
     <li>

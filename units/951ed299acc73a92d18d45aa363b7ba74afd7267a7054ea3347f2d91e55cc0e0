@@ -1,3 +1,5 @@
+src/app/conditions.test.ts
+src/app/push.test.ts
 src/app/report.test.ts
 test/e2e/absent-sandbox.test.ts
 test/e2e/agent-failures.test.ts
@@ -74,6 +76,7 @@ test/e2e/steering.test.ts
 test/e2e/stuck.test.ts
 test/e2e/switch-model.test.ts
 test/e2e/time-wait.test.ts
+test/e2e/trak-mcp-wire.test.ts
 test/e2e/turn-log.test.ts
 test/e2e/unborn-sandbox.test.ts
 test/e2e/unfetched.test.ts

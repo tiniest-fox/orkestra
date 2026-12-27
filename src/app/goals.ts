@@ -51,7 +51,13 @@ import { Sandboxes } from "../vcs/ports/sandboxes.js"
 import type { Attachment } from "../workflow/domain/attachment.js"
 import { render, type TemplateName } from "../prompts/index.js"
 import { Prompts } from "../prompts/ports/prompts.js"
-import { BranchName, type GitHubRefused, githubRefused, MergeInto } from "../vcs/index.js"
+import {
+  BranchName,
+  type GitHubRefused,
+  githubRefused,
+  type GoalStanding,
+  MergeInto,
+} from "../vcs/index.js"
 import { Forge } from "../vcs/ports/forge.js"
 import { Vcs } from "../vcs/ports/vcs.js"
 import { Events } from "../workflow/domain/event.js"
@@ -610,7 +616,8 @@ const subgoalsLive = (goal: Goal): string | undefined => {
  * merge commit on `origin` are the record. A conflict changes nothing, since `merge`
  * aborts it before anything is pushed, and is answered with the paths and the default
  * branch's commit for the trak the composer opens to resolve it. One way only: the goal
- * branch reaches the default branch through the pull request Confirm done opens.
+ * branch's unmerged work reaches the default branch through the pull request Confirm done
+ * opens.
  *
  * A sub-goal is refused: its base is its parent's goal branch, not the default branch.
  */
@@ -1504,12 +1511,27 @@ const subgoalMerged = (goal: Goal) =>
       : SubgoalConflictedDto.make({ into, paths: [...merged.right.paths] })
   })
 
+/** Commits a person has to go and find, each by its short sha and where it is. */
+const whereabouts = (tips: GoalStanding["unlanded"]): string =>
+  tips
+    .map((tip) => `${tip.commit.slice(0, 12)} at ${tip.at.map((at) => `\`${at}\``).join(" and ")}`)
+    .join(", ")
+
 /**
- * Confirm done on a goal with a goal branch: the engine's checkout of it pushed, where a
- * push after a merge failed, then one pull request from it into the default branch opened
- * or updated, under the goal's title and its finished state. Nothing is merged — that is
- * a person's. The refusal where any of it fails, so the goal stays at its done gate and
- * the next Confirm tries again.
+ * Confirm done on a goal with a goal branch, settled by what the branch still holds that
+ * the default branch does not:
+ *
+ * - **nothing**, whether or not `origin` still has the branch: no pull request, and the
+ *   goal closes;
+ * - **unmerged work, on `origin`**: the engine's checkout pushed, where a push after a merge
+ *   failed, then one pull request into the default branch opened or updated, under the
+ *   goal's title and its finished state. Nothing is merged — that is a person's;
+ * - **unmerged work, and the branch gone from `origin`**: refused, naming where the commits
+ *   are. The branch is not made again, since somebody deleted it.
+ *
+ * Git answers first, and the forge is asked only about a commit git cannot show landed.
+ * The refusal where anything fails, a question neither could answer included, so the goal
+ * stays at its done gate and the next Confirm tries again.
  */
 const goalPullOpened = (goal: Goal) =>
   Effect.gen(function* () {
@@ -1517,26 +1539,41 @@ const goalPullOpened = (goal: Goal) =>
     const branch = goalBranchOf(goal)
     if (spec === undefined || branch === undefined) return undefined
     const vcs = yield* Vcs
-    const sent = yield* Effect.either(
-      Effect.zipRight(
-        vcs.pushGoal(goal.id, branch),
-        Effect.flatMap(vcs.defaultBranch(), (named) =>
-          named === undefined
-            ? Effect.orElseSucceed(vcs.repairDefaultBranch(), () => undefined)
-            : Effect.succeed(named),
-        ),
-      ),
-    )
-    if (Either.isLeft(sent))
+    const forge = yield* Forge
+    const read = yield* Effect.either(vcs.goalStanding(goal.id, branch))
+    if (Either.isLeft(read)) {
+      return refusedBranch(
+        `what \`${branch}\` still holds could not be read: ${read.left.reason}`,
+        read.left.github,
+      )
+    }
+    const { base, onOrigin, unlanded } = read.right
+    if (unlanded.length === 0) return undefined
+    const merged = yield* forge.mergedHeads(branch, base)
+    const unmerged =
+      merged._tag === "Listed"
+        ? unlanded.filter((tip) => !merged.commits.includes(tip.commit))
+        : unlanded
+    if (unmerged.length === 0) return undefined
+    const unread =
+      merged._tag === "Unavailable"
+        ? `whether a pull request from \`${branch}\` into \`${base}\` already merged could not be read: ${merged.why}`
+        : undefined
+    if (!onOrigin) {
+      const gone = `\`${branch}\` is gone from \`origin\`, and unmerged commits remain: ${whereabouts(unmerged)}`
+      return refusedBranch(unread === undefined ? gone : `${gone}; ${unread}`)
+    }
+    if (merged._tag === "Unavailable") {
+      return refusedBranch(unread ?? merged.why, githubRefused("open", branch, merged.why))
+    }
+    const sent = yield* Effect.either(vcs.pushGoal(goal.id, branch))
+    if (Either.isLeft(sent)) {
       return refusedBranch(
         `\`${branch}\` could not be pushed: ${sent.left.reason}`,
         sent.left.github,
       )
-    const base = sent.right
-    if (base === undefined) {
-      return refusedBranch("`origin` names no default branch to open the goal's pull request into")
     }
-    const opened = yield* (yield* Forge).openPullRequest(branch, base, spec.title, spec.finished)
+    const opened = yield* forge.openPullRequest(branch, base, spec.title, spec.finished)
     return opened._tag === "Opened"
       ? undefined
       : refusedBranch(
@@ -1641,7 +1678,7 @@ const actGoalRoute = Router.post(
           // proposal would have been.
           const live = subgoalsLive(goal)
           if (live !== undefined) return SubgoalsLiveDto.make({ subgoals: live })
-          // Only a top goal opens a pull request; a sub-goal lands on its parent's branch.
+          // Only a top goal can open a pull request; a sub-goal lands on its parent's branch.
           const landing =
             goal.parent === undefined ? yield* goalPullOpened(goal) : yield* subgoalMerged(goal)
           if (landing !== undefined) return landing

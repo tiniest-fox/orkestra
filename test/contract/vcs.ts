@@ -2760,6 +2760,123 @@ const goalCheckoutOnGit = (inRepo: InRepo): void => {
   })
 }
 
+const standingOf = (vcs: VcsShape) => vcs.goalStanding("ship-1", GOAL)
+/** `name` committed on the goal branch on `origin`, from a clone the engine has not fetched. */
+const goalAhead = (from: Origin, name: string): string => {
+  git(from.elsewhere, "fetch", "--quiet", "origin")
+  git(from.elsewhere, "checkout", "--quiet", "-B", "ship", `origin/${GOAL}`)
+  commitFile(from.elsewhere, name)
+  git(from.elsewhere, "push", "--quiet", "origin", `ship:${GOAL}`)
+  return git(from.origin, "rev-parse", GOAL)
+}
+/** The goal branch squashed onto `main` on `origin`, then `after` run there and pushed too. */
+const squashGoal = (from: Origin, after: () => void = () => {}): void => {
+  git(from.elsewhere, "fetch", "--quiet", "origin")
+  git(from.elsewhere, "checkout", "--quiet", "-B", "landing", "origin/main")
+  git(from.elsewhere, "merge", "--quiet", "--squash", `origin/${GOAL}`)
+  git(from.elsewhere, "commit", "--quiet", "-m", "squashed")
+  after()
+  git(from.elsewhere, "push", "--quiet", "origin", "landing:main")
+}
+const makeGoalCheckout = (vcs: VcsShape) =>
+  vcs.merge(
+    MergeInto.Goal({ goal: "ship-1", branch: GOAL }),
+    BranchName.make("origin/main"),
+    "Merge main",
+  )
+
+/** What a goal branch still holds that the default branch lacks, read off `origin` as it is now. */
+const goalStandingOnGit = (inRepo: InRepo): void => {
+  it("names a commit origin's goal branch gained unfetched, and none once it is squashed into main", async () => {
+    await inRepo(async ({ repo, vcs, run }) => {
+      await withGoalOrigin(repo, async (from) => {
+        await run(vcs.createGoalBranch(GOAL))
+        expect(await run(standingOf(vcs))).toEqual({ base: "main", onOrigin: true, unlanded: [] })
+
+        const commit = goalAhead(from, "ship.txt")
+        expect(await run(standingOf(vcs))).toEqual({
+          base: "main",
+          onOrigin: true,
+          unlanded: [{ commit, at: [`origin/${GOAL}`] }],
+        })
+
+        // `main` moves on elsewhere in the tree, which hides nothing.
+        squashGoal(from, () => commitFile(from.elsewhere, "later.txt"))
+        expect((await run(standingOf(vcs))).unlanded).toEqual([])
+      })
+    })
+  })
+
+  it("still names a squashed commit where main has changed the same lines since", async () => {
+    await inRepo(async ({ repo, vcs, run }) => {
+      await withGoalOrigin(repo, async (from) => {
+        await run(vcs.createGoalBranch(GOAL))
+        const commit = goalAhead(from, "ship.txt")
+        squashGoal(from, () => commitOnHost(from.elsewhere, "ship.txt", "ship, then more\n"))
+
+        expect((await run(standingOf(vcs))).unlanded).toMatchObject([{ commit }])
+      })
+    })
+  })
+
+  it("names the checkout for commits never pushed, and neither copy twice", async () => {
+    await inRepo(async ({ repo, vcs, run }) => {
+      await withGoalOrigin(repo, async (from) => {
+        await run(vcs.createGoalBranch(GOAL))
+        const pushed = goalAhead(from, "ship.txt")
+        await run(makeGoalCheckout(vcs))
+        const checkout = join(repo, ".orkestra", ".worktrees", "goal-ship-1")
+        expect((await run(standingOf(vcs))).unlanded).toMatchObject([
+          { commit: pushed, at: [expect.stringContaining("goal-ship-1"), `origin/${GOAL}`] },
+        ])
+
+        commitFile(checkout, "unsent.txt")
+        const unsent = git(checkout, "rev-parse", "HEAD")
+        const read = await run(standingOf(vcs))
+        expect(read.unlanded.map((tip) => tip.commit)).toEqual([unsent])
+        // Read, never pushed.
+        expect(git(from.origin, "rev-parse", GOAL)).toBe(pushed)
+
+        // The checkout and `origin` each with a commit the other lacks.
+        const theirs = goalAhead(from, "sibling.txt")
+        const both = await run(standingOf(vcs))
+        expect(both.unlanded.map((tip) => tip.commit)).toEqual([unsent, theirs])
+      })
+    })
+  })
+
+  it("reads the last-fetched copy where origin lost the branch, and makes no branch", async () => {
+    await inRepo(async ({ repo, vcs, run }) => {
+      await withGoalOrigin(repo, async (from) => {
+        await run(vcs.createGoalBranch(GOAL))
+        const commit = goalAhead(from, "ship.txt")
+        await run(vcs.fetch())
+        git(from.origin, "branch", "-D", GOAL)
+
+        expect(await run(standingOf(vcs))).toEqual({
+          base: "main",
+          onOrigin: false,
+          unlanded: [{ commit, at: [`origin/${GOAL}`] }],
+        })
+        expect(git(from.origin, "branch", "--list", GOAL)).toBe("")
+      })
+    })
+  })
+
+  it("fails where origin cannot be reached, and where there is no origin", async () => {
+    await inRepo(async ({ repo, vcs, run }) => {
+      const none = await run(Effect.either(standingOf(vcs)))
+      expect(none).toMatchObject({ _tag: "Left", left: { op: "read goal branch" } })
+      await withGoalOrigin(repo, async () => {
+        await run(vcs.createGoalBranch(GOAL))
+        git(repo, "remote", "set-url", "origin", join(repo, "no-such-remote.git"))
+        const read = await run(Effect.either(standingOf(vcs)))
+        expect(read).toMatchObject({ _tag: "Left", left: { op: "fetch origin" } })
+      })
+    })
+  })
+}
+
 export const vcsGitRemoteContract = (c: VcsUnderTest): void => {
   const inRepo = inRepoFor(c)
   describe(`Vcs contract, git only, against a remote: ${c.label}`, () => {
@@ -2784,5 +2901,6 @@ export const vcsGitPushContract = (c: VcsUnderTest): void => {
     pushRefusedOnGit(inRepo)
     goalBranchOnGit(inRepo)
     goalCheckoutOnGit(inRepo)
+    goalStandingOnGit(inRepo)
   })
 }

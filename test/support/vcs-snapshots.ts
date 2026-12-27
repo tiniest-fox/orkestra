@@ -741,6 +741,7 @@ const shape = (repo: Repo): VcsShape => ({
       return tip !== undefined && isAncestor(repo, sha, tip)
     }),
   createGoalBranch: () => Effect.fail(failed("create goal branch", "no remote in this world")),
+  goalStanding: () => Effect.fail(failed("read goal branch", "no remote in this world")),
   pushGoal: () => Effect.void,
   removeGoalCheckout: () => Effect.void,
   hostBranch: () => Effect.succeed(repo.host),

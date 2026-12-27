@@ -42,8 +42,8 @@ export interface GoalFile {
   readonly limits: GoalLimits
   /**
    * The goal branch: where every trak of the goal lands, through its pull request or the
-   * Merge press, and what one pull request into the default branch carries once the goal
-   * is done. Absent, the traks land on the default branch as any trak does.
+   * Merge press, and whose unmerged work one pull request carries into the default branch
+   * once the goal is done. Absent, the traks land on the default branch as any trak does.
    */
   readonly branch?: string
 }

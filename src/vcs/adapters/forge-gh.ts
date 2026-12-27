@@ -50,6 +50,7 @@ import {
   ForgeAnswer,
   ForgeListing,
   ForgeMerge,
+  ForgeMergedHeads,
   ForgeOpen,
   type MergeMethod,
 } from "../types/pull-request.js"
@@ -475,6 +476,38 @@ const openPull = (
     })
   })
 
+/** `openPull`'s question asked of the merged ones, for the commits they merged. */
+const mergedHeads = (
+  proc: ProcessShape,
+  cwd: string,
+  head: BranchName,
+  base: BranchName,
+): Effect.Effect<ForgeMergedHeads> =>
+  call(proc, cwd, [
+    "pr",
+    "list",
+    "--head",
+    head,
+    "--base",
+    base,
+    "--state",
+    "merged",
+    "--limit",
+    "100",
+    "--json",
+    "headRefOid",
+    "--jq",
+    ".[].headRefOid",
+  ]).pipe(
+    Effect.map(
+      Either.match({
+        onLeft: (why): ForgeMergedHeads => ForgeMergedHeads.Unavailable({ why }),
+        onRight: (out) =>
+          ForgeMergedHeads.Listed({ commits: out.split("\n").filter((line) => line !== "") }),
+      }),
+    ),
+  )
+
 /**
  * `startDir` rather than a repository root, and unlike `GitCliLayer` this
  * resolves nothing at construction: `gh` walks up for the repository itself, and
@@ -492,6 +525,7 @@ export const GhForgeLayer = (startDir: string): Layer.Layer<Forge, never, Proces
         merge: (branch, pick) => mergeBranch(proc, startDir, branch, pick),
         openPullRequest: (head, base, title, body) =>
           openPull(proc, startDir, head, base, title, body),
+        mergedHeads: (head, base) => mergedHeads(proc, startDir, head, base),
       } satisfies ForgeShape
     }),
   )

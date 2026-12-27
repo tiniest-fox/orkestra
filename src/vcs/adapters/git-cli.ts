@@ -73,6 +73,7 @@ import {
   BranchName,
   ChangeRange,
   CommitSha,
+  type GoalStanding,
   KeptWork,
   MergeInto,
   MergeOutcome,
@@ -1500,12 +1501,113 @@ const pushGoal = (
   })
 
 /**
+ * `origin`'s copy of a branch fetched into `origin/<branch>`, with the destination spelled
+ * out: a clone whose configured refspec leaves the branch out would otherwise fetch it and
+ * leave the ref where it was, and the stale ref would be read as `origin` now.
+ */
+const fetchTracked = (
+  proc: ProcessShape,
+  repoRoot: string,
+  branch: BranchName,
+): Effect.Effect<void, GitFailed> =>
+  Effect.asVoid(
+    gitRemote(proc, repoRoot, "fetch origin", [
+      "fetch",
+      "origin",
+      `+refs/heads/${branch}:${remoteRefFor(branch)}`,
+    ]),
+  )
+
+/**
+ * Whether `target` already has `commit`'s work: its history, or — after a squash or a
+ * rebase merge — its changes, where a merge would leave `target`'s tree as it is. A merge
+ * that conflicts shows nothing, so it answers no.
+ */
+const landedOn = (
+  proc: ProcessShape,
+  repoRoot: string,
+  target: string,
+  commit: CommitSha,
+): Effect.Effect<boolean, GitFailed> =>
+  Effect.gen(function* () {
+    const op = "read goal branch"
+    const ancestry = ["merge-base", "--is-ancestor", commit, target]
+    if (yield* gitAnswers(proc, repoRoot, op, ancestry)) return true
+    const args = ["merge-tree", "--write-tree", target, commit]
+    const merged = yield* runGit(proc, repoRoot, op, args)
+    if (merged.code === 1) return false
+    if (merged.code !== 0) return yield* Effect.fail(gitFailed(op, args, merged))
+    const tree = yield* git(proc, repoRoot, op, ["rev-parse", `${target}^{tree}`])
+    return merged.out.trim() === tree
+  })
+
+/**
+ * The goal branch's tips the engine can see, each with where it is, leaving out one that
+ * another's history holds: a checkout behind `origin/<branch>` has nothing of its own, and
+ * listed apart it would need its own proof that it landed.
+ */
+const goalTips = (
+  proc: ProcessShape,
+  repoRoot: string,
+  goal: string,
+  branch: BranchName,
+): Effect.Effect<GoalStanding["unlanded"], GitFailed> =>
+  Effect.gen(function* () {
+    const op = "read goal branch"
+    const path = goalCheckoutPathFor(repoRoot, goal)
+    const tracked = `origin/${branch}`
+    const fetched = yield* refTip(proc, repoRoot, op, remoteRefFor(branch))
+    const head = (yield* hasCheckout(proc, repoRoot, path))
+      ? CommitSha.make(yield* git(proc, path, op, ["rev-parse", "HEAD"]))
+      : undefined
+    if (head === undefined) return fetched === undefined ? [] : [{ commit: fetched, at: [tracked] }]
+    if (fetched === undefined) return [{ commit: head, at: [path] }]
+    if (head === fetched) return [{ commit: head, at: [path, tracked] }]
+    const under = (a: CommitSha, b: CommitSha) =>
+      gitAnswers(proc, repoRoot, op, ["merge-base", "--is-ancestor", a, b])
+    if (yield* under(head, fetched)) return [{ commit: fetched, at: [tracked] }]
+    if (yield* under(fetched, head)) return [{ commit: head, at: [path] }]
+    return [
+      { commit: head, at: [path] },
+      { commit: fetched, at: [tracked] },
+    ]
+  })
+
+/** The port carries the contract. */
+const readGoalStanding = (
+  proc: ProcessShape,
+  repoRoot: string,
+  goal: string,
+  branch: BranchName,
+): Effect.Effect<GoalStanding, GitFailed> =>
+  Effect.gen(function* () {
+    // Not `defaultOrRepaired`: an `origin` that could not be asked is its own reason here.
+    const base = yield* repairDefaultBranch(proc, repoRoot)
+    if (base === undefined) {
+      return yield* Effect.fail(
+        new GitFailed({
+          op: "read goal branch",
+          reason: `\`origin\` names no default branch to compare \`${branch}\` with`,
+        }),
+      )
+    }
+    yield* fetchTracked(proc, repoRoot, base)
+    const onOrigin = yield* originHolds(proc, repoRoot, branch)
+    if (onOrigin) yield* fetchTracked(proc, repoRoot, branch)
+    const tips = yield* goalTips(proc, repoRoot, goal, branch)
+    const unlanded = yield* Effect.filter(tips, (tip) =>
+      Effect.map(landedOn(proc, repoRoot, remoteRefFor(base), tip.commit), (landed) => !landed),
+    )
+    return { base, onOrigin, unlanded }
+  })
+
+/**
  * One permit per key, made the first time the key asks, held whole around what it wraps.
  *
  * **Keyed by goal**, every operation on a goal checkout — a merge's fetch, level, merge
- * and push, `pushGoal`, `removeGoalCheckout` — takes it: two traks of one goal merge from
- * separate drives, and without it one merge's level moves `HEAD` off the other's commit
- * before that one pushes.
+ * and push, `readGoalStanding`, `pushGoal`, `removeGoalCheckout` — takes it: two traks of
+ * one goal merge from separate drives, and without it one merge's level moves `HEAD` off
+ * the other's commit before that one pushes.
  *
  * **Keyed by a parent's checkout path**, every merge into it takes it, the abort of a
  * conflicted one included: sibling children end in separate drives, and two `git merge`
@@ -1538,6 +1640,18 @@ const removeGoalCheckout = (
       yield* git(proc, repoRoot, "prune worktrees", ["worktree", "prune"])
     }
   })
+
+/** The port's four on a goal branch, each that touches the goal checkout under its permit. */
+const goalBranchWith = (
+  proc: ProcessShape,
+  repoRoot: string,
+  permits: KeyedPermits,
+): Pick<VcsShape, "createGoalBranch" | "goalStanding" | "pushGoal" | "removeGoalCheckout"> => ({
+  createGoalBranch: (branch, from) => createGoalBranch(proc, repoRoot, branch, from),
+  goalStanding: (goal, branch) => permits(goal)(readGoalStanding(proc, repoRoot, goal, branch)),
+  pushGoal: (goal, branch) => permits(goal)(pushGoal(proc, repoRoot, goal, branch)),
+  removeGoalCheckout: (goal) => permits(goal)(removeGoalCheckout(proc, repoRoot, goal)),
+})
 
 /**
  * The same merge, in memory, before anybody presses anything.
@@ -5318,9 +5432,7 @@ export const GitCliLayer = (
         wouldConflict: (into, branch) => wouldConflict(proc, repoRoot, into, branch),
         contains: (into, branch) => contains(proc, repoRoot, into, branch),
         ...holdsWith(proc, repoRoot, record),
-        createGoalBranch: (branch, from) => createGoalBranch(proc, repoRoot, branch, from),
-        pushGoal: (goal, branch) => permits(goal)(pushGoal(proc, repoRoot, goal, branch)),
-        removeGoalCheckout: (goal) => permits(goal)(removeGoalCheckout(proc, repoRoot, goal)),
+        ...goalBranchWith(proc, repoRoot, permits),
         hostBranch: () => hostBranch(proc, repoRoot),
         ...defaultBranchWith(proc, repoRoot),
         originTip: (branch) =>

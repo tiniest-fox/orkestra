@@ -11,7 +11,13 @@ import { Forge, type ForgeShape } from "../ports/forge.js"
 import { Vcs, type VcsShape } from "../ports/vcs.js"
 import { GitFailed } from "../types/errors.js"
 import { HostHead, StashedSync, SyncRefusal } from "../types/host-status.js"
-import { ForgeAnswer, ForgeListing, ForgeMerge, ForgeOpen } from "../types/pull-request.js"
+import {
+  ForgeAnswer,
+  ForgeListing,
+  ForgeMerge,
+  ForgeMergedHeads,
+  ForgeOpen,
+} from "../types/pull-request.js"
 import {
   BranchMove,
   BranchName,
@@ -85,6 +91,8 @@ export const NoVcsLayer = Layer.succeed(Vcs, {
   // with no `origin` refuses it.
   createGoalBranch: () =>
     Effect.fail(new GitFailed({ op: "create goal branch", reason: "no git in this world" })),
+  goalStanding: () =>
+    Effect.fail(new GitFailed({ op: "read goal branch", reason: "no git in this world" })),
   pushGoal: () => Effect.void,
   removeGoalCheckout: () => Effect.void,
   // Nothing is checked out, so there is no branch to be standing on — which is
@@ -137,4 +145,6 @@ export const NoForgeLayer = Layer.succeed(Forge, {
   listing: () => Effect.succeed(ForgeListing.Unavailable({ why: "no forge in this world" })),
   merge: () => Effect.succeed(ForgeMerge.Refused({ why: "no forge in this world" })),
   openPullRequest: () => Effect.succeed(ForgeOpen.Refused({ why: "no forge in this world" })),
+  mergedHeads: () =>
+    Effect.succeed(ForgeMergedHeads.Unavailable({ why: "no forge in this world" })),
 } satisfies ForgeShape)

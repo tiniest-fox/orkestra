@@ -10,16 +10,18 @@
 // It writes two things. The merge of a pull request — for a trak a person or a goal set
 // to merge itself, made once the forge says it would go in, and for a person's press on
 // the finished band, which the forge itself accepts or refuses. And the one pull request
-// a goal with a goal branch opens into the default branch when a person confirms it done. Approving, re-running a
-// check, resolving a thread and replying to a comment are all deliberately absent: what
-// this repository does with a review is re-enter the trak with it, so a forge we can
-// otherwise write to would be a second way for work to happen.
+// a goal's branch with unmerged work opens into the default branch when a person confirms
+// the goal done. Approving, re-running a check, resolving a thread and replying to a
+// comment are all deliberately absent: what this repository does with a review is re-enter
+// the trak with it, so a forge we can otherwise write to would be a second way for work to
+// happen.
 
 import { Context, type Effect } from "effect"
 import type {
   ForgeAnswer,
   ForgeListing,
   ForgeMerge,
+  ForgeMergedHeads,
   ForgeOpen,
   MergeMethod,
 } from "../types/pull-request.js"
@@ -106,6 +108,16 @@ export interface ForgeShape {
     title: string,
     body: string,
   ) => Effect.Effect<ForgeOpen>
+
+  /**
+   * The head commit of every merged pull request from `head` into `base` — what proves a
+   * squash or a rebase landed a commit once the base has moved on and git cannot show it.
+   *
+   * **Every one, where `listing` names only the branch's newest**: a pull request opened
+   * after the merge, or into another base, would hide the one that merged. **No error
+   * channel, for the reason above.**
+   */
+  readonly mergedHeads: (head: BranchName, base: BranchName) => Effect.Effect<ForgeMergedHeads>
 }
 
 export class Forge extends Context.Tag("vcs/Forge")<Forge, ForgeShape>() {}

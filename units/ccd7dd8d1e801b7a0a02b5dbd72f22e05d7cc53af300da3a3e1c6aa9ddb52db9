@@ -1,0 +1,4 @@
+test/domain.test.ts
+test/e2e/goals.test.ts
+test/e2e/http-api.test.ts
+test/e2e/sim.test.ts

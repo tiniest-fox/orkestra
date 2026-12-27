@@ -1,1 +1,12 @@
 test/domain.test.ts
+test/e2e/auto-merge.test.ts
+test/e2e/checks.test.ts
+test/e2e/deploy.test.ts
+test/e2e/engine-tools.test.ts
+test/e2e/git-bar.test.ts
+test/e2e/hand-off.test.ts
+test/e2e/hosted-processes.test.ts
+test/e2e/http-api.test.ts
+test/e2e/merge-conflict.test.ts
+test/e2e/persistence.test.ts
+test/e2e/worktrees.test.ts

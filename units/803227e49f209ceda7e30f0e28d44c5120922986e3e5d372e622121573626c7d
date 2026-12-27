@@ -1,3 +1,16 @@
+client/src/App.test.tsx
+client/src/features/goal/GoalPage.test.tsx
+client/src/features/new-trak/NewTrakPage.test.tsx
+client/src/features/rail/tile.test.ts
+client/src/features/trak-detail/TrakDetailPage.controls.test.tsx
+client/src/features/trak-detail/TrakDetailPage.endings.test.tsx
+client/src/features/trak-detail/TrakDetailPage.header.test.tsx
+client/src/features/trak-detail/TrakDetailPage.phone.test.tsx
+client/src/features/trak-detail/TrakDetailPage.pieces.test.tsx
+client/src/features/trak-detail/TrakDetailPage.test.tsx
+client/src/features/trak-detail/processes/SidePanel.test.tsx
+client/src/features/traks-list/TraksListPage.phone.test.tsx
+client/src/features/traks-list/TraksListPage.test.tsx
 src/app/conditions.test.ts
 src/app/dto.test.ts
 src/app/host-git.test.ts

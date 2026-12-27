@@ -1263,7 +1263,7 @@ const subgoalDtos = (goal: Goal) =>
 
 /**
  * The one check in front of every per-goal route — `/api/goals/:id` and everything under it,
- * here and the composer's MCP endpoint in `trak-mcp.ts`: a goal the viewer does not see
+ * here and the composer's MCP endpoints in `trak-mcp.ts`: a goal the viewer does not see
  * answers the 404 of a missing one (`hiddenUnseen` in `people.ts`).
  */
 export const goalGate = hiddenUnseen("/api/goals/:id", (id) => ({ goal: GoalId.make(id) }))

@@ -1,0 +1,4 @@
+test/e2e/deploy.test.ts
+test/e2e/engine-tools.test.ts
+test/e2e/goals.test.ts
+test/e2e/pull-request.test.ts

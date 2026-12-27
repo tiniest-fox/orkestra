@@ -29,7 +29,8 @@
 // **What it remembers between ticks is in memory**, as the condition sweep's is: which head
 // last read `none` or `passed`, and how many merges in a row were refused. A restart
 // forgets both, which costs one more tick before a merge and resets a refusal count —
-// never a merge that should not happen.
+// never a merge that should not happen. A goal's pull request that settled before the
+// restart stays settled, because its log says so — `settledOnLog` in `goal-pull.ts`.
 //
 // **What is left alone.** A person's trak outside a goal is never archived from here,
 // and one whose pull request is still open is not archived either. A trak resting on a

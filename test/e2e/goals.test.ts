@@ -19,6 +19,7 @@ import {
   Exit,
   Layer,
   Queue,
+  Ref,
   Schedule,
   Schema,
   Stream,
@@ -57,7 +58,7 @@ import {
   type Turn,
 } from "../support/scripted-agent.js"
 import { Drives, openTrak } from "../../src/app/drive.js"
-import { forgeSweep, sweepMemory } from "../../src/app/forge-sweep.js"
+import { forgeSweep, startForgeSweep, sweepMemory } from "../../src/app/forge-sweep.js"
 import { GoalDrives } from "../../src/app/goal-drives.js"
 import { reconcileGoals, watchGoalTraks } from "../../src/app/goals.js"
 import {
@@ -93,7 +94,7 @@ import { replayHistory } from "../../src/workflow/domain/replay.js"
 import { GoalId, TrakId, UserId, atRest } from "../../src/workflow/domain/trak.js"
 import { Frame, type Framed } from "../../src/workflow/ports/feed.js"
 import { GoalStore } from "../../src/workflow/ports/goal-store.js"
-import { Locks } from "../../src/workflow/ports/locks.js"
+import { Locks, type LocksShape } from "../../src/workflow/ports/locks.js"
 import { Store } from "../../src/workflow/ports/store.js"
 
 const { call } = mount(goalRoutes, trakRoutes)
@@ -2865,6 +2866,80 @@ const saidByGitHub = (forge: OpeningForge, change: Partial<PullRequestSummary>) 
     yield* sweep
   })
 
+/**
+ * The goal's pull request saying `change` for the ticks that settle it, the person told once.
+ * The length of the goal's log then, for `nothingSince`.
+ */
+const settledPull = (forge: OpeningForge, repoDir: string, change: Partial<PullRequestSummary>) =>
+  Effect.gen(function* () {
+    yield* confirmedOpen(repoDir)
+    if (forge.says.pull !== undefined) forge.says.pull = { ...forge.says.pull, ...change }
+    const memory = yield* sweepMemory
+    yield* forgeSweep(memory)
+    yield* forgeSweep(memory)
+    expect((yield* goalNow(SHIPPING))?.pull?.read?.settled).toBe(true)
+    yield* told
+    expect(yield* Queue.size(yield* PushSent)).toBe(0)
+    return (yield* goalTags(SHIPPING)).length
+  })
+
+/** The goal's log is as long as it was, nothing was pushed, and it still needs its person. */
+const nothingSince = (length: number) =>
+  Effect.gen(function* () {
+    expect(yield* goalTags(SHIPPING)).toHaveLength(length)
+    expect(yield* Queue.size(yield* PushSent)).toBe(0)
+    expect((yield* goalNow(SHIPPING))?.waitingSince).toBeDefined()
+  })
+
+/**
+ * One engine copy's locks as an external store has them: a job runs on the copy holding
+ * `lease`, and every other copy asks again. `heard` ends once this copy has let go of a
+ * goal's permit, so after whatever it wrote or sent under it.
+ */
+const copyLeasing = (lease: Ref.Ref<string | undefined>, copy: string) =>
+  Effect.gen(function* () {
+    const permits = yield* Locks
+    const heard = yield* Deferred.make<void>()
+    const locks: LocksShape = {
+      ...permits,
+      withGoal: (id) => (effect) =>
+        Effect.ensuring(permits.withGoal(id)(effect), Deferred.succeed(heard, undefined)),
+      expiresAfter: 5,
+      withJob: () => (effect) =>
+        Effect.acquireUseRelease(
+          Ref.modify(lease, (holder) =>
+            holder === undefined ? ([true, copy] as const) : ([false, holder] as const),
+          ),
+          (taken) => (taken ? effect : Effect.succeed(undefined)),
+          (taken) => (taken ? Ref.set(lease, undefined) : Effect.void),
+        ),
+    }
+    return { locks, heard }
+  })
+
+/**
+ * The sweep on one engine copy until the pull request settles, then on a second copy, which
+ * asked for the job throughout and holds it once the first lets go.
+ */
+const takenOver = (forge: OpeningForge, repoDir: string) =>
+  Effect.gen(function* () {
+    const lease = yield* Ref.make<string | undefined>(undefined)
+    const first = yield* copyLeasing(lease, "first")
+    const second = yield* copyLeasing(lease, "second")
+    const before = yield* first.locks.withJob("forge")(
+      Effect.gen(function* () {
+        yield* Effect.provideService(startForgeSweep, Locks, second.locks)
+        const settled = yield* settledPull(forge, repoDir, { checks: "passed" })
+        expect(yield* Deferred.isDone(second.heard)).toBe(false)
+        return settled
+      }),
+    )
+    if (before === undefined) throw new Error("the first copy never held the job")
+    yield* Deferred.await(second.heard)
+    expect(yield* Ref.get(lease)).toBe("second")
+    yield* nothingSince(before)
+  })
+
 /** `overGoalBranch`, with the composer's and the traks' turns scripted. */
 const overTurns = (
   forge: OpeningForge,
@@ -2953,6 +3028,47 @@ describe("a goal awaiting its pull request's merge", () => {
         yield* saidByGitHub(forge, { state: "merged" })
         expect((yield* goalNow(SHIPPING))?.state._tag).toBe("Done")
         expect(gitIn(checkout, "rev-parse", "HEAD")).toBe(unsent)
+      }),
+    )
+  })
+})
+
+describe("a goal's settled pull request when the sweep's memory starts empty", () => {
+  // What waits on the person: a pull request that can merge, and one only a review holds.
+  it.each([
+    ["can merge", { checks: "passed" }],
+    ["needs a review", { checks: "passed", merging: "blocked", decision: "reviewRequired" }],
+  ] as const)("logs and sends nothing after a restart over one that %s", async (_, says) => {
+    expect.hasAssertions()
+    const forge = forgeOpening()
+    await overGoalBranch(forge, (_around, repoDir) =>
+      Effect.gen(function* () {
+        const before = yield* settledPull(forge, repoDir, says)
+        // A restarted engine's first ticks.
+        const memory = yield* sweepMemory
+        yield* forgeSweep(memory)
+        yield* nothingSince(before)
+        yield* forgeSweep(memory)
+        yield* nothingSince(before)
+      }),
+    )
+  })
+
+  it("logs and sends nothing where a second engine copy takes the sweep over, as under an external store", async () => {
+    expect.hasAssertions()
+    const forge = forgeOpening()
+    await overGoalBranch(forge, (_around, repoDir) => Effect.scoped(takenOver(forge, repoDir)))
+  })
+
+  it("still asks two ticks of a head pushed since", async () => {
+    const forge = forgeOpening()
+    await overGoalBranch(forge, (_around, repoDir) =>
+      Effect.gen(function* () {
+        yield* settledPull(forge, repoDir, { checks: "passed" })
+        yield* saidByGitHub(forge, { head: "b".repeat(40) })
+        const read = (yield* goalNow(SHIPPING))?.pull?.read
+        expect(read?.head).toBe("b".repeat(40))
+        expect(read?.settled).toBeUndefined()
       }),
     )
   })

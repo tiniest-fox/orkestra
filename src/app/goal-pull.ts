@@ -255,6 +255,18 @@ const readingOf = (
 }
 
 /**
+ * Whether the log already holds this head's checks as settled. The sweep's own memory is empty
+ * after a restart, and on an engine copy that has just taken the sweep over: read by that memory
+ * alone, a pull request nothing changed on would be logged as unsettled, and its person told
+ * again once it settled.
+ */
+const settledOnLog = (read: PullReading | undefined, pull: PullRequestSummary): boolean =>
+  read?.settled === true &&
+  read.url === pull.url &&
+  read.head === pull.head &&
+  read.checks === pull.checks
+
+/**
  * What the sweep read of `asked`'s pull request, put on its log where it says something new,
  * and the person told where that begins something only they can move. A merge ends the goal.
  * A problem its composer can fix — `pullProblem` — is filed beside the reading and wakes it;
@@ -263,6 +275,9 @@ const readingOf = (
  * `asked` is the goal as it stood before the forge was asked. Where its pull request was
  * opened again since, or a composer turn ended that may have pushed to it, the answer is
  * about what stood before, and the next tick asks.
+ *
+ * `settled` is the sweep's memory of the tick before; the log's own word counts as well —
+ * `settledOnLog`.
  */
 export const hearGoalPull = (
   asked: Goal,
@@ -290,7 +305,7 @@ export const hearGoalPull = (
             return false
           }
           if (goal.pull.stale && asked.pull?.stale !== true) return false
-          const reading = readingOf(pull, held, settled)
+          const reading = readingOf(pull, held, settled || settledOnLog(goal.pull.read, pull))
           if (reading === undefined) return false
           const says = goal.pull.stale || !sameReading(goal.pull.read, reading)
           const read = says ? [GoalEvents.pullRead(reading)] : []

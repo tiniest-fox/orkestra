@@ -908,7 +908,7 @@ export interface Goal {
    * A gate an earlier turn asked for before it ended on `ServerRequested`, opened once a later
    * turn ends or is stopped, unless that turn asked for one of its own. Apart from `pending`
    * because a failed turn opens only what it asked for itself: this one opened there would
-   * hide the failure and drop the owner's answer.
+   * hide the failure.
    */
   readonly carried: GoalGate | undefined
   readonly escalation: Escalation | undefined

@@ -299,7 +299,8 @@ const GoalTurnStopped = Schema.TaggedStruct("GoalTurnStopped", {
 /**
  * The provider lost the turn. A gate the turn itself asked for still opens. Otherwise the goal
  * is `Failed`, with what the turn was owed for still owed and a carried gate kept: a retry
- * hears the first, and opens the second as it ends.
+ * hears the first, and opens the second as it ends. The owner's answer on a server is kept
+ * either way.
  */
 const GoalTurnFailed = Schema.TaggedStruct("GoalTurnFailed", {
   ...recorded,
@@ -781,8 +782,8 @@ export type GoalTrigger = Data.TaggedEnum<{
     readonly done: boolean
     readonly note: string | undefined
   }
-  /** The owner connected the server the composer asked for, or chose to go without it. */
-  ServerAnswered: { readonly server: string; readonly connected: boolean }
+  /** The owner answered the composer's server request. The answer is `Goal.serverAnswer`. */
+  ServerAnswered: {}
   Woken: {}
   Resumed: {}
 }>
@@ -917,6 +918,12 @@ export interface Goal {
    * `server` gate is about. One declined is not offered again on this goal.
    */
   readonly serverRequests: readonly GoalServerRequest[]
+  /**
+   * The owner's answer to a server request, until a turn ends or is stopped: every turn after
+   * the answer is told it. Apart from `owed` because a chat on a failed goal replaces what is
+   * owed, and the composer would never hear whether it has the server.
+   */
+  readonly serverAnswer: { readonly server: string; readonly connected: boolean } | undefined
   /** The composer's account of the finished goal, while it is proposed. */
   readonly done: string | undefined
   /**
@@ -989,6 +996,7 @@ const fresh = (id: GoalId, first: Opening): Goal => ({
   escalation: undefined,
   action: undefined,
   serverRequests: [],
+  serverAnswer: undefined,
   done: undefined,
   messages: [],
   owed: GoalTrigger.Started(),
@@ -1112,15 +1120,11 @@ export const goalAttachments = (goal: Goal): readonly Attachment[] => [
 /**
  * The chat a goal owes itself once a composer turn has ended: the messages that turn never
  * read, joined oldest first. `undefined` where none waits, or where the goal does not take
- * `Chat`, or where the turn that failed was to hear the owner's answer on a server: the chat
- * would take the answer's place, so the messages wait for the retry. Asked by the driver
- * after each ending it appends and never of a stop, which owes no turn: what waits through a
- * stop goes with the next chat, or to the next turn's pipe.
+ * `Chat`. Asked by the driver after each ending it appends and never of a stop, which owes
+ * no turn: what waits through a stop goes with the next chat, or to the next turn's pipe.
  */
 export const heldGoalChat = (goal: Goal): GoalEvent | undefined =>
-  goal.messages.length === 0 ||
-  !goalOffers(goal.state).includes("Chat") ||
-  (goal.state._tag === "Failed" && goal.owed?._tag === "ServerAnswered")
+  goal.messages.length === 0 || !goalOffers(goal.state).includes("Chat")
     ? undefined
     : GoalActed.make({ action: goalChatWith(goal) })
 
@@ -1180,6 +1184,17 @@ export const approvedDraft = (
   return { file, title, line, finished, limits, ...(branch === undefined ? {} : { branch }) }
 }
 
+/**
+ * A gate this turn asked for before the provider went is still asked: the call was answered,
+ * and what it asked for is on the log. A carried one waits for a retry.
+ */
+const turnFailed = (goal: Goal, event: typeof GoalTurnFailed.Type): Goal => {
+  const kept = { ...goal, session: event.sessionId ?? goal.session }
+  return kept.pending === undefined
+    ? { ...kept, read: event.read, state: GoalState.Failed({ reason: event.reason }) }
+    : afterTurn(kept, event.read)
+}
+
 /** The turn ended on `request_server`, carrying any gate it had already asked for. */
 const serverAsked = (goal: Goal, event: typeof ServerRequested.Type): Goal => ({
   ...goal,
@@ -1187,6 +1202,7 @@ const serverAsked = (goal: Goal, event: typeof ServerRequested.Type): Goal => ({
   read: event.read,
   pending: undefined,
   carried: goal.pending ?? goal.carried,
+  serverAnswer: undefined,
   owed: undefined,
   state: GoalState.AtGate({ gate: "server" }),
   serverRequests: [
@@ -1216,8 +1232,9 @@ const answeredServer = (goal: Goal, connected: boolean): Goal => {
       ...goal,
       owed: undefined,
       serverRequests: [...goal.serverRequests.slice(0, -1), { ...asked, connected }],
+      serverAnswer: { server: asked.server, connected },
     },
-    GoalTrigger.ServerAnswered({ server: asked.server, connected }),
+    GoalTrigger.ServerAnswered(),
   )
 }
 
@@ -1357,19 +1374,17 @@ const moved = (goal: Goal, event: GoalEvent): Goal => {
     case "GoalDrafted":
       return goal.spec === undefined ? { ...goal, draft: event.draft, pending: "file" } : goal
     case "GoalTurnEnded":
-      return afterTurn({ ...goal, session: event.sessionId }, event.read)
+      return afterTurn({ ...goal, session: event.sessionId, serverAnswer: undefined }, event.read)
     case "ServerRequested":
       return serverAsked(goal, event)
     case "GoalTurnStopped":
-      return settledAfter({ ...goal, session: event.sessionId ?? goal.session })
-    case "GoalTurnFailed": {
-      const kept = { ...goal, session: event.sessionId ?? goal.session }
-      // A gate this turn asked for before the provider went is still asked: the call was
-      // answered, and what it asked for is on the log. A carried one waits for a retry.
-      return kept.pending === undefined
-        ? { ...kept, read: event.read, state: GoalState.Failed({ reason: event.reason }) }
-        : afterTurn(kept, event.read)
-    }
+      return settledAfter({
+        ...goal,
+        session: event.sessionId ?? goal.session,
+        serverAnswer: undefined,
+      })
+    case "GoalTurnFailed":
+      return turnFailed(goal, event)
     case "PlanProposed":
       return { ...goal, plan: event.traks, subgoalPlan: event.subgoals ?? [], pending: "plan" }
     case "Replanned":
@@ -1543,7 +1558,7 @@ export const buildGoalPrompt = (
   servers: readonly string[] = [],
 ): string => {
   const owed = goal.owed ?? GoalTrigger.Woken()
-  const { spec } = goal
+  const { spec, serverAnswer: answer } = goal
   const parent = goals.find((g) => g.id === goal.parent?.goal)
   const limits = sharedBudget(spec?.limits ?? {}, parent?.spec?.limits)
   const subgoal = (id: GoalId) => goals.find((g) => g.id === id)
@@ -1593,14 +1608,14 @@ export const buildGoalPrompt = (
     answered: owed._tag === "Answered" ? answeredPairs(owed) : undefined,
     reported: owed._tag === "Reported" ? reportedWork(owed) : undefined,
     serverAnswered:
-      owed._tag === "ServerAnswered"
-        ? {
-            server: owed.server,
-            listed: owed.connected && servers.includes(owed.server),
-            missing: owed.connected && !servers.includes(owed.server),
-            declined: !owed.connected,
-          }
-        : undefined,
+      answer === undefined
+        ? undefined
+        : {
+            server: answer.server,
+            listed: answer.connected && servers.includes(answer.server),
+            missing: answer.connected && !servers.includes(answer.server),
+            declined: !answer.connected,
+          },
     resumed: owed._tag === "Resumed",
     woken: owed._tag === "Woken",
     wakes: unread(goal).map((w) =>

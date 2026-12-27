@@ -296,6 +296,9 @@ const ownerSays = (connected: boolean) => GoalEvents.acted({ _tag: "AnswerServer
 const lost = GoalEvents.turnFailed(SESSION, 0, "provider went away", undefined)
 const turnOver = GoalEvents.turnEnded(SESSION, 0, undefined)
 
+const goOn = GoalEvents.acted({ _tag: "Chat", message: "go on" })
+const CONNECTED = "connected `slack`, and its tools are in this session"
+
 /** The turn after the owner's answer, in a session handed `servers`. */
 const toldAfter = (connected: boolean, servers: readonly string[]) => {
   const goal = after(...watching, serverAsked, ownerSays(connected))
@@ -337,16 +340,16 @@ describe("a server asked of the goal's owner", () => {
       const failed = asked(asking, serverAsked, ownerSays(false), lost)
       expect(failed.state).toEqual({ _tag: "Failed", reason: "provider went away" })
       expect(goalOffers(failed.state)).toContain("Retry")
-      const answer = { _tag: "ServerAnswered", server: "slack", connected: false }
-      expect(failed.owed).toEqual(answer)
+      const answer = { server: "slack", connected: false }
+      expect(failed.serverAnswer).toEqual(answer)
 
       const retried = applyGoalEvent(failed, GoalEvents.acted({ _tag: "Retry" }))
       expect(owesTurn(retried)).toBe(true)
-      expect(retried.owed).toEqual(answer)
+      expect(retried.owed?._tag).toBe("ServerAnswered")
+      expect(retried.serverAnswer).toEqual(answer)
 
       // Lost again, or spoken to instead of retried, it is still to be asked.
-      const chat = GoalEvents.acted({ _tag: "Chat", message: "go on" })
-      for (const between of [[], [lost, GoalEvents.acted({ _tag: "Retry" })], [lost, chat]]) {
+      for (const between of [[], [lost, GoalEvents.acted({ _tag: "Retry" })], [lost, goOn]]) {
         const ended = [...between, turnOver].reduce(applyGoalEvent, retried)
         expect(ended.state).toEqual({ _tag: "AtGate", gate })
         expect(ended).toMatchObject({ [holds]: content })
@@ -366,6 +369,12 @@ describe("a server asked of the goal's owner", () => {
     )
     expect(failed.state).toEqual({ _tag: "AtGate", gate: "action" })
     expect(failed.carried).toBeUndefined()
+
+    // The failed turn may never have read the owner's answer, so the next is told both.
+    const reported = applyGoalEvent(failed, GoalEvents.acted({ _tag: "Reported", done: true }))
+    const told = buildGoalPrompt(templates, reported, [], [], "", undefined, ["slack"])
+    expect(told).toContain(CONNECTED)
+    expect(told).toContain("They report it done.")
   })
 
   it("carries a gate across a second server request", () => {
@@ -381,18 +390,8 @@ describe("a server asked of the goal's owner", () => {
     expect(later.state).toEqual({ _tag: "AtGate", gate: "escalation" })
   })
 
-  it("holds a waiting message for the retry, which the owner's answer is still owed", () => {
-    const waiting = GoalEvents.messageWaiting("k1", "hurry")
-    const failed = after(...watching, serverAsked, waiting, ownerSays(false), lost)
-    expect(heldGoalChat(failed)).toBeUndefined()
-    const retried = [GoalEvents.acted({ _tag: "Retry" }), turnOver].reduce(applyGoalEvent, failed)
-    expect(heldGoalChat(retried)).toMatchObject({ action: { message: "hurry" } })
-  })
-
   it("tells the session what the owner answered, by the servers it was started with", () => {
-    expect(toldAfter(true, ["slack"])).toContain(
-      "connected `slack`, and its tools are in this session",
-    )
+    expect(toldAfter(true, ["slack"])).toContain(CONNECTED)
     expect(toldAfter(true, ["slack"])).not.toContain("escalate")
     expect(toldAfter(true, [])).toContain("the host still does not list it")
     expect(toldAfter(false, [])).toContain("you cannot ask for it again on this goal")
@@ -408,6 +407,55 @@ describe("a server asked of the goal's owner", () => {
       Schema.decodeUnknownSync(GoalEvent)(Schema.encodeSync(GoalEvent)(e)),
     )
     expect([wrote, press]).toEqual([serverAsked, ownerSays(false)])
+  })
+})
+
+describe.each([
+  ["drafting", asked],
+  ["with a spec", (...events: readonly GoalEvent[]) => after(...watching, ...events)],
+] as const)("the owner's answer, on a goal %s", (_, goalOf) => {
+  it.each([
+    [true, CONNECTED],
+    [false, "chose to carry on without `slack`"],
+  ] as const)("tells a chat after a failure the answer, connected: %s", (connected, words) => {
+    const failed = [serverAsked, ownerSays(connected), lost] as const
+    const retry = GoalEvents.acted({ _tag: "Retry" })
+    const anew = GoalEvents.acted({ _tag: "NewSession" })
+    const told = (goal: Goal) =>
+      buildGoalPrompt(templates, goal, [], [], "", undefined, connected ? ["slack"] : [])
+
+    for (const later of [[], [lost, retry], [lost, anew], [lost, goOn]]) {
+      const goal = goalOf(...failed, goOn, ...later)
+      expect(goal.owed?._tag).toBe("Said")
+      expect(goal.serverAnswer).toEqual({ server: "slack", connected })
+      // The answer closes before the person's words open.
+      expect(told(goal)).toMatch(/Carry on[^]*\n\nThe person says:\n\ngo on\n/)
+      expect(told(goal)).toContain(words)
+    }
+
+    const fresh = goalOf(...failed, anew)
+    expect(fresh.session).toBeUndefined()
+    expect(told(fresh)).toContain(words)
+    expect(told(fresh)).toContain(fresh.spec === undefined ? "# A goal, asked" : "# The goal: G")
+  })
+
+  it.each([
+    ["ended", turnOver],
+    ["stopped", GoalEvents.turnStopped(SESSION)],
+    ["asked for another server", serverAsked],
+  ] as const)("tells the answer to no turn after one that %s", (_how, ending) => {
+    const goal = goalOf(serverAsked, ownerSays(true), lost, goOn, ending)
+    expect(goal.serverAnswer).toBeUndefined()
+  })
+
+  it("sends a waiting message after a failure, with the owner's answer beside it", () => {
+    const waiting = GoalEvents.messageWaiting("k1", "hurry")
+    const failed = goalOf(serverAsked, waiting, ownerSays(false), lost)
+    const held = heldGoalChat(failed)
+    if (held === undefined) throw new Error("a chat is held")
+    const told = buildGoalPrompt(templates, applyGoalEvent(failed, held), [], [])
+    expect(told).toContain("The person says:\n\nhurry")
+    expect(told).toContain("chose to carry on without `slack`")
   })
 })
 

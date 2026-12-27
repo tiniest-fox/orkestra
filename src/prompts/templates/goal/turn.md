@@ -106,6 +106,27 @@ Open the traks you are confident in, and list the likely next few with `replan`.
 The person approved the plan. Open what can run now{{#subgoalPlan.length}}, and each
 sub-goal with `open_subgoal`{{/subgoalPlan.length}}.
 {{/approved}}
+{{! The words follow the servers this session was started with, not the press, for
+    `step-server-connected.md`'s reason. First, and closed by a blank line, because a chat
+    on a failed goal or another answer can follow it, and is the person's own words. }}
+{{#serverAnswered}}
+{{#listed}}
+The goal's owner connected `{{server}}`, and its tools are in this session now. Carry on,
+using them.
+{{/listed}}
+{{#missing}}
+The goal's owner connected `{{server}}`, but the host still does not list it for this
+session, so its tools are not here. Carry on without it.
+{{/missing}}
+{{#declined}}
+The goal's owner chose to carry on without `{{server}}`, so its tools are not in this
+session, and you cannot ask for it again on this goal. Carry on without it.
+{{/declined}}
+{{^listed}}
+If the goal cannot be reached without it, say so with `escalate`.
+{{/listed}}
+
+{{/serverAnswered}}
 {{#said}}
 The person says:
 
@@ -155,25 +176,6 @@ They say:
 {{note}}
 {{/note}}
 {{/reported}}
-{{! The words follow the servers this session was started with, not the press, for
-    `step-server-connected.md`'s reason. }}
-{{#serverAnswered}}
-{{#listed}}
-The goal's owner connected `{{server}}`, and its tools are in this session now. Carry on,
-using them.
-{{/listed}}
-{{#missing}}
-The goal's owner connected `{{server}}`, but the host still does not list it for this
-session, so its tools are not here. Carry on without it.
-{{/missing}}
-{{#declined}}
-The goal's owner chose to carry on without `{{server}}`, so its tools are not in this
-session, and you cannot ask for it again on this goal. Carry on without it.
-{{/declined}}
-{{^listed}}
-If the goal cannot be reached without it, say so with `escalate`.
-{{/listed}}
-{{/serverAnswered}}
 {{#drafting}}
 {{#answered}}
 
@@ -192,11 +194,16 @@ file cannot be written without it, ask again instead: `request_action` for anoth
 to get it done, or `escalate` for a decision about going without it.
 {{/done}}
 {{/reported}}
+{{! An answer or a report heard beside it already says to draft, just above. }}
+{{^answered}}
+{{^reported}}
 {{#serverAnswered}}
 
 Draft the goal file with `draft_goal` now, unless your draft already stands as you want it.
 Where something else would change the file, ask the person first with `escalate`.
 {{/serverAnswered}}
+{{/reported}}
+{{/answered}}
 {{/drafting}}
 {{#resumed}}
 The person resumed the goal after a pause. Nothing was opened while it was paused.

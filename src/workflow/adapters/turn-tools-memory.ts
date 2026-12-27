@@ -16,7 +16,6 @@ import {
   type LiveOwner,
   type LiveTurn,
   type OpenTurn,
-  type ReachedTools,
   type ServerAsk,
   TurnTools,
   type TurnToolsShape,
@@ -89,8 +88,7 @@ const touched = (slot: Slot) =>
 
 export const MemoryTurnToolsLayer = (
   server: ((id: TrakId) => McpServer) | undefined,
-  reached: (id: TrakId) => Effect.Effect<ReachedTools | undefined> = () =>
-    Effect.succeed(undefined),
+  reached: TurnToolsShape["reached"] = () => Effect.succeed(undefined),
 ): Layer.Layer<TurnTools> =>
   Layer.effect(
     TurnTools,

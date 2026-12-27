@@ -1,7 +1,8 @@
 // A trak's MCP servers as streamable-HTTP endpoints on the engine, for a session whose CLI
-// runs in the trak's sandbox — and a goal's, for a goal composer in the project's sandbox:
-// there, the `orkestra` shim's command and the proxy's are not, and the engine's port is
-// reached through the tunnel a turn holds open.
+// runs in the trak's sandbox, or in the project's for a composer turn before the trak has a
+// checkout — and a goal's, for a goal composer in the project's sandbox: there, the
+// `orkestra` shim's command and the proxy's are not, and the engine's port is reached
+// through the tunnel a turn holds open.
 //
 //   POST /api/traks/:id/mcp          the trak's tools — the same list and the same calls
 //                                    `trak-tools.ts` serves the shim, answered in-process

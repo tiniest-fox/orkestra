@@ -26,7 +26,8 @@ export interface ServerAsk {
 export type AskLanded = "asked" | "again" | "noTurn"
 
 /**
- * How a session whose CLI runs in the trak's sandbox reaches the engine, where neither
+ * How a session whose CLI runs in a sandbox — the trak's, or the project's for a composer
+ * turn before the trak has a checkout — reaches the engine, where neither
  * the shim's command nor the proxy's exists: each server as an HTTP route on the engine,
  * dialed at the engine's own loopback port, which a tunnel brings into the sandbox.
  */
@@ -38,7 +39,7 @@ export interface ReachedTools {
   /**
    * What the turn's environment adds in the sandbox: under a host's GitHub App, the `gh`
    * wrapper and the git helper that ask the engine for a token through the tunnel at each
-   * use, which a host may provide. Absent everywhere else.
+   * use, which a host may provide for the trak's sandbox. Absent everywhere else.
    */
   readonly env?: Readonly<Record<string, string>>
   /**
@@ -79,9 +80,11 @@ export interface TurnToolsShape {
   /**
    * Where this trak's session reaches the engine from its sandbox, or `undefined` where
    * its CLI runs on this machine — no runner file, or no engine listening. Asked at every
-   * turn, as the runner file is read.
+   * turn, as the runner file is read. `inProject` is a turn of the trak's that runs in the
+   * project's sandbox: the same routes and token, with the tunnel into that sandbox, and
+   * `undefined` only where no engine is listening. The caller starts that sandbox first.
    */
-  readonly reached: (id: TrakId) => Effect.Effect<ReachedTools | undefined>
+  readonly reached: (id: TrakId, inProject?: boolean) => Effect.Effect<ReachedTools | undefined>
   /**
    * Hold this trak's turn open to the tools for the length of the caller's scope. Answers
    * the wait for a `request_server` call, which the caller races against the CLI: it

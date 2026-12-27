@@ -4482,9 +4482,9 @@ const fsStep = <A>(op: string, step: () => A): Effect.Effect<A, GitFailed> =>
  * only a warning, so a stopped sandbox can hold commits this machine does not, and
  * `release` deletes them. A fetch that fails is `releaseUnfetched`'s to judge.
  *
- * **A `Held` removal fetches nothing**, because the fetch could only bring what this
- * machine has: the one line it logs is the whole account of a sandbox released without a
- * command sent into it. `status` is still asked — it is the runner's own, not a command
+ * **A `Held` removal fetches nothing**, because the fetch could only bring what is
+ * already held outside the sandbox — see `Removal`: the one line it logs is the whole
+ * account of a sandbox released without a command sent into it. `status` is still asked — it is the runner's own, not a command
  * in the sandbox — so a sandbox already gone is not released a second time.
  */
 const removeSandboxed = (

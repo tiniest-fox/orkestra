@@ -4,7 +4,7 @@
 import { Schema } from "effect"
 import { AttachmentDto, AttachmentIdsDto } from "./attachments.js"
 import { RunModeDto } from "./common.js"
-import { QuestionDto, UsageDto, VoiceDto } from "./log.js"
+import { OwnerAnsweredActionDto, QuestionDto, UsageDto, VoiceDto } from "./log.js"
 import { TranscriptEntryDto, WaitingMessageDto } from "./transcript.js"
 import { AccessLevelDto, PersonDto, SpeakersDto, TrakSummaryDto } from "./trak.js"
 
@@ -102,6 +102,12 @@ const goalPresses = [
  */
 export const GoalActionDto = Schema.Union(
   ...goalPresses,
+  /**
+   * The owner's answer to the server the composer asked for — `GoalDetailDto.serverRequests`'
+   * last — at the `owner` gate: `true` once they connected it, `false` to go on without it.
+   * Refused for anyone else, and **not in `GoalDto.offers`**, which everyone reads.
+   */
+  Schema.TaggedStruct("AnswerServer", { connected: Schema.Boolean }),
   Schema.TaggedStruct("Chat", {
     message: Schema.NonEmptyTrimmedString,
     attachments: AttachmentIdsDto,
@@ -111,11 +117,13 @@ export type GoalActionDto = Schema.Schema.Type<typeof GoalActionDto>
 
 /**
  * Where a goal stands. `Composing` is a composer turn owed or running — `running` on the
- * goal says which. A goal has no run mode: each gate always waits for a person.
+ * goal says which. A goal has no run mode: each gate always waits for a person. `owner` is
+ * the composer waiting on something only the goal's owner can answer: everyone reads that it
+ * waits, and `GoalDetailDto.serverRequests` tells the owner alone what for.
  */
 export const GoalComposingStateDto = Schema.TaggedStruct("Composing", {})
 export const GoalAtGateStateDto = Schema.TaggedStruct("AtGate", {
-  gate: Schema.Literal("file", "plan", "escalation", "action", "done"),
+  gate: Schema.Literal("file", "plan", "escalation", "action", "owner", "done"),
 })
 export const GoalWatchingStateDto = Schema.TaggedStruct("Watching", {})
 export const GoalFailedStateDto = Schema.TaggedStruct("Failed", { reason: Schema.String })
@@ -358,6 +366,16 @@ export const GoalDoneProposedDto = Schema.TaggedStruct("DoneProposed", {
   call: Schema.String,
   summary: Schema.String,
 })
+/**
+ * The composer's turn ended by asking the goal's owner something only they can answer — a
+ * trak's `OwnerAskedDto`, naming neither the server nor the reason. `call` is the tool call
+ * that asked, which `GoalServerRequestDto.call` pairs with.
+ */
+export const GoalOwnerAskedDto = Schema.TaggedStruct("OwnerAsked", {
+  at: Schema.optional(Schema.Number),
+  call: Schema.optional(Schema.String),
+  usage: Schema.optional(UsageDto),
+})
 export const GoalTrakWokeDto = Schema.TaggedStruct("TrakWoke", {
   at: Schema.optional(Schema.Number),
   trak: Schema.String,
@@ -383,6 +401,8 @@ export const GoalActedDto = Schema.TaggedStruct("GoalActed", {
   by: Schema.optional(Schema.String),
   action: Schema.Union(
     ...goalPresses,
+    /** The owner answered an `OwnerAsked`; how they did is theirs — `OwnerAnsweredActionDto`. */
+    OwnerAnsweredActionDto,
     Schema.TaggedStruct("Chat", {
       message: Schema.String,
       attachments: Schema.optional(Schema.Array(AttachmentDto)),
@@ -429,6 +449,7 @@ export const GoalEventDto = Schema.Union(
   GoalEscalatedDto,
   GoalActionRequestedDto,
   GoalDoneProposedDto,
+  GoalOwnerAskedDto,
   GoalTrakWokeDto,
   GoalSubgoalWokeDto,
   GoalTrakHandedOffDto,
@@ -449,6 +470,19 @@ export const GoalListDto = Schema.Struct({
 export type GoalListDto = Schema.Schema.Type<typeof GoalListDto>
 
 /**
+ * One MCP server the composer asked the goal's owner to connect, with the agent's own reason
+ * and the owner's answer once there is one: `true` connected, `false` gone on without for the
+ * rest of the goal. A trak's `ServerRequestDto`, placed by its `call`.
+ */
+export const GoalServerRequestDto = Schema.Struct({
+  call: Schema.optional(Schema.String),
+  server: Schema.String,
+  reason: Schema.String,
+  connected: Schema.optional(Schema.Boolean),
+})
+export type GoalServerRequestDto = Schema.Schema.Type<typeof GoalServerRequestDto>
+
+/**
  * `GET /api/goals/:id`: the goal, its log, and its composer's transcript. `settled` is a
  * row for each trak of the goal that landed or was dropped, read off its own log — the
  * list sends none for one put away, and its page still opens. `subgoals` is each sub-goal
@@ -459,6 +493,11 @@ export const GoalDetailDto = Schema.Struct({
   log: Schema.Array(GoalEventDto),
   settled: Schema.Array(TrakSummaryDto),
   subgoals: Schema.Array(GoalDto),
+  /**
+   * Every server the composer asked for, oldest first: sent to the goal's owner alone, and
+   * absent where none was asked. At the `owner` gate the last is what the goal waits on.
+   */
+  serverRequests: Schema.optional(Schema.Array(GoalServerRequestDto)),
   transcript: Schema.Array(TranscriptEntryDto),
   /** Who spoke, once the goal's root has been shared — `SpeakersDto`. */
   speakers: Schema.optional(SpeakersDto),

@@ -373,7 +373,7 @@ const goalAnswer = (id: GoalId, incoming: Incoming) => {
     case "unknown":
       return Effect.succeed(rpcError(incoming.id, NO_METHOD, `no ${incoming.method}`))
     case "list":
-      return Effect.map(goalToolList, (listed) => result(incoming.id, { tools: listed.tools }))
+      return Effect.map(goalToolList(id), (listed) => result(incoming.id, { tools: listed.tools }))
     case "call":
       return Effect.map(
         goalToolCall(id, incoming.name, {

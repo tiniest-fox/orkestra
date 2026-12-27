@@ -4,23 +4,34 @@ import type { ProviderEvent } from "../../agent/types/provider-event.js"
 import type { TurnPosition } from "../../agent/types/transcript-entry.js"
 import type { GoalId, TrakId } from "../domain/trak.js"
 
-/** A step's turn in flight in this process, held open to the engine's tools. */
-export interface OpenTurn {
-  readonly step: number
+/** What holds for any turn open to `request_server`: a step's, or a goal composer's. */
+export interface AskingTurn {
   /** Closed when the turn ends however it ends — what a tool call's work is forked into. */
   readonly scope: Scope.Scope
   /**
    * The servers `request_server` may name this turn: the host's offered ones the owner
-   * has not declined in this step, and none on a turn with no owner. Empty is no tool.
+   * has not declined in this step or on this goal, and none on a turn with no owner. Empty
+   * is no tool.
    */
   readonly requestable: readonly string[]
 }
 
-/** What a step asked its trak's owner for through `request_server`. */
+/** A step's turn in flight in this process, held open to the engine's tools. */
+export interface OpenTurn extends AskingTurn {
+  readonly step: number
+}
+
+/** What a turn asked its owner for through `request_server`; `call` is the CLI's id for the call. */
 export interface ServerAsk {
   readonly server: string
   readonly reason: string
+  readonly call?: string | undefined
 }
+
+/** Whose turn called `request_server`: a trak's step, or a goal's composer. */
+export type Asker =
+  | { readonly kind: "trak"; readonly id: TrakId }
+  | { readonly kind: "goal"; readonly id: GoalId }
 
 /** How a `request_server` call landed on the turn in flight. */
 export type AskLanded = "asked" | "again" | "noTurn"
@@ -97,13 +108,20 @@ export interface TurnToolsShape {
     step: number,
     requestable: readonly string[],
   ) => Effect.Effect<Effect.Effect<ServerAsk>, never, Scope.Scope>
+  /** `open`, for a turn of this goal's composer. */
+  readonly openGoal: (
+    id: GoalId,
+    requestable: readonly string[],
+  ) => Effect.Effect<Effect.Effect<ServerAsk>, never, Scope.Scope>
   /**
    * Record a `request_server` call on the turn in flight: `again` where the turn already
-   * asked, which it does once, and `noTurn` where none is open. `call` is the CLI's id.
+   * asked, which it does once, and `noTurn` where none is open.
    */
-  readonly ask: (id: TrakId, ask: ServerAsk, call: string | undefined) => Effect.Effect<AskLanded>
+  readonly ask: (asker: Asker, ask: ServerAsk) => Effect.Effect<AskLanded>
   /** The turn in flight at this trak, or `undefined` where none is. */
   readonly current: (id: TrakId) => Effect.Effect<OpenTurn | undefined>
+  /** The composer turn in flight on this goal, or `undefined` where none is. */
+  readonly currentGoal: (id: GoalId) => Effect.Effect<AskingTurn | undefined>
   /**
    * Hold a turn on the live list for the length of the caller's scope: a trak's step or
    * composer turn, or a goal's composer turn. What it answers is handed every event the

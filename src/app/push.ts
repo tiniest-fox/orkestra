@@ -573,7 +573,9 @@ export const goalNotificationFor = (
             ? `${called} has a question for you`
             : state.gate === "action"
               ? `${called} needs you to do something`
-              : `${called} says it is done`
+              : state.gate === "server"
+                ? `${called} is waiting on its owner`
+                : `${called} says it is done`
       : state._tag === "Failed"
         ? `${called}: its composer failed`
         : undefined

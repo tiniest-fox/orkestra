@@ -117,6 +117,7 @@ const asMove = (e: GoalEventDto): GoalMoveDto | undefined => {
     case "GoalTurnEnded":
     case "GoalTurnFailed":
     case "GoalTurnStopped":
+    case "OwnerAsked":
     case "TrakWoke":
     case "TrakHandedOff":
     case "GoalActed":
@@ -157,6 +158,7 @@ const asLine = (e: GoalEventDto): GoalLineDto | undefined => {
     case "Escalated":
     case "ActionRequested":
     case "DoneProposed":
+    case "OwnerAsked":
     case "SubgoalOpened":
       return undefined
   }
@@ -291,6 +293,7 @@ const GATE_MOVE = {
   plan: "PlanProposed",
   escalation: "Escalated",
   action: "ActionRequested",
+  owner: "OwnerAsked",
   done: "DoneProposed",
 } as const
 

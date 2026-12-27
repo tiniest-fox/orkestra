@@ -207,8 +207,10 @@ decides it by the engine's own name, so no project file is read.
 There is no per-agent `tools:` key: once a second role needs one, every agent gets it.
 **`request_server` is offered by what the host lists, never by an agent file**: a step
 turn of a trak with an owner gets it where the host's list holds an `Offered` server the
-owner has not declined at that position — `requestable` in `src/workflow/runtime.ts` — and a
-composer turn never does. Its description is `trak/tool-request_server.md`, and the session
+owner has not declined at that position — `askable` in `src/workflow/runtime.ts` — and a
+trak's composer turn never does. A goal's composer gets it by the same rule, declined for the
+whole goal, with `goal/tool-request_server.md` and the `serverAnswered` section of
+`goal/turn.md`; `src/app/server-request.ts` is the call both share. Its description is `trak/tool-request_server.md`, and the session
 it resumes reads `step-server-connected.md` or `step-server-declined.md`.
 
 **Every read tool asks `People.readable(caller)`** (`src/app/people.ts`) which traks and goals

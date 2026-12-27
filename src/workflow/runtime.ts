@@ -780,7 +780,7 @@ const sessionServers = <R>(
 
 /**
  * `sessionServers`, with the names of the host's `Offered` servers beside it — what a
- * step's `request_server` may ask its owner for.
+ * step's or a goal composer's `request_server` may ask its owner for.
  */
 const listedServers = <R>(
   owner: UserId | undefined,
@@ -865,9 +865,10 @@ const composerServers = (
   })
 
 /**
- * `sessionServers` for a goal composer's turn: over HTTP in the project's sandbox, and on
+ * `listedServers` for a goal composer's turn: over HTTP in the project's sandbox, and on
  * this machine the shim and the stdio proxies. In the sandbox `route` is given even where no
  * engine is listening and `tools` is absent, so a proxy is left out rather than handed over.
+ * `requestable` is what the turn's `request_server` may ask the goal's owner for.
  */
 const goalServers = <R>(
   goal: Goal,
@@ -878,7 +879,13 @@ const goalServers = <R>(
   const own = inProject === undefined ? tools?.here : tools?.reached.tools
   const route: ConnectionRoute | undefined =
     inProject === undefined ? undefined : (name) => tools?.reached.connection(name)
-  return sessionServers(goal.owner, own === undefined ? {} : { [GOAL_TOOLS]: own }, note, route)
+  return Effect.map(
+    listedServers(goal.owner, own === undefined ? {} : { [GOAL_TOOLS]: own }, note, route),
+    (listed) => ({
+      ...listed,
+      requestable: askable(goal.owner, own, listed.offered, declinedServers(goal)),
+    }),
+  )
 }
 
 /** `trakNote` with the store already in hand, for a callback that runs outside this context. */
@@ -3992,24 +3999,28 @@ const openTurn = (
   offered: readonly string[],
 ) =>
   Effect.flatMap(TurnTools, (turns) =>
-    turns.open(trak.id, step, requestable(trak, step, tools, offered)),
+    turns.open(
+      trak.id,
+      step,
+      askable(trak.owner, tools, offered, declinedServers(slotAt(trak, step))),
+    ),
   )
 
 /**
- * The servers this step's `request_server` may ask for: the host's offered ones the owner
- * has not declined at this position. **None on a turn with no owner**, whom nobody could
- * answer for, and none where the session was handed no engine tools to call it on.
+ * The servers a turn's `request_server` may ask for: the host's offered ones the owner has
+ * not declined — at this position for a step, on this goal for its composer. **None on a turn
+ * with no owner**, whom nobody could answer for, and none where the session was handed no
+ * engine tools to call it on.
  */
-const requestable = (
-  trak: Trak,
-  step: number,
+const askable = (
+  owner: UserId | undefined,
   tools: McpServer | undefined,
   offered: readonly string[],
-): readonly string[] => {
-  if (trak.owner === undefined || tools === undefined) return []
-  const declined = declinedServers(slotAt(trak, step))
-  return offered.filter((name) => !declined.includes(name))
-}
+  declined: readonly string[],
+): readonly string[] =>
+  owner === undefined || tools === undefined
+    ? []
+    : offered.filter((name) => !declined.includes(name))
 
 /**
  * How a call on `run_check` came out. `NoTurn` and `NotOffered` ran nothing; `Ended` is
@@ -5708,6 +5719,38 @@ const goalRecorder = Effect.fn("goalRecorder")(function* (
   return { usage, heard, recordLine }
 })
 
+/** One composer turn's body, over where every trak and goal stands now. `servers` is the session's. */
+const goalPrompt = (goal: Goal, servers: readonly string[]) =>
+  Effect.gen(function* () {
+    const lib = yield* Lib
+    const store = yield* Store
+    const traks = yield* Effect.forEach(goal.traks, (t) => standingOf(store, t))
+    const others = yield* everyGoal(yield* GoalStore)
+    const speakers = yield* goalSpeakers(goal)
+    return buildGoalPrompt(yield* Prompts, goal, traks, others, lib.goals, speakers, servers)
+  })
+
+/** `trakNote`, on the goal's transcript. */
+const goalNote =
+  (goals: GoalStoreShape, goal: Goal) =>
+  (text: string, unsigned = false) =>
+    Effect.gen(function* () {
+      const entry = serversLine(text, unsigned, goal.owner)
+      const line = carried(entry, "composer", yield* Clock.currentTimeMillis)
+      yield* goals.appendTranscript(goal.id, line).pipe(Effect.ignore)
+    })
+
+/** The event a composer turn ends on: the server it asked the owner for, or an ordinary ending. */
+const goalTurnEnded = (
+  session: SessionId,
+  read: number,
+  ended: Either.Either<unknown, ServerAsk>,
+  usage: Usage | undefined,
+): GoalEvent =>
+  Either.isLeft(ended)
+    ? GoalEvents.serverRequested(session, read, ended.left, usage)
+    : GoalEvents.turnEnded(session, read, usage)
+
 /**
  * One turn of a goal's composer, ending in the event that says how it ended.
  *
@@ -5715,7 +5758,8 @@ const goalRecorder = Effect.fn("goalRecorder")(function* (
  * calling a tool on the server `tools` names — appended to the goal's log by the daemon
  * while this turn is still running — so the turn's own words are only ever drawn, and
  * nothing here reads them. `converse` over a schema nothing decodes is exactly that: no
- * envelope settles the turn, and the text is the answer whole.
+ * envelope settles the turn, and the text is the answer whole. The exception is
+ * `request_server`, which ends the turn once the CLI has read its answer, as a step's does.
  *
  * **In the project checkout, and read-only.** A goal has no worktree; it plans from the
  * code and changes none. Under an external store that checkout is the project's sandbox's,
@@ -5744,11 +5788,9 @@ export const ComposeGoal = Effect.fn("ComposeGoal")(function* (
 ) {
   const lib = yield* Lib
   const prompts = yield* Prompts
-  const store = yield* Store
   const goals = yield* GoalStore
   // Counted before the turn, so a wake that lands while it runs is still owed one.
   const read = goal.wakes.length
-  const traks = yield* Effect.forEach(goal.traks, (t) => standingOf(store, t))
   const signed = yield* credentialFor(goal.owner, lib.models.composer, yield* noRunner)
   if (signed._tag === "Left") {
     const parked: GoalEvent = GoalEvents.turnFailed(undefined, read, signed.left, unmetered.usage)
@@ -5758,16 +5800,10 @@ export const ComposeGoal = Effect.fn("ComposeGoal")(function* (
   const cwd = inProject?.path ?? lib.root
   const steering = yield* goalSteering(goals, goal, sessionId, cwd, inProject)
   const images = yield* promptImages(cwd, goalAttachments(goal), inProject)
-  const note = (text: string, unsigned = false) =>
-    Effect.gen(function* () {
-      const entry = serversLine(text, unsigned, goal.owner)
-      const line = carried(entry, "composer", yield* Clock.currentTimeMillis)
-      yield* goals.appendTranscript(goal.id, line).pipe(Effect.ignore)
-    })
+  const note = goalNote(goals, goal)
   const servers = yield* goalServers(goal, tools, inProject, note)
-  const said = yield* goalSpeakers(goal)
   const request: SessionRequest = {
-    prompt: buildGoalPrompt(prompts, goal, traks, yield* everyGoal(goals), lib.goals, said),
+    prompt: yield* goalPrompt(goal, servers.names),
     ...(images.length === 0 ? {} : { images }),
     cwd,
     model: lib.models.composer,
@@ -5782,7 +5818,7 @@ export const ComposeGoal = Effect.fn("ComposeGoal")(function* (
     // With no external store this turn has no sandbox: a host that runs project work only
     // through a runner still runs it on its own machine.
     ...(inProject === undefined ? { allowedOnHost: true as const } : { inProject: true as const }),
-    ...servers,
+    ...servers.field,
     ...signInOf(signed.right),
   }
   const { usage, heard, recordLine } = yield* goalRecorder(goals, goal.id, announced, steering)
@@ -5812,20 +5848,23 @@ export const ComposeGoal = Effect.fn("ComposeGoal")(function* (
         yield* startedProject(inProject)
         yield* tools.reached.reach(note)
       }
-      return yield* converse(Schema.Never, Schema.Never, (text) => text, request)
+      const asked = yield* turnTools.openGoal(goal.id, servers.requestable)
+      return yield* orAsked(
+        converse(Schema.Never, Schema.Never, (text) => text, request),
+        asked,
+      )
     }),
   )
   return yield* run.pipe(
     Effect.provideService(Transcript, { record: recordLine }),
     withSessionCopies(request, announced, note),
     reportRefused(signed.right.given),
-    Effect.flatMap(() =>
+    Effect.flatMap((out) =>
       Effect.gen(function* () {
         const session = (yield* Ref.get(announced)) ?? sessionId
         const took = yield* tookSince(started)
         yield* Effect.logInfo(`${turn} ended, session ${session}, after ${took}`)
-        const ended: GoalEvent = GoalEvents.turnEnded(session, read, (yield* Ref.get(usage)).usage)
-        return ended
+        return goalTurnEnded(session, read, out, (yield* Ref.get(usage)).usage)
       }),
     ),
     // An answer that stayed empty through every re-ask is the turn failing, as visibly.

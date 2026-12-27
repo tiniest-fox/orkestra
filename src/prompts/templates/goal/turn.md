@@ -155,6 +155,25 @@ They say:
 {{note}}
 {{/note}}
 {{/reported}}
+{{! The words follow the servers this session was started with, not the press, for
+    `step-server-connected.md`'s reason. }}
+{{#serverAnswered}}
+{{#listed}}
+The goal's owner connected `{{server}}`, and its tools are in this session now. Carry on,
+using them.
+{{/listed}}
+{{#missing}}
+The goal's owner connected `{{server}}`, but the host still does not list it for this
+session, so its tools are not here. Carry on without it.
+{{/missing}}
+{{#declined}}
+The goal's owner chose to carry on without `{{server}}`, so its tools are not in this
+session, and you cannot ask for it again on this goal. Carry on without it.
+{{/declined}}
+{{^listed}}
+If the goal cannot be reached without it, say so with `escalate`.
+{{/listed}}
+{{/serverAnswered}}
 {{#drafting}}
 {{#answered}}
 
@@ -173,6 +192,11 @@ file cannot be written without it, ask again instead: `request_action` for anoth
 to get it done, or `escalate` for a decision about going without it.
 {{/done}}
 {{/reported}}
+{{#serverAnswered}}
+
+Draft the goal file with `draft_goal` now, unless your draft already stands as you want it.
+Where something else would change the file, ask the person first with `escalate`.
+{{/serverAnswered}}
 {{/drafting}}
 {{#resumed}}
 The person resumed the goal after a pause. Nothing was opened while it was paused.

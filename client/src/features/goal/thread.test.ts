@@ -134,6 +134,17 @@ describe("lineWords", () => {
     })
   })
 
+  it("says what blocked the goal's pull request, naming the checks GitHub named", () => {
+    const checks: GoalEventDto = { _tag: "GoalPullBlocked", kind: "checks", failed: ["lint"] }
+    expect(lineWords(checks, makeGoal(), [])).toMatchObject({
+      text: "Checks failed on the goal's pull request — lint. The composer was told",
+    })
+    const conflict: GoalEventDto = { _tag: "GoalPullBlocked", kind: "conflict" }
+    expect(lineWords(conflict, makeGoal(), [])).toMatchObject({
+      text: "The goal's pull request conflicts with its base. The composer was told",
+    })
+  })
+
   it("splits a chat by its voices once one names a writer, and names the presser otherwise", () => {
     const voiced: GoalEventDto = {
       _tag: "GoalActed",

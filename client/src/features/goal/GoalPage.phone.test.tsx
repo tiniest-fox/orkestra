@@ -12,7 +12,14 @@ import userEvent from "@testing-library/user-event"
 import { HttpResponse, http } from "msw"
 import { setupServer } from "msw/node"
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest"
-import { makeGoal, makeGoalDetail, makeHostGit, makeCliUsage, makeModels } from "../../fixtures"
+import {
+  makeCliUsage,
+  makeGoal,
+  makeGoalDetail,
+  makeHostGit,
+  makeModels,
+  makePullRequest,
+} from "../../fixtures"
 import { routeTree } from "../../routes"
 import type { TrakAccessDto } from "../../api/types"
 
@@ -169,5 +176,47 @@ describe("a goal's settings on a phone", () => {
     expect(screen.getByRole("group", { name: "Modes" })).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Edit limits and modes" })).toBeNull()
     expect(screen.queryByRole("dialog", { name: "Limits and modes" })).toBeNull()
+  })
+})
+
+describe("a goal's pull request on a phone", () => {
+  const goal = makeGoal({
+    id: "g3",
+    branch: "goal/search",
+    state: { _tag: "AwaitingMerge" },
+    pull: { url: "https://github.com/o/r/pull/214", base: "main", fixing: [] },
+  })
+
+  it("puts Ask more and Merge in the band, with the box in a sheet and both asks too", async () => {
+    server.use(
+      http.get("*/api/goals/g3", () => HttpResponse.json(makeGoalDetail({ goal }))),
+      http.get("*/api/goals/g3/pull-request", () =>
+        HttpResponse.json(makePullRequest({ number: 214, mergeMethods: ["merge"] })),
+      ),
+    )
+    renderAt("/goals/g3")
+    const merge = await screen.findByRole("button", { name: "Merge" })
+    expect(screen.queryByRole("textbox")).toBeNull()
+    fireEvent.click(merge)
+    const asked = screen.getByRole("dialog", { name: /#214/ })
+    fireEvent.click(within(asked).getByRole("button", { name: "Cancel" }))
+    fireEvent.click(screen.getByRole("button", { name: /^Ask more/ }))
+    const sheet = screen.getByRole("dialog")
+    expect(within(sheet).getByRole("textbox")).toBeInTheDocument()
+    expect(within(sheet).getByRole("button", { name: "Send to the composer" })).toBeInTheDocument()
+  })
+
+  it("asks to drop a closed one's goal in the screen's sheet", async () => {
+    const closed = makeGoal({
+      ...goal,
+      state: { _tag: "AtGate", gate: "closed" },
+      offers: ["Reopen", "Chat"],
+    })
+    server.use(
+      http.get("*/api/goals/g3", () => HttpResponse.json(makeGoalDetail({ goal: closed }))),
+    )
+    renderAt("/goals/g3")
+    fireEvent.click(await screen.findByRole("button", { name: "Drop the goal" }))
+    expect(screen.getByRole("dialog", { name: "Drop this goal?" })).toBeInTheDocument()
   })
 })

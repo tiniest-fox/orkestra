@@ -51,6 +51,11 @@ import {
   GoalTurnEndedDto,
   GoalTurnFailedDto,
   GoalTurnStoppedDto,
+  GoalAwaitingMergeStateDto,
+  GoalPullBlockedDto,
+  GoalPullMergedDto,
+  GoalPullOpenedDto,
+  type GoalPullDto,
   GoalWatchingStateDto,
 } from "@orkestra/shared/dto/goals"
 import { AutoMergeDto, type StopCauseDto } from "@orkestra/shared/dto/log"
@@ -394,8 +399,10 @@ import {
   type Goal,
   GoalEvent,
   goalName,
+  goalAtRest,
   type GoalGate,
   goalOffers,
+  type GoalPull,
   type GoalSpec,
   type GoalState,
 } from "../workflow/domain/goal.js"
@@ -3198,6 +3205,8 @@ const toGoalStateDto = (state: GoalState): GoalStateDto => {
       return GoalAtGateStateDto.make({ gate: wireGoalGate(state.gate) })
     case "Watching":
       return GoalWatchingStateDto.make({})
+    case "AwaitingMerge":
+      return GoalAwaitingMergeStateDto.make({})
     case "Failed":
       return GoalFailedStateDto.make({ reason: state.reason })
     case "Done":
@@ -3246,6 +3255,27 @@ const toActionRequestDto = (request: ActionRequest): GoalActionRequestDto => ({
   steps: [...request.steps],
   why: request.why,
   ...(request.trak === undefined ? {} : { trak: request.trak }),
+})
+
+const toGoalPullDto = ({ url, base, read, stale, fixing }: GoalPull): GoalPullDto => ({
+  url,
+  base,
+  ...(read === undefined
+    ? {}
+    : {
+        read: {
+          number: read.number,
+          state: read.state,
+          merging: read.merging,
+          checks: read.checks,
+          isDraft: read.isDraft,
+          ...(read.decision === undefined ? {} : { decision: read.decision }),
+          ...(read.held === undefined ? {} : { held: read.held }),
+          ...(read.settled === undefined ? {} : { settled: read.settled }),
+        },
+      }),
+  ...(stale ? { stale } : {}),
+  fixing: [...fixing],
 })
 
 /**
@@ -3302,6 +3332,8 @@ export const toGoalDto = (goal: Goal, running: boolean, parent?: Goal): GoalDto 
     ? { action: toActionRequestDto(goal.action) }
     : {}),
   ...(goal.done === undefined ? {} : { done: goal.done }),
+  // At rest the pull request stands for nothing any more: it merged, or was the person's.
+  ...(goal.pull === undefined || goalAtRest(goal.state) ? {} : { pull: toGoalPullDto(goal.pull) }),
   messages: goal.messages.map(waitingDto),
   ...(goal.startedAt === undefined ? {} : { startedAt: goal.startedAt }),
   ...(goal.endedAt === undefined ? {} : { endedAt: goal.endedAt }),
@@ -3309,6 +3341,27 @@ export const toGoalDto = (goal: Goal, running: boolean, parent?: Goal): GoalDto 
   dismissed: goal.dismissed,
   ...(goal.parent === undefined ? sharedWithField(goal.shares) : {}),
 })
+
+/** Who pressed, where anybody was named. */
+const pressedField = (by: string | undefined): { readonly by?: string } =>
+  by === undefined ? {} : { by }
+
+/** What happened to the goal's pull request. */
+const pullEventBody = (
+  e: Extract<GoalEvent, { readonly _tag: "GoalPullOpened" | "GoalPullBlocked" | "GoalPullMerged" }>,
+): GoalEventDto => {
+  switch (e._tag) {
+    case "GoalPullOpened":
+      return GoalPullOpenedDto.make({ url: e.url, base: e.base, ...pressedField(e.by) })
+    case "GoalPullBlocked":
+      return GoalPullBlockedDto.make({
+        kind: e.kind,
+        ...(e.failed === undefined ? {} : { failed: [...e.failed] }),
+      })
+    case "GoalPullMerged":
+      return GoalPullMergedDto.make({ url: e.url, ...pressedField(e.by) })
+  }
+}
 
 /** A server request, naming neither the server nor the reason — see `GoalOwnerAskedDto`. */
 const toGoalOwnerAskedDto = (e: Extract<GoalEvent, { readonly _tag: "ServerRequested" }>) =>
@@ -3322,7 +3375,7 @@ const toGoalActedDto = (e: Extract<GoalEvent, { readonly _tag: "GoalActed" }>) =
     ? undefined
     : GoalActedDto.make({
         action: e.action._tag === "AnswerServer" ? OwnerAnsweredActionDto.make({}) : e.action,
-        ...(e.by === undefined ? {} : { by: e.by }),
+        ...pressedField(e.by),
       })
 
 /**
@@ -3383,10 +3436,7 @@ const goalEventBody = (e: GoalEvent): GoalEventDto | undefined => {
     case "ActionRequested":
       return GoalActionRequestedDto.make({
         call: e.call,
-        title: e.title,
-        steps: [...e.steps],
-        why: e.why,
-        ...(e.trak === undefined ? {} : { trak: e.trak }),
+        ...toActionRequestDto({ ...e, trak: e.trak }),
       })
     case "DoneProposed":
       return GoalDoneProposedDto.make({ call: e.call, summary: e.summary })
@@ -3409,6 +3459,8 @@ const goalEventBody = (e: GoalEvent): GoalEventDto | undefined => {
     // Whose the goal is, and who it is shared with, show on its screen, not in its thread.
     case "GoalOwnerChanged":
     case "GoalShareChanged":
+    // What GitHub says of the pull request now is `GoalDto.pull`.
+    case "GoalPullRead":
     // The parent's thread draws these calls as ordinary call rows, and the sub-goal's own
     // row says where it stands: no move view is keyed to them yet.
     case "SubgoalMessaged":
@@ -3428,6 +3480,10 @@ const goalEventBody = (e: GoalEvent): GoalEventDto | undefined => {
       return GoalDroppedDto.make({ reason: e.reason })
     case "GoalSettingsChanged":
       return GoalSettingsChangedDto.make({ limits: toGoalLimitsDto(e.limits) })
+    case "GoalPullOpened":
+    case "GoalPullBlocked":
+    case "GoalPullMerged":
+      return pullEventBody(e)
   }
 }
 

@@ -16,12 +16,17 @@ import type { ReactNode } from "react"
 import type { GoalDto, GoalSettingsDto } from "../../../api/types"
 import Button from "../../../components/Button"
 import type { GoalAct } from "../useGoalAct"
-import type { CardAsk } from "./gate"
+import type { CardAsk, DoneMerge } from "./gate"
 
 const PRIMARY: Record<CardAsk["_tag"], string> = {
   file: "Approve and start",
   plan: "Approve",
   done: "Confirm done",
+}
+
+const CONFIRM: Record<DoneMerge["by"], string> = {
+  merge: "Confirm and merge",
+  pull: "Confirm and open pull request",
 }
 
 const GatePresses = ({
@@ -30,7 +35,7 @@ const GatePresses = ({
   act,
   limits,
   branch,
-  merges,
+  sends,
   drivers,
 }: {
   readonly ask: CardAsk
@@ -40,8 +45,8 @@ const GatePresses = ({
   readonly limits: GoalSettingsDto | undefined
   /** The goal branch left on the drafted file, sent beside `limits`; empty is none. */
   readonly branch: string | undefined
-  /** Confirm merges a sub-goal's branch into its parent's, and the press says so. */
-  readonly merges: boolean
+  /** What Confirm does with the goal's branch, which the press says; absent, nothing. */
+  readonly sends: DoneMerge["by"] | undefined
   /** Who approves in the viewer's stead — `goalLevel`'s; `undefined` for a driver. */
   readonly drivers: string | undefined
 }): ReactNode => {
@@ -76,7 +81,7 @@ const GatePresses = ({
             )
           }
         >
-          {merges && ask._tag === "done" ? "Confirm and merge" : PRIMARY[ask._tag]}
+          {sends !== undefined && ask._tag === "done" ? CONFIRM[sends] : PRIMARY[ask._tag]}
         </Button>
       )}
     </>

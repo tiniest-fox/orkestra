@@ -11,7 +11,7 @@
 import type { MergeHoldDto } from "../api/types"
 
 /** `“a”`, `“a” and “b”`, `“a”, “b” and “c”` — GitHub's quotes around a check's name. */
-const quoted = (names: readonly string[]): string => {
+export const quoted = (names: readonly string[]): string => {
   const marks = names.map((name) => `“${name}”`)
   const last = marks.pop()
   return marks.length === 0 ? (last ?? "") : `${marks.join(", ")} and ${last ?? ""}`

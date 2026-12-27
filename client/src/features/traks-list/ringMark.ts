@@ -4,12 +4,13 @@
  * state `goalWords` reads, so the mark and the coloured word cannot disagree — a paused
  * goal at a gate wears the eye, because the gate is what the person came for.
  *
- * **Motion means the composer; a still number means what it waits on.** A composer turn turns
- * the ring; waiting holds it still around the count the word gives — `openUnder`.
+ * **Motion means something other than a trak is at work; a still number means what it waits
+ * on.** A composer turn turns the ring, as GitHub does while a pull request's checks run;
+ * waiting on traks holds it still around the count the word gives — `openUnder`.
  */
 
 import type { GoalDto } from "../../api/types"
-import { openUnder } from "../../format/goal"
+import { goalAsk, openTraks, openUnder } from "../../format/goal"
 
 export type RingMark =
   | "spin"
@@ -21,7 +22,7 @@ export type RingMark =
   | { readonly open: number }
 
 export const ringMark = (
-  goal: Pick<GoalDto, "state" | "paused" | "traks" | "subgoals">,
+  goal: Pick<GoalDto, "state" | "paused" | "traks" | "subgoals" | "pull">,
 ): RingMark => {
   switch (goal.state._tag) {
     case "AtGate":
@@ -34,6 +35,12 @@ export const ringMark = (
       return "dropped"
     case "Composing":
       return goal.paused ? "pause" : "spin"
+    case "AwaitingMerge": {
+      if (goalAsk(goal) !== undefined) return "eye"
+      if (goal.paused) return "pause"
+      const open = openTraks(goal)
+      return open === 0 ? "spin" : { open }
+    }
     case "Watching":
       return goal.paused ? "pause" : { open: openUnder(goal).open }
   }

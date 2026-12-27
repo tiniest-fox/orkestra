@@ -75,10 +75,9 @@
 
 import type { KeyboardEvent, ReactNode } from "react"
 import { useState } from "react"
-import { Archive, GitMerge, MessageSquarePlus } from "lucide-react"
+import { Archive, GitMerge } from "lucide-react"
 import Button from "../../../../components/Button"
 import ConfirmSheet from "../../../../components/ConfirmSheet"
-import GitHubRefusal from "../../../../components/GitHubRefusal"
 import Confirmation from "../../../../components/Confirmation"
 import MenuItem from "../../../../components/MenuItem"
 import OverflowMenu from "../../../../components/OverflowMenu"
@@ -88,104 +87,21 @@ import AskMore from "./AskMore"
 import ChangeRequest from "./ChangeRequest"
 import FinishedFoot from "./FinishedFoot"
 import type { EndingCell } from "../finished"
-import { archiveScope, pullMergeWords, REENTRY_WORDS } from "../finished"
+import { archiveScope, REENTRY_WORDS } from "../finished"
 import type { PullMerge } from "../../pull-request/pullRequest"
-import { pickedBase, reentryBody } from "../../pull-request/picks/reentryBody"
 import type { Picked } from "../../pull-request/picks/reentryBody"
 import type { Archiving } from "../../useArchive"
 import type { Merge } from "../merge/useMerge"
 import type { PullMerging } from "../merge/useMergePullRequest"
 import type { MergeMethodPick } from "../merge/useSetMergeMethod"
-import { mergeHoldsLine } from "../../../../format/mergeHolds"
 import type { Changes } from "./useReenter"
-import type { AutoMergeDto } from "../../../../api/types"
-import { autoMergeNotice, autoMerging } from "../../autoMerge"
-import type { AutoMergeSetting } from "../../run-mode/useSetAutoMerge"
+import { autoMerging } from "../../autoMerge"
+import PullMergeAbove, { type AutoMergeOffer } from "./PullMergeAbove"
+import Refused from "./Refused"
+import SendPress from "./SendPress"
 
-/** Auto-merge as the band offers it: where it stands, and the press that turns it. */
-export interface AutoMergeOffer {
-  readonly value: AutoMergeDto | undefined
-  readonly setting: AutoMergeSetting
-}
-
-/** The refusal the last press earned, in the header's own shape — plus the files, when a
- *  dirty host checkout is what refused it and the person has to go and act on them. */
-const Refused = ({
-  said,
-  files,
-}: {
-  readonly said: string | undefined
-  readonly files: readonly string[]
-}): ReactNode =>
-  said === undefined ? null : (
-    <div role="alert" className="flex flex-col gap-1 text-sm text-tone-bad">
-      <span>{said}</span>
-      {files.map((file) => (
-        <span key={file} className="truncate pl-2 font-mono text-2xs text-fg-muted">
-          {file}
-        </span>
-      ))}
-    </div>
-  )
-
-/** GitHub's reason it will not merge — the waiting tone, its headline in weight. */
-const BlockedLine = ({ pull }: { readonly pull: PullMerge | undefined }): ReactNode => {
-  if (pull?.verdict?._tag !== "Blocked") return null
-  const { lead, text } = mergeHoldsLine(pull.verdict.holds)
-  return (
-    <p className="text-sm text-tone-waiting">
-      {lead !== undefined && <span className="font-medium">{`${lead} `}</span>}
-      {text}
-    </p>
-  )
-}
-
-/**
- * What stands above the row while the forge merge is on offer, top to bottom: a refused
- * press or pick — a press GitHub refused as GitHub's own lines under its head — GitHub's reason it will not merge, then auto-merge — a refused switch, where
- * it stands, muted for sends spent and the waiting tone for a stop, and the method it will
- * merge by.
- */
-const PullMergeAbove = ({
-  said,
-  pull,
-  merging,
-  methodPick,
-  autoMerge,
-}: {
-  readonly said: string | undefined
-  readonly pull: PullMerge | undefined
-  readonly merging: PullMerging
-  readonly methodPick: MergeMethodPick
-  readonly autoMerge: AutoMergeOffer | undefined
-}): ReactNode => {
-  const notice = autoMergeNotice(autoMerge?.value)
-  const on = autoMerging(autoMerge?.value)
-  return (
-    <>
-      {merging.github === undefined ? (
-        <Refused said={said} files={[]} />
-      ) : (
-        <div role="alert">
-          <GitHubRefusal words={merging.github} head={merging.github.head} />
-        </div>
-      )}
-      <Refused said={methodPick.said} files={[]} />
-      <BlockedLine pull={pull} />
-      {autoMerge !== undefined && <Refused said={autoMerge.setting.said} files={[]} />}
-      {notice !== undefined && (
-        <p className={`text-sm ${notice.waiting ? "text-tone-waiting" : "text-fg-muted"}`}>
-          {notice.text}
-        </p>
-      )}
-      {on && pull !== undefined && (
-        <p className="text-sm text-fg-muted">
-          {`Auto-merge will ${pullMergeWords(pull.method).verb} #${String(pull.number)} once GitHub allows it.`}
-        </p>
-      )}
-    </>
-  )
-}
+/** What a trak's merge leaves standing, which its confirmation says. */
+const AFTER_MERGE = "The branch stays on GitHub until you archive the trak."
 
 /**
  * What the merge press is called.
@@ -210,46 +126,6 @@ const mergeLabel = (
       : destination === undefined
         ? "Merge it"
         : `Merge into ${destination}`
-
-/**
- * The box's send, and its way out — at the box's own foot.
- *
- * **The body is composed here and nowhere else**, off the same list and sentence the box
- * draws. Blank is what turns the press off. **The way out is *Clear*, and only with
- * something ticked**: the box stays open whatever is typed, so with nothing ticked there is
- * nothing for a press to shut.
- */
-const SendPress = ({
-  changes,
-  picked,
-  onClear,
-}: {
-  readonly changes: Changes
-  readonly picked: readonly Picked[]
-  readonly onClear: () => void
-}): ReactNode => {
-  const body = reentryBody(picked, changes.what)
-  return (
-    <span className="flex gap-2">
-      <Button
-        variant="quiet"
-        icon={MessageSquarePlus}
-        busy={changes.isPending}
-        disabled={changes.disabled || body === ""}
-        onClick={() => {
-          changes.send(body, pickedBase(picked))
-        }}
-      >
-        {REENTRY_WORDS.send}
-      </Button>
-      {picked.length > 0 && (
-        <Button variant="ghost" onClick={onClear}>
-          Clear
-        </Button>
-      )}
-    </span>
-  )
-}
 
 /**
  * The archive's two homes, and the one confirmation both open. Loud, the press is the
@@ -384,7 +260,14 @@ const PullMergeActs = ({
         block={false}
       />
     )}
-    <MergeSplit pull={pull} merging={merging} methodPick={methodPick} block={false} phone={false} />
+    <MergeSplit
+      pull={pull}
+      merging={merging}
+      methodPick={methodPick}
+      after={AFTER_MERGE}
+      block={false}
+      phone={false}
+    />
     <span className="shrink-0">
       <ArchiveActs
         promoted={false}
@@ -440,7 +323,16 @@ const Ending = ({
       // cell is the split press alone, and `FinishedActs` places the switch and the `⋯`.
       if (pull === undefined) return <CheckingPress block={phone} />
       if (phone)
-        return <MergeSplit pull={pull} merging={pullMerging} methodPick={methodPick} block phone />
+        return (
+          <MergeSplit
+            pull={pull}
+            merging={pullMerging}
+            methodPick={methodPick}
+            after={AFTER_MERGE}
+            block
+            phone
+          />
+        )
       return (
         <PullMergeActs
           pull={pull}
@@ -526,7 +418,12 @@ const PhoneRows = ({
         <div className="relative flex items-center gap-2">
           {doors && (
             <span className="flex min-w-0 flex-1">
-              <AskMore changes={changes} picked={picked} onRemove={onRemove} />
+              <AskMore
+                words={REENTRY_WORDS}
+                changes={changes}
+                picked={picked}
+                onRemove={onRemove}
+              />
             </span>
           )}
           {cell === "menu"
@@ -623,10 +520,13 @@ const FinishedActs = ({
   const box = doors && (
     <>
       <ChangeRequest
+        words={REENTRY_WORDS}
         changes={changes}
         picked={picked}
         onRemove={onRemove}
-        actions={<SendPress changes={changes} picked={picked} onClear={onClear} />}
+        actions={
+          <SendPress words={REENTRY_WORDS} changes={changes} picked={picked} onClear={onClear} />
+        }
       />
       <Refused said={changes.said} files={[]} />
     </>

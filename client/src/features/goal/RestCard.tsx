@@ -8,12 +8,21 @@ import type { GoalDto } from "../../api/types"
 import { goalEnding, pastWhen } from "../../format/goal"
 import Progress from "../../components/Progress"
 
-const RestCard = ({ goal, now }: { readonly goal: GoalDto; readonly now: number }): ReactNode => {
+const RestCard = ({
+  goal,
+  merged,
+  now,
+}: {
+  readonly goal: GoalDto
+  /** The merge that ended it, where one did rather than the person's Confirm. */
+  readonly merged: string | undefined
+  readonly now: number
+}): ReactNode => {
   const ending = goalEnding(goal)
   if (ending === undefined) return undefined
   const done = goal.state._tag === "Done"
   const when = goal.endedAt === undefined ? undefined : pastWhen(goal.endedAt, now)
-  const head = [done ? "Done" : "Dropped", when, done ? "you confirmed it" : "by you"]
+  const head = [done ? "Done" : "Dropped", when, done ? (merged ?? "you confirmed it") : "by you"]
   return (
     <section
       aria-label={done ? "The goal is done" : "The goal was dropped"}

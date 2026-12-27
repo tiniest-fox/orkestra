@@ -831,7 +831,7 @@ describe("a goal's trak on its goal branch, with no origin", () => {
               GoalId.make("ship"),
               BranchName.make(`origin/${GOAL_BRANCH}`),
               true,
-              GOAL_BRANCH,
+              { on: GOAL_BRANCH },
             ),
           )
           conflictOnGoalBranchOnly(repoDir)

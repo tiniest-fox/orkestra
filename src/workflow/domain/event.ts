@@ -220,6 +220,11 @@ const TrakCreated = Schema.TaggedStruct("TrakCreated", {
    * birth, and changed later only by `AutoMergeChanged`; absent is off. See `Trak.autoMerge`.
    */
   autoMerge: Schema.optional(Schema.Literal(true)),
+  /**
+   * The method its pull request merges by from birth, until a person picks another. Set on a
+   * goal's trak opened to fix a conflict: a squash would drop the merge that fixes it.
+   */
+  mergeMethod: Schema.optional(MERGE_METHOD),
   split: Schema.optional(Split),
   /**
    * The files a person sent with the request, placed in the checkout once it is made.
@@ -1919,7 +1924,8 @@ export const Events = {
   /**
    * The same event, for a trak **a goal's composer opened**. Born holding its request,
    * its mode and its goal, and composed like a trak a person opened — the goal chose
-   * the work, not the plan for it.
+   * the work, not the plan for it. `lands` is the goal's branch, where it has one, and the
+   * method the trak's pull request merges into it by, where that is not the default.
    */
   trakForGoal: (
     description: string,
@@ -1927,7 +1933,7 @@ export const Events = {
     goal: GoalId,
     base?: BranchName,
     autoMerge = false,
-    goalBranch?: BranchName,
+    lands?: { readonly on: BranchName; readonly by?: MergeMethod | undefined },
     owner?: UserId,
   ): Event =>
     TrakCreated.make({
@@ -1935,7 +1941,8 @@ export const Events = {
       mode,
       goal,
       ...(base === undefined ? {} : { base }),
-      ...(goalBranch === undefined ? {} : { goalBranch }),
+      ...(lands === undefined ? {} : { goalBranch: lands.on }),
+      ...(lands?.by === undefined ? {} : { mergeMethod: lands.by }),
       ...(autoMerge ? { autoMerge } : {}),
       ...(owner === undefined ? {} : { owner }),
     }),

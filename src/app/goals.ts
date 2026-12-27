@@ -22,7 +22,6 @@ import { CreatedDto } from "@orkestra/shared/dto/actions"
 import {
   AtRestDto,
   DrivingDto,
-  GoalBranchRefusedDto,
   SubgoalConflictedDto,
   NotAtRestDto,
   NotParkedDto,
@@ -42,6 +41,7 @@ import {
   McpToolCallDto,
   type McpToolListDto,
   type McpToolResultDto,
+  MergeGoalPullRequestDto,
   StartGoalRequestDto,
 } from "@orkestra/shared/dto/goals"
 import { refusalReason } from "../agent/logic/refusal.js"
@@ -52,14 +52,7 @@ import { Sandboxes } from "../vcs/ports/sandboxes.js"
 import type { Attachment } from "../workflow/domain/attachment.js"
 import { render, type TemplateName } from "../prompts/index.js"
 import { Prompts } from "../prompts/ports/prompts.js"
-import {
-  BranchName,
-  CommitSha,
-  type GitHubRefused,
-  githubRefused,
-  type GoalStanding,
-  MergeInto,
-} from "../vcs/index.js"
+import { BranchName, ForgeAnswer, MergeInto } from "../vcs/index.js"
 import { Forge } from "../vcs/ports/forge.js"
 import { Vcs } from "../vcs/ports/vcs.js"
 import { Events } from "../workflow/domain/event.js"
@@ -84,6 +77,7 @@ import {
   PlannedSubgoal,
   PlannedTrak,
   proposalCall,
+  pullConflicts,
   sharedBudget,
   subgoalBranch,
   subgoalSpec,
@@ -98,6 +92,7 @@ import {
   type Trak,
   type TrakState,
   COMPOSER,
+  type UserId,
   type Writer,
 } from "../workflow/domain/trak.js"
 import { Feed, type Framed } from "../workflow/ports/feed.js"
@@ -128,7 +123,14 @@ import {
 } from "./drive.js"
 import { placeUploads } from "./attachments.js"
 import { pressedBy } from "./guard.js"
-import { GoalDrives, goalOf } from "./goal-drives.js"
+import { GoalDrives, goalOf, goingTraks, releaseHolds } from "./goal-drives.js"
+import {
+  goalBranchOf,
+  leaveGoalCheckout,
+  mergeGoalPull,
+  openGoalPull,
+  refusedBranch,
+} from "./goal-pull.js"
 import {
   composerReadToolNames,
   isComposerReadTool,
@@ -143,6 +145,7 @@ import {
   toGoalDto,
   toGoalLogDto,
   toOwnersEntryDto,
+  toPullRequestDto,
   toSummaryDto,
   toTranscriptEntryDto,
 } from "./dto.js"
@@ -520,10 +523,6 @@ const fileOf = (spec: GoalSpec): GoalFile => {
   }
 }
 
-/** The goal's branch, where its file names one — what its traks are cut from and land on. */
-const goalBranchOf = (goal: Goal): BranchName | undefined =>
-  goal.spec?.branch === undefined ? undefined : BranchName.make(goal.spec.branch)
-
 /** The appending half of a move: its event on the goal's log, and what the call answers. */
 const recorded = (goal: Goal, event: GoalEvent, outcome: Outcome) =>
   Effect.as(
@@ -702,6 +701,9 @@ const HANDLERS = {
           autoMerge,
           goalBranchOf(goal),
           goal.owner,
+          // A squash drops the default branch's commit from the goal branch, and GitHub then
+          // reports the same conflict again.
+          pullConflicts(goal) ? "merge" : undefined,
         )
         if (opening._tag === "Busy") return refusedFor({ busy: true })
         return yield* recorded(
@@ -712,7 +714,12 @@ const HANDLERS = {
       }),
     ),
   open_subgoal: (goal: Goal, call: string, args: unknown) =>
-    withArgs(TOOLS.open_subgoal, args, (a) => openSubgoal(goal, call, a.title)),
+    withArgs(TOOLS.open_subgoal, args, (a) =>
+      // The merge ends the goal whatever is going, which would leave the sub-goal under it.
+      goal.pull === undefined
+        ? openSubgoal(goal, call, a.title)
+        : Effect.succeed(refusedFor({ subgoalUnderPull: true })),
+    ),
   message_trak: (goal: Goal, call: string, args: unknown) =>
     withArgs(TOOLS.message_trak, args, (a) =>
       withTrak(goal, a.trak, (trak) =>
@@ -812,6 +819,7 @@ const HANDLERS = {
     withArgs(TOOLS.merge_default_branch, args, () => mergeDefaultBranch(goal)),
   propose_done: (goal: Goal, call: string, args: unknown) =>
     withArgs(TOOLS.propose_done, args, (a) => {
+      if (goal.pull !== undefined) return Effect.succeed(refusedFor({ pullStands: true }))
       const live = subgoalsLive(goal)
       return live !== undefined
         ? Effect.succeed(refusedFor({ subgoalsLive: live }))
@@ -861,14 +869,6 @@ const answered = (outcome: Outcome) =>
 // ============================================================================
 // Pause, resume and drop — a person's presses that reach the goal's traks
 // ============================================================================
-
-/** The goal's traks still going, read off their own logs. */
-const goingTraks = (goal: Goal) =>
-  Effect.flatMap(Store, (store) =>
-    Effect.forEach(liveTraks(goal), (t) =>
-      Effect.map(store.events(t.id), (events) => replayHistory(t.id, events)),
-    ),
-  ).pipe(Effect.map((traks) => traks.filter((t) => !atRest(t.state))))
 
 /**
  * Run `move` on each of the goal's sub-goals still going, each read under its own permit —
@@ -926,21 +926,6 @@ const pauseOne = (goal: Goal, subgoals: readonly GoalId[]) =>
     yield* (yield* GoalStore).append(goal.id, [paused], { after: goal.logged })
   })
 
-/**
- * Take off each hold the pause put on that is still standing. One already spent — the
- * trak stood at the gate it held and a person has not accepted it — stays spent: that
- * trak waits at its gate for its person, which is what a hold is.
- */
-const releaseHolds = (goal: Goal) =>
-  Effect.gen(function* () {
-    const going = yield* goingTraks(goal)
-    const releasing = going.filter((t) => goal.held.includes(t.id) && t.holding)
-    yield* Effect.forEach(releasing, (t) => appendSetting(t.id, Events.holdChanged(false)), {
-      discard: true,
-    })
-    return releasing.map((t) => t.id)
-  })
-
 /** Resume, and resume each sub-goal the pause paused that is paused still. */
 const resumeGoal = (goal: Goal) =>
   Effect.gen(function* () {
@@ -983,20 +968,6 @@ const dropOne = (goal: Goal, reason: string) =>
     yield* (yield* GoalStore).append(goal.id, [GoalEvents.dropped(reason)], { after: goal.logged })
     yield* leaveGoalCheckout(goal)
   })
-
-/**
- * The engine's checkout of the goal branch goes once the goal has ended; the branch stays
- * on `origin`, the person's from here. A failure is logged: a checkout left behind is
- * removed by the next goal end that asks, and a merge after this one makes it again.
- */
-const leaveGoalCheckout = (goal: Goal) =>
-  goal.spec?.branch === undefined
-    ? Effect.void
-    : Effect.flatMap(Vcs, (vcs) => vcs.removeGoalCheckout(goal.id)).pipe(
-        Effect.catchTag("GitFailed", (e) =>
-          Effect.logWarning(`goal ${goal.id}: its goal checkout was not removed: ${e.reason}`),
-        ),
-      )
 
 // ============================================================================
 // The watcher — a goal's traks ending or stopping, as the feed reports them
@@ -1326,6 +1297,25 @@ const settledRows = (goal: Goal) =>
     return rows.flat()
   })
 
+/**
+ * The branch Confirm done opens this goal's pull request into, for the done card to name.
+ * Asked of git only while that card is open, since the page polls this route.
+ */
+const confirmBase = (goal: Goal) =>
+  goal.parent !== undefined ||
+  goalBranchOf(goal) === undefined ||
+  goal.state._tag !== "AtGate" ||
+  goal.state.gate !== "done"
+    ? Effect.succeed(undefined)
+    : Effect.flatMap(Vcs, (vcs) => vcs.defaultBranch()).pipe(
+        Effect.catchTag("GitFailed", (e) =>
+          Effect.as(
+            Effect.logWarning(`goal ${goal.id}: its default branch was not read: ${e.reason}`),
+            undefined,
+          ),
+        ),
+      )
+
 const goalRoute = Router.get(
   "/api/goals/:id",
   Effect.gen(function* () {
@@ -1335,6 +1325,7 @@ const goalRoute = Router.get(
     const root = yield* rootOfItem({ goal: goal.id })
     const log = yield* store.events(goal.id)
     const speakers = yield* speakersFor(root, writersOn(log))
+    const base = yield* confirmBase(goal)
     const detail: GoalDetailDto = {
       goal: yield* goalDto(goal),
       log: toGoalLogDto(log),
@@ -1344,6 +1335,7 @@ const goalRoute = Router.get(
       transcript: (yield* store.transcript(goal.id)).map(
         owns ? toOwnersEntryDto : toTranscriptEntryDto,
       ),
+      ...(base === undefined ? {} : { base }),
       ...(speakers === undefined ? {} : { speakers }),
     }
     return yield* ServerResponse.json(detail)
@@ -1452,10 +1444,6 @@ const startGoalRoute = Router.post(
   }),
 )
 
-/** A goal's branch refused, with GitHub's refusal where a write to GitHub is what failed. */
-const refusedBranch = (reason: string, github?: GitHubRefused) =>
-  GoalBranchRefusedDto.make({ reason, ...(github === undefined ? {} : { github }) })
-
 /**
  * The goal branch on `origin`, made where it is not there yet — before a goal naming one
  * is started, so no trak is ever cut from a branch that does not exist. Cut from `from`,
@@ -1519,102 +1507,6 @@ const subgoalMerged = (goal: Goal) =>
       : SubgoalConflictedDto.make({ into, paths: [...merged.right.paths] })
   })
 
-/** Commits a person has to go and find, each by its short sha and where it is. */
-const whereabouts = (tips: GoalStanding["unlanded"]): string =>
-  tips
-    .map((tip) => `${tip.commit.slice(0, 12)} at ${tip.at.map((at) => `\`${at}\``).join(" and ")}`)
-    .join(", ")
-
-/** Why nobody could say whether a commit merged, and which of the two was asked. */
-interface Unread {
-  readonly why: string
-  readonly asked: "forge" | "git"
-}
-
-/**
- * The tips of a goal branch that no merged pull request from it into `base` landed: a merge
- * lands its head and every commit beneath it, so a copy older than the head is landed too.
- * `Left` where the forge could not list what merged, or git could not read its history —
- * never a tip called unmerged on half an answer.
- */
-const unmergedOf = (branch: BranchName, base: BranchName, tips: GoalStanding["unlanded"]) =>
-  Effect.gen(function* () {
-    const vcs = yield* Vcs
-    const merged = yield* (yield* Forge).mergedHeads(branch, base)
-    if (merged._tag === "Unavailable") {
-      return Either.left<Unread>({ why: merged.why, asked: "forge" })
-    }
-    const heads = merged.commits.map((sha) => CommitSha.make(sha))
-    const unmerged = yield* Effect.either(
-      Effect.filter(tips, (tip) =>
-        Effect.map(vcs.historyHolds(heads, tip.commit), (landed) => !landed),
-      ),
-    )
-    return Either.mapLeft(unmerged, (e): Unread => ({ why: e.reason, asked: "git" }))
-  })
-
-/**
- * Confirm done on a goal with a goal branch, settled by what the branch still holds that
- * the default branch does not:
- *
- * - **nothing**, whether or not `origin` still has the branch: no pull request, and the
- *   goal closes;
- * - **unmerged work, on `origin`**: the engine's checkout pushed, where a push after a merge
- *   failed, then one pull request into the default branch opened or updated, under the
- *   goal's title and its finished state. Nothing is merged — that is a person's;
- * - **unmerged work, and the branch gone from `origin`**: refused, naming where the commits
- *   are. The branch is not made again, since somebody deleted it.
- *
- * Git answers first, and the forge is asked only about a commit git cannot show landed
- * (`unmergedOf`). The refusal where anything fails, a question neither could answer
- * included, so the goal stays at its done gate and the next Confirm tries again.
- */
-const goalPullOpened = (goal: Goal) =>
-  Effect.gen(function* () {
-    const spec = goal.spec
-    const branch = goalBranchOf(goal)
-    if (spec === undefined || branch === undefined) return undefined
-    const vcs = yield* Vcs
-    const read = yield* Effect.either(vcs.goalStanding(goal.id, branch))
-    if (Either.isLeft(read)) {
-      return refusedBranch(
-        `what \`${branch}\` still holds could not be read: ${read.left.reason}`,
-        read.left.github,
-      )
-    }
-    const { base, onOrigin, unlanded } = read.right
-    if (unlanded.length === 0) return undefined
-    const settled = yield* unmergedOf(branch, base, unlanded)
-    if (Either.isLeft(settled)) {
-      const { why, asked } = settled.left
-      const unread = `whether a merged pull request into \`${base}\` holds ${whereabouts(unlanded)} could not be read: ${why}`
-      return onOrigin
-        ? refusedBranch(unread, asked === "forge" ? githubRefused("open", branch, why) : undefined)
-        : refusedBranch(`\`${branch}\` is gone from \`origin\`, and ${unread}`)
-    }
-    const unmerged = settled.right
-    if (unmerged.length === 0) return undefined
-    if (!onOrigin) {
-      return refusedBranch(
-        `\`${branch}\` is gone from \`origin\`, and unmerged commits remain: ${whereabouts(unmerged)}`,
-      )
-    }
-    const sent = yield* Effect.either(vcs.pushGoal(goal.id, branch))
-    if (Either.isLeft(sent)) {
-      return refusedBranch(
-        `\`${branch}\` could not be pushed: ${sent.left.reason}`,
-        sent.left.github,
-      )
-    }
-    const opened = yield* (yield* Forge).openPullRequest(branch, base, spec.title, spec.finished)
-    return opened._tag === "Opened"
-      ? undefined
-      : refusedBranch(
-          `the pull request from \`${branch}\` into \`${base}\` could not be opened: ${opened.why}`,
-          githubRefused("open", branch, opened.why),
-        )
-  })
-
 /**
  * Approving the draft makes it the goal's spec, on the goal's log and nowhere else: no file
  * is written and nothing is committed, so approval works the same whichever checkout the
@@ -1676,10 +1568,46 @@ const composerCheckout = Effect.gen(function* () {
 })
 
 /**
+ * Confirm done, or a closed pull request opened again — the presses that end the goal or
+ * start its wait. A top goal with work the default branch lacks opens its pull request and
+ * awaits the merge, its checkout still there; one with nothing to land, and every sub-goal,
+ * whose branch lands on its parent's here, is over at once. The refusal where any of it
+ * fails, with nothing appended.
+ */
+const confirmed = (
+  goal: Goal,
+  action: Extract<GoalActionDto, { readonly _tag: "Confirm" | "Reopen" }>,
+  by: UserId | undefined,
+) =>
+  Effect.gen(function* () {
+    // A sub-goal opened after done was proposed is live still: refused as the proposal would
+    // have been.
+    const live = subgoalsLive(goal)
+    if (live !== undefined) return SubgoalsLiveDto.make({ subgoals: live })
+    const goals = yield* GoalStore
+    if (goal.parent === undefined) {
+      const opening = yield* openGoalPull(goal)
+      if (opening._tag === "Refused") return opening.refusal
+      if (opening._tag === "Opened") {
+        const opened = GoalEvents.pullOpened(opening.url, opening.base, by)
+        yield* goals.append(goal.id, [opened], { after: goal.logged })
+        return "acted" as const
+      }
+    } else {
+      const landing = yield* subgoalMerged(goal)
+      if (landing !== undefined) return landing
+    }
+    yield* goals.append(goal.id, [GoalEvents.acted(action, by)], { after: goal.logged })
+    yield* leaveGoalCheckout(goal)
+    return "acted" as const
+  })
+
+/**
  * A person's press on a goal: approve the draft, answer an escalation, report on work asked
- * of them by hand, answer the server its composer asked the owner for, confirm done, talk
+ * of them by hand, answer the server its composer asked the owner for, confirm done, offer
+ * a closed pull request again, talk
  * to the composer, or retry a turn that failed, in its session or a new one. Refused where
- * the goal does not offer it, and a `Retry` or `NewSession` while a turn is running. Every press but `Confirm` owes a turn, which
+ * the goal does not offer it, and a `Retry` or `NewSession` while a turn is running. Every press but `Confirm` and `Reopen` owes a turn, which
  * starts at once unless the goal is paused — and a chat while one is owed or running,
  * which waits for that turn instead.
  */
@@ -1714,15 +1642,8 @@ const actGoalRoute = Router.post(
           const branchRefused = yield* fileDraft(goal, action.limits, action.branch)
           if (branchRefused !== undefined) return branchRefused
         }
-        if (action._tag === "Confirm") {
-          // A sub-goal opened after done was proposed is live still: refused as the
-          // proposal would have been.
-          const live = subgoalsLive(goal)
-          if (live !== undefined) return SubgoalsLiveDto.make({ subgoals: live })
-          // Only a top goal can open a pull request; a sub-goal lands on its parent's branch.
-          const landing =
-            goal.parent === undefined ? yield* goalPullOpened(goal) : yield* subgoalMerged(goal)
-          if (landing !== undefined) return landing
+        if (action._tag === "Confirm" || action._tag === "Reopen") {
+          return yield* confirmed(goal, action, by)
         }
         // A chat's files go where the composer runs before anything is appended.
         // Every refusal above has passed, so only an append that fails can follow; the
@@ -1745,7 +1666,6 @@ const actGoalRoute = Router.post(
           after: goal.logged,
         })
         if (files !== undefined) yield* files.release
-        if (action._tag === "Confirm") yield* leaveGoalCheckout(goal)
         return "acted" as const
       }),
     )
@@ -1762,6 +1682,52 @@ const actGoalRoute = Router.post(
     // Under no permit of the sub-goal's: waking a parent takes the parent's.
     if (action._tag === "Confirm") yield* drives.settleSubgoal(id)
     return yield* ServerResponse.json(CreatedDto.make({ id }), { status: 202 })
+  }),
+)
+
+/**
+ * Merge the goal's pull request on GitHub — a person's press, and the one door the engine
+ * merges it through: the goal's auto-merge is for its traks. GitHub decides whether it goes
+ * in, under the repository's own rules, and a refusal comes back in its words.
+ *
+ * `204` once GitHub accepted: the goal is done where it says the pull request merged, and
+ * still awaiting where it only queued it. 404 unknown id · 409 `AtRest` over · 409
+ * `NotParked` no pull request stands · 409 `GoalBranchRefused` a push that failed · 409
+ * `PullNotMerged` nothing to merge, or GitHub's refusal.
+ */
+const mergeGoalPullRoute = Router.post(
+  "/api/goals/:id/merge-pull-request",
+  Effect.gen(function* () {
+    const id = yield* pathGoal
+    const below = yield* needs({ goal: id }, "drive")
+    if (below !== undefined) return below
+    const { method } = yield* ServerRequest.schemaBodyJson(MergeGoalPullRequestDto)
+    const by = yield* pressedBy
+    const outcome = yield* (yield* Locks).withGoal(id)(
+      Effect.gen(function* () {
+        const goal = yield* goalOf(yield* GoalStore, id)
+        if (goal === undefined) return "missing" as const
+        if (goalAtRest(goal.state)) return AtRestDto.make({})
+        return yield* mergeGoalPull(goal, method, by)
+      }),
+    )
+    if (outcome === "missing") return ServerResponse.empty({ status: 404 })
+    return outcome === undefined
+      ? ServerResponse.empty({ status: 204 })
+      : yield* refuse(409, outcome)
+  }),
+)
+
+/** What GitHub says of the goal branch's pull request now, whole — the trak route's answer. */
+const goalPullRoute = Router.get(
+  "/api/goals/:id/pull-request",
+  Effect.gen(function* () {
+    const goal = yield* goalOf(yield* GoalStore, yield* pathGoal)
+    if (goal === undefined) return ServerResponse.empty({ status: 404 })
+    const branch = goalBranchOf(goal)
+    const answer =
+      branch === undefined ? ForgeAnswer.None() : yield* (yield* Forge).pullRequest(branch)
+    return yield* ServerResponse.json(toPullRequestDto(answer, branch))
   }),
 )
 
@@ -2065,6 +2031,8 @@ export const goalRoutes = Router.empty
     goalRoute,
     startGoalRoute,
     actGoalRoute,
+    mergeGoalPullRoute,
+    goalPullRoute,
     pauseRoute(true),
     pauseRoute(false),
     settingsRoute,

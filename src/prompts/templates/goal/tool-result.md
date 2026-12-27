@@ -24,6 +24,8 @@
 {{#noDefaultBranch}}Refused: `origin` names no default branch to merge from.{{/noDefaultBranch}}
 {{#mergeFailed}}Refused: the default branch could not be merged into `{{branch}}` and pushed, so `origin`'s `{{branch}}` is as it was: {{reason}}. Try again after your next landing; if it keeps failing, tell the person.{{/mergeFailed}}
 {{#subgoalsLive}}Refused: these sub-goals are still going: {{subgoalsLive}}. The goal is done only once each is done or dropped; you are woken as each one is.{{/subgoalsLive}}
+{{#pullStands}}Refused: the person has already confirmed the goal is done, and Orkestra has opened its pull request and is following it. The goal is over once that merges, so there is nothing to propose. Finish what this turn is about and end it.{{/pullStands}}
+{{#subgoalUnderPull}}Refused: the goal's pull request is open, and the goal is over once it merges. Open a trak on the goal branch instead; what it lands goes into that pull request.{{/subgoalUnderPull}}
 {{#noSubgoals}}Refused: this goal is a sub-goal, and has no sub-goals of its own.{{/noSubgoals}}
 {{#notYourSubgoal}}Refused: `{{notYourSubgoal}}` is not a sub-goal this goal opened.{{/notYourSubgoal}}
 {{#subgoalOver}}Refused: the sub-goal `{{subgoalOver}}` is done or dropped, so nothing more reaches it.{{/subgoalOver}}

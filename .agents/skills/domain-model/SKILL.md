@@ -23,7 +23,9 @@ output differs from the one on the log — a word-for-word repeat appends nothin
 (`src/app/forge-sweep.ts`) asks GitHub about every `Finished` trak a goal opened or set to
 auto-merge, never a child, and appends only an archive, a send-back, a stop or a change in the checks held for
 approval (`AutoMergeHeld`) — or, with no `origin`,
-asks nothing and appends the local `Merged` the Merge press appends.
+asks nothing and appends the local `Merged` the Merge press appends. In the same call it asks
+about every pull request a goal is **awaiting merge** on, and writes what changed to that
+goal's log.
 
 **`advance` holds the trak's *log* permit across the read, the decision and the append**,
 and releases it before any command runs — `Locks` in `workflow/ports/locks.ts`, a pair of
@@ -929,16 +931,15 @@ never sees it.
 - **The composer is woken by `Wake` alone** — a trak that landed, failed, stopped stuck
   or stopped on a failing check (`WakeKind`, decided in `outcomeOf`), one that handed
   work off, or a sub-goal confirmed done, dropped or failed (`SubgoalWoke`, decided in
-  `subgoalOutcome`). An approval or question gate is deliberately not on it:
+  `subgoalOutcome`), or a problem on the goal's own pull request (`GoalPullBlocked`, decided
+  in `pullProblem`). An approval or question gate is deliberately not on it:
   those gates are the person's, and a wake on one would hand the composer a press it may
   not make.
-- **Every goal gate stops for a person** — `file`, `escalation`, `action`, `server`, `done`, and `plan`,
+- **Every goal gate stops for a person** — `file`, `escalation`, `action`, `server`, `done`, `closed`, and `plan`,
   which only an old log reaches: nothing appends `PlanProposed` now, and a goal opens its
   traks with nobody asked, but a log standing at that gate still replays there and is
   approved as before. A goal has
-  no run mode, so nothing reads `attention.ts` for one. A new gate needs its own arm in
-  `goalNotificationFor` in `src/app/push.ts`, whose last arm sends the `done` text and
-  fails no type check. A sub-goal never reaches `file`: its spec is its parent's plan
+  no run mode, so nothing reads `attention.ts` for one. A sub-goal never reaches `file`: its spec is its parent's plan
   entry.
 - **A goal drafted from a sentence usually stops at `escalation` or `action` before it has
   a file.** A goal with no file may call only the tools in `DRAFTING_TOOLS` in
@@ -948,6 +949,32 @@ never sees it.
   assume `file` is a goal's first gate. The turn that answers such a gate has to be told,
   under `{{#drafting}}` in `goal/turn.md`, to draft or ask again: a turn that ends with
   neither leaves the goal Watching with no file.
+- **A goal's pull request is a fact beside its state** — `Goal.pull`, set by
+  `GoalPullOpened` at Confirm. While it stands the goal settles at `AwaitingMerge` where it
+  would settle at `Watching`, or at the `closed` gate once GitHub says it closed unmerged, so
+  a rule about a settled goal has to name both states. Only `GoalPullMerged` ends such a
+  goal, from any state. **A bare `Confirm` on the log is a goal that closed with nothing to
+  merge, or one from before this event existed**, and both replay to `Done`: never append one
+  beside a `GoalPullOpened`. `src/app/goal-pull.ts` is where the engine writes them.
+- **`pullProblem` is asked on every sweep, not on a changed reading alone**, since a problem
+  held back while a fix runs is filed later off the same reading. A turn's ending marks
+  `Goal.pull` `stale`, so nobody is asked about a block the turn may just have pushed a fix
+  for, and the next reading is logged even where it says the same.
+- **The engine never merges a goal's pull request by itself**, whatever `auto_merge:` says of
+  the goal's traks: the merge is a person's press or a merge on GitHub.
+- **What GitHub says of a goal's pull request is written only through `hearGoalPull` and
+  `mergeGoalPull`.** No answer, a branch left out of the answer and a mergeability not worked
+  out append nothing. An answer naming an older pull request than `Goal.pull` is late, and
+  `isGoalPull` refuses it: ending the goal on it calls unmerged work done.
+- **A push or a merge on GitHub stays outside `readAgainOnConflict`**, which reruns all it
+  wraps when another engine copy has appended: wrap only the read, the decision and the
+  append that follow.
+- **A trak opened while that pull request conflicts is born with `merge` as its merge
+  method** (`pullConflicts`). A squash drops the default branch's commit from the goal
+  branch's history, and GitHub reports the same conflict again.
+- **A new composer tool answers for a goal whose pull request stands**: refuse it, as
+  `propose_done` and `open_subgoal` are refused, where it would ask for a second Confirm or
+  leave work the merge would strand.
 - **A move that asks for a person is held on `Goal.pending` until the turn ends.** The gate
   opens from the turn's ending, a failed or stopped one included, so nobody is asked about a
   move still being made.
@@ -965,8 +992,9 @@ never sees it.
 - **`goalOffers(state)` is the one list of presses.** The act route refuses by it and the
   client draws `GoalDto.offers` from it; a second predicate is a second answer.
 - **`goalNeed` in `shared/src/goal-need.ts` is the one rule for when a goal needs a
-  person**: a gate, a failed turn, or idle — watching, not paused, with no live trak and no
-  live sub-goal. `applyGoalEvent` keeps `Goal.waitingSince` by it and the client's `goalAsk`
+  person**: a gate, a failed turn, idle — watching, not paused, with no live trak and no
+  live sub-goal — or a pull request that can merge, or that GitHub will not take while no
+  trak opened since is working on it. `applyGoalEvent` keeps `Goal.waitingSince` by it and the client's `goalAsk`
   words it, so the time and the ask cannot disagree. A new `GoalState` or gate answers there.
   A reader asks `goalAsk`, never whether `waitingSince` is set: a log with no times has none.
   A host keys a dismissal on `waitingSince`, so an event that leaves the need as it was must
@@ -993,7 +1021,7 @@ top goal and of every sub-goal it opened against the top goal's limits, and a su
 own limits against its own traks. `merge_default_branch` moves `origin`'s goal branch and
 appends no event: the merge commit and the answer in the transcript are the record, so
 no replay, wake or `MoveView` sees it ran. `propose_done` and Confirm are refused while a sub-goal
-is still going. `message_subgoal` and `drop_subgoal` reach a live sub-goal this goal
+is still going, and `propose_done` and `open_subgoal` while the goal's pull request stands. `message_subgoal` and `drop_subgoal` reach a live sub-goal this goal
 opened, under the sub-goal's permit taken inside the parent's, and are refused on a
 sub-goal. The parent's log records each as `SubgoalMessaged` or `SubgoalDropped`, the drop
 before it runs: `SubgoalDropped` settles the sub-goal as dropped with no wake, and

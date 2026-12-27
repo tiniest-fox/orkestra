@@ -6,6 +6,7 @@
 // built this layer from there was selected by `verify-light` for an edit to any slice.
 
 import { Context, Effect, Exit, Fiber, Layer, Ref, Scope } from "effect"
+import { goalNeed } from "@orkestra/shared/goal-need"
 import type { SessionId, SteeredMessage } from "../agent/types/session.js"
 import type { GoalServers } from "../workflow/ports/turn-tools.js"
 import { Provider } from "../agent/ports/provider.js"
@@ -16,22 +17,49 @@ import {
   GoalEvents,
   goalName,
   heldGoalChat,
+  liveTraks,
   owesTurn,
   replayGoal,
   subgoalOutcome,
 } from "../workflow/domain/goal.js"
-import type { GoalId } from "../workflow/domain/trak.js"
+import { Events } from "../workflow/domain/event.js"
+import { replayHistory } from "../workflow/domain/replay.js"
+import { atRest, type GoalId } from "../workflow/domain/trak.js"
 import { GoalStore, type GoalStoreShape } from "../workflow/ports/goal-store.js"
 import { Ids } from "../workflow/ports/ids.js"
 import { Locks } from "../workflow/ports/locks.js"
 import { withProjectFiles } from "../workflow/ports/project-files.js"
+import { Store } from "../workflow/ports/store.js"
 import { readAgainOnConflict } from "../workflow/ports/store-errors.js"
-import { ComposeGoal, driveEnded } from "./drive.js"
+import { appendSetting, ComposeGoal, driveEnded } from "./drive.js"
 import { goalNotificationFor, sendToSeers } from "./push.js"
 
 /** The goal off its own log, or `undefined` where it has none. */
 export const goalOf = (store: GoalStoreShape, id: GoalId) =>
   Effect.map(store.events(id), (log) => replayGoal(id, log))
+
+/** The goal's traks still going, read off their own logs. */
+export const goingTraks = (goal: Goal) =>
+  Effect.flatMap(Store, (store) =>
+    Effect.forEach(liveTraks(goal), (t) =>
+      Effect.map(store.events(t.id), (events) => replayHistory(t.id, events)),
+    ),
+  ).pipe(Effect.map((traks) => traks.filter((t) => !atRest(t.state))))
+
+/**
+ * Take off each hold the pause put on that is still standing. One already spent — the
+ * trak stood at the gate it held and a person has not accepted it — stays spent: that
+ * trak waits at its gate for its person, which is what a hold is.
+ */
+export const releaseHolds = (goal: Goal) =>
+  Effect.gen(function* () {
+    const going = yield* goingTraks(goal)
+    const releasing = going.filter((t) => goal.held.includes(t.id) && t.holding)
+    yield* Effect.forEach(releasing, (t) => appendSetting(t.id, Events.holdChanged(false)), {
+      discard: true,
+    })
+    return releasing.map((t) => t.id)
+  })
 
 export interface GoalDrivesShape {
   /** Run the goal's owed turns, if it owes any and none is running. Never waits for one. */
@@ -175,9 +203,9 @@ const settleSubgoalWith =
       Effect.catchAllCause((cause) => Effect.logError(`goal ${id}: its parent not woken`, cause)),
     )
 
-/** A goal's buzz where its state is worth one, to the users who see the goal. */
-const told = (goal: Goal) => {
-  const payload = goalNotificationFor(goal.id, goal.state, goalName(goal))
+/** A goal's buzz where what it needs is worth one, to the users who see the goal. */
+export const told = (goal: Goal) => {
+  const payload = goalNotificationFor(goal.id, goalNeed(goal), goalName(goal))
   return payload === undefined ? Effect.void : sendToSeers(payload, { goal: goal.id })
 }
 

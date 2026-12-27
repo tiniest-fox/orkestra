@@ -86,6 +86,8 @@ const goalPresses = [
     note: Schema.optional(Schema.NonEmptyTrimmedString),
   }),
   Schema.TaggedStruct("Confirm", {}),
+  /** Offer the goal's pull request again after it was closed without merging. */
+  Schema.TaggedStruct("Reopen", {}),
   /** The person's report on work asked of them by hand: done, or not, and what happened. */
   Schema.TaggedStruct("Reported", {
     done: Schema.Boolean,
@@ -123,9 +125,11 @@ export type GoalActionDto = Schema.Schema.Type<typeof GoalActionDto>
  */
 export const GoalComposingStateDto = Schema.TaggedStruct("Composing", {})
 export const GoalAtGateStateDto = Schema.TaggedStruct("AtGate", {
-  gate: Schema.Literal("file", "plan", "escalation", "action", "owner", "done"),
+  gate: Schema.Literal("file", "plan", "escalation", "action", "owner", "done", "closed"),
 })
 export const GoalWatchingStateDto = Schema.TaggedStruct("Watching", {})
+/** Confirmed, with its pull request open and nothing owed: `GoalDto.pull`. */
+export const GoalAwaitingMergeStateDto = Schema.TaggedStruct("AwaitingMerge", {})
 export const GoalFailedStateDto = Schema.TaggedStruct("Failed", { reason: Schema.String })
 export const GoalDoneStateDto = Schema.TaggedStruct("Done", {})
 export const GoalDroppedStateDto = Schema.TaggedStruct("Dropped", { reason: Schema.String })
@@ -133,6 +137,7 @@ export const GoalStateDto = Schema.Union(
   GoalComposingStateDto,
   GoalAtGateStateDto,
   GoalWatchingStateDto,
+  GoalAwaitingMergeStateDto,
   GoalFailedStateDto,
   GoalDoneStateDto,
   GoalDroppedStateDto,
@@ -181,6 +186,42 @@ export const GoalActionRequestDto = Schema.Struct({
 export type GoalActionRequestDto = Schema.Schema.Type<typeof GoalActionRequestDto>
 
 /**
+ * The goal's pull request into the default branch, while the goal is not over. `read` is what
+ * GitHub last said of it, absent until the engine first heard, and never `merged`: that ends
+ * the goal. The whole answer is `GET /api/goals/:id/pull-request`.
+ */
+export const GoalPullDto = Schema.Struct({
+  url: Schema.String,
+  base: Schema.String,
+  read: Schema.optional(
+    Schema.Struct({
+      number: Schema.Number,
+      state: Schema.Literal("open", "closed"),
+      merging: Schema.Literal("conflicting", "behind", "blocked", "clean"),
+      checks: Schema.Literal("passed", "failed", "running", "pending", "unknown", "none"),
+      isDraft: Schema.Boolean,
+      decision: Schema.optional(
+        Schema.Literal("approved", "changesRequested", "reviewRequired", "commented"),
+      ),
+      /** A check waits for a person's approval on GitHub. */
+      held: Schema.optional(Schema.Literal(true)),
+      /** Green checks have held on one commit, so they count as green. */
+      settled: Schema.optional(Schema.Literal(true)),
+    }),
+  ),
+  /** A composer turn ended since `read`, which may no longer hold. */
+  stale: Schema.optional(Schema.Literal(true)),
+  /** The traks opened while it could not merge, by id: what works on it, while live. */
+  fixing: Schema.Array(Schema.String),
+})
+export type GoalPullDto = Schema.Schema.Type<typeof GoalPullDto>
+
+/** `POST /api/goals/:id/merge-pull-request`: the method, or the repository's first without one. */
+export const MergeGoalPullRequestDto = Schema.Struct({
+  method: Schema.optional(Schema.Literal("merge", "squash", "rebase")),
+})
+
+/**
  * One goal, whole: the list's row and the head of its own screen.
  *
  * `file`, `line` and `finished` are its approved file's, absent until a goal started from
@@ -219,7 +260,16 @@ export const GoalDto = Schema.Struct({
   /** A composer turn is running now. */
   running: Schema.Boolean,
   offers: Schema.Array(
-    Schema.Literal("Approve", "Answer", "Reported", "Confirm", "Chat", "Retry", "NewSession"),
+    Schema.Literal(
+      "Approve",
+      "Answer",
+      "Reported",
+      "Confirm",
+      "Reopen",
+      "Chat",
+      "Retry",
+      "NewSession",
+    ),
   ),
   plan: Schema.Array(PlannedTrakDto),
   /** The sub-goals the plan holds beside its traks, opened or not. */
@@ -239,16 +289,18 @@ export const GoalDto = Schema.Struct({
   ),
   /** The work asked of the person by hand, while the goal stands at its action gate. */
   action: Schema.optional(GoalActionRequestDto),
-  /** The composer's account of the finished goal, while done is proposed. */
+  /** The composer's account of the finished goal, from the proposal on. */
   done: Schema.optional(Schema.String),
+  /** Its pull request, from the press that opened it. */
+  pull: Schema.optional(GoalPullDto),
   /** What the person wrote that the composer has not read yet, oldest first. */
   messages: Schema.Array(WaitingMessageDto),
   startedAt: Schema.optional(Schema.Number),
-  /** When it came to rest — confirmed done, or dropped. */
+  /** When it came to rest — done, or dropped. */
   endedAt: Schema.optional(Schema.Number),
   /**
    * When the goal began needing a person: the time of the log event that began the gate, the
-   * failed turn or the idle spell it stands at (`goalNeed`). It holds through the whole
+   * failed turn, the idle spell or the pull request's verdict it stands at (`goalNeed`). It holds through the whole
    * spell, and the next one has its own. Absent while the goal needs nobody, and where that
    * event recorded no time — so an ask is read off `goalNeed`, never off this.
    */
@@ -431,6 +483,26 @@ export const GoalSettingsChangedDto = Schema.TaggedStruct("GoalSettingsChanged",
   at: Schema.optional(Schema.Number),
   limits: GoalLimitsDto,
 })
+/** The goal's pull request opened, or opened again, into `base`. */
+export const GoalPullOpenedDto = Schema.TaggedStruct("GoalPullOpened", {
+  at: Schema.optional(Schema.Number),
+  url: Schema.String,
+  base: Schema.String,
+  by: Schema.optional(Schema.String),
+})
+/** A conflict or failing checks on the goal's pull request woke its composer. */
+export const GoalPullBlockedDto = Schema.TaggedStruct("GoalPullBlocked", {
+  at: Schema.optional(Schema.Number),
+  kind: Schema.Literal("conflict", "checks"),
+  /** The checks that failed, where GitHub named them. */
+  failed: Schema.optional(Schema.Array(Schema.String)),
+})
+/** The goal's pull request merged, which ended the goal. */
+export const GoalPullMergedDto = Schema.TaggedStruct("GoalPullMerged", {
+  at: Schema.optional(Schema.Number),
+  url: Schema.String,
+  by: Schema.optional(Schema.String),
+})
 export const GoalEventDto = Schema.Union(
   GoalStartedDto,
   GoalAskedDto,
@@ -458,6 +530,9 @@ export const GoalEventDto = Schema.Union(
   GoalResumedDto,
   GoalDroppedDto,
   GoalSettingsChangedDto,
+  GoalPullOpenedDto,
+  GoalPullBlockedDto,
+  GoalPullMergedDto,
 )
 export type GoalEventDto = Schema.Schema.Type<typeof GoalEventDto>
 
@@ -499,6 +574,11 @@ export const GoalDetailDto = Schema.Struct({
    */
   serverRequests: Schema.optional(Schema.Array(GoalServerRequestDto)),
   transcript: Schema.Array(TranscriptEntryDto),
+  /**
+   * The default branch, which Confirm done opens the goal branch's pull request into — on a
+   * top goal with a goal branch, at its done gate. Absent there where git could not name it.
+   */
+  base: Schema.optional(Schema.String),
   /** Who spoke, once the goal's root has been shared — `SpeakersDto`. */
   speakers: Schema.optional(SpeakersDto),
 })

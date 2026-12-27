@@ -32,7 +32,7 @@
 import { Link } from "@tanstack/react-router"
 import type { ReactNode } from "react"
 import type { GoalDto } from "../../api/types"
-import { goalAsk, goalInk, goalSolid, goalTitle, goalWords } from "../../format/goal"
+import { goalAsk, goalInk, goalSolid, goalTitle, goalWords, pullLine } from "../../format/goal"
 import { familyProgress } from "../../format/subgoals"
 import FaceStack from "../../components/FaceStack"
 import { facesShown } from "./faces"
@@ -62,8 +62,8 @@ const GoalBanner = ({
   const ask = goalAsk(goal)
   const { landed, planned } = familyProgress(goal)
   const title = goalTitle(goal)
-  // What it needs, or else what it is.
-  const line = ask ?? goal.line ?? goal.asked ?? ""
+  // What it needs, or else what its pull request waits on, or else what it is.
+  const line = ask ?? pullLine(goal) ?? goal.line ?? goal.asked ?? ""
   const corners = first ? "rounded-t-surface" : ""
   return (
     <div

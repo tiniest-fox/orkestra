@@ -34,7 +34,7 @@ control can be reached by touch, and a test fails when a screen regresses.
 | `traks_per_day:` | positive whole number | no limit | How many traks the composer may open in a day |
 | `modes:` | non-empty list of `manual`, `smart`, `auto`, `decider` | all four | The run modes a trak may be opened on |
 | `auto_merge:` | `never` or `always` | the composer decides per trak | Whether the goal's traks merge their own pull requests: `never`, or `always` once its checks pass. `false` and `true` are read as `never` and as the default |
-| `branch:` | branch name | none | The **goal branch**. Every trak of the goal lands there, and one pull request carries its unmerged work into the default branch once the goal is done. A branch with nothing left to merge opens none. Without it, traks land on the default branch |
+| `branch:` | branch name | none | The **goal branch**. Every trak of the goal lands there, and one pull request carries its unmerged work into the default branch, opened when a person confirms the goal is done. A conflict or a failing check on it wakes the composer to fix it. The goal ends once that pull request merges. A branch with nothing left to merge opens none. Without it, traks land on the default branch |
 
 **The body is required**: it describes the world once the goal is over, in the person's
 words, and a goal without one can never be done.

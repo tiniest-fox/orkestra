@@ -8,11 +8,18 @@
 // log and nowhere else, and a goal branch's is the engine's checkout of it.
 
 import { Effect } from "effect"
-import { MergeInto } from "../vcs/index.js"
+import { type ForgeAnswer, MergeInto } from "../vcs/index.js"
 import { Vcs } from "../vcs/ports/vcs.js"
 import type { Trak, TrakState } from "../workflow/domain/trak.js"
 import { replayHistory } from "../workflow/domain/replay.js"
 import { Store } from "../workflow/ports/store.js"
+
+/** Why there is no pull request to merge, for each answer that is not one. */
+export const NO_PULL_REQUEST = {
+  None: "there is no pull request",
+  NoOrigin: "there is no `origin` remote",
+  Unavailable: "GitHub could not be asked",
+} satisfies Record<Exclude<ForgeAnswer["_tag"], "Found">, string>
 
 /**
  * The states a merge is on the table at: the two `mergeRoute` takes a press from —

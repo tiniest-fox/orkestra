@@ -17,6 +17,10 @@ import {
   heldGoalChat,
   type GoalSpec,
   outcomeOf,
+  pullConflicts,
+  pullProblem,
+  type PullReading,
+  sameReading,
   outcomeSince,
   owesTurn,
   replayGoal,
@@ -1321,5 +1325,332 @@ describe("when a goal began needing a person", () => {
     expect(waitingAfter(...timed(start, ends, chat, ends))).toBe(4000)
     // Resuming owes a turn, so what follows it is another idle spell.
     expect(waitingAfter(...timed(start, ends, ...pauses, ends))).toBe(5000)
+  })
+})
+
+const PULL_URL = "https://forge/pr/7"
+const READ: PullReading = {
+  number: 7,
+  url: PULL_URL,
+  state: "open",
+  merging: "clean",
+  checks: "running",
+  isDraft: false,
+  head: "aaa",
+}
+const GREEN: PullReading = { ...READ, checks: "passed", settled: true }
+const SHUT: PullReading = { ...READ, state: "closed" }
+const CHAT = GoalEvents.acted({ _tag: "Chat", message: "Rename it." })
+const read = (reading: PullReading, at?: number): GoalEvent => {
+  const event = GoalEvents.pullRead(reading)
+  return at === undefined ? event : stampedGoal(event, at)
+}
+const ended = (wakes = 0): GoalEvent => GoalEvents.turnEnded(SESSION, wakes, undefined)
+const atDoneGate = [
+  GoalEvents.started({ ...SPEC, branch: "goal/g" }),
+  GoalEvents.doneProposed("c1", "All landed."),
+  ended(),
+] as const
+const awaiting = [...atDoneGate, GoalEvents.pullOpened(PULL_URL, "main")] as const
+const gateOf = (goal: Goal): string =>
+  goal.state._tag === "AtGate" ? `AtGate ${goal.state.gate}` : goal.state._tag
+
+describe("a goal awaiting its pull request's merge", () => {
+  it("waits from the press that opened it, keeps its summary, and is done once it merges", () => {
+    const waits = after(...awaiting)
+    expect(waits).toMatchObject({ state: { _tag: "AwaitingMerge" }, done: "All landed." })
+    expect(goalOffers(waits.state)).toEqual(["Chat"])
+    const merged = after(...awaiting, stampedGoal(GoalEvents.pullMerged(PULL_URL), 90))
+    expect(merged).toMatchObject({ state: { _tag: "Done" }, done: "All landed.", endedAt: 90 })
+  })
+
+  it("is not opened from anywhere but the done gate and the closed one", () => {
+    const goal = after(...watching, GoalEvents.pullOpened(PULL_URL, "main"))
+    expect(goal).toMatchObject({ state: { _tag: "Watching" }, pull: undefined })
+  })
+
+  it("comes back to the wait after a turn, with no second Confirm and its summary kept", () => {
+    expect(after(...awaiting, CHAT)).toMatchObject({ state: { _tag: "Composing" } })
+    const back = after(...awaiting, CHAT, ended())
+    expect(back).toMatchObject({ state: { _tag: "AwaitingMerge" }, done: "All landed." })
+    expect(gateOf(after(...awaiting, CHAT, GoalEvents.turnStopped(SESSION)))).toBe("AwaitingMerge")
+  })
+
+  it("takes a turn for a trak's wake, and none for a resume", () => {
+    const opened = [...awaiting, CHAT, GoalEvents.trakOpened("c2", A, "A", "smart"), ended()]
+    expect(gateOf(after(...opened, GoalEvents.trakWoke(A, "landed", 4)))).toBe("Composing")
+    const resumed = after(...awaiting, GoalEvents.paused([]), GoalEvents.resumed([]))
+    expect(resumed).toMatchObject({ state: { _tag: "AwaitingMerge" }, owed: undefined })
+  })
+
+  it.each([
+    ["the wait", []],
+    ["a running turn", [CHAT]],
+    ["the composer's own gate", [CHAT, GoalEvents.escalated("c3", undefined, WHICH), ended()]],
+    ["a failed turn", [CHAT, GoalEvents.turnFailed(SESSION, 0, "lost", undefined)]],
+    ["a server request", [CHAT, serverAsked]],
+    ["a pause", [GoalEvents.paused([])]],
+    ["the closed gate", [read(SHUT)]],
+  ])("is done on the merge from %s, and a turn's late ending changes nothing", (_where, events) => {
+    const merged = after(...awaiting, ...events, GoalEvents.pullMerged(PULL_URL))
+    expect(merged).toMatchObject({ state: { _tag: "Done" }, owed: undefined })
+    expect(after(...awaiting, ...events, GoalEvents.pullMerged(PULL_URL), ended()).state).toEqual(
+      merged.state,
+    )
+  })
+})
+
+describe("a server asked of the owner while a goal awaits its merge", () => {
+  const asking = [...awaiting, read(TORN), CHAT, serverAsked] as const
+
+  it("holds the gate, takes no chat, and asks nobody about what GitHub said before", () => {
+    const goal = after(...asking)
+    expect(gateOf(goal)).toBe("AtGate server")
+    expect(goalOffers(goal.state)).toEqual(["AnswerServer"])
+    expect(goal).toMatchObject({ pull: { stale: true }, done: "All landed." })
+  })
+
+  it("comes back to the wait once the answered turn ends, or to the closed gate", () => {
+    const answered = [...asking, ownerSays(false)]
+    expect(gateOf(after(...answered))).toBe("Composing")
+    expect(gateOf(after(...answered, ended()))).toBe("AwaitingMerge")
+    expect(gateOf(after(...asking, read(SHUT), ownerSays(true), ended()))).toBe("AtGate closed")
+  })
+})
+
+describe("a goal's pull request closed without merging", () => {
+  it("stops for the person, with the ways on", () => {
+    const shut = after(...awaiting, read(SHUT))
+    expect(gateOf(shut)).toBe("AtGate closed")
+    expect(goalOffers(shut.state)).toEqual(["Reopen", "Chat"])
+  })
+
+  it("waits for a turn to end, and behind the gate the composer asked for", () => {
+    expect(gateOf(after(...awaiting, CHAT, read(SHUT)))).toBe("Composing")
+    expect(gateOf(after(...awaiting, CHAT, read(SHUT), ended()))).toBe("AtGate closed")
+    const questioned = [...awaiting, CHAT, GoalEvents.escalated("c3", undefined, WHICH)]
+    expect(gateOf(after(...questioned, read(SHUT), ended()))).toBe("AtGate escalation")
+    const answer = GoalEvents.acted({ _tag: "Answer", answers: ["this"] })
+    expect(gateOf(after(...questioned, read(SHUT), ended(), answer, ended()))).toBe("AtGate closed")
+  })
+
+  it("waits again once opened again, by the person or on GitHub", () => {
+    const reopened = after(...awaiting, read(SHUT), GoalEvents.pullOpened(PULL_URL, "main"))
+    expect(reopened).toMatchObject({ state: { _tag: "AwaitingMerge" }, pull: { read: undefined } })
+    expect(gateOf(after(...awaiting, read(SHUT), read(READ)))).toBe("AwaitingMerge")
+  })
+
+  it("is over where reopening finds nothing left to land", () => {
+    const over = after(...awaiting, read(SHUT), GoalEvents.acted({ _tag: "Reopen" }))
+    expect(over.state._tag).toBe("Done")
+  })
+
+  it("goes back to ordinary work on a message, and needs a new Confirm", () => {
+    const working = [...awaiting, read(SHUT), CHAT, ended()]
+    expect(after(...working)).toMatchObject({
+      state: { _tag: "Watching" },
+      pull: undefined,
+      done: undefined,
+    })
+    // The old pull request says nothing to a goal that has gone back to work.
+    expect(after(...working, GoalEvents.pullMerged(PULL_URL)).state._tag).toBe("Watching")
+  })
+})
+
+/** When a goal awaiting its merge, and then `events`, began to need its person. */
+const since = (...events: readonly GoalEvent[]) => after(...awaiting, ...events).waitingSince
+
+describe("what a goal's pull request needs a person for", () => {
+  it("begins when it can merge, and not while checks run or have not held", () => {
+    expect(since(read(READ, 10))).toBeUndefined()
+    expect(since(read({ ...READ, checks: "passed" }, 10))).toBeUndefined()
+    expect(since(read(READ, 10), read(GREEN, 20))).toBe(20)
+  })
+
+  it.each<[string, PullReading]>([
+    ["a conflict", { ...READ, merging: "conflicting" }],
+    ["a branch behind", { ...READ, merging: "behind" }],
+    ["a failed check", { ...READ, checks: "failed" }],
+    ["a check held for approval", { ...READ, held: true }],
+    ["a draft", { ...GREEN, isDraft: true }],
+    ["a missing review", { ...GREEN, merging: "blocked", decision: "reviewRequired" }],
+  ])("begins at %s, through a pause, and not while a trak works on it", (_what, reading) => {
+    expect(since(read(reading, 10))).toBe(10)
+    expect(since(GoalEvents.paused([]), read(reading, 10))).toBe(10)
+    const fixing = [CHAT, GoalEvents.trakOpened("c2", A, "Fix", "smart"), ended()]
+    expect(since(read(reading, 10), ...fixing)).toBeUndefined()
+  })
+
+  it("is not put off by a trak that was already running", () => {
+    const running = [CHAT, GoalEvents.trakOpened("c2", A, "Other", "smart"), ended()]
+    expect(since(...running, read({ ...READ, checks: "failed" }, 30))).toBe(30)
+  })
+})
+
+const RED: PullReading = { ...READ, checks: "failed" }
+const TORN: PullReading = { ...READ, merging: "conflicting" }
+/** The awaiting goal's log with each reading heard as the sweep hears it: its problem filed. */
+const heard = (log: readonly GoalEvent[], ...readings: readonly PullReading[]) => {
+  const all = [...log]
+  for (const reading of readings) {
+    all.push(read(reading))
+    const problem = pullProblem(after(...all))
+    if (problem !== undefined) all.push(GoalEvents.pullBlocked(problem))
+  }
+  return all
+}
+const filedIn = (log: readonly GoalEvent[]) =>
+  log.flatMap((e) => (e._tag === "GoalPullBlocked" ? [`${e.kind} ${e.head ?? ""}`] : []))
+/** Every wake read by a turn that has ended. */
+const settledOn = (log: readonly GoalEvent[]) => [...log, ended(after(...log).wakes.length)]
+const FIX = GoalEvents.trakOpened("c9", A, "Fix", "smart")
+
+describe("a problem on a goal's pull request", () => {
+  it("wakes the composer once for one kind of block on one commit", () => {
+    const log = heard(awaiting, RED, RED)
+    expect(filedIn(log)).toEqual(["checks aaa"])
+    expect(after(...log)).toMatchObject({ state: { _tag: "Composing" }, owed: { _tag: "Woken" } })
+    expect(filedIn(heard(settledOn(log), RED, RED))).toEqual(["checks aaa"])
+  })
+
+  it("is a conflict for a branch behind too, and nothing for one a person has to move", () => {
+    expect(filedIn(heard(awaiting, { ...READ, merging: "behind" }))).toEqual(["conflict aaa"])
+    const persons = [
+      { ...GREEN, isDraft: true },
+      { ...GREEN, merging: "blocked" as const },
+      { ...READ, held: true as const },
+      { ...TORN, state: "closed" as const },
+    ]
+    for (const reading of persons) expect(filedIn(heard(awaiting, reading))).toEqual([])
+  })
+
+  it("is filed at once the first time, even while a turn runs, which owes another", () => {
+    const log = heard([...awaiting, CHAT], TORN)
+    expect(filedIn(log)).toEqual(["conflict aaa"])
+    expect(after(...log, ended(0))).toMatchObject({ owed: { _tag: "Woken" } })
+  })
+
+  it("waits after the first for the turn to end and its fixing trak to land", () => {
+    const next = { ...RED, head: "bbb" }
+    const woke = heard(awaiting, RED)
+    expect(filedIn(heard(woke, next))).toEqual(["checks aaa"])
+    const fixing = settledOn([...woke, FIX])
+    expect(filedIn(heard(fixing, next))).toEqual(["checks aaa"])
+    const landed = settledOn([...fixing, GoalEvents.trakWoke(A, "landed", 4)])
+    expect(filedIn(heard(landed, next))).toEqual(["checks aaa", "checks bbb"])
+  })
+
+  it("stops after three in a row, and the goal needs its person", () => {
+    let log: readonly GoalEvent[] = awaiting
+    for (const head of ["aaa", "bbb", "ccc", "ddd"]) log = settledOn(heard(log, { ...RED, head }))
+    expect(filedIn(log)).toEqual(["checks aaa", "checks bbb", "checks ccc"])
+    expect(after(...log, read({ ...RED, head: "ddd" }, 70)).waitingSince).toBe(70)
+    // A person's message starts the count over, and never files the same problem again.
+    const said = settledOn([...log, CHAT])
+    expect(filedIn(heard(said, { ...RED, head: "ccc" })).length).toBe(3)
+    expect(filedIn(heard(said, { ...RED, head: "ddd" })).at(-1)).toBe("checks ddd")
+    const waiting = settledOn([...log, GoalEvents.messageWaiting("k1", "Try again.")])
+    expect(filedIn(heard(waiting, { ...RED, head: "ddd" })).at(-1)).toBe("checks ddd")
+  })
+
+  it("starts over once GitHub reads the pull request clear, its checks held", () => {
+    const woke = settledOn(heard(awaiting, RED))
+    expect(filedIn(heard(woke, { ...READ, checks: "passed" }, RED)).length).toBe(1)
+    expect(filedIn(heard(woke, READ, RED)).length).toBe(1)
+    expect(filedIn(heard(woke, GREEN, RED))).toEqual(["checks aaa", "checks aaa"])
+  })
+
+  it("waits for a paused goal's resume, which takes the turn", () => {
+    const paused = heard([...awaiting, GoalEvents.paused([])], TORN)
+    expect(filedIn(paused)).toEqual(["conflict aaa"])
+    expect(owesTurn(after(...paused))).toBe(false)
+    expect(owesTurn(after(...paused, GoalEvents.resumed([])))).toBe(true)
+  })
+
+  it("asks no person off what GitHub said before the turn ended", () => {
+    const log = settledOn(heard(awaiting, TORN))
+    expect(after(...log).waitingSince).toBeUndefined()
+    expect(after(...log, read(TORN, 80)).waitingSince).toBe(80)
+  })
+
+  it("says whether a trak opened now has a conflict to fix", () => {
+    expect(pullConflicts(after(...awaiting, read(TORN)))).toBe(true)
+    expect(pullConflicts(after(...awaiting, read(RED)))).toBe(false)
+    expect(pullConflicts(after(...awaiting))).toBe(false)
+  })
+
+  it("is what the woken turn is told, with the pull request, and no trak is blamed for it", () => {
+    const goal = after(
+      ...awaiting,
+      read(RED),
+      GoalEvents.pullBlocked({ kind: "checks", head: "aaa" }, ["lint", "test"]),
+    )
+    const prompt = buildGoalPrompt(templates, goal, [], [goal])
+    expect(prompt).toContain("cannot merge: a check failed on it — lint, test.")
+    expect(prompt).toContain(`${PULL_URL} takes \`goal/g\` into \`main\``)
+    expect(prompt).not.toContain("traks needs you")
+    const torn = after(...heard(awaiting, TORN))
+    expect(buildGoalPrompt(templates, torn, [], [torn])).toContain("Call `merge_default_branch`")
+  })
+})
+
+describe("a reading that says nothing new", () => {
+  it("is the same on every field that moves the goal, and on a close alone once closed", () => {
+    expect(sameReading(undefined, READ)).toBe(false)
+    expect(sameReading(READ, { ...READ })).toBe(true)
+    expect(sameReading(READ, { ...READ, head: "bbb" })).toBe(false)
+    expect(sameReading({ ...READ, checks: "passed" }, GREEN)).toBe(false)
+    expect(sameReading(SHUT, { ...SHUT, checks: "failed" })).toBe(true)
+  })
+})
+
+/** The lines as the store kept them, of a goal with a goal branch at its done gate. */
+const OLD_LOG = [
+  { _tag: "GoalStarted", at: 1, spec: { ...SPEC, branch: "goal/g" } },
+  { _tag: "DoneProposed", at: 2, call: "c1", summary: "All landed." },
+  { _tag: "GoalTurnEnded", at: 3, sessionId: SESSION, read: 0 },
+]
+const old = (...lines: readonly unknown[]) =>
+  replayGoal(
+    GoalId.make("g-old"),
+    lines.map((line) => Schema.decodeUnknownSync(GoalEvent)(line)),
+  )
+
+describe("a goal log written before goals awaited their merge", () => {
+  it("is done where the old Confirm closed it, though its pull request was only opened", () => {
+    const confirmed = { _tag: "GoalActed", at: 4, action: { _tag: "Confirm" } }
+    expect(old(...OLD_LOG, confirmed)).toMatchObject({
+      state: { _tag: "Done" },
+      pull: undefined,
+      done: "All landed.",
+      endedAt: 4,
+    })
+  })
+
+  it("stands where it stood: at the done gate, or watching after a chat", () => {
+    expect(old(...OLD_LOG)).toMatchObject({
+      state: { _tag: "AtGate", gate: "done" },
+      waitingSince: 3,
+    })
+    const chat = { _tag: "GoalActed", at: 4, action: { _tag: "Chat", message: "More." } }
+    const turn = { _tag: "GoalTurnEnded", at: 5, sessionId: SESSION, read: 0 }
+    expect(old(...OLD_LOG, chat, turn)).toMatchObject({
+      state: { _tag: "Watching" },
+      done: undefined,
+      waitingSince: 5,
+    })
+  })
+
+  it("writes each new event as it reads it", () => {
+    const events = [
+      GoalEvents.pullOpened(PULL_URL, "main"),
+      read(GREEN),
+      GoalEvents.pullBlocked({ kind: "checks", head: "aaa" }, ["lint"]),
+      GoalEvents.pullMerged(PULL_URL),
+    ]
+    for (const event of events) {
+      const kept = Schema.encodeSync(GoalEvent)(event)
+      expect(Schema.decodeUnknownSync(GoalEvent)(kept)).toEqual(event)
+    }
   })
 })

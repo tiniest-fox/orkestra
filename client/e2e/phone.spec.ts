@@ -1597,8 +1597,30 @@ const draftedGoal = {
   log: [{ _tag: "GoalDrafted", call: "d1", draft: DRAFT }],
 } satisfies GoalDetailDto
 
+const CLOSED_GOAL_ID = "e2e-goal-closed"
+const UNREACHED_GOAL_ID = "e2e-goal-unreached"
+
+const awaitingGoal = (id: string, state: GoalDto["state"], number: number): GoalDetailDto =>
+  goalOf({
+    ...runningGoal.goal,
+    id,
+    title: "Measure the pull request's links",
+    branch: "goal/measure",
+    state,
+    pull: {
+      url: `https://github.com/o/r/pull/${String(number)}`,
+      base: "main",
+      read: { number, state: "open", merging: "clean", checks: "running", isDraft: false },
+      fixing: [],
+    },
+  })
+
+/** A one-digit number, the narrowest its link can be. */
+const closedGoal = awaitingGoal(CLOSED_GOAL_ID, { _tag: "AtGate", gate: "closed" }, 1)
+const unreachedGoal = awaitingGoal(UNREACHED_GOAL_ID, { _tag: "AwaitingMerge" }, 214)
+
 /**
- * The two goals, and every POST to a goal refused rather than passed through — a change
+ * The goals, and every POST to a goal refused rather than passed through — a change
  * from the running goal's sheet is free, but Approve on the drafted file would spend.
  */
 const stubbedGoals = async (page: Page): Promise<void> => {
@@ -1608,6 +1630,10 @@ const stubbedGoals = async (page: Page): Promise<void> => {
     const path = new URL(route.request().url()).pathname
     if (path === `/api/goals/${RUNNING_GOAL_ID}`) return route.fulfill({ json: runningGoal })
     if (path === `/api/goals/${DRAFTED_GOAL_ID}`) return route.fulfill({ json: draftedGoal })
+    if (path === `/api/goals/${CLOSED_GOAL_ID}`) return route.fulfill({ json: closedGoal })
+    if (path === `/api/goals/${UNREACHED_GOAL_ID}`) return route.fulfill({ json: unreachedGoal })
+    if (path === `/api/goals/${UNREACHED_GOAL_ID}/pull-request`)
+      return route.fulfill({ json: { _tag: "ForgeUnavailable", why: "offline" } })
     if (path === "/api/goals")
       return route.fulfill({ json: { goals: [runningGoal.goal, draftedGoal.goal] } })
     return route.continue()
@@ -1675,3 +1701,32 @@ test("the goal settings' presses clear the floor, inside rows that hold them", a
   await expect(drafted.getByText("Written into the file when you approve it.")).toBeVisible()
   expect(await sheetUnderFloor(drafted, true)).toEqual([])
 })
+
+/** Whether a tap just inside each edge of the link's box reaches the link. */
+const tappable = (link: Locator): Promise<boolean> =>
+  link.evaluate((node) => {
+    const box = node.getBoundingClientRect()
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2]
+    return [
+      [x, box.top + 1],
+      [x, box.bottom - 1],
+      [box.left + 1, y],
+      [box.right - 1, y],
+    ].every(([atX = 0, atY = 0]) => node.contains(document.elementFromPoint(atX, atY)))
+  })
+
+for (const [where, id, name] of [
+  ["closed without merging", CLOSED_GOAL_ID, "#1"],
+  ["GitHub cannot be reached about", UNREACHED_GOAL_ID, "Open the pull request on GitHub"],
+] as const) {
+  test(`the link to a pull request ${where} clears the floor, and takes a tap at every edge`, async ({
+    page,
+  }) => {
+    await stubbedGoals(page)
+    await page.goto(`/goals/${id}`)
+    const link = page.getByRole("link", { name })
+    await expect(link).toBeVisible()
+    expect(await underFloor([[name, link]])).toEqual([])
+    expect(await tappable(link)).toBe(true)
+  })
+}

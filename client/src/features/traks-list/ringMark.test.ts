@@ -73,4 +73,22 @@ describe("ringMark", () => {
       }),
     ).toBe("fail")
   })
+
+  it("turns while GitHub decides, counts a trak on the fix, and shows the eye once owed", () => {
+    const read = { number: 214, state: "open", merging: "clean", isDraft: false } as const
+    const awaiting = { state: { _tag: "AwaitingMerge" }, paused: false, subgoals: [] } as const
+    const pull = { url: "https://github.com/o/r/pull/214", base: "main", fixing: [] } as const
+    const running = { ...pull, read: { ...read, checks: "running" } } as const
+    const green = { ...pull, read: { ...read, checks: "passed", settled: true } } as const
+    const conflict = {
+      ...pull,
+      read: { ...read, merging: "conflicting", checks: "none" },
+      fixing: ["t"],
+    } as const
+    expect(ringMark({ ...awaiting, traks: [], pull: running })).toBe("spin")
+    expect(ringMark({ ...awaiting, traks: [], pull: running, paused: true })).toBe("pause")
+    expect(ringMark({ ...awaiting, traks: [], pull: green, paused: true })).toBe("eye")
+    expect(ringMark({ ...awaiting, traks: [trak("live")], pull: conflict })).toEqual({ open: 1 })
+    expect(ringMark({ ...awaiting, traks: [trak("landed")], pull: conflict })).toBe("eye")
+  })
 })

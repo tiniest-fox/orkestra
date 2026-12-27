@@ -170,7 +170,7 @@ import { Seeds } from "../workflow/ports/seeds.js"
 import { Setups } from "../workflow/ports/setups.js"
 import { Store, type StoreShape } from "../workflow/ports/store.js"
 import { type StoreFailed, StoreFenced } from "../workflow/ports/store-errors.js"
-import { BranchName } from "../vcs/index.js"
+import { BranchName, type MergeMethod } from "../vcs/index.js"
 import { Vcs } from "../vcs/ports/vcs.js"
 import { keepRecord } from "./records.js"
 import { moveIfMerged } from "./reentry-move.js"
@@ -1695,7 +1695,8 @@ const goalBase = (goalBranch: BranchName | undefined) =>
  * the trak branches from a commit, and the checkout is never touched.
  * `autoMerge` is whether the engine merges the trak's pull request on its own — the goal
  * file's limit on it is the caller's to read. `goalBranch` is the goal's, where it has one,
- * and `owner` the goal's owner, which a goal's trak takes as its own.
+ * and `owner` the goal's owner, which a goal's trak takes as its own. `mergeMethod` is what
+ * its pull request merges by, where the goal needs one.
  */
 export const openTrak = (
   description: string,
@@ -1704,14 +1705,16 @@ export const openTrak = (
   autoMerge = false,
   goalBranch?: BranchName,
   owner?: UserId,
+  mergeMethod?: MergeMethod,
 ) =>
   Effect.gen(function* () {
     yield* (yield* Vcs).ensureIgnored()
     const base = yield* goalBase(goalBranch)
     const id = yield* (yield* Ids).newTrakId
+    const lands = goalBranch === undefined ? undefined : { on: goalBranch, by: mergeMethod }
     // A minted id is never already driving — the create route says why it asks anyway.
     const started = yield* (yield* Drives).start(id, () =>
-      Events.trakForGoal(description, mode, goal, base, autoMerge, goalBranch, owner),
+      Events.trakForGoal(description, mode, goal, base, autoMerge, lands, owner),
     )
     return started === "busy" ? Opening.Busy() : Opening.Opened({ id })
   })

@@ -2,9 +2,9 @@
  * What a goal is doing, in words and an ink — the coloured word on the traks list's banner
  * and the chip on the goal's own head, so the two cannot disagree.
  *
- * **Paused wins over every state but a gate.** A paused goal at a gate is still owed an
- * answer, and the answer is what the person came for; anywhere else the pause is the
- * whole of what is true about it.
+ * **Paused wins over every state but a gate, a failed turn and a merge awaited.** A paused
+ * goal at one of those is still the person's to answer, and that is what they came for;
+ * anywhere else the pause is the whole of what is true about it.
  *
  * **A composer turn wins over open traks**, owed or executing alike: a trak's landing
  * wakes the composer while its siblings are still open, and the turn is what is moving.
@@ -15,10 +15,14 @@
  * no turn is coming, so nothing moves the goal until the person does — most often because the
  * composer's last message asked for something without opening a gate. It reads in the
  * waiting ink and carries an ask, so it is not mistaken for traks at work.
+ *
+ * **A composer turn on a goal whose pull request is open still reads *Awaiting merge***, in
+ * the composer's ink: the goal goes on waiting for the merge while something fixes what
+ * blocks it, and `pullLine` says what that is.
  */
 
-import { goalNeed } from "../api/goalNeed"
-import type { GoalDto, GoalStateDto } from "../api/types"
+import { goalNeed, pullWorked } from "../api/goalNeed"
+import type { GoalDto, GoalPullDto, GoalStateDto } from "../api/types"
 import { toneInk, toneSolid, type Tone } from "./tone"
 
 /**
@@ -61,7 +65,7 @@ const underRunning = (goal: Pick<GoalDto, "traks" | "subgoals">): string => {
 }
 
 type Gate = Extract<GoalStateDto, { readonly _tag: "AtGate" }>["gate"]
-type Need = Gate | "failed" | "idle"
+type Need = Gate | "failed" | "idle" | "mergeable" | "blocked"
 
 const GATE_LABEL: Record<Gate, string> = {
   file: "File to approve",
@@ -70,9 +74,13 @@ const GATE_LABEL: Record<Gate, string> = {
   action: "Needs you to act",
   owner: "Waiting on its owner",
   done: "Proposed done",
+  closed: "Closed, not merged",
 }
 
-const ASK: Record<Need, string> = {
+/** The needs a pull request puts on the person, which `pullAsk` words with its number. */
+type PullNeed = "closed" | "mergeable" | "blocked"
+
+const ASK: Record<Exclude<Need, PullNeed>, string> = {
   file: "Approve the goal file",
   plan: "Approve the plan",
   escalation: "The composer is asking you",
@@ -83,10 +91,71 @@ const ASK: Record<Need, string> = {
   idle: "Nothing is running. Tell the composer what next",
 }
 
+type PullRead = NonNullable<GoalPullDto["read"]>
+
+const numbered = (pull: GoalPullDto | undefined): string =>
+  pull?.read === undefined ? "the pull request" : `#${String(pull.read.number)}`
+
+/** Why GitHub will not take it, with nothing working on that. */
+const blockedAsk = (read: PullRead, base: string): string => {
+  const pull = `#${String(read.number)}`
+  if (read.merging === "conflicting") return `${pull} conflicts with ${base}`
+  if (read.merging === "behind") return `${pull} is behind ${base}`
+  if (read.checks === "failed") return `A check failed on ${pull}`
+  if (read.held === true) return `A check on ${pull} waits for approval on GitHub`
+  if (read.isDraft) return `${pull} is still a draft`
+  if (read.decision === "reviewRequired") return `${pull} needs a review`
+  if (read.decision === "changesRequested") return `A reviewer asked for changes on ${pull}`
+  return `GitHub will not merge ${pull}`
+}
+
+const pullAsk = (need: PullNeed, pull: GoalPullDto | undefined): string => {
+  switch (need) {
+    case "closed":
+      return `Decide what happens to ${numbered(pull)}`
+    case "mergeable":
+      return `Merge ${numbered(pull)} into ${pull?.base ?? "the default branch"}`
+    case "blocked":
+      return pull?.read === undefined
+        ? "GitHub will not merge the pull request"
+        : blockedAsk(pull.read, pull.base)
+  }
+}
+
+/** What stops the merge that a trak or the composer can fix, as the object of a sentence. */
+const fixable = ({ read, base }: GoalPullDto): string | undefined => {
+  if (read?.merging === "conflicting") return `a conflict with ${base}`
+  if (read?.merging === "behind") return `a branch behind ${base}`
+  return read?.checks === "failed" ? "a failing check" : undefined
+}
+
+/**
+ * What a goal awaiting its merge is doing while it needs nobody: the trak or the composer
+ * turn on what blocks it, the checks still running, or GitHub not having said. `undefined`
+ * for a goal with no pull request standing, and for one whose state's own words say more.
+ */
+export const pullLine = (
+  goal: Pick<GoalDto, "state" | "paused" | "traks" | "pull">,
+): string | undefined => {
+  const { state, pull } = goal
+  if (pull === undefined) return undefined
+  const problem = fixable(pull)
+  if (state._tag === "Composing")
+    return goal.paused
+      ? undefined
+      : `The composer is ${problem === undefined ? "taking a turn" : `looking at ${problem}`}`
+  if (state._tag !== "AwaitingMerge") return undefined
+  if (pullWorked(goal)) return `A trak is fixing ${problem ?? numbered(pull)}`
+  const { read } = pull
+  if (pull.stale !== true && (read?.checks === "running" || read?.checks === "pending"))
+    return `Checks are running on ${numbered(pull)}`
+  return `Waiting for GitHub to report on ${numbered(pull)}`
+}
+
 const PAUSED: GoalWords = { label: "Paused", ink: "neutral" }
 
 export const goalWords = (
-  goal: Pick<GoalDto, "state" | "paused" | "file" | "parent" | "traks" | "subgoals">,
+  goal: Pick<GoalDto, "state" | "paused" | "file" | "parent" | "traks" | "subgoals" | "pull">,
 ): GoalWords => {
   const { state } = goal
   switch (state._tag) {
@@ -94,6 +163,7 @@ export const goalWords = (
       return { label: GATE_LABEL[state.gate], ink: "waiting" }
     case "Composing":
       if (goal.paused) return PAUSED
+      if (goal.pull !== undefined) return { label: "Awaiting merge", ink: "composer" }
       // A goal with no approved file is writing one; a sub-goal has no file to write.
       return {
         label: goal.file === undefined && goal.parent === undefined ? "Drafting" : "Composing",
@@ -104,6 +174,8 @@ export const goalWords = (
       return goalNeed(goal) === "idle"
         ? { label: "Idle", ink: "waiting" }
         : { label: underRunning(goal), ink: "working" }
+    case "AwaitingMerge":
+      return { label: "Awaiting merge", ink: goalNeed(goal) === undefined ? "working" : "waiting" }
     case "Failed":
       return { label: "Turn failed", ink: "bad" }
     case "Done":
@@ -114,14 +186,30 @@ export const goalWords = (
 }
 
 /**
- * What the person owes the goal right now, or `undefined` where nothing is. A gate, a
- * turn the provider lost, or an idle goal — the states only a person moves on from.
+ * What the person owes the goal right now, or `undefined` where nothing is: `goalNeed`'s
+ * answer in words.
  */
 export const goalAsk = (
-  goal: Pick<GoalDto, "state" | "paused" | "traks" | "subgoals">,
+  goal: Pick<GoalDto, "state" | "paused" | "traks" | "subgoals" | "pull">,
 ): string | undefined => {
   const need = goalNeed(goal)
-  return need === undefined ? undefined : ASK[need]
+  switch (need) {
+    case undefined:
+      return undefined
+    case "closed":
+    case "mergeable":
+    case "blocked":
+      return pullAsk(need, goal.pull)
+    case "file":
+    case "plan":
+    case "escalation":
+    case "action":
+    case "owner":
+    case "done":
+    case "failed":
+    case "idle":
+      return ASK[need]
+  }
 }
 
 /** Done or dropped: nothing moves the goal again. */
@@ -161,6 +249,7 @@ export const goalEnding = (goal: Pick<GoalDto, "state" | "done" | "traks">): str
     case "Composing":
     case "AtGate":
     case "Watching":
+    case "AwaitingMerge":
     case "Failed":
       return undefined
   }

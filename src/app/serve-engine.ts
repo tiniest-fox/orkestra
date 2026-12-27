@@ -239,7 +239,8 @@ const startActors = (booted: Booted, reaped: readonly Reaped[]) =>
     // first pass is what re-arms the waits a restart forgot.
     yield* startConditionSweep
     // And the one that archives a goal's trak once its pull request has merged, which is
-    // what wakes the goal as landed without waiting on a person's archive.
+    // what wakes the goal as landed without waiting on a person's archive. It hears the
+    // goal's own pull request too, which is what ends a goal awaiting its merge.
     yield* startForgeSweep
     // And the entry point's own.
     const { entry, project, checkouts } = booted

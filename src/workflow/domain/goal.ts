@@ -21,8 +21,8 @@
 // is still making. `request_server` is the one that ends the turn itself: `ServerRequested`
 // is the ending, as it is a step's.
 
-import { goalNeed } from "@orkestra/shared/goal-need"
-import { Data, ParseResult, Schema } from "effect"
+import { goalNeed, pullBlocked, pullGreen, pullWorked } from "@orkestra/shared/goal-need"
+import { Array as Arr, Data, ParseResult, Schema } from "effect"
 import { SessionId } from "../../agent/types/session.js"
 import { Usage } from "../../agent/types/usage.js"
 import { render, type Templates } from "../../prompts/index.js"
@@ -198,6 +198,12 @@ export const GoalAction = Schema.Union(
   Answer,
   AnswerOnce,
   Schema.TaggedStruct("Confirm", {}),
+  /**
+   * Offer a pull request closed without merging again. **On the log only where nothing was
+   * left to land**, which closes the goal as a `Confirm` does; a pull request opened again
+   * is a `GoalPullOpened`.
+   */
+  Schema.TaggedStruct("Reopen", {}),
   /**
    * The person's report on what the composer asked them to do by hand: `done`, or not, with
    * `note` saying what happened — what the composer's next turn is told.
@@ -560,6 +566,68 @@ const GoalShareChanged = Schema.TaggedStruct("GoalShareChanged", {
   to: ShareTo,
 })
 
+/**
+ * Confirm, or `Reopen` after a close, opened or updated the goal's pull request into `base`,
+ * which starts the wait for its merge. `by` is who pressed. **Never beside a `Confirm`**: a
+ * bare one closes the goal, on every log written before this event and on a goal with
+ * nothing to land.
+ */
+const GoalPullOpened = Schema.TaggedStruct("GoalPullOpened", {
+  ...recorded,
+  url: Schema.String,
+  base: Schema.String,
+  by: Schema.optional(UserId),
+})
+
+/**
+ * What GitHub says of the goal's pull request while it has not merged. `settled` is the same
+ * green checks read on the same head two ticks running, which is what makes them green; `held`
+ * is a check waiting for a person's approval on GitHub.
+ */
+const PullReading = Schema.Struct({
+  number: Schema.Number,
+  url: Schema.String,
+  state: Schema.Literal("open", "closed"),
+  merging: Schema.Literal("conflicting", "behind", "blocked", "clean"),
+  checks: Schema.Literal("passed", "failed", "running", "pending", "unknown", "none"),
+  isDraft: Schema.Boolean,
+  decision: Schema.optional(
+    Schema.Literal("approved", "changesRequested", "reviewRequired", "commented"),
+  ),
+  head: Schema.optional(Schema.String),
+  held: Schema.optional(Schema.Literal(true)),
+  settled: Schema.optional(Schema.Literal(true)),
+})
+export type PullReading = Schema.Schema.Type<typeof PullReading>
+
+/** The forge sweep read the goal's pull request and it says something new — `sameReading`. */
+const GoalPullRead = Schema.TaggedStruct("GoalPullRead", { ...recorded, reading: PullReading })
+
+/**
+ * What stops the goal's pull request that its composer can fix: a conflict with its base, a
+ * branch behind it included, or failing checks.
+ */
+export const PullBlock = Schema.Literal("conflict", "checks")
+export type PullBlock = Schema.Schema.Type<typeof PullBlock>
+
+/**
+ * A problem on the goal's pull request, filed for its composer — `pullProblem`. One kind of
+ * block on one `head`; `failed` names the checks, where GitHub named any.
+ */
+const GoalPullBlocked = Schema.TaggedStruct("GoalPullBlocked", {
+  ...recorded,
+  kind: PullBlock,
+  head: Schema.optional(Schema.String),
+  failed: Schema.optional(Schema.NonEmptyArray(Schema.String)),
+})
+
+/** The goal's pull request merged, on GitHub or by the Merge press, and the goal is done. */
+const GoalPullMerged = Schema.TaggedStruct("GoalPullMerged", {
+  ...recorded,
+  url: Schema.String,
+  by: Schema.optional(UserId),
+})
+
 export const GoalEvent = Schema.Union(
   GoalStarted,
   GoalAsked,
@@ -594,6 +662,10 @@ export const GoalEvent = Schema.Union(
   GoalSettingsChanged,
   GoalOwnerChanged,
   GoalShareChanged,
+  GoalPullOpened,
+  GoalPullRead,
+  GoalPullBlocked,
+  GoalPullMerged,
 )
 export type GoalEvent = Schema.Schema.Type<typeof GoalEvent>
 
@@ -729,28 +801,42 @@ export const GoalEvents = {
     GoalResumed.make({ released, ...(subgoals.length === 0 ? {} : { subgoals }) }),
   dropped: (reason: string): GoalEvent => GoalDropped.make({ reason }),
   settingsChanged: (limits: GoalLimits): GoalEvent => GoalSettingsChanged.make({ limits }),
+  pullOpened: (url: string, base: string, by?: UserId): GoalEvent =>
+    GoalPullOpened.make({ url, base, ...(by === undefined ? {} : { by }) }),
+  pullRead: (reading: PullReading): GoalEvent => GoalPullRead.make({ reading }),
+  pullBlocked: ({ kind, head }: PullProblem, failed: readonly string[] = []): GoalEvent =>
+    GoalPullBlocked.make({
+      kind,
+      ...(head === undefined ? {} : { head }),
+      ...(Arr.isNonEmptyReadonlyArray(failed) ? { failed } : {}),
+    }),
+  pullMerged: (url: string, by?: UserId): GoalEvent =>
+    GoalPullMerged.make({ url, ...(by === undefined ? {} : { by }) }),
 }
 
 /**
  * What a goal stops for a person about: its drafted file, an escalation, work asked of
- * them by hand, and its proposed done — and its plan, reached only on an old log, since
- * nothing proposes one now. `server` is an MCP server its composer asked the goal's owner to
- * connect, which the owner alone answers. Each always stops: a goal has no run mode.
+ * them by hand, its proposed done, and its pull request closed without merging — and its
+ * plan, reached only on an old log, since nothing proposes one now. `server` is an MCP
+ * server its composer asked the goal's owner to connect, which the owner alone answers.
+ * Each always stops: a goal has no run mode.
  */
-export type GoalGate = "file" | "plan" | "escalation" | "action" | "server" | "done"
+export type GoalGate = "file" | "plan" | "escalation" | "action" | "server" | "done" | "closed"
 
 /**
  * Where a goal stands.
  *
  * `Composing` is a composer turn owed or running — whether one runs now is `owesTurn`,
  * because a paused goal owes one and takes none. `Watching` is its traks running with
- * nothing owed. `Failed` is a turn the provider lost, which only a person retries.
+ * nothing owed. `AwaitingMerge` is where a goal settles in its place while its pull request
+ * stands — `Goal.pull`. `Failed` is a turn the provider lost, which only a person retries.
  * `Done` and `Dropped` are at rest.
  */
 export type GoalState = Data.TaggedEnum<{
   Composing: {}
   AtGate: { readonly gate: GoalGate }
   Watching: {}
+  AwaitingMerge: {}
   Failed: { readonly reason: string }
   Done: {}
   Dropped: { readonly reason: string }
@@ -817,8 +903,8 @@ export interface GoalSubgoal {
 }
 
 /**
- * What woke the composer: an outcome a trak's log reached, work a trak handed off, or a
- * sub-goal done, dropped or stuck.
+ * What woke the composer: an outcome a trak's log reached, work a trak handed off, a
+ * sub-goal done, dropped or stuck, or a problem on the goal's pull request.
  */
 export type Wake =
   | { readonly trak: TrakId; readonly kind: WakeKind }
@@ -832,6 +918,7 @@ export type Wake =
       readonly kind: SubgoalWakeKind
       readonly said: string | undefined
     }
+  | { readonly pull: PullBlock; readonly failed: readonly string[] }
 
 export interface Escalation {
   readonly trak: TrakId | undefined
@@ -856,6 +943,34 @@ export interface GoalMessage extends Written {
   readonly id: string
   readonly message: string
   readonly attachments: readonly Attachment[]
+}
+
+/** One kind of block on one head commit: the same one read again is not a second problem. */
+export interface PullProblem {
+  readonly kind: PullBlock
+  readonly head: string | undefined
+}
+
+/**
+ * The goal's pull request, from the press that opened it until it merges or the person sends
+ * the composer back to work after a close.
+ */
+export interface GoalPull {
+  readonly url: string
+  /** The default branch it goes into, as `origin` names it. */
+  readonly base: string
+  /** When it was opened — what tells an answer the forge gave before a `Reopen` from one after. */
+  readonly openedAt: number | undefined
+  /** What GitHub last said of it. `undefined` until the sweep first hears. */
+  readonly read: PullReading | undefined
+  /** A composer turn ended since `read`, and may have pushed: it asks a person for nothing. */
+  readonly stale: boolean
+  /** The traks opened while it could not merge, or a problem stood: what works on it, while live. */
+  readonly fixing: readonly TrakId[]
+  /** Every problem filed since GitHub last read it clear of both kinds. */
+  readonly problems: readonly PullProblem[]
+  /** How many of those count against `PULL_PROBLEMS`: a person's message starts it over. */
+  readonly inRow: number
 }
 
 export interface Goal {
@@ -924,8 +1039,13 @@ export interface Goal {
    * owed, and the composer would never hear whether it has the server.
    */
   readonly serverAnswer: { readonly server: string; readonly connected: boolean } | undefined
-  /** The composer's account of the finished goal, while it is proposed. */
+  /**
+   * The composer's account of the finished goal, while it is proposed, awaiting its merge or
+   * done.
+   */
   readonly done: string | undefined
+  /** A fact beside the state: it stands through a composer turn and a gate alike. */
+  readonly pull: GoalPull | undefined
   /**
    * What the person wrote that the composer has not read, oldest first — `GoalMessageWaiting`
    * adds one, and `GoalMessageHeard` and a `Chat` take them out.
@@ -934,7 +1054,7 @@ export interface Goal {
   /** Why the owed turn is owed; `undefined` when none is. */
   readonly owed: GoalTrigger | undefined
   readonly startedAt: number | undefined
-  /** When it came to rest — the confirm or the drop. */
+  /** When it came to rest — the confirm, the merge or the drop. */
   readonly endedAt: number | undefined
   /**
    * The `at` of the event that began what the goal needs a person for now — `goalNeed`. Set
@@ -998,6 +1118,7 @@ const fresh = (id: GoalId, first: Opening): Goal => ({
   serverRequests: [],
   serverAnswer: undefined,
   done: undefined,
+  pull: undefined,
   messages: [],
   owed: GoalTrigger.Started(),
   startedAt: first.at,
@@ -1016,6 +1137,24 @@ const fresh = (id: GoalId, first: Opening): Goal => ({
  */
 export const goalName = (goal: Goal): string =>
   goal.spec?.title ?? goal.draft?.title ?? goal.asked ?? goal.id
+
+/**
+ * Whether a new reading says what the last one did, so nothing is logged. A closed pull
+ * request says only that it closed: its checks and mergeability are nobody's business then.
+ */
+export const sameReading = (a: PullReading | undefined, b: PullReading): boolean => {
+  if (a === undefined || a.url !== b.url || a.state !== b.state) return false
+  return (
+    b.state === "closed" ||
+    (a.merging === b.merging &&
+      a.checks === b.checks &&
+      a.isDraft === b.isDraft &&
+      a.decision === b.decision &&
+      a.head === b.head &&
+      a.held === b.held &&
+      a.settled === b.settled)
+  )
+}
 
 /** Done or dropped: nothing moves the goal again, and another may be started. */
 export const goalAtRest = (state: GoalState): boolean =>
@@ -1060,8 +1199,11 @@ export const goalOffers = (state: GoalState): readonly Exclude<GoalAction["_tag"
           return ["AnswerServer"]
         case "done":
           return ["Confirm", "Chat"]
+        case "closed":
+          return ["Reopen", "Chat"]
       }
     case "Watching":
+    case "AwaitingMerge":
       return ["Chat"]
     case "Failed":
       return ["Retry", "NewSession", "Chat"]
@@ -1140,32 +1282,93 @@ const withTrak = (goal: Goal, id: TrakId, status: GoalTrakStatus): Goal => ({
   traks: goal.traks.map((t) => (t.id === id ? { ...t, status } : t)),
 })
 
-/** A wake wakes a goal that is watching; anywhere else it waits to be read by the next turn. */
-const woken = (goal: Goal, wake: Wake): Goal => {
-  const next = { ...goal, wakes: [...goal.wakes, wake] }
-  return goal.state._tag === "Watching" ? owe(next, GoalTrigger.Woken()) : next
+/** How many pull request problems in a row wake the composer before the goal is its person's. */
+export const PULL_PROBLEMS = 3
+
+/** What in this reading is the composer's to fix. A conflict first: its fix moves the head. */
+const blockIn = (read: PullReading): PullBlock | undefined => {
+  if (read.state !== "open") return undefined
+  if (read.merging === "conflicting" || read.merging === "behind") return "conflict"
+  return read.checks === "failed" ? "checks" : undefined
 }
 
 /**
+ * The problem on the goal's pull request to file now, asked of a reading just heard.
+ *
+ * The first is filed whatever the goal is doing. One after it, while GitHub has not read the
+ * pull request clear, waits until the goal has settled and no fixing trak is live, so a push
+ * halfway through a fix wakes nobody. After `PULL_PROBLEMS` in a row nothing is filed, and
+ * `goalNeed` asks the person instead.
+ */
+export const pullProblem = (goal: Goal): PullProblem | undefined => {
+  const { pull } = goal
+  const kind = pull?.read === undefined ? undefined : blockIn(pull.read)
+  if (pull === undefined || kind === undefined || pull.inRow >= PULL_PROBLEMS) return undefined
+  const head = pull.read?.head
+  if (pull.problems.some((p) => p.kind === kind && p.head === head)) return undefined
+  const working = goal.state._tag !== "AwaitingMerge" || pullWorked(goal)
+  return pull.problems.length > 0 && working ? undefined : { kind, head }
+}
+
+/** Whether a trak opened now has a conflict on the goal's pull request to fix. */
+export const pullConflicts = (goal: Goal): boolean =>
+  goal.pull?.read !== undefined && blockIn(goal.pull.read) === "conflict"
+
+/** A turn's ending may have pushed a fix, so what GitHub said before it asks for nobody. */
+const unheard = (pull: GoalPull | undefined): GoalPull | undefined =>
+  pull === undefined ? undefined : { ...pull, stale: true }
+
+/** A person's words to the composer start the count of problems over. */
+const recounted = (pull: GoalPull | undefined): GoalPull | undefined =>
+  pull === undefined ? undefined : { ...pull, inRow: 0 }
+
+/** Whether the goal has settled with nothing owed: where a wake starts a turn. */
+const settledState = (state: GoalState): boolean =>
+  state._tag === "Watching" || state._tag === "AwaitingMerge"
+
+/** A wake wakes a goal that has settled; anywhere else it waits to be read by the next turn. */
+const woken = (goal: Goal, wake: Wake): Goal => {
+  const next = { ...goal, wakes: [...goal.wakes, wake] }
+  return settledState(goal.state) ? owe(next, GoalTrigger.Woken()) : next
+}
+
+/**
+ * Where a goal whose pull request stands settles: the `closed` gate once GitHub says it was
+ * closed without merging, and otherwise waiting for the merge.
+ */
+const awaiting = (pull: GoalPull): GoalState =>
+  pull.read?.state === "closed" ? GoalState.AtGate({ gate: "closed" }) : GoalState.AwaitingMerge()
+
+/**
  * Where a turn's ending leaves the goal: the gate it asked for, else the one carried to it,
- * the file gate while a draft waits, or watching. A stopped turn owes nothing and settles
- * here alone; an ended one adds the turn its unread wakes are owed — `afterTurn`.
+ * the file gate while a draft waits, its pull request where one stands, or watching. A stopped
+ * turn owes nothing and settles here alone; an ended one adds the turn its unread wakes are
+ * owed — `afterTurn`.
  */
 const settledAfter = (goal: Goal): Goal => {
-  const settled = { ...goal, pending: undefined, carried: undefined, owed: undefined }
+  const settled = {
+    ...goal,
+    pull: unheard(goal.pull),
+    pending: undefined,
+    carried: undefined,
+    owed: undefined,
+  }
   const gate = goal.pending ?? goal.carried
   if (gate !== undefined) return { ...settled, state: GoalState.AtGate({ gate }) }
   // A draft with no file approved is still waiting on the person: a turn that answered a
   // question about it, or was told something and did not redraft, leaves the same draft.
   if (goal.spec === undefined && goal.draft !== undefined)
     return { ...settled, state: GoalState.AtGate({ gate: "file" }) }
-  return { ...settled, state: GoalState.Watching() }
+  return {
+    ...settled,
+    state: goal.pull === undefined ? GoalState.Watching() : awaiting(goal.pull),
+  }
 }
 
-/** `settledAfter`, owing another turn where it would watch with wakes the turn never read. */
+/** `settledAfter`, owing another turn where it would settle with wakes the turn never read. */
 const afterTurn = (goal: Goal, read: number): Goal => {
   const settled = settledAfter({ ...goal, read })
-  return settled.state._tag === "Watching" && read < goal.wakes.length
+  return settledState(settled.state) && read < goal.wakes.length
     ? owe(settled, GoalTrigger.Woken())
     : settled
 }
@@ -1182,6 +1385,24 @@ export const approvedDraft = (
   if (draft === undefined || limits === undefined) return draft
   const { file, title, line, finished } = draft
   return { file, title, line, finished, limits, ...(branch === undefined ? {} : { branch }) }
+}
+
+/** Whether the goal stands at this gate. */
+const standsAt = (goal: Goal, gate: GoalGate): boolean =>
+  goal.state._tag === "AtGate" && goal.state.gate === gate
+
+/**
+ * A person's words, owed a turn. After a close they put the goal back to ordinary work: its
+ * pull request stands no more, and only a new Confirm opens one. While it stands otherwise
+ * the composer's account of the finished goal is kept, since no second `propose_done`
+ * writes one. A carried `done` gate has yet to open, and opens with its summary.
+ */
+const chatted = (goal: Goal, chat: Extract<GoalAction, { readonly _tag: "Chat" }>): Goal => {
+  const pull = standsAt(goal, "closed") ? undefined : recounted(goal.pull)
+  // The message already holds every waiting one — `goalChatWith` — so they go with it.
+  const heard = { ...goal, owed: undefined, messages: [], pull }
+  const done = pull !== undefined || goal.carried === "done" ? goal.done : undefined
+  return owe({ ...heard, done }, GoalTrigger.Said(chat))
 }
 
 /**
@@ -1202,6 +1423,8 @@ const serverAsked = (goal: Goal, event: typeof ServerRequested.Type): Goal => ({
   read: event.read,
   pending: undefined,
   carried: goal.pending ?? goal.carried,
+  // A turn's ending like any other: it may have pushed to the pull request.
+  pull: unheard(goal.pull),
   serverAnswer: undefined,
   owed: undefined,
   state: GoalState.AtGate({ gate: "server" }),
@@ -1242,12 +1465,11 @@ const acted = (goal: Goal, action: GoalAction, at: number | undefined): Goal => 
   // Offered nowhere, and read only so an old log replays: see `GoalAction`.
   if (action._tag === "Redraft") return goal
   if (!goalOffers(goal.state).includes(action._tag)) return goal
-  const filing = goal.state._tag === "AtGate" && goal.state.gate === "file"
   switch (action._tag) {
     case "Approve":
       // The file gate's approval makes the draft the spec, under the limits the person set
       // on it.
-      return filing
+      return standsAt(goal, "file")
         ? owe(
             {
               ...goal,
@@ -1275,24 +1497,73 @@ const acted = (goal: Goal, action: GoalAction, at: number | undefined): Goal => 
     case "AnswerServer":
       return answeredServer(goal, action.connected)
     case "Confirm":
+    case "Reopen":
       return { ...goal, state: GoalState.Done(), owed: undefined, endedAt: at }
     case "Chat":
-      // The message already holds every waiting one — `goalChatWith` — so they go with it.
-      // A carried `done` gate has yet to open, and opens with its summary.
-      return owe(
-        {
-          ...goal,
-          owed: undefined,
-          done: goal.carried === "done" ? goal.done : undefined,
-          messages: [],
-        },
-        GoalTrigger.Said(action),
-      )
+      return chatted(goal, action)
     case "Retry":
       return owe(goal, GoalTrigger.Started())
     case "NewSession":
       return owe({ ...goal, session: undefined }, GoalTrigger.Started())
   }
+}
+
+/**
+ * The pull request opened from the done gate, or again after a close. What GitHub said of the
+ * one that closed goes with it, so the goal waits rather than standing at the gate it left.
+ */
+const pullOpened = (goal: Goal, { url, base, at }: typeof GoalPullOpened.Type): Goal =>
+  standsAt(goal, "done") || standsAt(goal, "closed")
+    ? {
+        ...goal,
+        state: GoalState.AwaitingMerge(),
+        owed: undefined,
+        pull: {
+          url,
+          base,
+          openedAt: at,
+          read: undefined,
+          stale: false,
+          fixing: goal.pull?.fixing ?? [],
+          problems: goal.pull?.problems ?? [],
+          inRow: goal.pull?.inRow ?? 0,
+        },
+      }
+    : goal
+
+/**
+ * GitHub's word on the standing pull request. It moves the goal only between waiting and the
+ * `closed` gate: a turn, or a gate the composer asked for, keeps its place, and the word is
+ * read when the goal next settles. Read with neither a conflict nor a failed check, and its
+ * checks finished, it has no problem left: the next one is the first again.
+ */
+const pullRead = (goal: Goal, reading: PullReading): Goal => {
+  if (goal.pull === undefined) return goal
+  const clear = reading.state === "open" && blockIn(reading) === undefined && pullGreen(reading)
+  const heard = { ...goal.pull, url: reading.url, read: reading, stale: false }
+  const pull = clear ? { ...heard, problems: [], inRow: 0 } : heard
+  const rests = goal.state._tag === "AwaitingMerge" || standsAt(goal, "closed")
+  return { ...goal, pull, state: rests ? awaiting(pull) : goal.state }
+}
+
+/** A problem filed: the composer is woken with what blocks the pull request. */
+const pullStopped = (goal: Goal, { kind, head, failed }: typeof GoalPullBlocked.Type): Goal => {
+  if (goal.pull === undefined) return goal
+  const { problems, inRow } = goal.pull
+  const pull = { ...goal.pull, problems: [...problems, { kind, head }], inRow: inRow + 1 }
+  return woken({ ...goal, pull }, { pull: kind, failed: failed ?? [] })
+}
+
+/**
+ * A trak opened, counted as working on the pull request where GitHub says it cannot merge, or
+ * a problem filed has not cleared: a second fix is opened while the first one's checks run.
+ */
+const trakOpened = (goal: Goal, event: typeof TrakOpened.Type): Goal => {
+  const opened = { ...goal, traks: [...goal.traks, openedTrak(event)] }
+  return goal.pull === undefined ||
+    (!pullBlocked(goal.pull.read) && goal.pull.problems.length === 0)
+    ? opened
+    : { ...opened, pull: { ...goal.pull, fixing: [...goal.pull.fixing, event.trak] } }
 }
 
 const openedTrak = ({ trak, title, mode, at }: typeof TrakOpened.Type): GoalTrak => ({
@@ -1336,6 +1607,33 @@ const subgoalDropped = (goal: Goal, id: GoalId): Goal => {
     subgoals: goal.subgoals.map((s) => (s.id === id ? { ...s, status: "dropped" as const } : s)),
     subgoalPlan: goal.subgoalPlan.filter((p) => p.title !== title),
   }
+}
+
+/** A message kept for the composer, which starts the count of problems over as a chat does. */
+const messaged = (goal: Goal, event: typeof GoalMessageWaiting.Type): Goal => ({
+  ...goal,
+  messages: [...goal.messages, waitingOf(event)],
+  pull: recounted(goal.pull),
+})
+
+/** A trak's wake filed at the line its log reached the outcome on; a landing settles it. */
+const trakWoke = (goal: Goal, event: typeof TrakWoke.Type): Goal => {
+  const filed = {
+    ...goal,
+    traks: goal.traks.map((t) => (t.id === event.trak ? { ...t, filed: event.since } : t)),
+  }
+  const marked = event.kind === "landed" ? withTrak(filed, event.trak, "landed") : filed
+  return woken(marked, { trak: event.trak, kind: event.kind })
+}
+
+const trakHandedOff = (goal: Goal, event: typeof TrakHandedOff.Type): Goal => {
+  const filed = {
+    ...goal,
+    traks: goal.traks.map((t) =>
+      t.id === event.trak ? { ...t, handedOff: [...t.handedOff, event.step] } : t,
+    ),
+  }
+  return woken(filed, { trak: event.trak, kind: "handedOff", handOff: event.handOff })
 }
 
 const requestOf = ({ trak, title, steps, why }: typeof ActionRequested.Type): ActionRequest => ({
@@ -1390,7 +1688,7 @@ const moved = (goal: Goal, event: GoalEvent): Goal => {
     case "Replanned":
       return { ...goal, plan: event.traks, subgoalPlan: event.subgoals ?? [] }
     case "TrakOpened":
-      return { ...goal, traks: [...goal.traks, openedTrak(event)] }
+      return trakOpened(goal, event)
     case "SubgoalOpened":
       return { ...goal, subgoals: [...goal.subgoals, openedSubgoal(event)] }
     case "SubgoalWoke":
@@ -1413,27 +1711,14 @@ const moved = (goal: Goal, event: GoalEvent): Goal => {
       return { ...goal, pending: "action", action: requestOf(event) }
     case "DoneProposed":
       return { ...goal, pending: "done", done: event.summary }
-    case "TrakWoke": {
-      const filed = {
-        ...goal,
-        traks: goal.traks.map((t) => (t.id === event.trak ? { ...t, filed: event.since } : t)),
-      }
-      const marked = event.kind === "landed" ? withTrak(filed, event.trak, "landed") : filed
-      return woken(marked, { trak: event.trak, kind: event.kind })
-    }
-    case "TrakHandedOff": {
-      const filed = {
-        ...goal,
-        traks: goal.traks.map((t) =>
-          t.id === event.trak ? { ...t, handedOff: [...t.handedOff, event.step] } : t,
-        ),
-      }
-      return woken(filed, { trak: event.trak, kind: "handedOff", handOff: event.handOff })
-    }
+    case "TrakWoke":
+      return trakWoke(goal, event)
+    case "TrakHandedOff":
+      return trakHandedOff(goal, event)
     case "GoalActed":
       return acted(goal, event.action, event.at)
     case "GoalMessageWaiting":
-      return { ...goal, messages: [...goal.messages, waitingOf(event)] }
+      return messaged(goal, event)
     case "GoalMessageHeard":
       return { ...goal, messages: goal.messages.filter((m) => m.id !== event.id) }
     case "GoalPaused":
@@ -1442,6 +1727,7 @@ const moved = (goal: Goal, event: GoalEvent): Goal => {
       // A turn owed only for its wakes is told it was paused: the wakes are listed either
       // way, and the pause is the news. A person's words owed a turn keep theirs.
       const resumed = { ...goal, paused: false, held: [], heldSubgoals: [] }
+      // A goal awaiting its merge was never held up by the pause, so it is told nothing.
       if (goal.state._tag === "Watching") return owe(resumed, GoalTrigger.Resumed())
       return goal.owed?._tag === "Woken" ? { ...resumed, owed: GoalTrigger.Resumed() } : resumed
     }
@@ -1460,6 +1746,16 @@ const moved = (goal: Goal, event: GoalEvent): Goal => {
       return { ...goal, owner: event.to }
     case "GoalShareChanged":
       return sharedWith(goal, event.user, event.to)
+    case "GoalPullOpened":
+      return pullOpened(goal, event)
+    case "GoalPullRead":
+      return pullRead(goal, event.reading)
+    case "GoalPullBlocked":
+      return pullStopped(goal, event)
+    case "GoalPullMerged":
+      return goal.pull === undefined
+        ? goal
+        : { ...goal, state: GoalState.Done(), owed: undefined, endedAt: event.at }
   }
 }
 
@@ -1541,6 +1837,15 @@ const othersGoing = (goal: Goal, goals: readonly Goal[]) =>
     }))
 
 /**
+ * The goal's pull request as its composer is told of it: where it goes, and what blocks it —
+ * unsaid once a turn has ended since GitHub was heard, which may have settled it.
+ */
+const pullView = ({ url, base, read, stale }: GoalPull, branch: string | undefined) => {
+  const block = read === undefined || stale ? undefined : blockIn(read)
+  return { url, base, branch, conflict: block === "conflict", checks: block === "checks" }
+}
+
+/**
  * One composer turn's body. `traks` is each of the goal's traks as its own log says now,
  * read by the caller — the goal's log knows only what it opened. `goals` is every goal the
  * caller could read, this one among them; the others still going are listed. `rules` is the
@@ -1559,6 +1864,7 @@ export const buildGoalPrompt = (
 ): string => {
   const owed = goal.owed ?? GoalTrigger.Woken()
   const { spec, serverAnswer: answer } = goal
+  const wakes = unread(goal)
   const parent = goals.find((g) => g.id === goal.parent?.goal)
   const limits = sharedBudget(spec?.limits ?? {}, parent?.spec?.limits)
   const subgoal = (id: GoalId) => goals.find((g) => g.id === id)
@@ -1617,22 +1923,25 @@ export const buildGoalPrompt = (
             declined: !answer.connected,
           },
     resumed: owed._tag === "Resumed",
-    woken: owed._tag === "Woken",
-    wakes: unread(goal).map((w) =>
-      "subgoal" in w
-        ? {
-            // Every key set, `summary` to an empty string at the least: Mustache reads a
-            // missing one off the turn's own context, where `title` and `said` both exist.
-            subgoal: {
-              id: w.subgoal,
-              title: goal.subgoals.find((s) => s.id === w.subgoal)?.title ?? w.subgoal,
-              what: w.kind,
-              summary: w.said ?? "",
-            },
-          }
-        : w.kind === "handedOff"
-          ? { trak: w.trak, handOff: w.handOff }
-          : { trak: w.trak, what: w.kind },
+    woken: owed._tag === "Woken" && (wakes.length === 0 || wakes.some((w) => !("pull" in w))),
+    pull: goal.pull === undefined ? undefined : pullView(goal.pull, spec?.branch),
+    wakes: wakes.map((w) =>
+      "pull" in w
+        ? { pullBlocked: { conflict: w.pull === "conflict", failed: w.failed.join(", ") } }
+        : "subgoal" in w
+          ? {
+              // Every key set, `summary` to an empty string at the least: Mustache reads a
+              // missing one off the turn's own context, where `title` and `said` both exist.
+              subgoal: {
+                id: w.subgoal,
+                title: goal.subgoals.find((s) => s.id === w.subgoal)?.title ?? w.subgoal,
+                what: w.kind,
+                summary: w.said ?? "",
+              },
+            }
+          : w.kind === "handedOff"
+            ? { trak: w.trak, handOff: w.handOff }
+            : { trak: w.trak, what: w.kind },
     ),
     traks: traks.map((t) => ({ id: t.id, title: t.title, mode: t.mode, where: t.state })),
     plan: goal.plan,
@@ -1775,6 +2084,7 @@ const subgoalWakeOf = (state: GoalState): SubgoalWakeKind | undefined => {
     case "AtGate":
     case "Composing":
     case "Watching":
+    case "AwaitingMerge":
       return undefined
   }
 }

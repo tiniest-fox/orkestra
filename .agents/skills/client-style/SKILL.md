@@ -385,6 +385,7 @@ refreshes, and nothing errors.
 | `["trak", id]`                                   | one trak's detail                                                                                                                                                                                                                                                                                                                                                |
 | `["merge-preview", id]`                          | where a merge would put it — the host's branch, not the trak's                                                                                                                                                                                                                                                                                                   |
 | `["pull-request", id]`                           | what the forge says about one branch, whole — the finished pane's second half                                                                                                                                                                                                                                                                                    |
+| `["pull-request", "goal", id]`                   | the same about a goal branch, for the goal's Pull request tab                                                                                                                                                                                                                                                                                                    |
 | `["pull-requests", branches]`                    | what the forge says about **many** branches, coarsely — one answer for the traks list, matched to rows by branch. The sorted branch set is in the key because it is the question                                                                                                                                                                                 |
 | `["agents"]`                                     | every agent the engine holds, `start` among the fields — the library, not a trak                                                                                                                                                                                                                                                                                 |
 | `["models"]`                                     | `models.yaml` as loaded — the models a step may run on, in file order, and the default. The library's other half, on `["agents"]`' terms: read at boot, on a reload pressed in the project menu and, under an external store, whenever `origin`'s default branch moves; never invalidated, never polled — a screen mounting it asks again                        |
@@ -421,9 +422,10 @@ the list and the detail behind it. Every acting hook but one does; `useCreateTra
 list alone, because the trak it made did not exist a moment ago and the detail the caller
 navigates to is fetched fresh on arrival. The third and fourth share no prefix with the
 others on purpose: each describes something outside this trak — the daemon's own checkout,
-and the forge — so an ending must not sweep either away mid-press, and **one press alone
+and the forge — so an ending must not sweep either away mid-press, and **only a merge press
 invalidates a forge key**: `useMergePullRequest` writes to the forge and takes
-`["pull-request", id]`, because the forge's next answer is the only record of that merge.
+`["pull-request", id]`, and `goal/useGoalPull`'s merge takes the goal's, because the forge's
+next answer is the only record of that merge.
 No other press writes there, and the poll is the whole of how they stay _current_. **The two forge keys share no prefix either**, which is the same
 rule one level down: `["pull-requests", branches]` would otherwise be swept by nothing and
 sweep nothing, but `["pull-request"]` as a prefix of it would tie a pane's answer to a
@@ -638,9 +640,9 @@ and reconcile included, and nothing on the bar pressable while any is in flight 
 engine is fetching. _Resolve in a Trak_ is no press at all — it opens the New Trak page
 with the engine's description in router state and starts nothing.
 
-**A goal's seven acting hooks are outside the twenty-three and keep the same contract.**
-`useGoalAct` is every press on a goal's `/act` — Approve, an answer, Confirm done, Retry,
-New session and Send — and all but Confirm spend: it takes `GoalDto.running`, a composer turn under
+**A goal's eight acting hooks are outside the twenty-three and keep the same contract.**
+`useGoalAct` is every press on a goal's `/act` — Approve, an answer, Confirm done, Open it
+again, Retry, New session and Send — and all but Confirm and Open it again spend: it takes `GoalDto.running`, a composer turn under
 way, as a trak's hooks take custody, and its `say` alone ignores it, for `useSendChat`'s
 reason — the running composer reads what is sent. `useStopGoal` takes none, for
 `useStop`'s reason, and spends nothing: it kills the turn in flight. `usePauseGoal` takes none, for
@@ -648,6 +650,8 @@ reason — the running composer reads what is sent. `useStopGoal` takes none, fo
 `useGoalSettings` takes none for the same reason, and spends nothing: a running goal's
 limits, modes and auto-merge are replaced on its log and no turn starts. `useDropGoal`
 takes none for the same reason, and spends nothing: the drop kills a turn in flight.
+`useGoalPull`'s merge spends nothing and takes none, for `useMergePullRequest`'s reason; its
+box spends, through a `useGoalAct` of its own.
 `useStartGoal` spends and takes nothing, for `useCreateTrak`'s reason: the goal does not
 exist until it succeeds. `useDismissGoal`, in `traks-list/`, spends nothing and takes
 nothing, since a goal at rest has no turn to race. Which
@@ -801,6 +805,12 @@ tool's view, the ⌘K palette — and a put-away one, which has no summary, as
 `ArchivedTrakRow`, built from the row's own parts. The row carries the run mode's `ModeBadge` on every mode, `manual` included,
 and the goal mark on a trak a goal opened; a surface with a row of its own draws neither,
 and nothing fails when it does.
+
+**A goal's Pull request tab is a finished trak's view of its pull request, drawn from the same
+parts** — `PullRequestPane` and what `goal/PullActs` takes from `trak-detail/finished/acts/`.
+A change to one of those parts changes both screens, so check both, and pass in the words that
+differ, as `BoxWords` does. A new row or press on a trak's pull request goes on the goal's tab
+too, except auto-merge, which a goal's pull request never has.
 
 **Work that ran in a sandbox is marked with `PlacePill` wherever it appears** — a step or
 turn head, a check band, a process row — and a sandboxed trak's mark with `CloudDisc`. A

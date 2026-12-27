@@ -191,7 +191,9 @@ with the `generic` agent opens one through its `open_goal` tool and the goal nam
 trak. A top-level trak's composer may also propose one as it finishes, and the goal
 starts once the trak has finished, drafting its file from the trak's documents. Either is followed on its own screen and in a banner over the traks list. A goal
 file's `branch:` lands every trak of the goal on one goal branch instead of the default
-branch, which receives the goal branch's unmerged work as one pull request a person merges once the goal is done; between traks
+branch, which receives the goal branch's unmerged work as one pull request, opened when the person confirms the goal is done. A conflict or
+a failing check on it wakes the composer, which opens a trak to fix it. The goal
+ends once a person has merged it; between traks
 the composer merges the default branch into it, opening a trak only where that merge conflicts. A goal's
 plan may also hold sub-goals, which its composer opens as goals of their own, each with
 its own composer and gates and opening its traks at once, landing on the parent's goal branch where it has one.
@@ -201,7 +203,7 @@ its own composer and gates and opening its traks at once, landing on the parent'
 The spike goes end to end, and these are the named gaps rather than a full list of
 everything a production system would want:
 
-- **Anything that watches a pull request on its own.** A plan can open and update
+- **Anything that watches a trak's pull request for its reviews.** A plan can open and update
   one — the engine ships a `pull-request` role whose document is the body and an
   `open-pr` script on its `effects:` that sends it once the step's work is on the
   branch — and two surfaces read one back: the finished pane in full, and the trak
@@ -229,12 +231,14 @@ everything a production system would want:
   request merged, and an **auto-merge** trak's pull request merged once it would go in
   cleanly with its checks passed and it waits on nothing but the merge, or sent back to its own composer when it would not —
   merged into the project's checkout instead where there is no `origin` —
+  and a goal's own pull request watched until a person merges it,
   and the one thing that watches moves nothing: a subscriber to the
   event feed sends a phone a push notification when a trak parks at a gate, finishes,
   fails or gives up waiting on a condition. The engine reads a clock for those and to
   stamp the log, never to decide anything else, so every other move is because a person
   ran a command — `ork resume` after a failure, `ork reenter` when the world comes back —
-  or because a goal's composer, woken by one of its traks landing or stopping, made it. A
+  or because a goal's composer, woken by one of its traks landing or stopping or by a
+  problem on the goal's pull request, made it. A
   boot checks every going goal's traks against their logs and runs a turn the goal owes,
   so a composer turn a stopped engine cut off is run again when it starts.
 - **Attachments past the chat bar.** A file can go with a trak or goal chat, a new trak

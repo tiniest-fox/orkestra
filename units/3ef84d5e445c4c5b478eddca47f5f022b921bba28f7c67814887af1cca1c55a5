@@ -1,0 +1,8 @@
+test/contract/vcs-git-only.test.ts
+test/contract/vcs-git-sha256.test.ts
+test/contract/vcs-git.test.ts
+test/e2e/goals.test.ts
+test/e2e/http-api.test.ts
+test/e2e/sim.test.ts
+test/e2e/units.test.ts
+test/e2e/worktrees.test.ts

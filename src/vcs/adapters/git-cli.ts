@@ -3602,10 +3602,11 @@ const NO_REPOSITORY_EXIT = 5
 
 /**
  * A script's first lines: exit `NO_REPOSITORY_EXIT` where the checkout's directory was
- * listed and holds no `.git`. **Never read off git's own exit**: git exits 128, with the
- * same words, for a `.git` it cannot make sense of, and 128 for one it refuses for its
- * ownership. A directory that cannot be listed goes on to git, whose failure stands. Asked
- * before git is, because git walks up and would answer for a repository around the checkout.
+ * listed and holds no `.git`. **Never read off git's own exit or words**: git exits 128 for
+ * a `.git` it cannot make sense of too, in some versions with the same words, and 128 for
+ * one it refuses for its ownership. A directory that cannot be listed goes on to git, whose
+ * failure stands. Asked before git is, because git walks up and would answer for a
+ * repository around the checkout.
  */
 const REPOSITORY_CHECK = `if listed=$(ls -A .); then
   case "

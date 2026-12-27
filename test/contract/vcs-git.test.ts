@@ -355,7 +355,8 @@ const damaged = (path: string): void => {
   writeFileSync(join(path, ".git"), "gitdir: /nowhere/repository\n")
 }
 
-const NOT_A_REPOSITORY = /exited 128: fatal: not a git repository/
+/** Git's own failure. What follows `fatal:` differs between git versions for one damaged `.git`. */
+const GIT_EXITED = /exited 128: fatal: /
 
 describe("a sandbox whose checkout has no git repository", () => {
   it("is reported as that to a commit, a status and a carry, its files left alone", async () => {
@@ -386,7 +387,7 @@ describe("a sandbox whose checkout has no git repository", () => {
     )
   }, 20_000)
 
-  it("is not what a `.git` git cannot read is reported as, though git's words are the same", async () => {
+  it("is not what a `.git` git cannot read is reported as, though git exits 128 on both", async () => {
     expect.hasAssertions()
     await onSandbox(damaged, ({ worktree }) =>
       Effect.gen(function* () {
@@ -394,9 +395,9 @@ describe("a sandbox whose checkout has no git repository", () => {
         const commit = yield* Effect.flip(vcs.commitWork(worktree, "1-work"))
         const status = yield* Effect.flip(vcs.dirty(worktree))
         const carry = yield* Effect.flip(vcs.carryOut("t1"))
-        expect(commit.reason).toMatch(NOT_A_REPOSITORY)
-        expect(status.reason).toMatch(NOT_A_REPOSITORY)
-        expect(carry.reason).toMatch(NOT_A_REPOSITORY)
+        expect(commit.reason).toMatch(GIT_EXITED)
+        expect(status.reason).toMatch(GIT_EXITED)
+        expect(carry.reason).toMatch(GIT_EXITED)
         const marked = [commit.noRepository, status.noRepository, carry.noRepository]
         expect(marked).toEqual([undefined, undefined, undefined])
       }),

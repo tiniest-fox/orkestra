@@ -1,0 +1,7 @@
+test/e2e/deploy.test.ts
+test/e2e/engine-tools.test.ts
+test/e2e/goals.test.ts
+test/e2e/http-api.test.ts
+test/e2e/sim.test.ts
+test/e2e/trak-mcp-wire.test.ts
+test/e2e/worktrees.test.ts

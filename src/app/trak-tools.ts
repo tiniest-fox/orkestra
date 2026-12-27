@@ -18,7 +18,8 @@
 //                                    shim's own request has no timeout for that reason
 //
 // `trak-mcp.ts` serves the same list and the same calls as one MCP endpoint, for a session
-// in a sandbox. The one route family a turn's own token reaches.
+// in a sandbox. The one route family a turn's own token reaches, and one that refuses a
+// request naming a person with 403: `sessionOnly` in `people.ts`.
 
 import { randomUUID } from "node:crypto"
 import { Effect, Schema } from "effect"

@@ -11,6 +11,7 @@ import { Effect } from "effect"
 import * as Router from "@effect/platform/HttpRouter"
 import * as ServerRequest from "@effect/platform/HttpServerRequest"
 import { clientRoute } from "../../src/app/client-bundle.js"
+import { sessionOnly } from "../../src/app/people.js"
 import { trakGate } from "../../src/app/routes/common.js"
 import { withProjectFiles } from "../../src/workflow/ports/project-files.js"
 import { replayHistory } from "../../src/workflow/domain/replay.js"
@@ -66,6 +67,7 @@ export const mount = <const G extends ReadonlyArray<Group>>(...groups: G) => {
     .reduce<Group>((all, group) => all.pipe(Router.concat(group)), Router.empty)
     .pipe(Router.concat(Router.empty.pipe(clientRoute())))
     .pipe(Router.use(trakGate))
+    .pipe(Router.use(sessionOnly))
     .pipe(Router.use((app) => withProjectFiles(app)))
   // The fold forgets which groups it joined; this restores the union of their errors and
   // requirements, which is what `Router.concat` written out by hand would have inferred.

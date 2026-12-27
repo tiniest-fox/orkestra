@@ -1615,8 +1615,8 @@ const onSetupFailed = (t: Trak, e: Extract<Event, { _tag: "SetupFailed" }>): Dec
  * The seed a new sandbox ran beside the work failed, so the work stops: `Failed{worktree}`,
  * with the step that failed and git's account as the error — what a seed failing before
  * `WorktreeReady` ended in. A turn it ran beside was killed before this was written, and a
- * retry runs the seed again before the work it re-issues. A trak already `Failed` or at rest
- * re-parks, for `onSetupFailed`'s reason.
+ * retry runs the seed again before the work it re-issues, except before a drop's commit. A
+ * trak already `Failed` or at rest re-parks, for `onSetupFailed`'s reason.
  */
 const onSeedFailed = (t: Trak, e: Extract<Event, { _tag: "SeedFailed" }>): Decision =>
   t.state._tag === "Failed" || atRest(t.state)

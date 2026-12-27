@@ -2183,11 +2183,18 @@ const afterSeed = <E, R>(beside: SeedBeside | undefined, work: Effect.Effect<Eve
 
 /**
  * `work` for a command that reads or writes the checkout outside a turn — a commit, a merge,
- * a child's join — once a seed the log says is running has passed: a turn that ended before
- * the seed did leaves the next command a checkout that is not there yet.
+ * a child's join — once a seed the log says is running or failed has passed: a turn that
+ * ended before the seed did, or a retry after a failed one, leaves the next command a
+ * checkout that is not there yet.
+ *
+ * **A drop does not run a failed seed again.** One that keeps failing would leave the trak
+ * with no way to be archived, so its commit meets the checkout as the seed left it —
+ * unborn, or with no git repository — and `droppedUnreached` judges what could be lost.
  */
 const seedWaited = <E, R>(trak: Trak, work: Effect.Effect<Event, E, R>) =>
-  trak.seed === "running" ? Effect.flatMap(seedBeside(trak), (seed) => afterSeed(seed, work)) : work
+  trak.seed === "running" || (trak.seed === "failed" && trak.state._tag !== "Abandoning")
+    ? Effect.flatMap(seedBeside(trak), (seed) => afterSeed(seed, work))
+    : work
 
 /**
  * How a turn meets a seed still running — `turnGate`'s rule for setup. On a CLI that holds

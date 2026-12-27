@@ -87,9 +87,9 @@ the repository. A person running locally sets a server up in Claude Code, which 
 session reads from the checkout and `~/.claude/` itself. A `${NAME}` in a listed server is filled
 from the engine's own environment only — never from `worktrees/env.sh`, a backup file's
 `secrets:` or a reserved variable. A server left out — an unset secret, a
-sign-in the host will not hand, a server offered to an owner who has not connected it, or
-a host that could not be asked — costs a `Note` on the
-session's transcript, never the turn.
+sign-in the host will not hand, a server offered to an owner who has not connected it, a
+`Connection` server the engine has no route to from the turn's sandbox, or a host that
+could not be asked — costs a `Note` on the session's transcript, never the turn.
 
 **`.local/` is a private mirror of the directory, merged over it at load** — a way to
 run an agent nobody has been asked to review yet. The engine adds it to the
@@ -207,8 +207,10 @@ decides it by the engine's own name, so no project file is read.
 There is no per-agent `tools:` key: once a second role needs one, every agent gets it.
 **`request_server` is offered by what the host lists, never by an agent file**: a step
 turn of a trak with an owner gets it where the host's list holds an `Offered` server the
-owner has not declined at that position — `requestable` in `src/workflow/runtime.ts` — and a
-composer turn never does. Its description is `trak/tool-request_server.md`, and the session
+owner has not declined at that position — `askable` in `src/workflow/runtime.ts` — and a
+trak's composer turn never does. A goal's composer gets it by the same rule, declined for the
+whole goal, with `goal/tool-request_server.md` and the `serverAnswered` section of
+`goal/turn.md`; `src/app/server-request.ts` is the call both share. A step's description is `trak/tool-request_server.md`, and the session
 it resumes reads `step-server-connected.md` or `step-server-declined.md`.
 
 **Every read tool asks `People.readable(caller)`** (`src/app/people.ts`) which traks and goals

@@ -1,7 +1,8 @@
 // A trak's MCP servers as streamable-HTTP endpoints on the engine, for a session whose CLI
-// runs in the trak's sandbox — and a goal's tools, for a goal composer in the project's
-// sandbox: there, the `orkestra` shim's command and the proxy's are not, and the engine's
-// port is reached through the tunnel a turn holds open.
+// runs in the trak's sandbox, or in the project's for a composer turn before the trak has a
+// checkout — and a goal's, for a goal composer in the project's sandbox: there, the
+// `orkestra` shim's command and the proxy's are not, and the engine's port is reached
+// through the tunnel a turn holds open.
 //
 //   POST /api/traks/:id/mcp          the trak's tools — the same list and the same calls
 //                                    `trak-tools.ts` serves the shim, answered in-process
@@ -9,6 +10,8 @@
 //                                    its `url` with the host's token for it, as the stdio
 //                                    proxy forwards on this machine
 //   POST /api/goals/:id/mcp          the goal's tools, as `goals.ts` serves the shim
+//   *    /api/goals/:id/mcp/:server  a `Connection` server the host lists for the goal's
+//                                    owner, forwarded the same way
 //
 // Each is reached with its trak's or goal's own token, which the guard checks against `:id`.
 //
@@ -57,11 +60,13 @@ import { render } from "../prompts/index.js"
 import { Prompts } from "../prompts/ports/prompts.js"
 import { connectionsOf } from "../workflow/domain/mcp-servers.js"
 import { replayHistory } from "../workflow/domain/replay.js"
-import { GoalId, TrakId } from "../workflow/domain/trak.js"
+import { GoalId, TrakId, type UserId } from "../workflow/domain/trak.js"
 import { Environment } from "../workflow/ports/environment.js"
+import { GoalStore } from "../workflow/ports/goal-store.js"
 import { Store } from "../workflow/ports/store.js"
 import { TurnTools } from "../workflow/ports/turn-tools.js"
 import { RUN_CHECK, TRAK_TOOLS } from "./drive.js"
+import { goalOf } from "./goal-drives.js"
 import { goalGate, goalToolCall, goalToolList } from "./goals.js"
 import { version } from "./packaged.js"
 import { type ComposerSide, composerToolCall, composerToolList } from "./composer-tools.js"
@@ -274,74 +279,79 @@ const picked = (
   )
 
 /**
- * One exchange with a `Connection` server: the host's token fetched for it, then the
- * request forwarded and the answer streamed back — a JSON body or a server-sent stream
- * alike, unread. The host's list is asked per request, so a server removed in Settings is
- * gone at the next one. Both asks name the trak's owner, read off its log at each request,
- * so the list and the token are that user's. A name the list holds as no `Connection` is
- * 404; a log that cannot be read, a host that cannot be asked for its list, or an engine with
- * no key to ask a host with, answers 503 and says so, and a host that hands no token, 502.
+ * One exchange with a `Connection` server, for a session of `owner`'s: the host's token
+ * fetched for it, then the request forwarded and the answer streamed back — a JSON body or
+ * a server-sent stream alike, unread. The host's list is asked per request, so a server
+ * removed in Settings is gone at the next one. A name the list holds as no `Connection` is
+ * 404; a host that cannot be asked for its list, or an engine with no key to ask a host
+ * with, answers 503 and says so, and a host that hands no token, 502.
+ */
+const forwarded = (owner: UserId | undefined) =>
+  Effect.gen(function* () {
+    const name = (yield* Router.params)["server"] ?? ""
+    const environment = yield* Environment
+    const listed = yield* environment.connection.servers(owner)
+    if (Either.isLeft(listed)) return ServerResponse.text(listed.left, { status: 503 })
+    const declared = connectionsOf(listed.right).find((s) => s.name === name)
+    if (declared === undefined) return ServerResponse.empty({ status: 404 })
+    const request = yield* ServerRequest.HttpServerRequest
+    if (yield* isResent) return yield* resentToConnection(request.method)
+    const method = request.method
+    const body =
+      method === "GET" || method === "HEAD" || method === "DELETE"
+        ? undefined
+        : yield* request.text.pipe(
+            Effect.catchTag("RequestError", () =>
+              Effect.fail(ServerResponse.empty({ status: 400 })),
+            ),
+          )
+    const token = yield* Effect.either(
+      environment.connection.token(owner, declared.name, declared.url),
+    )
+    if (Either.isLeft(token)) {
+      const { reason, asked } = token.left
+      return ServerResponse.text(reason, { status: asked ? 502 : 503 })
+    }
+    const response = yield* Effect.tryPromise({
+      try: (signal) =>
+        fetch(declared.url, {
+          method,
+          headers: {
+            ...picked({ get: (n) => request.headers[n] }, FORWARDED),
+            authorization: `Bearer ${token.right}`,
+          },
+          ...(body === undefined ? {} : { body }),
+          signal,
+        }),
+      catch: (e) => reasonOf(e),
+    }).pipe(Effect.catchAll((reason) => Effect.fail(ServerResponse.text(reason, { status: 502 }))))
+    const headers = Headers.fromInput(picked(response.headers, RETURNED))
+    const contentType = response.headers.get("content-type") ?? undefined
+    if (response.body === null) {
+      return ServerResponse.empty({ status: response.status, headers })
+    }
+    const upstream: ReadableStream<Uint8Array> = response.body
+    return ServerResponse.stream(
+      Stream.fromReadableStream(
+        () => upstream,
+        (e) => reasonOf(e),
+      ),
+      { status: response.status, headers, ...(contentType === undefined ? {} : { contentType }) },
+    )
+  })
+
+/**
+ * Answers as the trak's owner, read off its log at each request: nothing in the request
+ * names one. A log that cannot be read is a 503 saying why.
  */
 const connectionRoute = Router.all(
   "/api/traks/:id/mcp/:server",
   closing(
     Effect.gen(function* () {
       const id = yield* pathTrak
-      const name = (yield* Router.params)["server"] ?? ""
-      const environment = yield* Environment
       const history = yield* Effect.either((yield* Store).events(id))
       if (Either.isLeft(history)) return ServerResponse.text(history.left.reason, { status: 503 })
-      const { owner } = replayHistory(id, history.right)
-      const listed = yield* environment.connection.servers(owner)
-      if (Either.isLeft(listed)) return ServerResponse.text(listed.left, { status: 503 })
-      const declared = connectionsOf(listed.right).find((s) => s.name === name)
-      if (declared === undefined) return ServerResponse.empty({ status: 404 })
-      const request = yield* ServerRequest.HttpServerRequest
-      if (yield* isResent) return yield* resentToConnection(request.method)
-      const method = request.method
-      const body =
-        method === "GET" || method === "HEAD" || method === "DELETE"
-          ? undefined
-          : yield* request.text.pipe(
-              Effect.catchTag("RequestError", () =>
-                Effect.fail(ServerResponse.empty({ status: 400 })),
-              ),
-            )
-      const token = yield* Effect.either(
-        environment.connection.token(owner, declared.name, declared.url),
-      )
-      if (Either.isLeft(token)) {
-        const { reason, asked } = token.left
-        return ServerResponse.text(reason, { status: asked ? 502 : 503 })
-      }
-      const response = yield* Effect.tryPromise({
-        try: (signal) =>
-          fetch(declared.url, {
-            method,
-            headers: {
-              ...picked({ get: (n) => request.headers[n] }, FORWARDED),
-              authorization: `Bearer ${token.right}`,
-            },
-            ...(body === undefined ? {} : { body }),
-            signal,
-          }),
-        catch: (e) => reasonOf(e),
-      }).pipe(
-        Effect.catchAll((reason) => Effect.fail(ServerResponse.text(reason, { status: 502 }))),
-      )
-      const headers = Headers.fromInput(picked(response.headers, RETURNED))
-      const contentType = response.headers.get("content-type") ?? undefined
-      if (response.body === null) {
-        return ServerResponse.empty({ status: response.status, headers })
-      }
-      const upstream: ReadableStream<Uint8Array> = response.body
-      return ServerResponse.stream(
-        Stream.fromReadableStream(
-          () => upstream,
-          (e) => reasonOf(e),
-        ),
-        { status: response.status, headers, ...(contentType === undefined ? {} : { contentType }) },
-      )
+      return yield* forwarded(replayHistory(id, history.right).owner)
     }),
   ),
 )
@@ -363,7 +373,7 @@ const goalAnswer = (id: GoalId, incoming: Incoming) => {
     case "unknown":
       return Effect.succeed(rpcError(incoming.id, NO_METHOD, `no ${incoming.method}`))
     case "list":
-      return Effect.map(goalToolList, (listed) => result(incoming.id, { tools: listed.tools }))
+      return Effect.map(goalToolList(id), (listed) => result(incoming.id, { tools: listed.tools }))
     case "call":
       return Effect.map(
         goalToolCall(id, incoming.name, {
@@ -407,6 +417,21 @@ const goalToolsRoute = Router.post(
   ),
 )
 
+/** `connectionRoute` for a goal: as the goal's owner, off the goal's own log at each request. */
+const goalConnectionRoute = Router.all(
+  "/api/goals/:id/mcp/:server",
+  closing(
+    Effect.gen(function* () {
+      const raw = (yield* Router.params)["id"]
+      if (raw === undefined) return ServerResponse.empty({ status: 400 })
+      const goal = yield* Effect.either(goalOf(yield* GoalStore, GoalId.make(raw)))
+      if (Either.isLeft(goal)) return ServerResponse.text(goal.left.reason, { status: 503 })
+      if (goal.right === undefined) return ServerResponse.empty({ status: 404 })
+      return yield* forwarded(goal.right.owner)
+    }),
+  ),
+)
+
 const goalNoStream = Router.get(
   "/api/goals/:id/mcp",
   closing(Effect.succeed(ServerResponse.empty({ status: 405 }))),
@@ -419,6 +444,7 @@ export const trakMcpRoutes = Router.empty
     connectionRoute,
     goalToolsRoute,
     goalNoStream,
+    goalConnectionRoute,
     // The goal routes behind the goal's own check; `server.ts` puts the trak ones behind theirs.
   )
   .pipe(Router.use(goalGate))

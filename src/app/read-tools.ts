@@ -12,7 +12,7 @@ import { Effect, Either, Schema } from "effect"
 import { TranscriptEntry } from "../agent/types/transcript-entry.js"
 import { concealed } from "../agent/logic/transcript-entry.js"
 import type { Event } from "../workflow/domain/event.js"
-import { type Goal, GoalEvent, goalOffers, replayGoal } from "../workflow/domain/goal.js"
+import { type Goal, type GoalEvent, replayGoal } from "../workflow/domain/goal.js"
 import { artifactKey } from "../workflow/domain/outputs/proposal.js"
 import { projection } from "../workflow/domain/projection.js"
 import { replayHistory } from "../workflow/domain/replay.js"
@@ -30,7 +30,7 @@ import { GoalDrives } from "./goal-drives.js"
 import { type Item, People, type Readable } from "./people.js"
 import { SNAPSHOT_ARGS, snapshotLogs } from "./snapshot-logs.js"
 import { type Answer, did, refused, withArgs } from "./tool-answer.js"
-import { encodedForAnyone } from "./dto.js"
+import { encodedForAnyone, encodedGoalForAnyone, wireGoalGate, wireGoalOffers } from "./dto.js"
 
 /** How many entries a read answers with where the call names no `newest`, and at most. */
 const NEWEST_DEFAULT = 30
@@ -261,11 +261,15 @@ const goalRow = (goal: Goal) =>
     return {
       id: goal.id,
       title: goalTitle(goal),
-      state: goal.state._tag === "AtGate" ? `AtGate (${goal.state.gate})` : goal.state._tag,
+      state:
+        goal.state._tag === "AtGate"
+          ? `AtGate (${wireGoalGate(goal.state.gate)})`
+          : goal.state._tag,
       running: running ? "a composer turn is running" : "no composer turn is running",
       paused: goal.paused ? "paused" : undefined,
-      owed: goal.owed?._tag,
-      offers: goalOffers(goal.state)
+      // The owner's answer reads as any answer does: what they were asked is theirs alone.
+      owed: goal.owed?._tag === "ServerAnswered" ? "Answered" : goal.owed?._tag,
+      offers: wireGoalOffers(goal.state)
         .filter((a) => !(running && a === "Retry"))
         .join(", "),
       trakCount: `${String(goal.traks.length)} traks, ${String(live)} live`,
@@ -313,7 +317,7 @@ const eventRows = (events: readonly Event[], newest: number, hide: Hide) =>
   events.slice(-newest).map((e) => entryRow(hide, e.at, encodedForAnyone(e), e._tag))
 
 const goalEventRows = (events: readonly GoalEvent[], newest: number, hide: Hide) =>
-  events.slice(-newest).map((e) => entryRow(hide, e.at, Schema.encodeEither(GoalEvent)(e), e._tag))
+  events.slice(-newest).map((e) => entryRow(hide, e.at, encodedGoalForAnyone(e), e._tag))
 
 const transcriptRows = (entries: readonly TranscriptEntry[], newest: number, hide: Hide) =>
   entries

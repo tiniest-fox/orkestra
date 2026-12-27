@@ -184,7 +184,7 @@ import {
   writerOf,
 } from "./domain/trak.js"
 import { loginOf, saidAsWritten, type Speakers } from "./domain/voices.js"
-import type { ResolvedServers } from "./domain/mcp-servers.js"
+import { routedConnections } from "./domain/mcp-servers.js"
 import { spellLocal } from "./domain/wait-until.js"
 import { type CheckOutcome, type CheckUnits, Checks } from "./ports/checks.js"
 import { EngineVersion } from "./ports/engine-version.js"
@@ -768,34 +768,35 @@ export const withSessionCopies =
  * or a host that could not be asked — through `note`, into the transcript a person reads
  * the turn in. None of them fails the session: a missing tool is the whole cost. An
  * `Offered` server's line is noted `forOwner`, since it says the owner has not signed in.
- * `owner` is the user who owns the turn, whose servers the host lists.
+ * `owner` is the user who owns the turn, whose servers the host lists. `route` is given for
+ * a session in a sandbox, and absent for one on this machine, which starts the stdio proxies.
  */
 const sessionServers = <R>(
   owner: UserId | undefined,
   own: Readonly<Record<string, McpServer>>,
   note: ServersNote<R>,
-  reached?: ReachedTools,
-) => Effect.map(listedServers(owner, own, note, reached), (listed) => listed.field)
+  route?: ConnectionRoute,
+) => Effect.map(listedServers(owner, own, note, route), (listed) => listed.field)
 
 /**
  * `sessionServers`, with the names of the host's `Offered` servers beside it — what a
- * step's `request_server` may ask its owner for.
+ * step's or a goal composer's `request_server` may ask its owner for.
  */
 const listedServers = <R>(
   owner: UserId | undefined,
   own: Readonly<Record<string, McpServer>>,
   note: ServersNote<R>,
-  reached?: ReachedTools,
+  route?: ConnectionRoute,
 ) =>
   Effect.gen(function* () {
-    const resolved = yield* declaredServers(yield* Environment, owner)
+    const declared = yield* declaredServers(yield* Environment, owner)
+    const resolved = route === undefined ? declared : routedConnections(declared, route)
     const unsigned = new Set(resolved.offered.map((name) => resolved.skipped.get(name)))
     yield* Effect.forEach(resolved.lines, (line) => note(line, unsigned.has(line)), {
       discard: true,
     })
     const servers = {
       ...resolved.servers,
-      ...reachedConnections(resolved, reached),
       ...own,
     }
     const field: { mcpServers?: Readonly<Record<string, McpServer>> } =
@@ -803,23 +804,8 @@ const listedServers = <R>(
     return { field, names: Object.keys(servers), offered: resolved.offered }
   })
 
-/**
- * Each `Connection` server the host would hand a token for, as the engine's route that
- * proxies it, for a session in a sandbox — where the stdio proxy's command is not. One the
- * host refused is already left out, with its line. Read from what `declaredServers`
- * resolved, so the host is asked for its list once per session start.
- */
-const reachedConnections = (
-  resolved: ResolvedServers,
-  reached: ReachedTools | undefined,
-): Readonly<Record<string, McpServer>> =>
-  reached === undefined
-    ? {}
-    : Object.fromEntries(
-        resolved.connections.flatMap((s) =>
-          s.name in resolved.servers ? [[s.name, reached.connection(s.name)]] : [],
-        ),
-      )
+/** The engine's route to a `Connection` server from a sandbox, or `undefined` where it has none. */
+type ConnectionRoute = (name: string) => McpServer | undefined
 
 /** Writes one of `sessionServers`' lines; `unsigned` is a line about the owner's sign-in. */
 type ServersNote<R> = (text: string, unsigned: boolean) => Effect.Effect<void, never, R>
@@ -840,6 +826,67 @@ const trakNote =
       const line = carried(entry, position, yield* Clock.currentTimeMillis)
       yield* (yield* Store).appendTranscript(trak.id, line)
     }).pipe(Effect.catchTag("StoreFailed", (e) => Effect.logDebug(`mcp note: ${e.reason}`)))
+
+/**
+ * What a turn of a trak's composer dials, on `side` of the trak's tools, and the hold on the
+ * tunnel it dials them through — which the caller opens in the turn's scope.
+ *
+ * The turn runs in the trak's checkout, which under a runner is in its sandbox, so it
+ * reaches its servers over HTTP as a step does. With no checkout it runs where `inProject`
+ * says: in the project's sandbox, started before its tunnel opens, or on this machine, with
+ * `shim` and the stdio proxies. In the project's sandbox neither of those is ever handed over,
+ * even where no engine is listening to route a server: it is left out with its line.
+ */
+const composerServers = (
+  trak: Trak,
+  inProject: CheckoutPlace | undefined,
+  shim: McpServer | undefined,
+  side: typeof COMPOSER_SIDE | typeof READS_SIDE,
+) =>
+  Effect.gen(function* () {
+    const reached =
+      trak.worktree === undefined && inProject === undefined
+        ? undefined
+        : yield* (yield* TurnTools).reached(trak.id, inProject !== undefined)
+    const server = reached?.tools ?? (inProject === undefined ? shim : undefined)
+    const own = server === undefined ? {} : { [TRAK_TOOLS]: sideOf(server, side) }
+    const route: ConnectionRoute | undefined =
+      inProject === undefined ? reached?.connection : (name) => reached?.connection(name)
+    const field = yield* sessionServers(trak.owner, own, trakNote(trak, "composer"), route)
+    const say = yield* noteOn(trak, "composer")
+    const held =
+      reached === undefined
+        ? Effect.void
+        : Effect.zipRight(
+            inProject === undefined ? Effect.void : startedProject(inProject),
+            reached.reach(say),
+          )
+    return { field, env: reached?.env, held }
+  })
+
+/**
+ * `listedServers` for a goal composer's turn: over HTTP in the project's sandbox, and on
+ * this machine the shim and the stdio proxies. In the sandbox `route` is given even where no
+ * engine is listening and `tools` is absent, so a proxy is left out rather than handed over.
+ * `requestable` is what the turn's `request_server` may ask the goal's owner for.
+ */
+const goalServers = <R>(
+  goal: Goal,
+  tools: GoalServers | undefined,
+  inProject: CheckoutPlace | undefined,
+  note: ServersNote<R>,
+) => {
+  const own = inProject === undefined ? tools?.here : tools?.reached.tools
+  const route: ConnectionRoute | undefined =
+    inProject === undefined ? undefined : (name) => tools?.reached.connection(name)
+  return Effect.map(
+    listedServers(goal.owner, own === undefined ? {} : { [GOAL_TOOLS]: own }, note, route),
+    (listed) => ({
+      ...listed,
+      requestable: askable(goal.owner, own, listed.offered, declinedServers(goal)),
+    }),
+  )
+}
 
 /** `trakNote` with the store already in hand, for a callback that runs outside this context. */
 const noteOn = (trak: Trak, position: TurnPosition) =>
@@ -863,7 +910,7 @@ const stepServers = (
     trak.owner,
     checks === undefined ? {} : { [TRAK_TOOLS]: checks },
     trakNote(trak, step),
-    reached,
+    reached?.connection,
   )
 
 /**
@@ -3131,22 +3178,13 @@ const composeTurn = Effect.fn("composeTurn")(function* (
   const trigger = promptTrigger(cmd.trigger, resumeFrom)
   // Before the prompt is built, because the prompt tells the turn to read what this
   // writes — see `readyFor` for why either half failing is a turn that failed.
-  // The composer runs in the trak's checkout, which under a runner is in its sandbox, so
-  // it reaches `Connection` servers over HTTP and holds the tunnel as a step does. A
-  // trak with no checkout yet composes in the project's sandbox under an external store, and on
-  // this machine otherwise — its env script captured where it composes.
+  // A trak with no checkout yet composes in the project's sandbox under an external store, and
+  // on this machine otherwise — its env script captured where it composes.
   const inProject = trak.worktree === undefined ? yield* projectPlace : undefined
   const ready = yield* readyFor(trak, undefined, lib.models.composer, inProject)
   if (ready._tag === "Left") return ready.left
-  const reached =
-    trak.worktree === undefined ? undefined : yield* (yield* TurnTools).reached(trak.id)
-  // The read tools, on their own side of the trak's server. With no checkout the shim on this
-  // machine serves them, as it serves a conversation turn; in the project's sandbox, where
-  // the shim is not and no tunnel is held for a trak without a checkout, the turn has none.
   const shim = (yield* TurnTools).server?.(trak.id)
-  const server = reached?.tools ?? (inProject === undefined ? shim : undefined)
-  const own = server === undefined ? {} : { [TRAK_TOOLS]: sideOf(server, READS_SIDE) }
-  const servers = yield* sessionServers(trak.owner, own, trakNote(trak, "composer"), reached)
+  const servers = yield* composerServers(trak, inProject, shim, READS_SIDE)
   const { rejoin, execId } = yield* spawnedAs(trak.id, undefined, cmd.trigger)
   const request: SessionRequest = {
     prompt: buildComposerPrompt(prompts, {
@@ -3194,9 +3232,9 @@ const composeTurn = Effect.fn("composeTurn")(function* (
     // The composer's conversation is its own on every turn; nothing hands it one.
     inherited: false,
     // In the sandbox, under a host's GitHub App, the helper that asks the engine for a token.
-    env: { ...ready.right.env, ...reached?.env },
+    env: { ...ready.right.env, ...servers.env },
     ...(yield* shimsOf(lib, trak)),
-    ...servers,
+    ...servers.field,
     ...signInOf(ready.right.credential),
     ...(rejoin === undefined ? {} : { reattach: rejoin.execId }),
     ...gates,
@@ -3221,7 +3259,7 @@ const composeTurn = Effect.fn("composeTurn")(function* (
   // has already durably committed to.
   return yield* Effect.scoped(
     Effect.gen(function* () {
-      if (reached !== undefined) yield* reached.reach(yield* noteOn(trak, "composer"))
+      yield* servers.held
       yield* inFlight(trak.id, undefined, sessionId, rejoin, execId)
       const returned = yield* orGiveUp(
         withTranscript(
@@ -4109,24 +4147,28 @@ const openTurn = (
   offered: readonly string[],
 ) =>
   Effect.flatMap(TurnTools, (turns) =>
-    turns.open(trak.id, step, requestable(trak, step, tools, offered)),
+    turns.open(
+      trak.id,
+      step,
+      askable(trak.owner, tools, offered, declinedServers(slotAt(trak, step))),
+    ),
   )
 
 /**
- * The servers this step's `request_server` may ask for: the host's offered ones the owner
- * has not declined at this position. **None on a turn with no owner**, whom nobody could
- * answer for, and none where the session was handed no engine tools to call it on.
+ * The servers a turn's `request_server` may ask for: the host's offered ones the owner has
+ * not declined — at this position for a step, on this goal for its composer. **None on a turn
+ * with no owner**, whom nobody could answer for, and none where the session was handed no
+ * engine tools to call it on.
  */
-const requestable = (
-  trak: Trak,
-  step: number,
+const askable = (
+  owner: UserId | undefined,
   tools: McpServer | undefined,
   offered: readonly string[],
-): readonly string[] => {
-  if (trak.owner === undefined || tools === undefined) return []
-  const declined = declinedServers(slotAt(trak, step))
-  return offered.filter((name) => !declined.includes(name))
-}
+  declined: readonly string[],
+): readonly string[] =>
+  owner === undefined || tools === undefined
+    ? []
+    : offered.filter((name) => !declined.includes(name))
 
 /**
  * How a call on `run_check` came out. `NoTurn` and `NotOffered` ran nothing; `Ended` is
@@ -5825,6 +5867,38 @@ const goalRecorder = Effect.fn("goalRecorder")(function* (
   return { usage, heard, recordLine }
 })
 
+/** One composer turn's body, over where every trak and goal stands now. `servers` is the session's. */
+const goalPrompt = (goal: Goal, servers: readonly string[]) =>
+  Effect.gen(function* () {
+    const lib = yield* Lib
+    const store = yield* Store
+    const traks = yield* Effect.forEach(goal.traks, (t) => standingOf(store, t))
+    const others = yield* everyGoal(yield* GoalStore)
+    const speakers = yield* goalSpeakers(goal)
+    return buildGoalPrompt(yield* Prompts, goal, traks, others, lib.goals, speakers, servers)
+  })
+
+/** `trakNote`, on the goal's transcript. */
+const goalNote =
+  (goals: GoalStoreShape, goal: Goal) =>
+  (text: string, unsigned = false) =>
+    Effect.gen(function* () {
+      const entry = serversLine(text, unsigned, goal.owner)
+      const line = carried(entry, "composer", yield* Clock.currentTimeMillis)
+      yield* goals.appendTranscript(goal.id, line).pipe(Effect.ignore)
+    })
+
+/** The event a composer turn ends on: the server it asked the owner for, or an ordinary ending. */
+const goalTurnEnded = (
+  session: SessionId,
+  read: number,
+  ended: Either.Either<unknown, ServerAsk>,
+  usage: Usage | undefined,
+): GoalEvent =>
+  Either.isLeft(ended)
+    ? GoalEvents.serverRequested(session, read, ended.left, usage)
+    : GoalEvents.turnEnded(session, read, usage)
+
 /**
  * One turn of a goal's composer, ending in the event that says how it ended.
  *
@@ -5832,7 +5906,8 @@ const goalRecorder = Effect.fn("goalRecorder")(function* (
  * calling a tool on the server `tools` names — appended to the goal's log by the daemon
  * while this turn is still running — so the turn's own words are only ever drawn, and
  * nothing here reads them. `converse` over a schema nothing decodes is exactly that: no
- * envelope settles the turn, and the text is the answer whole.
+ * envelope settles the turn, and the text is the answer whole. The exception is
+ * `request_server`, which ends the turn once the CLI has read its answer, as a step's does.
  *
  * **In the project checkout, and read-only.** A goal has no worktree; it plans from the
  * code and changes none. Under an external store that checkout is the project's sandbox's,
@@ -5861,11 +5936,9 @@ export const ComposeGoal = Effect.fn("ComposeGoal")(function* (
 ) {
   const lib = yield* Lib
   const prompts = yield* Prompts
-  const store = yield* Store
   const goals = yield* GoalStore
   // Counted before the turn, so a wake that lands while it runs is still owed one.
   const read = goal.wakes.length
-  const traks = yield* Effect.forEach(goal.traks, (t) => standingOf(store, t))
   const signed = yield* credentialFor(goal.owner, lib.models.composer, yield* noRunner)
   if (signed._tag === "Left") {
     const parked: GoalEvent = GoalEvents.turnFailed(undefined, read, signed.left, unmetered.usage)
@@ -5875,19 +5948,10 @@ export const ComposeGoal = Effect.fn("ComposeGoal")(function* (
   const cwd = inProject?.path ?? lib.root
   const steering = yield* goalSteering(goals, goal, sessionId, cwd, inProject)
   const images = yield* promptImages(cwd, goalAttachments(goal), inProject)
-  const note = (text: string, unsigned = false) =>
-    Effect.gen(function* () {
-      const entry = serversLine(text, unsigned, goal.owner)
-      const line = carried(entry, "composer", yield* Clock.currentTimeMillis)
-      yield* goals.appendTranscript(goal.id, line).pipe(Effect.ignore)
-    })
-  const own =
-    tools === undefined ? undefined : inProject === undefined ? tools.here : tools.reached.tools
-  const goalTools = own === undefined ? {} : { [GOAL_TOOLS]: own }
-  const servers = yield* sessionServers(goal.owner, goalTools, note)
-  const said = yield* goalSpeakers(goal)
+  const note = goalNote(goals, goal)
+  const servers = yield* goalServers(goal, tools, inProject, note)
   const request: SessionRequest = {
-    prompt: buildGoalPrompt(prompts, goal, traks, yield* everyGoal(goals), lib.goals, said),
+    prompt: yield* goalPrompt(goal, servers.names),
     ...(images.length === 0 ? {} : { images }),
     cwd,
     model: lib.models.composer,
@@ -5902,7 +5966,7 @@ export const ComposeGoal = Effect.fn("ComposeGoal")(function* (
     // With no external store this turn has no sandbox: a host that runs project work only
     // through a runner still runs it on its own machine.
     ...(inProject === undefined ? { allowedOnHost: true as const } : { inProject: true as const }),
-    ...servers,
+    ...servers.field,
     ...signInOf(signed.right),
   }
   const { usage, heard, recordLine } = yield* goalRecorder(goals, goal.id, announced, steering)
@@ -5932,20 +5996,23 @@ export const ComposeGoal = Effect.fn("ComposeGoal")(function* (
         yield* startedProject(inProject)
         yield* tools.reached.reach(note)
       }
-      return yield* converse(Schema.Never, Schema.Never, (text) => text, request)
+      const asked = yield* turnTools.openGoal(goal.id, servers.requestable)
+      return yield* orAsked(
+        converse(Schema.Never, Schema.Never, (text) => text, request),
+        asked,
+      )
     }),
   )
   return yield* run.pipe(
     Effect.provideService(Transcript, { record: recordLine }),
     withSessionCopies(request, announced, note),
     reportRefused(signed.right.given),
-    Effect.flatMap(() =>
+    Effect.flatMap((out) =>
       Effect.gen(function* () {
         const session = (yield* Ref.get(announced)) ?? sessionId
         const took = yield* tookSince(started)
         yield* Effect.logInfo(`${turn} ended, session ${session}, after ${took}`)
-        const ended: GoalEvent = GoalEvents.turnEnded(session, read, (yield* Ref.get(usage)).usage)
-        return ended
+        return goalTurnEnded(session, read, out, (yield* Ref.get(usage)).usage)
       }),
     ),
     // An answer that stayed empty through every re-ask is the turn failing, as visibly.
@@ -6038,8 +6105,9 @@ const conversationRecorder = Effect.fn("conversationRecorder")(function* (
  * both, and this turn reads the checkout and changes nothing in it: `read-only`, with the
  * goal composer's reason for `full`.
  *
- * `tools` is the trak's tool server, absent where no engine listens for its calls — a flow
- * test that answers them itself.
+ * `tools` is the trak's tool server on this machine, absent where no engine listens for its
+ * calls — a flow test that answers them itself. A turn in a sandbox is handed the engine's
+ * route instead (`composerServers`).
  */
 export const ConverseComposer = Effect.fn("ConverseComposer")(function* (
   trak: Trak,
@@ -6064,11 +6132,7 @@ export const ConverseComposer = Effect.fn("ConverseComposer")(function* (
     // Nothing started: the only session there is, is the one the turn would have resumed.
     return Events.composerConversed(trak.composerSession, read, undefined, reason)
   }
-  const reached =
-    trak.worktree === undefined ? undefined : yield* (yield* TurnTools).reached(trak.id)
-  const server = reached?.tools ?? tools
-  const own = server === undefined ? {} : { [TRAK_TOOLS]: sideOf(server, COMPOSER_SIDE) }
-  const servers = yield* sessionServers(trak.owner, own, trakNote(trak, "composer"), reached)
+  const servers = yield* composerServers(trak, inProject, tools, COMPOSER_SIDE)
   const running = trak.state._tag === "AgentWorking" ? trak.state.step : undefined
   const speakers = yield* speakersOf(rootOf(trak), writersIn(undefined, trak.composerMessages))
   const request: SessionRequest = {
@@ -6096,9 +6160,9 @@ export const ConverseComposer = Effect.fn("ConverseComposer")(function* (
     brief: buildSystemPrompt(prompts, { role: "composer" }),
     resumeFrom: trak.composerSession,
     inherited: false,
-    env: { ...ready.right.env, ...reached?.env },
+    env: { ...ready.right.env, ...servers.env },
     ...(yield* shimsOf(lib, trak)),
-    ...servers,
+    ...servers.field,
     ...signInOf(ready.right.credential),
     ...(inProject === undefined ? {} : { inProject: true as const }),
   }
@@ -6111,7 +6175,7 @@ export const ConverseComposer = Effect.fn("ConverseComposer")(function* (
         live,
         yield* turnTools.live({ kind: "trak", id: trak.id, position: "composer" }),
       )
-      if (reached !== undefined) yield* reached.reach(yield* noteOn(trak, "composer"))
+      yield* servers.held
       return yield* converse(Schema.Never, Schema.Never, (text) => text, request)
     }),
   )

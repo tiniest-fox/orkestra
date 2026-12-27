@@ -131,6 +131,8 @@ export const lineWords = (
                 "good",
               )
             : note(`You couldn't do it — ${event.action.note ?? "no reason given"}`, "bad")
+        case "OwnerAnswered":
+          return note("The goal's owner answered the composer")
         case "Confirm":
           return note("You confirmed the goal is done", "good")
         case "Retry":

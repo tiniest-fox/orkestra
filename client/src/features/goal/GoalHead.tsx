@@ -51,7 +51,8 @@ const pausable = (goal: GoalDto): boolean => {
   return !(
     goal.state._tag === "AtGate" &&
     goal.state.gate !== "escalation" &&
-    goal.state.gate !== "action"
+    goal.state.gate !== "action" &&
+    goal.state.gate !== "owner"
   )
 }
 

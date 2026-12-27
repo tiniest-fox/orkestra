@@ -24,9 +24,11 @@ import { useState } from "react"
 import type { GoalDetailDto } from "../../api/types"
 import Drawer from "../../components/Drawer"
 import { goalAsk, goalAtRest, openTraks } from "../../format/goal"
+import { ownerOf } from "../../format/sharing"
 import ShareSheet from "../../components/ShareSheet"
 import ChatTab from "./ChatTab"
 import DropQuestion from "./DropQuestion"
+import { closedForOwner } from "./gate/gate"
 import GoalChatBar from "./GoalChatBar"
 import GoalHead, { type GoalShare } from "./GoalHead"
 import GoalTab from "./GoalTab"
@@ -46,11 +48,12 @@ import type { Stopping } from "../trak-detail/useStop"
  * the chat bar — or a watcher's band in its place.
  */
 const footOf = (
-  goal: GoalDetailDto["goal"],
+  detail: GoalDetailDto,
   onChat: boolean,
   level: GoalLevel,
   presses: { readonly act: GoalAct; readonly stopping: Stopping },
 ): ReactNode => {
+  const { goal } = detail
   if (goalAtRest(goal))
     return (
       <footer className="flex shrink-0 items-center gap-2 border-t border-border bg-surface px-4 pt-3 pb-foot text-sm text-fg-subtle">
@@ -65,7 +68,13 @@ const footOf = (
   if (!onChat) return undefined
   if (level.watching !== undefined) return <WatchBand owner={level.watching.owner} />
   return (
-    <GoalChatBar goal={goal} act={presses.act} stopping={presses.stopping} stops={level.drives} />
+    <GoalChatBar
+      goal={goal}
+      closed={closedForOwner(detail)}
+      act={presses.act}
+      stopping={presses.stopping}
+      stops={level.drives}
+    />
   )
 }
 
@@ -134,6 +143,7 @@ const GoalScreen = ({
                 act={act}
                 phone={rows.phone}
                 viewer={share.access?.user}
+                owner={share.access === undefined ? undefined : ownerOf(share.access)?.login}
                 drivers={level.drivers}
               />
             ) : (
@@ -141,7 +151,7 @@ const GoalScreen = ({
             )}
           </div>
         </div>
-        {footOf(goal, tab === "chat", level, { act, stopping })}
+        {footOf(detail, tab === "chat", level, { act, stopping })}
         {/* A phone's Drop, asked from the head's `⋯` and drawn last — `DropQuestion` says why. */}
         {dropping && !rest && (
           <DropQuestion

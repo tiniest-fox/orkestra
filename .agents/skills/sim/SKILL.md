@@ -1,6 +1,6 @@
 ---
 name: sim
-description: Start the simulated engine — the whole app over a temporary project, every agent turn scripted — reach its seeded traks and goal, and screenshot a page of it. Read before using the running app to check a change, before pressing anything in it, before screenshotting it, and before adding a state to what it seeds.
+description: Start the simulated engine — the whole app over a temporary project, every agent turn scripted — reach its seeded traks and goals, and screenshot a page of it. Read before using the running app to check a change, before pressing anything in it, before screenshotting it, and before adding a state to what it seeds.
 ---
 
 # The simulated engine
@@ -37,8 +37,15 @@ Start the declared process; never run `pnpm sim` in the background yourself.
 | `sim-second-step` | at the review step's gate |
 | `sim-finished` | finished |
 
-One goal, `sim-goal-<suffix>` — read its id from `GET /api/goals` — is watching: its first
-trak open at its own plan gate, and its second still to open in its plan.
+Two goals — read their ids from `GET /api/goals`:
+
+| Goal | Where it rests |
+|---|---|
+| `sim-goal-<suffix>` | watching: its first trak open at its own plan gate, its second still to open in its plan |
+| `sim-goal-owner-<suffix>` | waiting on its owner: its composer asked them to connect `slack` |
+
+Every page is read as one person, `sim-owner`, who owns `sim-goal-owner` and every trak or
+goal started on a page.
 
 ## What a press does
 
@@ -81,4 +88,5 @@ that lives only in the page, such as an open menu.
 
 Add an entry to `SIM_TRAKS`: its id, its queue, and the presses that reach it. A state
 is reached by pressing the real engine, never by writing a log. Add its row to
-`EXPECTED` in `test/e2e/sim.test.ts` and to the table above.
+`EXPECTED` in `test/e2e/sim.test.ts` and to the table above. A goal is an entry in
+`SIM_GOALS`: its spec, its owner, its answers and the state its seeding waits for.

@@ -7,6 +7,7 @@ import {
   type Dialed,
   hostUnasked,
   resolveServers as resolveWith,
+  routedConnections,
 } from "./mcp-servers.js"
 
 const linear = DeclaredServer.Http({
@@ -152,6 +153,37 @@ describe("a `Connection` server", () => {
       "MCP server `linear` was left out of this turn: the host has no linear sign-in.",
     ])
     expect([...resolved.skipped.keys()]).toEqual(["linear"])
+  })
+})
+
+describe("a `Connection` server for a session in a sandbox", () => {
+  const work = DeclaredServer.Connection({ name: "linear", url: "https://mcp.linear.app/mcp" })
+  const drive = DeclaredServer.Connection({ name: "drive", url: "https://drive.io/mcp" })
+  const proxy = McpServer.Stdio({ command: "node", args: ["mcp-proxy.js"], env: {} })
+  const routed = McpServer.Http({ url: "http://127.0.0.1:1/linear" })
+
+  it("is the engine's route, and one the host refused stays left out", () => {
+    const dialed: Dialed = new Map<string, Either.Either<McpServer, string>>([
+      ["linear", Either.right(proxy)],
+      ["drive", Either.left("the host has no drive sign-in")],
+    ])
+    const declared = resolveWith([work, drive], {}, dialed, [])
+    expect(routedConnections(declared, () => routed)).toEqual({
+      ...declared,
+      servers: { linear: routed },
+    })
+  })
+
+  it("is left out with its line, never the proxy, where there is no route", () => {
+    const declared = resolveWith([work], {}, new Map([["linear", Either.right(proxy)]]), [])
+    const line =
+      "MCP server `linear` was left out of this turn: the engine has no route to it from this turn's sandbox."
+    expect(routedConnections(declared, () => undefined)).toEqual({
+      ...declared,
+      servers: {},
+      lines: [line],
+      skipped: new Map([["linear", line]]),
+    })
   })
 })
 

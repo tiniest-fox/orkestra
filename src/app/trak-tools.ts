@@ -56,6 +56,7 @@ import {
 import { type ComposerSide, composerToolCall, composerToolList } from "./composer-tools.js"
 import { goalOpenedBy, startGoal } from "./goals.js"
 import { isReadTool, READ_TOOLS, readCall, type ReadTool, readToolNames } from "./read-tools.js"
+import { REQUEST_SERVER, requestArguments, requestServer } from "./server-request.js"
 import { type Answer, did, hidingAnswers, inputSchemaOf, refused, withArgs } from "./tool-answer.js"
 import { isUnitTool, unitCall, UNIT_TOOLS, type UnitTool, unitToolNames } from "./unit-tools.js"
 
@@ -129,19 +130,6 @@ const isProcessTool = (name: string): name is ProcessTool => Object.hasOwn(PROCE
 
 const processToolNames = (): readonly ProcessTool[] =>
   Object.keys(PROCESS_TOOLS).filter(isProcessTool)
-
-/**
- * `request_server`'s arguments, offered to any agent whose turn has a server it may ask
- * its owner for — see `OpenTurn.requestable`. Outside `ENGINE_TOOLS`, which only `generic`
- * is offered. `server` is narrowed to those names where there are any.
- */
-const REQUEST_SERVER = "request_server"
-
-const requestArguments = (requestable: readonly string[]) =>
-  Schema.Struct({
-    server: requestable.length === 0 ? Schema.String : Schema.Literal(...requestable),
-    reason: Schema.NonEmptyTrimmedString,
-  })
 
 type ToolName =
   | EngineTool
@@ -256,36 +244,6 @@ const openGoal = (caller: Trak, asked: string, call: string | undefined) =>
     )
     return did({ openedGoal: yield* startGoal("goal", first) })
   })
-
-/**
- * A step asking its owner for a server: recorded on the turn, which then ends once the CLI
- * has read this answer. Refused for a name the turn may not ask for, and for a second ask.
- */
-const requestServer = (
-  id: TrakId,
-  requestable: readonly string[],
-  args: unknown,
-  call: string | undefined,
-) =>
-  withArgs(requestArguments([]), args, (a) =>
-    Effect.gen(function* () {
-      if (!requestable.includes(a.server)) {
-        return refused({
-          serverNotOffered: a.server,
-          offeredServers: requestable.map((n) => `\`${n}\``).join(", "),
-        })
-      }
-      const landed = yield* (yield* TurnTools).ask(id, { server: a.server, reason: a.reason }, call)
-      switch (landed) {
-        case "asked":
-          return did({ requestedServer: a.server })
-        case "again":
-          return refused({ alreadyRequested: a.server })
-        case "noTurn":
-          return refused({ noTurn: true })
-      }
-    }),
-  )
 
 /** Each acting tool's move, by its name: a call's arguments decoded, then made. */
 const ENGINE_MOVES = {
@@ -444,7 +402,14 @@ export const trakToolCall = (id: TrakId, name: string, request: McpToolCallDto) 
       )
     if (name === REQUEST_SERVER) {
       if (now.requestable.length === 0) return answer(refused({ toolNotOffered: name }))
-      return answer(yield* requestServer(id, now.requestable, request.arguments, request.call))
+      return answer(
+        yield* requestServer(
+          { kind: "trak", id },
+          now.requestable,
+          request.arguments,
+          request.call,
+        ),
+      )
     }
     if (!offersEngineTools(now.agent)) return answer(refused({ toolNotOffered: name }))
     return answer(yield* ENGINE_MOVES[name](now.trak, request.arguments, request.call))

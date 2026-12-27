@@ -130,6 +130,18 @@ const goalWhere = (id: GoalId, enough: (goal: Goal) => boolean) =>
     return goal
   }).pipe(Effect.timeout("20 seconds"), Effect.orDie)
 
+/** The drafting turn's prompt, once it reaches the agent: the goal reads `Composing` sooner. */
+const draftingPrompt = (agentLog: Effect.Effect<AgentLog>) =>
+  Effect.gen(function* () {
+    const sent = Effect.map(agentLog, (log) =>
+      log.requests.find((r) => r.prompt.includes("A goal, asked for in a sentence")),
+    )
+    yield* sent.pipe(
+      Effect.repeat({ until: (r) => r !== undefined, schedule: Schedule.spaced("1 millis") }),
+    )
+    return (yield* sent)?.prompt ?? ""
+  }).pipe(Effect.timeout("20 seconds"), Effect.orDie)
+
 const atGate = (g: Goal): boolean => g.state._tag === "AtGate"
 
 /** The library rooted at the flow's repository, where `draft_goal` looks for the file. */
@@ -188,7 +200,7 @@ const startedOnce = (id: TrakId, agentLog: Effect.Effect<AgentLog>) =>
     expect(trak.state._tag).toBe("Finished")
 
     // The drafting turn is handed the proposal and what the trak filed, whole.
-    const prompt = (yield* agentLog).requests.at(-1)?.prompt ?? ""
+    const prompt = yield* draftingPrompt(agentLog)
     expect(prompt).toContain(GOAL)
     expect(prompt).toContain("## What the work that proposed it filed")
     expect(prompt).toContain("### 1-work")

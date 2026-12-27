@@ -1523,6 +1523,69 @@ describe("a shared goal", () => {
   })
 })
 
+describe("a composer asking the goal's owner for a server", () => {
+  const REASON = "The release notes go to #launches."
+  const atOwner = (over: Partial<GoalDetailDto> = {}) =>
+    makeGoalDetail({
+      goal: makeGoal({ id: "o1", state: { _tag: "AtGate", gate: "owner" }, offers: [] }),
+      log: [{ _tag: "OwnerAsked", call: "s1" }],
+      transcript: [makeTool({ kind: "Mcp", detail: "orkestra-goal/request_server", call: "s1" })],
+      serverRequests: [{ call: "s1", server: "slack", reason: REASON }],
+      ...over,
+    })
+
+  it("quotes the reason to the owner in Chat, and Carry on without it sends the refusal", async () => {
+    serving(atOwner())
+    const sent: unknown[] = []
+    acting("o1", sent)
+    renderAt("/goals/o1")
+    const card = await screen.findByRole("region", {
+      name: "The composer is asking the goal's owner",
+    })
+    expect(within(card).getByText("Asks to use slack")).toBeInTheDocument()
+    expect(within(card).getByText(REASON)).toBeInTheDocument()
+    expect(screen.getByPlaceholderText("Answer the request above")).toBeDisabled()
+    await userEvent.click(within(card).getByRole("button", { name: "Carry on without it" }))
+    await waitFor(() => expect(sent).toEqual([{ _tag: "AnswerServer", connected: false }]))
+  })
+
+  it("shows anyone else whose answer it waits on, and nothing of what was asked", async () => {
+    shared(atOwner({ serverRequests: undefined, transcript: [] }), at("drive"))
+    renderAt("/goals/o1")
+    expect(await screen.findByText("Waiting on maya")).toBeInTheDocument()
+    expect(screen.getByText(/The composer asked maya something only they can/)).toBeInTheDocument()
+    expect(
+      screen.getByPlaceholderText("The composer is waiting on the goal's owner"),
+    ).toBeDisabled()
+    expect(screen.queryByText(/slack/i)).toBeNull()
+    expect(screen.queryByRole("button", { name: "Carry on without it" })).toBeNull()
+  })
+
+  it("keeps each answered request as a record beside the one it stands at", async () => {
+    // The calls carry no id, as from a CLI that gives none, so each pairs by its place.
+    serving(
+      atOwner({
+        log: [
+          { _tag: "OwnerAsked" },
+          { _tag: "GoalActed", action: { _tag: "OwnerAnswered" } },
+          { _tag: "OwnerAsked" },
+        ],
+        transcript: [],
+        serverRequests: [
+          { server: "linear", reason: "Read the issue.", connected: false },
+          { server: "slack", reason: REASON },
+        ],
+      }),
+    )
+    renderAt("/goals/o1")
+    expect(await screen.findByText("Asked to use linear")).toBeInTheDocument()
+    // Withheld for the rest of the goal, so the record must not promise another ask.
+    expect(screen.getByText(/told linear is unavailable for this goal/)).toBeInTheDocument()
+    expect(screen.getByText("Asks to use slack")).toBeInTheDocument()
+    expect(screen.getAllByRole("button", { name: "Carry on without it" })).toHaveLength(1)
+  })
+})
+
 describe("a shared root on the list", () => {
   it("draws a shared root goal's faces on its banner, and a shared row's with +n", async () => {
     const goal = makeGoal({ id: "g1", sharedWith: [jun.user, sam.user] })

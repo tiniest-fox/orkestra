@@ -20,7 +20,7 @@ import { McpServer } from "../agent/types/session.js"
 import type { GoalId, TrakId } from "../workflow/domain/trak.js"
 import { PROJECT_SANDBOX } from "../vcs/logic/paths.js"
 import { Sandboxes, type SandboxesShape } from "../vcs/ports/sandboxes.js"
-import type { GoalServers, ReachedTools } from "../workflow/ports/turn-tools.js"
+import type { GoalServers, ReachedTools, TurnToolsShape } from "../workflow/ports/turn-tools.js"
 import { goalToken, trakToken } from "./guard.js"
 import { ORK_ENTRY } from "./packaged.js"
 import { preferenceDirOn } from "./openers.js"
@@ -59,12 +59,22 @@ const writeShim = (bin: string): Effect.Effect<void, Error> =>
 /** Where the shim is written: `.database/bin/` beside `daemon.json`. */
 const binOf = (cwd: string) => Effect.map(orkestraDir(cwd), (dir) => join(dir, ".database", "bin"))
 
+/** Where `trak-mcp.ts` serves a goal's MCP routes. */
+const goalRoutes = (hosting: Hosting, goal: GoalId) =>
+  `${hosting.engine}/api/goals/${encodeURIComponent(goal)}/mcp`
+
+/** The bearer a goal's tool routes admit, as an HTTP server's headers. */
+const goalBearer = (hosting: Hosting, goal: GoalId) => ({
+  authorization: `Bearer ${goalToken(hosting.token, goal)}`,
+})
+
 /**
  * The servers a goal composer's session may be handed. On this machine, the same shim as
  * `orkestra goal-tools`, told which engine to forward each call to, which goal it serves
  * and the credential for that goal's tool routes. In the project's sandbox, where the shim
- * is not, the routes `trak-mcp.ts` serves for the goal at the engine's loopback address,
- * with the engine's port held open there for the turn as a trak's is (`reachedTools`).
+ * is not, the routes `trak-mcp.ts` serves for the goal at the engine's loopback address —
+ * its tools, and each `Connection` server the host lists — under that same credential, with
+ * the engine's port held open there for the turn as a trak's is (`reachedTools`).
  * `undefined` where no engine is listening, since a tool call would have nowhere to go.
  */
 export const goalToolsServer = (cwd: string, hosting: Hosting | undefined) =>
@@ -86,9 +96,14 @@ export const goalToolsServer = (cwd: string, hosting: Hosting | undefined) =>
             }),
             reached: {
               tools: McpServer.Http({
-                url: `${hosting.engine}/api/goals/${encodeURIComponent(goal)}/mcp`,
-                headers: { authorization: `Bearer ${goalToken(hosting.token, goal)}` },
+                url: goalRoutes(hosting, goal),
+                headers: goalBearer(hosting, goal),
               }),
+              connection: (name) =>
+                McpServer.Http({
+                  url: `${goalRoutes(hosting, goal)}/${encodeURIComponent(name)}`,
+                  headers: goalBearer(hosting, goal),
+                }),
               reach: (say) =>
                 heldUntilAnswered(
                   sandboxes,
@@ -159,12 +174,17 @@ const unansweredNote = (why: string, said: string | undefined, within: Duration.
   `The engine did not answer from this trak's sandbox within ${Duration.format(within)}, so this turn starts without the engine's tools and every \`connection:\` server: ${why}${said === undefined ? "" : `. The reach said: ${said}`}`
 
 /**
- * Where a step's session reaches the engine from the trak's sandbox, under a runner file:
+ * Where a trak's session reaches the engine from the trak's sandbox, under a runner file:
  * the routes `trak-mcp.ts` serves, at the engine's own loopback address — which the
  * `reach` tunnel makes the same address inside the sandbox — with the trak's token as the
  * bearer the shim would have sent. `undefined` with no runner file, for a trak placed on
  * this machine, or with no engine listening, and the session is handed the stdio servers
  * as on this machine. A turn there is handed `github`'s variables, where it is given.
+ *
+ * `inProject` is a composer turn before the trak has a checkout, which runs in the
+ * project's sandbox whatever `holds` says of the trak: the same routes and token, with the
+ * tunnel into that sandbox. It is handed none of `github`'s variables, as a goal's turn
+ * there is not.
  *
  * **The turn is held until the engine's health answers through the tunnel, for `within`
  * at most, and then starts whatever the answer.** The relay in the sandbox accepts a
@@ -178,13 +198,15 @@ export const reachedTools = (
   within: Duration.Duration = REACH_WAIT,
   github?: TurnGitHub,
 ) =>
-  Effect.map(Sandboxes, (sandboxes) => (trak: TrakId): Effect.Effect<ReachedTools | undefined> => {
+  Effect.map(Sandboxes, (sandboxes): TurnToolsShape["reached"] => (trak, inProject = false) => {
     if (hosting === undefined) return Effect.succeed(undefined)
     const routes = `${hosting.engine}/api/traks/${encodeURIComponent(trak)}/mcp`
     const port = Number(new URL(hosting.engine).port)
-    const env = github?.(hosting, trak)
-    return Effect.map(sandboxes.holds(trak), (inUse): ReachedTools | undefined =>
-      inUse
+    const env = inProject ? undefined : github?.(hosting, trak)
+    const sandbox = inProject ? PROJECT_SANDBOX : trak
+    const placed = inProject ? Effect.succeed(true) : sandboxes.holds(trak)
+    return Effect.map(placed, (inSandbox): ReachedTools | undefined =>
+      inSandbox
         ? {
             ...(env === undefined ? {} : { env }),
             tools: McpServer.Http({
@@ -197,7 +219,7 @@ export const reachedTools = (
                 url: `${routes}/${encodeURIComponent(name)}`,
                 headers: trakBearer(hosting, trak),
               }),
-            reach: (say) => heldUntilAnswered(sandboxes, trak, port, within, say),
+            reach: (say) => heldUntilAnswered(sandboxes, sandbox, port, within, say),
           }
         : undefined,
     )

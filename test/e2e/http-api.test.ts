@@ -1966,90 +1966,146 @@ const hostList =
 const linear = (url: string) => DeclaredServer.Connection({ name: "linear", url })
 const files = () => DeclaredServer.Stdio({ name: "files", command: "files-mcp", args: [], env: {} })
 
-describe("a `Connection` server, through the engine's route", () => {
-  const OWNER = UserId.make("gh:583231")
+/** One owned item whose session dials the route: how its log is seeded, and where it is served. */
+const CONNECTION_ROUTES = [
+  {
+    of: "trak",
+    under: "/api/traks/t/mcp",
+    seed: (owner: UserId) =>
+      Effect.flatMap(Store, (store) =>
+        seedLog(store, TrakId.make("t"), [
+          Events.trakCreated("Post the summary", undefined, "manual", false, owner),
+        ]),
+      ),
+  },
+  {
+    of: "goal",
+    under: "/api/goals/g/mcp",
+    seed: (owner: UserId) =>
+      Effect.flatMap(GoalStore, (store) =>
+        seedLog(store, GoalId.make("g"), [
+          GoalEvents.asked("Post the summary", ["smart"], undefined, owner),
+        ]),
+      ),
+  },
+] as const
 
-  /**
-   * What the route answers for `name` on an engine whose host lists `servers`, and the
-   * `authorization` each request the server behind it was sent carried.
-   */
-  const answerFor = async (
-    name: string,
-    servers: (url: string) => Either.Either<readonly DeclaredServer[], string>,
-    heard?: Ref.Ref<readonly ConnectionAsk[]>,
-  ): Promise<{ readonly status: number; readonly body: string; readonly sent: string[] }> => {
-    const sent: string[] = []
-    const upstream = createServer((req, res) => {
-      sent.push(req.headers.authorization ?? "")
-      res.writeHead(200, { "content-type": "application/json" })
-      res.end('{"jsonrpc":"2.0","id":1,"result":{}}')
-    })
-    await new Promise<void>((resolve) => upstream.listen(0, "127.0.0.1", resolve))
-    const address = upstream.address()
-    const port = typeof address === "object" && address !== null ? address.port : 0
-    let answer = { status: 0, body: "" }
-    try {
-      await runFlowWithAgentLog(
-        [],
-        () =>
-          Effect.gen(function* () {
-            yield* seedLog(yield* Store, TrakId.make("t"), [
-              Events.trakCreated("Post the summary", undefined, "manual", false, OWNER),
-            ])
-            const response = yield* call(
-              new Request(`http://localhost/api/traks/t/mcp/${name}`, {
-                method: "POST",
-                body: '{"jsonrpc":"2.0","id":1,"method":"tools/list"}',
-              }),
-            )
-            answer = { status: response.status, body: yield* textOf(response) }
-          }),
-        library(),
-        undefined,
-        undefined,
-        undefined,
-        hostListing(servers(`http://127.0.0.1:${port}/mcp`), {}, heard),
-      )
-    } finally {
-      await new Promise<void>((resolve) => upstream.close(() => resolve()))
+describe.each(CONNECTION_ROUTES)(
+  "a `Connection` server, through the engine's route for a $of",
+  ({ under, seed }) => {
+    const OWNER = UserId.make("gh:583231")
+
+    /**
+     * What the route answers for `name` on an engine whose host lists `servers`, and the
+     * `authorization` each request the server behind it was sent carried.
+     */
+    const answerFor = async (
+      name: string,
+      servers: (url: string) => Either.Either<readonly DeclaredServer[], string>,
+      heard?: Ref.Ref<readonly ConnectionAsk[]>,
+      headers: Readonly<Record<string, string>> = {},
+    ): Promise<{ readonly status: number; readonly body: string; readonly sent: string[] }> => {
+      const sent: string[] = []
+      const upstream = createServer((req, res) => {
+        sent.push(req.headers.authorization ?? "")
+        res.writeHead(200, { "content-type": "application/json" })
+        res.end('{"jsonrpc":"2.0","id":1,"result":{}}')
+      })
+      await new Promise<void>((resolve) => upstream.listen(0, "127.0.0.1", resolve))
+      const address = upstream.address()
+      const port = typeof address === "object" && address !== null ? address.port : 0
+      let answer = { status: 0, body: "" }
+      try {
+        await runFlowWithAgentLog(
+          [],
+          () =>
+            Effect.gen(function* () {
+              yield* seed(OWNER)
+              const response = yield* call(
+                new Request(`http://localhost${under}/${name}`, {
+                  method: "POST",
+                  headers,
+                  body: '{"jsonrpc":"2.0","id":1,"method":"tools/list"}',
+                }),
+              )
+              answer = { status: response.status, body: yield* textOf(response) }
+            }),
+          library(),
+          undefined,
+          undefined,
+          undefined,
+          hostListing(servers(`http://127.0.0.1:${port}/mcp`), {}, heard),
+        )
+      } finally {
+        await new Promise<void>((resolve) => upstream.close(() => resolve()))
+      }
+      return { ...answer, sent }
     }
-    return { ...answer, sent }
-  }
-  it("forwards a request for a server the host lists, with the host's token", async () => {
-    const answer = await answerFor("linear", hostList(linear, files))
-    expect(answer).toEqual({
-      status: 200,
-      body: '{"jsonrpc":"2.0","id":1,"result":{}}',
-      sent: [`Bearer ${HOST_TOKEN}`],
+    it("forwards a request for a server the host lists, with the host's token", async () => {
+      const answer = await answerFor("linear", hostList(linear, files))
+      expect(answer).toEqual({
+        status: 200,
+        body: '{"jsonrpc":"2.0","id":1,"result":{}}',
+        sent: [`Bearer ${HOST_TOKEN}`],
+      })
     })
-  })
 
-  it("asks the host for the list and the token as the trak's owner", async () => {
+    it("asks the host for the list and the token as its owner", async () => {
+      const heard = Effect.runSync(Ref.make<readonly ConnectionAsk[]>([]))
+      expect((await answerFor("linear", hostList(linear), heard)).status).toBe(200)
+      expect(Effect.runSync(Ref.get(heard))).toStrictEqual([
+        { ask: "servers", owner: OWNER },
+        { ask: "token", owner: OWNER },
+      ])
+    })
+
+    it("is 404 for a name the host lists as no `Connection`, and forwards nothing", async () => {
+      expect(await answerFor("drive", hostList(linear, files))).toMatchObject({
+        status: 404,
+        sent: [],
+      })
+      expect(await answerFor("files", hostList(linear, files))).toMatchObject({
+        status: 404,
+        sent: [],
+      })
+    })
+
+    it("answers a resent request itself, and forwards nothing", async () => {
+      const answer = await answerFor("linear", hostList(linear), undefined, {
+        "orkestra-resent": "1",
+      })
+      expect(answer).toMatchObject({ status: 200, sent: [] })
+      expect(JSON.parse(answer.body)).toMatchObject({ id: 1, error: { code: -32603 } })
+    })
+
+    it("is 503 with the host's reason when the host cannot be asked", async () => {
+      expect(await answerFor("linear", () => Either.left("the host did not answer"))).toEqual({
+        status: 503,
+        body: "the host did not answer",
+        sent: [],
+      })
+    })
+  },
+)
+
+describe("the goal route for a `Connection` server", () => {
+  it("is 404 for a goal with no log, and asks the host nothing", async () => {
     const heard = Effect.runSync(Ref.make<readonly ConnectionAsk[]>([]))
-    expect((await answerFor("linear", hostList(linear), heard)).status).toBe(200)
-    expect(Effect.runSync(Ref.get(heard))).toStrictEqual([
-      { ask: "servers", owner: OWNER },
-      { ask: "token", owner: OWNER },
-    ])
-  })
-
-  it("is 404 for a name the host lists as no `Connection`, and forwards nothing", async () => {
-    expect(await answerFor("drive", hostList(linear, files))).toMatchObject({
-      status: 404,
-      sent: [],
-    })
-    expect(await answerFor("files", hostList(linear, files))).toMatchObject({
-      status: 404,
-      sent: [],
-    })
-  })
-
-  it("is 503 with the host's reason when the host cannot be asked", async () => {
-    expect(await answerFor("linear", () => Either.left("the host did not answer"))).toEqual({
-      status: 503,
-      body: "the host did not answer",
-      sent: [],
-    })
+    await runFlowWithAgentLog(
+      [],
+      () =>
+        Effect.gen(function* () {
+          const response = yield* call(new Request("http://localhost/api/goals/none/mcp/linear"))
+          expect(response.status).toBe(404)
+          expect(response.headers["connection"]).toBe("close")
+        }),
+      library(),
+      undefined,
+      undefined,
+      undefined,
+      hostListing(Either.right([linear("http://127.0.0.1:1/mcp")]), {}, heard),
+    )
+    expect(Effect.runSync(Ref.get(heard))).toEqual([])
   })
 })
 

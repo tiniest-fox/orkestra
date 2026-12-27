@@ -1,6 +1,6 @@
 /**
- * A step asking its trak's owner to connect an MCP server the host offers and the owner has
- * not connected, such as Slack.
+ * A step asking its trak's owner, or a goal's composer asking the goal's, to connect an MCP
+ * server the host offers and the owner has not connected, such as Slack.
  *
  * **The permission card's sibling, and laid out the same way**: the header names the
  * server, the agent's reason is the whole body, and the answers are a footer row under it,
@@ -20,17 +20,22 @@ import { Check, Plug, X } from "lucide-react"
 import Markdown from "../../../components/Markdown"
 import CardShell from "./CardShell"
 
-/** The step's request, as the engine's `ServerRequestDto` carries it to the owner. */
+/** The request, as `ServerRequestDto` and `GoalServerRequestDto` carry it to the owner. */
 export interface ServerRequest {
   readonly server: string
   readonly reason: string
 }
 
+/** Who asked, which is also how long a server carried on without stays unavailable. */
+export type ServerAsker = "step" | "goal"
+
 const Verdict = ({
   server,
+  asker,
   connected,
 }: {
   readonly server: string
+  readonly asker: ServerAsker
   readonly connected: boolean
 }): ReactNode =>
   connected ? (
@@ -40,16 +45,18 @@ const Verdict = ({
   ) : (
     <span className="flex items-center gap-1.5 text-sm text-fg-muted">
       <X size={13} className="shrink-0" /> Carried on without it — the session was told {server} is
-      unavailable for this step
+      unavailable for this {asker}
     </span>
   )
 
 const ServerRequestCard = ({
   request,
+  asker,
   actions,
   connected,
 }: {
   readonly request: ServerRequest
+  readonly asker: ServerAsker
   /** Carry on without it and the host's Connect, at the gate this parks. Built by the page. */
   readonly actions: ReactNode
   /** What the owner answered, once they have: `true` connected, `false` carried on. */
@@ -78,7 +85,7 @@ const ServerRequestCard = ({
     ) : (
       // Answered, the reason is dropped and the verdict is the whole body: no footer rule,
       // since there is nothing above it to set it apart from.
-      <Verdict server={request.server} connected={connected} />
+      <Verdict server={request.server} asker={asker} connected={connected} />
     )}
   </CardShell>
 )

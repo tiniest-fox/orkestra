@@ -173,8 +173,10 @@
 //   GET  /api/goals/:id/tools        the composer's tools as MCP lists them
 //   POST /api/goals/:id/tools/:name  one tool call, forwarded by `orkestra goal-tools`
 //   POST /api/goals/:id/mcp          the same tools as one streamable-HTTP MCP endpoint, for a
-//                                   composer in the project's sandbox. These three are the
-//                                   goal routes the composer's own token reaches
+//                                   composer in the project's sandbox
+//   *    /api/goals/:id/mcp/:server  a `Connection` server the host lists for the goal's
+//                                   owner, proxied with the host's token for it. These four
+//                                   are the goal routes the composer's own token reaches
 //   GET  /api/health                 who this daemon is, so a client can tell it apart, and
 //                                   the build id of the client it serves now
 //   POST /api/reload                 read `.orkestra/` and the templates again; 204, or 422

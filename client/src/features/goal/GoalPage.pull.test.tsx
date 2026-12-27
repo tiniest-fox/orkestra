@@ -189,6 +189,7 @@ describe("the goal's Pull request tab", () => {
     renderAt("/goals/g1")
     await userEvent.click(await screen.findByRole("button", { name: /^Pull request/ }))
     expect(await screen.findByText("The composer is waiting on the goal's owner.")).toBeVisible()
+    expect(screen.getByRole("button", { name: /^Merge pull request/ })).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Send to the composer" })).toBeNull()
   })
 

@@ -816,7 +816,6 @@ export const GoalEvents = {
 
 /**
  * What a goal stops for a person about: its drafted file, an escalation, work asked of
- * What a goal stops for a person about: its drafted file, an escalation, work asked of
  * them by hand, its proposed done, and its pull request closed without merging — and its
  * plan, reached only on an old log, since nothing proposes one now. `server` is an MCP
  * server its composer asked the goal's owner to connect, which the owner alone answers.

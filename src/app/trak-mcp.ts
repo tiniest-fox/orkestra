@@ -14,6 +14,8 @@
 //                                    owner, forwarded the same way
 //
 // Each is reached with its trak's or goal's own token, which the guard checks against `:id`.
+// A request that names a person is answered 403 before any of these run, whatever level they
+// hold: `sessionOnly` in `people.ts`, applied to the whole router in `server.ts`.
 //
 // **The tools endpoint keeps no session.** Every call is decided by the turn in flight, as
 // the shim's are, so it issues no `Mcp-Session-Id`, opens no stream of its own — a `GET`

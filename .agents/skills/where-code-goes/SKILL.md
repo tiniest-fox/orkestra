@@ -301,6 +301,10 @@ it builds a row or takes a cap, as `GET /api/traks/archived` does.
 audience check lets in a watcher, so a press route without `needs` is one any watcher can
 make, and nothing else refuses it.
 
+**A route only a turn's own session dials goes under `/tools` or `/mcp` of its trak or goal**,
+where `sessionOnly` in `src/app/people.ts` answers 403 to any request naming a person, the
+owner included. Anywhere else, nothing refuses one.
+
 `src/app/dto.ts` is also required to be **total** — no `throw`. A mapper that needs a
 runtime guard to satisfy a domain constructor is reporting that the request Schema is too
 weak; state the constraint in the Schema, where the boundary answers 400 instead of 500.

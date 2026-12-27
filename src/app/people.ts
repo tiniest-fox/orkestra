@@ -174,6 +174,31 @@ export const hiddenUnseen =
       return yield* app
     })
 
+/** A trak's or a goal's tool and MCP routes, and anything registered under them. */
+const SESSION_ROUTE = /^\/api\/(?:traks|goals)\/:[^/]+\/(?:tools|mcp)(?:\/|$)/
+
+/**
+ * The routes only a turn's own session dials, refused with `403` to a request that names a
+ * person, whatever they hold and the owner included: a call there runs a tool as the turn,
+ * or reaches an MCP server with the owner's token. A session names nobody.
+ *
+ * Reads the pattern the router matched, never the request's path, which can be spelled
+ * other ways (`target.ts`). Applied with `Router.use` outside `hiddenUnseen`, so the answer
+ * reads no log and is the same for an item that does not exist.
+ */
+export const sessionOnly = <E, R>(
+  app: Effect.Effect<ServerResponse.HttpServerResponse, E, R>,
+): Effect.Effect<
+  ServerResponse.HttpServerResponse,
+  E,
+  R | Router.RouteContext | ServerRequest.HttpServerRequest
+> =>
+  Effect.gen(function* () {
+    const { route } = yield* Router.RouteContext
+    if (!SESSION_ROUTE.test(route.path) || (yield* pressedBy) === undefined) return yield* app
+    return ServerResponse.text("only a turn's own session may call this route", { status: 403 })
+  })
+
 /**
  * The level gate: the `403 BelowLevel` a press on `item` that needs `needed` is answered with
  * where this request's viewer holds less, and `undefined` where they hold enough. A chat

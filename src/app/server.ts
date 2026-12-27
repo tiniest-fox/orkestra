@@ -69,7 +69,10 @@
 //   POST /api/traks/:id/report       body ReportSendRequestDto → the report rebuilt and sent
 //                                   through the host; its reference, or why it did not go.
 //                                   Spends nothing, appends nothing
-//   GET  /api/traks/:id/tools        the turn's engine tools as MCP lists them
+//   GET  /api/traks/:id/tools        the turn's engine tools as MCP lists them. This route,
+//                                   the three below and the goal's four like them answer 403
+//                                   to a request that names a person, the owner included —
+//                                   `sessionOnly` in `people.ts`
 //   POST /api/traks/:id/tools/:name  one call, forwarded by `orkestra trak-tools`, for the
 //                                   turn in flight: a check, answered once it has run, or
 //                                   a process tool, or one of the engine tools the
@@ -176,7 +179,8 @@
 //                                   composer in the project's sandbox
 //   *    /api/goals/:id/mcp/:server  a `Connection` server the host lists for the goal's
 //                                   owner, proxied with the host's token for it. These four
-//                                   are the goal routes the composer's own token reaches
+//                                   are the goal routes the composer's own token reaches,
+//                                   and `sessionOnly` refuses a person on them
 //   GET  /api/health                 who this daemon is, so a client can tell it apart, and
 //                                   the build id of the client it serves now
 //   POST /api/reload                 read `.orkestra/` and the templates again; 204, or 422
@@ -221,6 +225,7 @@ import { Runs } from "../workflow/ports/runs.js"
 import { withProjectFiles } from "../workflow/ports/project-files.js"
 import { clientRoute } from "./client-bundle.js"
 import { goalRoutes } from "./goals.js"
+import { sessionOnly } from "./people.js"
 import { trakMcpRoutes } from "./trak-mcp.js"
 import { trakToolRoutes } from "./trak-tools.js"
 import { actionRoutes } from "./routes/actions.js"
@@ -310,6 +315,8 @@ export const apiRouter = <E = never, R = never>(options: ApiOptions<E, R> = {}) 
       // Every per-trak route behind the one check: a trak the viewer does not see is a 404. The
       // goal routes carry their own, in `goals.ts` and `trak-mcp.ts`.
       .pipe(Router.use(trakGate))
+      // Outside both: a trak's and a goal's tool and MCP routes refuse a request naming a person.
+      .pipe(Router.use(sessionOnly))
       // Each request takes the project files held now, so a reload is the next request's. The
       // stream outlives one, so it reads the library again for every frame — see `streamRoute`.
       .pipe(Router.use((app) => withProjectFiles(app)))

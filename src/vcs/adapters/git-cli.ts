@@ -25,6 +25,7 @@ import {
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
+import { isUnreached } from "../../agent/logic/runner-failure.js"
 import { type Exited, Process, type ProcessShape } from "../../agent/ports/process.js"
 import type { ProcessFailed } from "../../agent/types/errors.js"
 import { FILE_CAP, parseUnifiedDiff } from "../logic/diff.js"
@@ -1605,6 +1606,35 @@ const holdsCommit = (
     return yield* gitAnswers(proc, repoRoot, op, ["merge-base", "--is-ancestor", commit, target])
   })
 
+/**
+ * `Vcs.branchHolds`. A commit this repository has no object for is on no branch here, and is
+ * asked first because `merge-base` exits 128 on it, as it does where it cannot answer.
+ */
+const branchHolds = (
+  proc: ProcessShape,
+  repoRoot: string,
+  record: RecordedOn,
+  trakId: string,
+  commit: CommitSha,
+): Effect.Effect<boolean, GitFailed> =>
+  Effect.gen(function* () {
+    const op = "branch holds commit"
+    if (record === "origin") yield* fetchFromOrigin(proc, repoRoot, trakId)
+    const tip = yield* branchTip(proc, repoRoot, branchFor(trakId))
+    if (tip === undefined) return false
+    if (!(yield* gitAnswers(proc, repoRoot, op, ["cat-file", "-e", commit]))) return false
+    return yield* gitAnswers(proc, repoRoot, op, ["merge-base", "--is-ancestor", commit, tip])
+  })
+
+const holdsWith = (
+  proc: ProcessShape,
+  repoRoot: string,
+  record: RecordedOn,
+): Pick<VcsShape, "holdsCommit" | "branchHolds"> => ({
+  holdsCommit: (into, commit) => holdsCommit(proc, repoRoot, record, into, commit),
+  branchHolds: (trakId, commit) => branchHolds(proc, repoRoot, record, trakId, commit),
+})
+
 /** `origin`'s copy of a `Host` or `Goal` destination, fetched now — `undefined` with no default branch. */
 const fetchedOnOrigin = (
   proc: ProcessShape,
@@ -2064,9 +2094,10 @@ const defaultBranch = (
  * one space narrower than the rest and print misaligned.
  */
 const dirtyLines = (proc: ProcessShape, cwd: string): Effect.Effect<readonly string[], GitFailed> =>
-  git(proc, cwd, "read status", ["status", "--porcelain"]).pipe(
-    Effect.map((out) => (out === "" ? [] : out.split("\n").map((line) => line.trim()))),
-  )
+  git(proc, cwd, "read status", ["status", "--porcelain"]).pipe(Effect.map(statusLines))
+
+const statusLines = (out: string): readonly string[] =>
+  out === "" ? [] : out.split("\n").map((line) => line.trim())
 
 /** The files `.gitattributes` marks `linguist-generated`, as a pathspec. */
 const GENERATED = ":(attr:linguist-generated)"
@@ -3566,16 +3597,74 @@ const hasSandbox = (sandboxes: SandboxesShape, trakId: string): Effect.Effect<bo
  */
 const UNBORN_EXIT = 4
 
+/** The exit a sandbox script reports a checkout with no repository with — see `REPOSITORY_CHECK`. */
+const NO_REPOSITORY_EXIT = 5
+
 /**
- * A script's first lines: exit `UNBORN_EXIT` where `HEAD` is unborn, and with git's own exit
- * where it cannot be read. `rev-parse --verify --quiet` exits 1 on an unborn `HEAD`, as
- * `SEED_SCRIPT` relies on. The exit is kept by `||` rather than read in an `if`, which
+ * A script's first lines: exit `NO_REPOSITORY_EXIT` where the checkout's directory was
+ * listed and holds no `.git`. **Never read off git's own exit or words**: git exits 128 for
+ * a `.git` it cannot make sense of too, in some versions with the same words, and 128 for
+ * one it refuses for its ownership. A directory that cannot be listed goes on to git, whose
+ * failure stands. Asked before git is, because git walks up and would answer for a
+ * repository around the checkout.
+ */
+const REPOSITORY_CHECK = `if listed=$(ls -A .); then
+  case "
+$listed
+" in *"
+.git
+"*) ;; *) exit ${NO_REPOSITORY_EXIT} ;; esac
+fi`
+
+/** What an `op` in a sandbox's checkout with no repository fails with, marked `noRepository`. */
+const noRepositoryAt = (op: string, checkout: string, then = ""): GitFailed =>
+  new GitFailed({
+    op,
+    reason: `the sandbox's checkout at ${checkout} has no git repository${then}`,
+    noRepository: true,
+  })
+
+/**
+ * A script's first lines: `REPOSITORY_CHECK`, then exit `UNBORN_EXIT` where `HEAD` is
+ * unborn, and with git's own exit where it cannot be read. `rev-parse --verify --quiet`
+ * exits 1 on an unborn `HEAD`, as `SEED_SCRIPT` relies on. The exit is kept by `||` rather than read in an `if`, which
  * would read 128 as unborn too.
  */
-const BORN_CHECK = `born=0
+const BORN_CHECK = `${REPOSITORY_CHECK}
+born=0
 git rev-parse --verify --quiet HEAD >/dev/null || born=$?
 if [ "$born" -eq 1 ]; then exit ${UNBORN_EXIT}; fi
 if [ "$born" -ne 0 ]; then exit "$born"; fi`
+
+const STATUS_SCRIPT = `${REPOSITORY_CHECK}
+git status --porcelain`
+
+/** `dirtyLines` in a sandbox's checkout, failing marked `noRepository` where it has none. */
+const dirtyInSandbox = (
+  proc: ProcessShape,
+  checkout: string,
+): Effect.Effect<readonly string[], GitFailed> => {
+  const op = "read status"
+  return Effect.gen(function* () {
+    const spawned = yield* proc.spawn({
+      command: "sh",
+      args: ["-c", STATUS_SCRIPT],
+      cwd: checkout,
+      env: {},
+      stdin: undefined,
+      holdStdin: false,
+    })
+    const out = [...(yield* Stream.runCollect(spawned.lines))].join("\n").trim()
+    const exited = yield* spawned.exited
+    if (exited.code === 0) return statusLines(out)
+    if (exited.code === NO_REPOSITORY_EXIT) return yield* Effect.fail(noRepositoryAt(op, checkout))
+    const exit = { code: exited.code, signal: exited.signal, stderr: exited.stderr, out }
+    return yield* Effect.fail(gitFailed(op, ["status", "--porcelain"], exit))
+  }).pipe(
+    Effect.scoped,
+    Effect.catchTag("ProcessFailed", (e) => Effect.fail(gitFailedFrom(op, e))),
+  )
+}
 
 /**
  * `carryOut` in the sandbox: the checkout's files as a commit over `HEAD`, written to the
@@ -3583,7 +3672,8 @@ if [ "$born" -ne 0 ]; then exit "$born"; fi`
  * `add -A` `commitWork` stages, so what git ignores is left out. The identity is this
  * machine's, handed in by `identityEnv` as `commitWork`'s is there.
  *
- * Exit `UNBORN_EXIT`, writing nothing, where `HEAD` is unborn — see `BORN_CHECK`.
+ * Exit `UNBORN_EXIT` where `HEAD` is unborn and `NO_REPOSITORY_EXIT` where there is no
+ * repository, writing nothing — see `BORN_CHECK`.
  */
 const CARRY_OUT_SCRIPT = `set -e
 ${BORN_CHECK}
@@ -3658,7 +3748,8 @@ interface ScriptOptions {
  *
  * `unborn`, with nothing written or fetched, where the sandbox's `HEAD` is unborn: no
  * commit is checked out there, so no step's work was made on the trak's branch, and the
- * files only stand where a seed's checkout never ran.
+ * files only stand where a seed's checkout never ran. A checkout with no repository fails,
+ * marked `noRepository`.
  */
 const carryOutSandboxed = (
   proc: ProcessShape,
@@ -3688,8 +3779,11 @@ const carryOutSandboxed = (
       "keep uncommitted changes",
       CARRY_OUT_SCRIPT,
       [ref, `the uncommitted changes of ${trakId}, kept across a remake of its sandbox`],
-      { env, answers: [UNBORN_EXIT] },
+      { env, answers: [UNBORN_EXIT, NO_REPOSITORY_EXIT] },
     )
+    if (exit === NO_REPOSITORY_EXIT) {
+      return yield* Effect.fail(noRepositoryAt("keep uncommitted changes", path))
+    }
     if (exit === UNBORN_EXIT) return "unborn"
     yield* sandboxes.transfer(trakId, "fetch uncommitted changes", repoRoot, path, (remote) => [
       "fetch",
@@ -3794,8 +3888,8 @@ const carryWith = (
  * `exec`, and under a provider every one of them is a connection paid for. The order and
  * the judgements are theirs — the branch read before anything is staged, the commit only
  * where the staged status prints anything. Exit 3 with the branch `HEAD` reads on stdout
- * is the checkout off its branch, and `UNBORN_EXIT` its `HEAD` unborn — see `BORN_CHECK`;
- * git exits 1 or 128 and never either.
+ * is the checkout off its branch, `UNBORN_EXIT` its `HEAD` unborn and `NO_REPOSITORY_EXIT`
+ * no repository there — see `BORN_CHECK`; git exits 1 or 128 and never any of them.
  *
  * **Each read is an assignment of its own**, because `set -e` stops the script only
  * there: a substitution inside `[ … ]` that fails reads as empty, and an empty status
@@ -3869,6 +3963,10 @@ const commitInSandbox = (
     if (exited.code === 0) return
     if (exited.code === 3) return yield* Effect.fail(offItsBranch(worktree, out))
     if (exited.code === UNBORN_EXIT) return yield* Effect.fail(unbornCheckout(worktree))
+    if (exited.code === NO_REPOSITORY_EXIT) {
+      const then = `, so nothing was committed. Rebuild makes the sandbox again from ${worktree.branch}, without the files in this checkout.`
+      return yield* Effect.fail(noRepositoryAt(op, worktree.path, then))
+    }
     const exit = { code: exited.code, signal: exited.signal, stderr: exited.stderr, out }
     return yield* Effect.fail(gitFailed(op, ["add", "-A", "&&", "commit"], exit))
   }).pipe(
@@ -3912,6 +4010,18 @@ const discardIn = (proc: ProcessShape, worktree: Worktree): Effect.Effect<void, 
     Effect.catchTag("ProcessFailed", (e) => Effect.fail(gitFailedFrom(op, e))),
   )
 }
+
+/** `Vcs.dirty`: the host repository's, or a checkout's on whichever side holds it. */
+const dirtyWith =
+  (where: Where, proc: ProcessShape, repoRoot: string): VcsShape["dirty"] =>
+  (checkout) =>
+    checkout === undefined
+      ? dirtyLines(proc, repoRoot)
+      : where(
+          trakOfBranch(checkout.branch),
+          () => dirtyLines(proc, checkout.path),
+          () => dirtyInSandbox(proc, checkout.path),
+        )
 
 /** `discardWork`, on whichever side holds the checkout, and nothing where none is left. */
 const discardWith =
@@ -4373,9 +4483,9 @@ const fsStep = <A>(op: string, step: () => A): Effect.Effect<A, GitFailed> =>
  * only a warning, so a stopped sandbox can hold commits this machine does not, and
  * `release` deletes them. A fetch that fails is `releaseUnfetched`'s to judge.
  *
- * **A `Held` removal fetches nothing**, because the fetch could only bring what this
- * machine has: the one line it logs is the whole account of a sandbox released without a
- * command sent into it. `status` is still asked — it is the runner's own, not a command
+ * **A `Held` removal fetches nothing**, because the fetch could only bring what is
+ * already held outside the sandbox — see `Removal`: the one line it logs is the whole
+ * account of a sandbox released without a command sent into it. `status` is still asked — it is the runner's own, not a command
  * in the sandbox — so a sandbox already gone is not released a second time.
  */
 const removeSandboxed = (
@@ -4397,7 +4507,7 @@ const removeSandboxed = (
       } else if (removal._tag === "Reach" && state !== "absent") {
         yield* recordFromSandbox(proc, repoRoot, sandboxes, trakId, record).pipe(
           Effect.catchTag("GitFailed", (e) =>
-            releaseUnfetched(proc, repoRoot, worktree.branch, removal.kept, e),
+            releaseUnfetched(proc, repoRoot, worktree, removal.kept, e),
           ),
         )
       }
@@ -4469,13 +4579,17 @@ const heldHere = (
  * paying for it. Anywhere else the sandbox may hold work this machine does not, so the
  * removal fails with what could be lost, and the sandbox is kept for a retry.
  *
- * Reached where a `Reach` removal was the caller's answer and the fetch was not what made
+ * Passed where a `Reach` removal was the caller's answer and the fetch was not what made
  * it one — an `external` teardown had to run in the checkout first.
+ *
+ * The failure is marked `noRepository` where the sandbox answers that its checkout has
+ * none, so a drop can ask whether the target branch holds the work — see
+ * `releasedWithoutRepository`.
  */
 const releaseUnfetched = (
   proc: ProcessShape,
   repoRoot: string,
-  branch: BranchName,
+  { branch, path }: Worktree,
   kept: KeptWork,
   failed: GitFailed,
 ): Effect.Effect<void, GitFailed> =>
@@ -4486,14 +4600,28 @@ const releaseUnfetched = (
         `${branch}: the last fetch from its sandbox failed; releasing it anyway, because ${held.why}: ${failed.reason}`,
       )
     }
+    const bare = !isUnreached(failed.runner) && (yield* lacksRepository(proc, path))
     return yield* Effect.fail(
       new GitFailed({
         op: failed.op,
         reason: `${failed.reason}\nThe sandbox is kept: ${held.why}.`,
         ...(failed.runner === undefined ? {} : { runner: failed.runner }),
+        ...(bare ? { noRepository: true } : {}),
       }),
     )
   })
+
+/**
+ * Whether the sandbox at `checkout` answers that it has no repository. One that does not
+ * answer is `false`, which is the side that keeps the sandbox.
+ */
+const lacksRepository = (proc: ProcessShape, checkout: string): Effect.Effect<boolean> =>
+  scriptIn(proc, checkout, "look for repository", REPOSITORY_CHECK, [], {
+    answers: [NO_REPOSITORY_EXIT],
+  }).pipe(
+    Effect.map((exit) => exit === NO_REPOSITORY_EXIT),
+    Effect.catchTag("GitFailed", () => Effect.succeed(false)),
+  )
 
 /**
  * A trak's branch fetched before anything merges it. **A merge refuses until a fetch
@@ -5189,7 +5317,7 @@ export const GitCliLayer = (
         merge: mergeWith(held, where, proc, repoRoot, permits, checkouts, record),
         wouldConflict: (into, branch) => wouldConflict(proc, repoRoot, into, branch),
         contains: (into, branch) => contains(proc, repoRoot, into, branch),
-        holdsCommit: (into, commit) => holdsCommit(proc, repoRoot, record, into, commit),
+        ...holdsWith(proc, repoRoot, record),
         createGoalBranch: (branch, from) => createGoalBranch(proc, repoRoot, branch, from),
         pushGoal: (goal, branch) => permits(goal)(pushGoal(proc, repoRoot, goal, branch)),
         removeGoalCheckout: (goal) => permits(goal)(removeGoalCheckout(proc, repoRoot, goal)),
@@ -5197,7 +5325,7 @@ export const GitCliLayer = (
         ...defaultBranchWith(proc, repoRoot),
         originTip: (branch) =>
           refTip(proc, repoRoot, "read origin branch tip", `refs/remotes/origin/${branch}`),
-        dirty: (checkout) => dirtyLines(proc, checkout?.path ?? repoRoot),
+        dirty: dirtyWith(where, proc, repoRoot),
         workingTree: workingTreeWith(where, proc, repoRoot),
         ensureIgnored: () => ensureIgnored(proc, repoRoot),
         changes: (range, only) =>

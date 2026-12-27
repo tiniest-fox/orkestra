@@ -11,7 +11,7 @@
 
 import { spawn } from "node:child_process"
 import { execFileSync } from "node:child_process"
-import { existsSync, mkdirSync, readFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs"
 import { join } from "node:path"
 import { Deferred, Effect, Fiber, Layer, Ref, Schedule } from "effect"
 import { describe, expect, it } from "vitest"
@@ -23,22 +23,29 @@ import { GitCliLayer } from "../../src/vcs/adapters/git-cli.js"
 import { Sandboxes, type SandboxesShape, type SandboxState } from "../../src/vcs/ports/sandboxes.js"
 import { GitFailed } from "../../src/vcs/types/errors.js"
 import { replayHistory } from "../../src/workflow/domain/replay.js"
-import type { TrakId } from "../../src/workflow/domain/trak.js"
+import { TrakId } from "../../src/workflow/domain/trak.js"
+import { proposal as makeProposal } from "../../src/workflow/domain/outputs/proposal.js"
 import { Store } from "../../src/workflow/ports/store.js"
+import { Vcs } from "../../src/vcs/ports/vcs.js"
 import { composer, composerHangs, composerRuns, onGit } from "../support/flow.js"
 import type { AgentLog } from "../support/scripted-agent.js"
 import { library } from "../support/library.js"
-import { create, expectAwaitingProposal, logged, logTags } from "../support/scenario.js"
-import { Events } from "../../src/workflow/domain/event.js"
-import { advance } from "../../src/workflow/runtime.js"
+import { seedLog } from "../support/seed.js"
+import { act, create, expectAwaitingProposal, human, logged, logTags } from "../support/scenario.js"
+import { type Event, Events } from "../../src/workflow/domain/event.js"
+import { advance, remakeSandbox } from "../../src/workflow/runtime.js"
 
 const unused = Effect.die("not reached by a start")
+
+/** Where a sandboxed trak's checkout is, at the path the host's own would have. */
+const checkoutIn = (repoDir: string, trak: string): string =>
+  join(repoDir, ".orkestra", ".worktrees", trak)
 
 /**
  * A runner whose sandbox is a directory on this machine: absent until `create` makes it,
  * running after — or `state` from the start, for a sandbox found already there.
  */
-const runnerHere = (state: Ref.Ref<SandboxState>): SandboxesShape => ({
+const runnerHere = (repoDir: string, state: Ref.Ref<SandboxState>): SandboxesShape => ({
   inUse: Effect.succeed(true),
   holds: () => Effect.succeed(true),
   placeOf: (path) => Effect.succeed({ trak: "t1", path }),
@@ -51,7 +58,11 @@ const runnerHere = (state: Ref.Ref<SandboxState>): SandboxesShape => ({
   status: () => Ref.get(state),
   idOf: () => Effect.succeed(undefined),
   list: unused,
-  release: () => unused,
+  release: (trak) =>
+    Effect.andThen(
+      Effect.sync(() => rmSync(checkoutIn(repoDir, trak), { recursive: true, force: true })),
+      Ref.set(state, "absent"),
+    ),
   kill: () => unused,
   expose: () => unused,
   reach: () => unused,
@@ -91,7 +102,7 @@ const firstSeedExec = (spec: ProcessSpec): boolean =>
 
 /**
  * What the seed's first exec is made to do: run, wait for a release, fail as a full disk
- * does, or fail so once released and run on the retry.
+ * does, fail so once released and run on the retry, or run once and fail so ever after.
  */
 type SeedExec =
   | { readonly _tag: "Runs" }
@@ -102,6 +113,7 @@ type SeedExec =
       readonly release: Deferred.Deferred<void>
       readonly failed: Ref.Ref<boolean>
     }
+  | { readonly _tag: "FailsAfterFirst"; readonly ran: Ref.Ref<boolean> }
 
 /** The real `Process`, with the seed's first exec held or failing as `exec` says. */
 const seedProcess = (exec: SeedExec) =>
@@ -118,6 +130,10 @@ const seedProcess = (exec: SeedExec) =>
             failed
               ? real.spawn(spec)
               : Effect.andThen(Deferred.await(exec.release), real.spawn(failing(spec))),
+          )
+        if (exec._tag === "FailsAfterFirst")
+          return Effect.flatMap(Ref.getAndSet(exec.ran, true), (ran) =>
+            real.spawn(ran ? failing(spec) : spec),
           )
         return real.spawn(failing(spec))
       },
@@ -136,7 +152,7 @@ const sandboxed = (repoDir: string, exec: SeedExec, state: SandboxState = "absen
     Effect.map(Ref.make(state), (held) =>
       GitCliLayer(repoDir).pipe(
         Layer.provide(
-          Layer.mergeAll(seedProcess(exec), Layer.succeed(Sandboxes, runnerHere(held))),
+          Layer.mergeAll(seedProcess(exec), Layer.succeed(Sandboxes, runnerHere(repoDir, held))),
         ),
         Layer.orDie,
       ),
@@ -349,6 +365,125 @@ describe("a seed that fails beside the first turn", () => {
           expect(runs).toHaveLength(2)
           expect(runs[1]?.resumeFrom).toBeUndefined()
         }).pipe(Effect.provide(sandboxed(repoDir, { _tag: "FailsOnceHeld", release, failed }))),
+      library(),
+    )
+  }, 30_000)
+})
+
+const noRepositoryIn = (checkout: string): boolean =>
+  existsSync(checkout) && !existsSync(join(checkout, ".git"))
+
+/**
+ * The log of a piece whose engine went after its sandbox's `create` and before the seed's
+ * first exec, over the checkout directory that `create` made. `then` is what the log says
+ * after `WorktreeReady`.
+ */
+const cutOffBeforeSeed = (id: TrakId, then: readonly Event[]) =>
+  Effect.gen(function* () {
+    const { worktree } = yield* (yield* Vcs).startWorktree(id, undefined, [])
+    expect(noRepositoryIn(worktree.path)).toBe(true)
+    const born = Events.trakCreated("a piece", {
+      parent: { id: TrakId.make("the-parent"), step: 1, child: 0, depth: 1 },
+      plan: makeProposal("a piece", [{ agent: "work", instruction: "do it" }]),
+      base: undefined,
+      decisions: [],
+      artifacts: [],
+      split: { instruction: "one piece", pieces: [{ name: "1.0-work", instruction: "do it" }] },
+    })
+    const events = [born, Events.seedStarted(), Events.worktreeReady(worktree), ...then]
+    yield* seedLog(yield* Store, id, events)
+    return worktree.path
+  }).pipe(Effect.orDie)
+
+describe("a checkout directory left with no repository by its seed", () => {
+  it("is what a failed seed leaves, and an archive then ends Abandoned, the sandbox released", async () => {
+    await onGit.runFlowWithAgentLog(
+      [composer("work")],
+      (id, _agentLog, _checks, repoDir) =>
+        Effect.gen(function* () {
+          yield* create(id, "Add a --json flag")
+          const checkout = yield* checkoutOf(id)
+          // The engine wrote the failure into the directory, and `git init` never ran there.
+          expect(existsSync(join(checkout, ".orkestra", ".seed", "status"))).toBe(true)
+          expect(noRepositoryIn(checkout)).toBe(true)
+
+          const archived = yield* advance(id, Events.abandoned("archived"))
+          expect(archived.state._tag).toBe("Abandoned")
+          expect(existsSync(checkout)).toBe(false)
+          // The drop seeded nothing: the one seed on the log is the first turn's.
+          expect(untimed(yield* logTags(id)).slice(-4)).toEqual([
+            "SeedFailed",
+            "Abandoned",
+            "WorkCommitted",
+            "WorktreeRemoved",
+          ])
+        }).pipe(Effect.provide(sandboxed(repoDir, { _tag: "Fails" }))),
+      library(),
+    )
+  }, 30_000)
+
+  it("is seeded before an archive where the engine went before the seed ended", async () => {
+    await onGit.runFlowWithAgentLog(
+      [],
+      (id, _agentLog, _checks, repoDir) =>
+        Effect.gen(function* () {
+          yield* cutOffBeforeSeed(id, [])
+          const archived = yield* advance(id, Events.abandoned("archived"))
+          expect(archived.state._tag).toBe("Abandoned")
+          expect(untimed(yield* logTags(id)).slice(-4)).toEqual([
+            "Abandoned",
+            "SeedPassed",
+            "WorkCommitted",
+            "WorktreeRemoved",
+          ])
+        }).pipe(Effect.provide(sandboxed(repoDir, { _tag: "Runs" }))),
+      library(),
+    )
+  }, 30_000)
+
+  it("is seeded again before the commit a person's Skip reaches after the seed failed", async () => {
+    await onGit.runFlowWithAgentLog(
+      [],
+      (id, _agentLog, _checks, repoDir) =>
+        Effect.gen(function* () {
+          const checkout = yield* cutOffBeforeSeed(id, [
+            Events.stopRequested(undefined, 0),
+            Events.stopped(undefined, 0),
+            Events.seedFailed("start sandbox checkout: no space left on device"),
+          ])
+          const waiting = yield* advance(id, Events.restarted(undefined))
+          expect(waiting.state).toMatchObject({ _tag: "AwaitingHuman", step: 0 })
+          expect(noRepositoryIn(checkout)).toBe(true)
+
+          const skipped = yield* act(id, 0, human.skip())
+          expect(skipped.state._tag).not.toBe("Failed")
+          expect(skipped.seed).toBe("passed")
+          expect(noRepositoryIn(checkout)).toBe(false)
+        }).pipe(Effect.provide(sandboxed(repoDir, { _tag: "Runs" }))),
+      library(),
+    )
+  }, 30_000)
+
+  // What `notes/todo/remake-cut-off-before-its-seed.md` settles: this pins the gap.
+  it("is left by a remake whose seed failed, with a log that owes no seed", async () => {
+    const ran = Effect.runSync(Ref.make(false))
+    await onGit.runFlowWithAgentLog(
+      [composer("work")],
+      (id, _agentLog, _checks, repoDir) =>
+        Effect.gen(function* () {
+          const trak = yield* create(id, "Add a --json flag")
+          const checkout = yield* checkoutOf(id)
+          // The sandbox's disk went, and the remake of it fails at its seed.
+          rmSync(checkout, { recursive: true })
+          expect((yield* Effect.either(remakeSandbox(id)))._tag).toBe("Left")
+
+          expect(noRepositoryIn(checkout)).toBe(true)
+          expect(yield* Effect.orDie((yield* Vcs).hasCheckout(id))).toBe(true)
+          expect(trak.seed).toBe("passed")
+          expect(replayHistory(id, yield* (yield* Store).events(id)).seed).toBe("passed")
+          const archived = yield* advance(id, Events.abandoned("archived"))
+          expect(archived.state).toMatchObject({ _tag: "Failed", kind: "archive" })
+        }).pipe(Effect.provide(sandboxed(repoDir, { _tag: "FailsAfterFirst", ran }))),
       library(),
     )
   }, 30_000)

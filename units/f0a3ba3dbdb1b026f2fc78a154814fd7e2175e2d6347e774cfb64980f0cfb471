@@ -1,0 +1,3 @@
+test/e2e/goals.test.ts
+test/e2e/sim.test.ts
+test/e2e/trak-mcp-wire.test.ts

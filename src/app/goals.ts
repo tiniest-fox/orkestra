@@ -1292,6 +1292,25 @@ const settledRows = (goal: Goal) =>
     return rows.flat()
   })
 
+/**
+ * The branch Confirm done opens this goal's pull request into, for the done card to name.
+ * Asked of git only while that card is open, since the page polls this route.
+ */
+const confirmBase = (goal: Goal) =>
+  goal.parent !== undefined ||
+  goalBranchOf(goal) === undefined ||
+  goal.state._tag !== "AtGate" ||
+  goal.state.gate !== "done"
+    ? Effect.succeed(undefined)
+    : Effect.flatMap(Vcs, (vcs) => vcs.defaultBranch()).pipe(
+        Effect.catchTag("GitFailed", (e) =>
+          Effect.as(
+            Effect.logWarning(`goal ${goal.id}: its default branch was not read: ${e.reason}`),
+            undefined,
+          ),
+        ),
+      )
+
 const goalRoute = Router.get(
   "/api/goals/:id",
   Effect.gen(function* () {
@@ -1300,6 +1319,7 @@ const goalRoute = Router.get(
     const root = yield* rootOfItem({ goal: goal.id })
     const log = yield* store.events(goal.id)
     const speakers = yield* speakersFor(root, writersOn(log))
+    const base = yield* confirmBase(goal)
     const detail: GoalDetailDto = {
       goal: yield* goalDto(goal),
       log: toGoalLogDto(log),
@@ -1308,6 +1328,7 @@ const goalRoute = Router.get(
       transcript: (yield* store.transcript(goal.id)).map(
         (yield* ownsHere(goal.owner)) ? toOwnersEntryDto : toTranscriptEntryDto,
       ),
+      ...(base === undefined ? {} : { base }),
       ...(speakers === undefined ? {} : { speakers }),
     }
     return yield* ServerResponse.json(detail)

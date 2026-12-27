@@ -1,14 +1,16 @@
 /**
- * One goal, in the drawer over the traks list: its head, then three tabs — Traks, with a
+ * One goal, in the drawer over the traks list: its head, then its tabs — Traks, with a
  * lost turn or an idle goal on top, Chat, the composer's session and every gate's card,
- * and Goal, what the goal is and its settings — and the chat bar under Chat.
+ * Pull request while the goal awaits its merge, and Goal, what the goal is and its settings —
+ * and the chat bar under Chat.
  *
  * **Chat opens first at a gate, paused or not, since its card is the one place the gate
  * is answered. Away from a gate, Traks opens first when something is owed there, the goal
- * is paused or it is at rest; Chat otherwise.** The tab holding what is owed carries the
- * `· 1`. Goal never opens first: it is where a reader goes to read or change the settings,
- * not where anything is owed. A press on a tab is the reader's choice and stands until
- * they leave the goal.
+ * is paused or it is at rest; Chat otherwise.** While its pull request stands the goal opens
+ * on that, paused or not, in place of every case but a gate the composer opened and a lost
+ * turn. The tab holding what is owed carries the `· 1` (`owedTab`). Goal never opens first:
+ * it is where a reader goes to read or change the settings, not where anything is owed. A
+ * press on a tab is the reader's choice and stands until they leave the goal.
  *
  * **What the viewer's level withholds is read off the access answer** (`goalLevel`): the
  * offers arrive narrowed by the page, and a watcher's Chat tab ends on `WatchBand` where
@@ -23,19 +25,19 @@ import type { ReactNode } from "react"
 import { useState } from "react"
 import type { GoalDetailDto } from "../../api/types"
 import Drawer from "../../components/Drawer"
-import { goalAsk, goalAtRest, openTraks } from "../../format/goal"
+import { goalAtRest, openTraks } from "../../format/goal"
 import ShareSheet from "../../components/ShareSheet"
-import ChatTab from "./ChatTab"
 import DropQuestion from "./DropQuestion"
 import GoalChatBar from "./GoalChatBar"
 import GoalHead, { type GoalShare } from "./GoalHead"
-import GoalTab from "./GoalTab"
-import GoalTabBar, { type GoalTabName } from "./GoalTabBar"
+import GoalPane from "./GoalPane"
+import GoalTabBar from "./GoalTabBar"
 import { GoalRows, type GoalRowsValue } from "./GoalTrakRow"
 import { goalLevel, type GoalLevel } from "./levelView"
-import TraksTab from "./TraksTab"
+import { type GoalTabName, owedTab } from "./pull"
 import WatchBand from "./WatchBand"
 import type { GoalAct } from "./useGoalAct"
+import type { GoalPull } from "./useGoalPull"
 import type { GoalSettingsChange } from "./useGoalSettings"
 import type { GoalDrop } from "./useDropGoal"
 import type { GoalPause } from "./usePauseGoal"
@@ -69,6 +71,16 @@ const footOf = (
   )
 }
 
+/**
+ * Where the goal opens. A gate the composer opened wins, then a lost turn or an idle goal,
+ * then the pull request while one stands.
+ */
+const opensOn = (goal: GoalDetailDto["goal"], owed: GoalTabName | undefined): GoalTabName => {
+  if (owed === "chat" || owed === "traks") return owed
+  if (goal.pull !== undefined) return "pull"
+  return goal.paused || goalAtRest(goal) ? "traks" : "chat"
+}
+
 const GoalScreen = ({
   detail,
   rows,
@@ -76,6 +88,7 @@ const GoalScreen = ({
   pause,
   drop,
   settings,
+  pull,
   stopping,
   now,
   share,
@@ -86,6 +99,7 @@ const GoalScreen = ({
   readonly pause: GoalPause
   readonly drop: GoalDrop
   readonly settings: GoalSettingsChange
+  readonly pull: GoalPull
   readonly stopping: Stopping
   readonly now: number
   /** Who is in the goal, and the page's open share list. */
@@ -95,11 +109,13 @@ const GoalScreen = ({
   const level = goalLevel(share.access)
   const [picked, setPicked] = useState<GoalTabName | undefined>(undefined)
   const [dropping, setDropping] = useState(false)
-  const gate = goal.state._tag === "AtGate"
-  // A gate is answered in Chat; a lost turn and an idle goal are called out on Traks.
-  const owedOnTraks = !gate && goalAsk(goal) !== undefined
+  const owed = owedTab(goal)
   const rest = goalAtRest(goal)
-  const tab = picked ?? (!gate && (owedOnTraks || goal.paused || rest) ? "traks" : "chat")
+  // A reader on the Pull request tab when it goes — merged, or back to work — is moved on.
+  const tab =
+    picked === undefined || (picked === "pull" && goal.pull === undefined)
+      ? opensOn(goal, owed)
+      : picked
   return (
     <Drawer label="Goal">
       <GoalRows value={rows}>
@@ -112,34 +128,32 @@ const GoalScreen = ({
           drives={level.drives}
           share={share}
         />
-        <GoalTabBar tab={tab} owedOnTraks={owedOnTraks} gate={gate} onPick={setPicked} />
+        <GoalTabBar
+          tab={tab}
+          owed={owed}
+          pull={goal.pull !== undefined}
+          phone={rows.phone}
+          onPick={setPicked}
+        />
         {/* Reversed on Chat, so the session opens at its newest line as a transcript does. */}
         <div
           className={`min-h-0 flex-1 overflow-y-auto bg-canvas ${tab === "chat" ? "flex flex-col-reverse" : ""}`}
         >
-          <div className="flex w-full flex-col p-4 sm:p-6">
-            {tab === "traks" ? (
-              <TraksTab
-                goal={goal}
-                subgoals={detail.subgoals}
-                act={act}
-                pause={pause}
-                onChat={() => setPicked("chat")}
-                now={now}
-                drives={level.drives}
-              />
-            ) : tab === "chat" ? (
-              <ChatTab
-                detail={detail}
-                act={act}
-                phone={rows.phone}
-                viewer={share.access?.user}
-                drivers={level.drivers}
-              />
-            ) : (
-              <GoalTab goal={goal} phone={rows.phone} settings={settings} drives={level.drives} />
-            )}
-          </div>
+          <GoalPane
+            tab={tab}
+            detail={detail}
+            act={act}
+            pause={pause}
+            drop={drop}
+            settings={settings}
+            pull={pull}
+            now={now}
+            level={level}
+            viewer={share.access?.user}
+            phone={rows.phone}
+            onChat={() => setPicked("chat")}
+            onDrop={() => setDropping(true)}
+          />
         </div>
         {footOf(goal, tab === "chat", level, { act, stopping })}
         {/* A phone's Drop, asked from the head's `⋯` and drawn last — `DropQuestion` says why. */}

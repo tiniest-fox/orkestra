@@ -535,6 +535,11 @@ export const GoalDetailDto = Schema.Struct({
   settled: Schema.Array(TrakSummaryDto),
   subgoals: Schema.Array(GoalDto),
   transcript: Schema.Array(TranscriptEntryDto),
+  /**
+   * The default branch, which Confirm done opens the goal branch's pull request into — on a
+   * top goal with a goal branch, at its done gate. Absent there where git could not name it.
+   */
+  base: Schema.optional(Schema.String),
   /** Who spoke, once the goal's root has been shared — `SpeakersDto`. */
   speakers: Schema.optional(SpeakersDto),
 })

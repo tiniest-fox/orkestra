@@ -27,7 +27,7 @@ import { MessageSquarePlus } from "lucide-react"
 import Button from "../../../../components/Button"
 import Field from "../../../../components/Field"
 import Sheet from "../../../../components/Sheet"
-import { REENTRY_WORDS } from "../finished"
+import type { BoxWords } from "../finished"
 import { pickedBase, reentryBody } from "../../pull-request/picks/reentryBody"
 import type { Picked } from "../../pull-request/picks/reentryBody"
 import PickedLines from "./PickedLines"
@@ -38,17 +38,19 @@ import type { Changes } from "./useReenter"
 const FIELD = "reentry"
 
 const AskMore = ({
+  words,
   changes,
   picked,
   onRemove,
 }: {
+  /** `ChangeRequest`'s words. */
+  readonly words: BoxWords
   readonly changes: Changes
   readonly picked: readonly Picked[]
   readonly onRemove: (key: string) => void
 }): ReactNode => {
   const [open, setOpen] = useState(false)
   const content = useRef<HTMLDivElement>(null)
-  const words = REENTRY_WORDS
   const body = reentryBody(picked, changes.what)
   return (
     <>

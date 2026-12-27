@@ -21,6 +21,7 @@ import GateCard from "./gate/GateCard"
 import MoveRow from "./moves/MoveRow"
 import MoveView from "./moves/MoveView"
 import { asksNow, isGateMove, threadOf, toolOf } from "./thread"
+import { pullBase } from "./pull"
 import ThreadLine from "./ThreadLine"
 import type { GoalAct } from "./useGoalAct"
 import { lineWords, moveAbout } from "./words"
@@ -79,7 +80,7 @@ const ChatTab = ({
                         answer={
                           item.event._tag === "Escalated" ? answerTo(log, item.event) : undefined
                         }
-                        merge={doneMergeOf(goal)}
+                        merge={doneMergeOf(goal, pullBase(detail))}
                         phone={phone}
                         drivers={drivers}
                       />

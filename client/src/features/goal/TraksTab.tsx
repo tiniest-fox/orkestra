@@ -33,6 +33,7 @@ import type { GoalPause } from "./usePauseGoal"
 
 const TraksTab = ({
   goal,
+  merged,
   subgoals,
   act,
   pause,
@@ -41,6 +42,8 @@ const TraksTab = ({
   drives,
 }: {
   readonly goal: GoalDto
+  /** How its pull request's merge ended it — `mergedAs`. */
+  readonly merged: string | undefined
   /** Each sub-goal it opened, as its own goal. */
   readonly subgoals: readonly GoalDto[]
   readonly act: GoalAct
@@ -62,7 +65,7 @@ const TraksTab = ({
   if (goalAtRest(goal))
     return (
       <div className="flex flex-col gap-5">
-        <RestCard goal={goal} now={now} />
+        <RestCard goal={goal} merged={merged} now={now} />
         <TraksGroup title="Still open — yours now" count={live.length}>
           {live.map((t) => (
             <GoalTrakRow key={t.id} trak={t} />

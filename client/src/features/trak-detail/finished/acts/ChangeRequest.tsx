@@ -7,7 +7,7 @@
  *
  * **It goes to the Orchestrator**, and the copy says so —
  * somebody who reads the box as a note to themselves will write one and it will become a
- * plan. `REENTRY_WORDS`, in `finished.ts` with the rest of this pane's copy.
+ * plan. A goal's box goes to its composer instead, so the words are the caller's.
  *
  * **One request carries all of it.** Ticking three things and writing one sentence sends a
  * single re-entry, not four, and `reentryBody` is where it becomes one string — composed by
@@ -21,7 +21,7 @@
 
 import type { ReactNode } from "react"
 import Field from "../../../../components/Field"
-import { REENTRY_WORDS } from "../finished"
+import type { BoxWords } from "../finished"
 import PickedLines from "./PickedLines"
 import type { Picked } from "../../pull-request/picks/reentryBody"
 import type { Changes } from "./useReenter"
@@ -30,11 +30,14 @@ import type { Changes } from "./useReenter"
 const FIELD = "reentry"
 
 const ChangeRequest = ({
+  words,
   changes,
   picked,
   onRemove,
   actions,
 }: {
+  /** Who the box says it goes to — the trak's `REENTRY_WORDS`, or a goal's. */
+  readonly words: BoxWords
   readonly changes: Changes
   /** What was ticked on the pull-request half. Empty on a trak that has no pull request. */
   readonly picked: readonly Picked[]
@@ -42,7 +45,6 @@ const ChangeRequest = ({
   /** The send and the way out, drawn at the foot beside where it goes. */
   readonly actions: ReactNode
 }): ReactNode => {
-  const words = REENTRY_WORDS
   const field = FIELD
 
   return (

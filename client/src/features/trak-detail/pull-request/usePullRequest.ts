@@ -18,8 +18,8 @@
  * **The poll is `POLL_MS` and must not be made faster.** Every answer costs the engine a
  * forge process, where the other reads on this screen are a log replay.
  *
- * Nothing invalidates this key: no press on this pane writes to the forge, so no action
- * here can change what it would answer.
+ * The merge press alone invalidates this key: no other press on this pane writes to the
+ * forge, so no other action here can change what it would answer.
  *
  * **It is one of the two keys the browser writes down**, and the one whose key survives a
  * reload untouched, because it names a trak rather than a question — so a reloaded finished
@@ -55,19 +55,24 @@ export const pullRequestQueryOptions = (
   refetchInterval: POLL_MS,
 })
 
+/** One branch's whole answer as a query: a trak's below, a goal's in `goal/useGoalPull`. */
+interface WholeAnswer {
+  readonly queryKey: readonly string[]
+  readonly queryFn: () => Promise<PullRequestDto>
+  readonly enabled: boolean
+  readonly refetchInterval: number
+}
+
 /**
- * `enabled` is the caller's, and it is two facts: the plan has run out *and* something was
- * committed to the branch — a branch with no commits can have no pull request to report.
- * `useFinishing`'s `finishingLive` is where both halves are decided. `branch` is the trak's
- * own, which is what the list's answer is matched on.
+ * The card's two answers about `branch`, from its own query and the browser's memory.
  *
  * **`isFetchedAfterMount` is what *confirmed* means**, and it is the right question rather
  * than a comparison of timestamps: it is false for an answer restored from storage and
  * true the moment this page's own read lands, which is exactly when the card may claim its
  * colour.
  */
-export const usePullRequest = (id: string, enabled: boolean, branch: string | undefined): Forge => {
-  const query = useQuery(pullRequestQueryOptions(id, enabled))
+export const useForgeAnswer = (whole: WholeAnswer, branch: string | undefined): Forge => {
+  const query = useQuery(whole)
   // Unconditionally, above the branch that reads it: a hook behind an `if` is a hook that
   // stops being called the moment a trak turns out to have no branch.
   const memory = useForgeMemory()
@@ -84,3 +89,12 @@ export const usePullRequest = (id: string, enabled: boolean, branch: string | un
     fetching: query.isFetching,
   }
 }
+
+/**
+ * `enabled` is the caller's, and it is two facts: the plan has run out *and* something was
+ * committed to the branch — a branch with no commits can have no pull request to report.
+ * `useFinishing`'s `finishingLive` is where both halves are decided. `branch` is the trak's
+ * own, which is what the list's answer is matched on.
+ */
+export const usePullRequest = (id: string, enabled: boolean, branch: string | undefined): Forge =>
+  useForgeAnswer(pullRequestQueryOptions(id, enabled), branch)

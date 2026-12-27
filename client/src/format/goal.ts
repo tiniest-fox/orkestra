@@ -15,10 +15,14 @@
  * no turn is coming, so nothing moves the goal until the person does — most often because the
  * composer's last message asked for something without opening a gate. It reads in the
  * waiting ink and carries an ask, so it is not mistaken for traks at work.
+ *
+ * **A composer turn on a goal whose pull request is open still reads *Awaiting merge***, in
+ * the composer's ink: the goal goes on waiting for the merge while something fixes what
+ * blocks it, and `pullLine` says what that is.
  */
 
-import { goalNeed } from "../api/goalNeed"
-import type { GoalDto } from "../api/types"
+import { goalNeed, pullWorked } from "../api/goalNeed"
+import type { GoalDto, GoalPullDto } from "../api/types"
 import { toneInk, toneSolid, type Tone } from "./tone"
 
 /**
@@ -72,7 +76,10 @@ const GATE_LABEL: Record<Gate, string> = {
   closed: "Closed, not merged",
 }
 
-const ASK: Record<Need, string> = {
+/** The needs a pull request puts on the person, which `pullAsk` words with its number. */
+type PullNeed = "closed" | "mergeable" | "blocked"
+
+const ASK: Record<Exclude<Need, PullNeed>, string> = {
   file: "Approve the goal file",
   plan: "Approve the plan",
   escalation: "The composer is asking you",
@@ -80,9 +87,67 @@ const ASK: Record<Need, string> = {
   done: "Is the goal done?",
   failed: "The composer's turn failed",
   idle: "Nothing is running. Tell the composer what next",
-  closed: "The pull request was closed without merging",
-  mergeable: "The pull request can merge",
-  blocked: "The pull request cannot merge",
+}
+
+type PullRead = NonNullable<GoalPullDto["read"]>
+
+const numbered = (pull: GoalPullDto | undefined): string =>
+  pull?.read === undefined ? "the pull request" : `#${String(pull.read.number)}`
+
+/** Why GitHub will not take it, with nothing working on that. */
+const blockedAsk = (read: PullRead, base: string): string => {
+  const pull = `#${String(read.number)}`
+  if (read.merging === "conflicting") return `${pull} conflicts with ${base}`
+  if (read.merging === "behind") return `${pull} is behind ${base}`
+  if (read.checks === "failed") return `A check failed on ${pull}`
+  if (read.held === true) return `A check on ${pull} waits for approval on GitHub`
+  if (read.isDraft) return `${pull} is still a draft`
+  if (read.decision === "reviewRequired") return `${pull} needs a review`
+  if (read.decision === "changesRequested") return `A reviewer asked for changes on ${pull}`
+  return `GitHub will not merge ${pull}`
+}
+
+const pullAsk = (need: PullNeed, pull: GoalPullDto | undefined): string => {
+  switch (need) {
+    case "closed":
+      return `Decide what happens to ${numbered(pull)}`
+    case "mergeable":
+      return `Merge ${numbered(pull)} into ${pull?.base ?? "the default branch"}`
+    case "blocked":
+      return pull?.read === undefined
+        ? "GitHub will not merge the pull request"
+        : blockedAsk(pull.read, pull.base)
+  }
+}
+
+/** What stops the merge that a trak or the composer can fix, as the object of a sentence. */
+const fixable = ({ read, base }: GoalPullDto): string | undefined => {
+  if (read?.merging === "conflicting") return `a conflict with ${base}`
+  if (read?.merging === "behind") return `a branch behind ${base}`
+  return read?.checks === "failed" ? "a failing check" : undefined
+}
+
+/**
+ * What a goal awaiting its merge is doing while it needs nobody: the trak or the composer
+ * turn on what blocks it, the checks still running, or GitHub not having said. `undefined`
+ * for a goal with no pull request standing, and for one whose state's own words say more.
+ */
+export const pullLine = (
+  goal: Pick<GoalDto, "state" | "paused" | "traks" | "pull">,
+): string | undefined => {
+  const { state, pull } = goal
+  if (pull === undefined) return undefined
+  const problem = fixable(pull)
+  if (state._tag === "Composing")
+    return goal.paused
+      ? undefined
+      : `The composer is ${problem === undefined ? "taking a turn" : `looking at ${problem}`}`
+  if (state._tag !== "AwaitingMerge") return undefined
+  if (pullWorked(goal)) return `A trak is fixing ${problem ?? numbered(pull)}`
+  const { read } = pull
+  if (pull.stale !== true && (read?.checks === "running" || read?.checks === "pending"))
+    return `Checks are running on ${numbered(pull)}`
+  return `Waiting for GitHub to report on ${numbered(pull)}`
 }
 
 const PAUSED: GoalWords = { label: "Paused", ink: "neutral" }
@@ -96,6 +161,7 @@ export const goalWords = (
       return { label: GATE_LABEL[state.gate], ink: "waiting" }
     case "Composing":
       if (goal.paused) return PAUSED
+      if (goal.pull !== undefined) return { label: "Awaiting merge", ink: "composer" }
       // A goal with no approved file is writing one; a sub-goal has no file to write.
       return {
         label: goal.file === undefined && goal.parent === undefined ? "Drafting" : "Composing",
@@ -125,7 +191,22 @@ export const goalAsk = (
   goal: Pick<GoalDto, "state" | "paused" | "traks" | "subgoals" | "pull">,
 ): string | undefined => {
   const need = goalNeed(goal)
-  return need === undefined ? undefined : ASK[need]
+  switch (need) {
+    case undefined:
+      return undefined
+    case "closed":
+    case "mergeable":
+    case "blocked":
+      return pullAsk(need, goal.pull)
+    case "file":
+    case "plan":
+    case "escalation":
+    case "action":
+    case "done":
+    case "failed":
+    case "idle":
+      return ASK[need]
+  }
 }
 
 /** Done or dropped: nothing moves the goal again. */

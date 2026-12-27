@@ -1,7 +1,7 @@
 /**
  * A person's press on a goal: approve the drafted file, answer an escalation, report on work asked
- * of them by hand, confirm done, say something to the composer, or retry a turn the provider lost. **Spends money** for every
- * action but `Confirm` — each owes the composer a turn, which runs at once unless the goal
+ * of them by hand, confirm done, open a closed pull request again, say something to the composer, or retry a turn the provider lost. **Spends money** for every
+ * action but `Confirm` and `Reopen` — each owes the composer a turn, which runs at once unless the goal
  * is paused.
  *
  * `client-style`'s contract for an acting hook: disabled while in flight and while a

@@ -406,6 +406,15 @@ const archiveWords = (archiving: ArchiveFailedDto["archiving"]): ReturnType<type
   }
 }
 
+/** The words the box at the foot is drawn with: a trak's here, a goal's in `goal/pull.ts`. */
+export interface BoxWords {
+  readonly label: string
+  readonly foot: string
+  readonly send: string
+  readonly placeholder: string
+  readonly ask: string
+}
+
 /**
  * The words of the box at the foot, which stays open at rest: what is typed there, with
  * whatever was ticked, goes to the Orchestrator.
@@ -415,13 +424,13 @@ const archiveWords = (archiving: ArchiveFailedDto["archiving"]): ReturnType<type
  * a question because the Orchestrator plans what it is told to change; a person asking
  * something gets an answer instead.
  */
-export const REENTRY_WORDS = {
+export const REENTRY_WORDS: BoxWords = {
   label: "What next?",
   foot: "This goes to the Orchestrator, which answers or adds steps to the plan.",
   send: "Send to the Orchestrator",
   placeholder: "The commit message should name the step by its instruction, not its index.",
   ask: "Ask more",
-} as const
+}
 
 /**
  * What the row on the map and the segment in the bar are called.

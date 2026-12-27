@@ -2891,6 +2891,19 @@ const overHeldTurn = (
   body: (around: string, repoDir: string) => ReturnType<FlowBody>,
 ) => overTurns(forge, [heldChat(released)], body)
 
+describe("the done gate of a goal with a goal branch", () => {
+  it("names the default branch on the goal's page while Confirm is offered, and only then", async () => {
+    await overGoalBranch(forgeOpening(), () =>
+      Effect.gen(function* () {
+        yield* doneGoal(SHIPPING)
+        expect(yield* pageOf("")).toMatchObject({ base: "main" })
+        expect((yield* post(`/${SHIPPING}/act`, { _tag: "Confirm" })).status).toBe(202)
+        expect(yield* pageOf("")).not.toHaveProperty("base")
+      }),
+    )
+  })
+})
+
 describe("a goal awaiting its pull request's merge", () => {
   it("is done, and its checkout gone, once GitHub says it merged", async () => {
     const forge = forgeOpening()

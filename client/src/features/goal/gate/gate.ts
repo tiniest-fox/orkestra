@@ -30,18 +30,31 @@ export type GateAsk =
   | { readonly _tag: "done"; readonly summary: string }
 
 /**
- * Where a sub-goal's Confirm done merges, when its parent has a goal branch: its own branch
- * into the parent's. `undefined` is a goal whose Confirm merges nothing here.
+ * Where Confirm done sends the goal's branch. A sub-goal's `merge`s into its parent's goal
+ * branch at the press; a top goal's opens a `pull` request into the default branch, and the
+ * goal waits for it.
  */
 export interface DoneMerge {
+  readonly by: "merge" | "pull"
   readonly from: string
   readonly into: string
 }
 
-export const doneMergeOf = (goal: Pick<GoalDto, "branch" | "parent">): DoneMerge | undefined =>
-  goal.branch === undefined || goal.parent?.branch === undefined
+/**
+ * `base` is the default branch, `pullBase`'s: named in words where nobody has said which it
+ * is. `undefined` is a goal whose Confirm sends nothing anywhere: one with no goal branch.
+ */
+export const doneMergeOf = (
+  goal: Pick<GoalDto, "branch" | "parent">,
+  base: string | undefined,
+): DoneMerge | undefined => {
+  if (goal.branch === undefined) return undefined
+  if (goal.parent === undefined)
+    return { by: "pull", from: goal.branch, into: base ?? "the default branch" }
+  return goal.parent.branch === undefined
     ? undefined
-    : { from: goal.branch, into: goal.parent.branch }
+    : { by: "merge", from: goal.branch, into: goal.parent.branch }
+}
 
 /** Every ask but the question and the work asked by hand, which have cards of their own. */
 export type CardAsk = Exclude<GateAsk, { readonly _tag: "escalation" | "action" }>

@@ -98,8 +98,8 @@ export const queryKeys = {
    * something outside this engine, so it goes stale when somebody pushes or reviews over
    * there rather than when anything happens to this trak — and an ending must not sweep it.
    *
-   * Nothing invalidates it. No press here writes to the forge, so no action this client
-   * takes can change the answer, and the poll is the whole of how it stays current.
+   * The merge press alone invalidates it (`useMergePullRequest`): no other press writes to
+   * the forge, and the poll is the whole of how it stays current.
    *
    * **It is one of the two keys the browser writes to storage**, and the only one whose key
    * survives a reload unchanged — it names a trak, where the listing below names a question
@@ -108,6 +108,12 @@ export const queryKeys = {
    * the two cannot drift.
    */
   pullRequest: (id: string) => ["pull-request", id] as const,
+  /**
+   * What the forge says about a goal branch's pull request, whole. Under the trak's root
+   * because it is the same shape about a branch, so it is remembered and folded the same
+   * way. The goal's Merge press invalidates it, for `useMergePullRequest`'s reason.
+   */
+  goalPullRequest: (id: string) => ["pull-request", "goal", id] as const,
   /**
    * What the forge says about many branches at once — the list's read, and the only key
    * here that names no trak at all.

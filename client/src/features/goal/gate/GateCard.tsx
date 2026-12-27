@@ -14,7 +14,9 @@
  * **A sub-goal's done card says where Confirm merges**, where its parent has a goal branch:
  * the press reads `Confirm and merge`, and a mono line under the head names
  * `<its branch> → <parent's branch>`, in the bad ink once a merge was refused for a
- * conflict, so the press itself says what it does. A plan that proposes sub-goals lists them
+ * conflict, so the press itself says what it does. **A top goal with a goal branch says that
+ * Confirm opens its pull request**, on the same mono line and in a sentence under it, since
+ * the goal is not done until that merges. A plan that proposes sub-goals lists them
  * first, each spec whole, then its traks.
  *
  * **Approve, an answer and a report spend**: each owes the composer a turn. Confirm does
@@ -93,12 +95,14 @@ const Label = ({ children }: { readonly children: string }): ReactNode => (
 
 const Body = ({
   ask,
+  live,
   settings,
   branch,
   merge,
   conflicted,
 }: {
   readonly ask: CardAsk
+  readonly live: boolean
   /** The drafted file's settings and goal branch, which only the file's card draws. */
   readonly settings: ReactNode
   readonly branch: ReactNode
@@ -141,11 +145,18 @@ const Body = ({
       return (
         <div className="flex min-w-0 flex-col gap-3">
           {merge !== undefined && (
-            <span
-              className={`truncate font-mono text-2xs ${conflicted ? "text-tone-bad" : "text-fg-subtle"}`}
-            >
-              {`${merge.from} → ${merge.into}`}
-            </span>
+            <div className="flex min-w-0 flex-col gap-1">
+              <span
+                className={`truncate font-mono text-2xs ${conflicted ? "text-tone-bad" : "text-fg-subtle"}`}
+              >
+                {`${merge.from} → ${merge.into}`}
+              </span>
+              {live && merge.by === "pull" && (
+                <p className="text-sm text-fg-muted">
+                  {`Confirm opens a pull request into ${merge.into}. The goal is done when it merges.`}
+                </p>
+              )}
+            </div>
           )}
           <div className="min-w-0 text-base text-fg">
             <Markdown>{ask.summary}</Markdown>
@@ -180,7 +191,7 @@ const GateCard = ({
   readonly act: GoalAct
   /** What a person answered an earlier escalation, for its settled record. */
   readonly answer: Answered | undefined
-  /** Where Confirm done merges, on a sub-goal whose parent has a goal branch. */
+  /** Where Confirm done sends the goal's branch — `doneMergeOf`. */
   readonly merge: DoneMerge | undefined
   readonly phone: boolean
   /** Who presses in the viewer's stead — `goalLevel`'s; `undefined` for a driver. */
@@ -229,7 +240,7 @@ const GateCard = ({
             act={act}
             limits={settings === undefined ? undefined : limitsOf(settings)}
             branch={branch?.trim()}
-            merges={merge !== undefined}
+            sends={merge?.by}
             drivers={drivers}
           />
         ) : undefined
@@ -238,6 +249,7 @@ const GateCard = ({
       {shown ? (
         <Body
           ask={ask}
+          live={live}
           merge={merge}
           conflicted={act.refused === "SubgoalConflicted"}
           settings={

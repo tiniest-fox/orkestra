@@ -106,7 +106,8 @@ import {
   ownStanding,
 } from "./finished"
 import type { EndingCell } from "./finished"
-import FinishedActs, { type AutoMergeOffer } from "./acts/FinishedActs"
+import FinishedActs from "./acts/FinishedActs"
+import type { AutoMergeOffer } from "./acts/PullMergeAbove"
 import FinishedMove from "./acts/FinishedMove"
 import HandedUp from "./acts/HandedUp"
 import StrayPull from "./acts/StrayPull"

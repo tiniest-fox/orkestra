@@ -77,6 +77,7 @@ export type {
   GoalDetailDto,
   GoalDraftDto,
   GoalDto,
+  GoalPullDto,
   GoalEventDto,
   GoalLimitsDto,
   GoalListDto,

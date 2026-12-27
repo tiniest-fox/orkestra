@@ -2,7 +2,7 @@
  * The finished band's merge of a pull request on the forge: GitHub's split button. The press
  * merges with the picked method, and a caret welded to it opens the methods the repository
  * allows, in GitHub's order with the picked one checked. **Picking a row merges nothing** —
- * it records the method on the trak, which the press and auto-merge both read. A repository
+ * it changes the method the press reads, which a trak also records for auto-merge. A repository
  * that allows one method draws the plain press, with no caret.
  *
  * **The press is live on GitHub's verdict alone.** Disabled while GitHub blocks the merge —
@@ -70,12 +70,15 @@ const MergeSplit = ({
   pull,
   merging,
   methodPick,
+  after,
   block,
   phone,
 }: {
   readonly pull: PullMerge
   readonly merging: PullMerging
   readonly methodPick: MergeMethodPick
+  /** What follows the merge, under what the method does to main — the confirmation's own. */
+  readonly after: string
   readonly block: boolean
   readonly phone: boolean
 }): ReactNode => {
@@ -98,7 +101,7 @@ const MergeSplit = ({
       merging.merge()
     },
   }
-  const does = `${words.does} The branch stays on GitHub until you archive the trak.`
+  const does = `${words.does} ${after}`
   return (
     <span className={`relative flex min-w-0 ${block ? "w-full" : ""}`}>
       {confirming && phone && <ConfirmSheet {...ask}>{does}</ConfirmSheet>}

@@ -6,6 +6,7 @@ import {
   GoalDetailDto as GoalDetailSchema,
   GoalListDto as GoalListSchema,
 } from "@orkestra/shared/dto/goals"
+import { PullRequestDto as PullRequestSchema } from "@orkestra/shared/dto/forge"
 import { TrakAccessDto as AccessSchema } from "@orkestra/shared/dto/trak"
 import { withAttachments } from "./attachments"
 import { get, post } from "./http"
@@ -15,6 +16,8 @@ import type {
   GoalDetailDto,
   GoalListDto,
   GoalSettingsDto,
+  MergeMethodRequestDto,
+  PullRequestDto,
   RunModeDto,
   ShareRequestDto,
   TrakAccessDto,
@@ -23,6 +26,7 @@ import type {
 const decodeGoals = Schema.decodeUnknownSync(GoalListSchema)
 const decodeGoal = Schema.decodeUnknownSync(GoalDetailSchema)
 const decodeCreated = Schema.decodeUnknownSync(CreatedSchema)
+const decodePullRequest = Schema.decodeUnknownSync(PullRequestSchema)
 const decodeAccess = Schema.decodeUnknownSync(AccessSchema)
 
 const goalPath = (id: string): string => `/api/goals/${encodeURIComponent(id)}`
@@ -55,13 +59,13 @@ export const dismissGoal = async (id: string): Promise<void> => {
 }
 
 /**
- * `POST /api/goals/:id/act`. **Spends money** for every action but `Confirm`: the press
+ * `POST /api/goals/:id/act`. **Spends money** for every action but `Confirm` and `Reopen`: the press
  * owes the goal's composer a turn, which is a real `claude` the moment the goal is not
  * paused. A `Chat` while a turn runs or is owed starts none: that turn reads it. `409
  * NotParked` where the goal does not offer the action, `409 Driving` for a `Retry` or
  * `NewSession` while a turn runs, `409 AtRest` once the goal is done or dropped, and `409
  * GoalBranchRefused` where approving a draft that names a goal branch could not make it, or
- * a `Confirm` could not settle the unmerged work on one.
+ * a `Confirm` or a `Reopen` could not settle the unmerged work on one.
  * `attachments` are upload ids, and only a `Chat` carries any.
  */
 export const actOnGoal = async (
@@ -70,6 +74,27 @@ export const actOnGoal = async (
   attachments: readonly string[] = [],
 ): Promise<void> => {
   await post(`${goalPath(id)}/act`, { ...action, ...withAttachments(attachments) })
+}
+
+/**
+ * `GET /api/goals/:id/pull-request`. Free of a `claude`, and one forge process per request:
+ * the trak route's answer (`api/forge.ts`), about the goal branch.
+ */
+export const goalPullRequest = async (id: string): Promise<PullRequestDto> =>
+  decodePullRequest(await get(`${goalPath(id)}/pull-request`))
+
+/**
+ * `POST /api/goals/:id/merge-pull-request`. **Spends nothing**: the goal branch pushed and
+ * one `gh pr merge`, by `method`. The goal is done once GitHub says it merged; where GitHub
+ * only queued it, the goal goes on awaiting. `409 PullNotMerged` with GitHub's refusal, `409
+ * GoalBranchRefused` where the push failed, `409 NotParked` where no pull request stands,
+ * and `409 AtRest` once the goal is over.
+ */
+export const mergeGoalPullRequest = async (
+  id: string,
+  method: MergeMethodRequestDto["method"],
+): Promise<void> => {
+  await post(`${goalPath(id)}/merge-pull-request`, { method })
 }
 
 /**

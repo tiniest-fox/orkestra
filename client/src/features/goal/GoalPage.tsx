@@ -25,6 +25,7 @@ import GoalScreen from "./GoalScreen"
 import { useGoal } from "./useGoal"
 import { useDropGoal } from "./useDropGoal"
 import { useGoalAct } from "./useGoalAct"
+import { useGoalPull } from "./useGoalPull"
 import { useGoalSettings } from "./useGoalSettings"
 import { usePauseGoal } from "./usePauseGoal"
 import { useStopGoal } from "./useStopGoal"
@@ -43,6 +44,7 @@ const Goal = ({ id }: { readonly id: string }): ReactNode => {
   const drop = useDropGoal(id)
   const settings = useGoalSettings(id)
   const stopping = useStopGoal(id)
+  const pull = useGoalPull(id, data?.goal)
   const access = useAccess({ goal: id })
   const sharing = useShare({ goal: id })
   // Here rather than in the head, since a phone draws the list as a sheet after the pane.
@@ -79,6 +81,7 @@ const Goal = ({ id }: { readonly id: string }): ReactNode => {
       pause={pause}
       drop={drop}
       settings={settings}
+      pull={pull}
       stopping={stopping}
       // oxlint-disable-next-line react/purity -- read once per render on purpose: the poll redraws it, and no compiler memoizes this render
       now={Date.now()}

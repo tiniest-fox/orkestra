@@ -19,7 +19,7 @@
 import { afterEach, describe, expect, it } from "vitest"
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react"
 import FinishedActs from "./FinishedActs"
-import type { AutoMergeOffer } from "./FinishedActs"
+import type { AutoMergeOffer } from "./PullMergeAbove"
 import type { EndingCell } from "../finished"
 import type { Picked } from "../../pull-request/picks/reentryBody"
 import type { Archiving } from "../../useArchive"

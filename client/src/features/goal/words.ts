@@ -144,7 +144,12 @@ export const lineWords = (
                 "good",
               )
             : note(`You couldn't do it — ${event.action.note ?? "no reason given"}`, "bad")
+        // Logged only where there was nothing left to open: otherwise it is a `GoalPullOpened`.
         case "Reopen":
+          return note(
+            "You opened the pull request again, and nothing was left to merge. The goal is done",
+            "good",
+          )
         case "Confirm":
           return note("You confirmed the goal is done", "good")
         case "Retry":

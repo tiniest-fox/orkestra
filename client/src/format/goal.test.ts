@@ -1,8 +1,8 @@
 // Tier 1: the words a goal's state is drawn in, on the banner and the goal's head.
 
 import { describe, expect, it } from "vitest"
-import type { GoalStateDto } from "../api/types"
-import { goalAsk, goalEnding, goalWords, pastWhen } from "./goal"
+import type { GoalPullDto, GoalStateDto } from "../api/types"
+import { goalAsk, goalEnding, goalWords, pastWhen, pullLine } from "./goal"
 
 const trak = (status: "live" | "landed" | "dropped") =>
   ({ id: "t", title: "t", mode: "smart", status }) as const
@@ -146,5 +146,68 @@ describe("a goal at rest", () => {
     const at = new Date(2026, 9, 20, 14, 2).getTime()
     expect(pastWhen(at, at + 1000)).toBe("Tue 14:02")
     expect(pastWhen(at, at + 10 * 86_400_000)).toBe("20 Oct")
+  })
+})
+
+describe("a goal whose pull request stands", () => {
+  type Read = NonNullable<GoalPullDto["read"]>
+  const awaiting = (over: Partial<Read>, traks: ReturnType<typeof trak>[] = []) => ({
+    ...goalIn({ _tag: "AwaitingMerge" }),
+    traks,
+    pull: {
+      url: "https://github.com/o/r/pull/214",
+      base: "main",
+      fixing: ["t"],
+      read: {
+        number: 214,
+        state: "open",
+        merging: "clean",
+        checks: "passed",
+        isDraft: false,
+        settled: true,
+        ...over,
+      },
+    } satisfies GoalPullDto,
+  })
+
+  it.each<[string, Partial<Read>]>([
+    ["Merge #214 into main", {}],
+    ["#214 conflicts with main", { merging: "conflicting" }],
+    ["#214 is behind main", { merging: "behind" }],
+    ["A check failed on #214", { checks: "failed" }],
+    ["A check on #214 waits for approval on GitHub", { checks: "pending", held: true }],
+    ["#214 is still a draft", { isDraft: true }],
+    ["#214 needs a review", { merging: "blocked", decision: "reviewRequired" }],
+    ["GitHub will not merge #214", { merging: "blocked" }],
+  ])("asks: %s", (ask, over) => {
+    const goal = awaiting(over)
+    expect(goalAsk(goal)).toBe(ask)
+    expect(goalWords(goal)).toEqual({ label: "Awaiting merge", ink: "waiting" })
+  })
+
+  it("asks nothing while a trak fixes it or the checks run, and says which", () => {
+    const fixing = awaiting({ checks: "failed" }, [trak("live")])
+    expect(goalAsk(fixing)).toBeUndefined()
+    expect(pullLine(fixing)).toBe("A trak is fixing a failing check")
+    expect(goalWords(fixing).ink).toBe("working")
+    const running = awaiting({ checks: "running" })
+    expect(goalAsk(running)).toBeUndefined()
+    expect(pullLine(running)).toBe("Checks are running on #214")
+  })
+
+  it("goes on awaiting the merge through a composer turn, in the composer's ink", () => {
+    const goal = { ...awaiting({ merging: "conflicting" }), state: { _tag: "Composing" } as const }
+    expect(goalWords(goal)).toEqual({ label: "Awaiting merge", ink: "composer" })
+    expect(pullLine(goal)).toBe("The composer is looking at a conflict with main")
+    expect(goalWords({ ...goal, paused: true }).label).toBe("Paused")
+  })
+
+  it("names the pull request closed without merging", () => {
+    const goal = {
+      ...awaiting({ state: "closed" }),
+      state: { _tag: "AtGate", gate: "closed" } as const,
+    }
+    expect(goalAsk(goal)).toBe("Decide what happens to #214")
+    expect(goalWords(goal).label).toBe("Closed, not merged")
   })
 })

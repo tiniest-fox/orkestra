@@ -247,6 +247,7 @@ const born = (t: Trak, e: Extract<Event, { _tag: "TrakCreated" }>): Trak => ({
   goalBranch: e.goalBranch,
   owner: e.owner,
   autoMerge: e.autoMerge === true ? { sentBack: 0, stopped: undefined } : undefined,
+  mergeMethod: e.mergeMethod,
   decisions: e.decisions ?? [],
   inherited: e.artifacts ?? [],
   split: e.split,

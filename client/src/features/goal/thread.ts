@@ -88,6 +88,7 @@ export type GoalLineDto = Extract<
       | "GoalResumed"
       | "GoalDropped"
       | "GoalPullOpened"
+      | "GoalPullBlocked"
       | "GoalPullMerged"
       | "TrakDropped"
   }
@@ -127,6 +128,7 @@ const asMove = (e: GoalEventDto): GoalMoveDto | undefined => {
     case "GoalDropped":
     case "GoalSettingsChanged":
     case "GoalPullOpened":
+    case "GoalPullBlocked":
     case "GoalPullMerged":
     case "SubgoalWoke":
       return undefined
@@ -149,6 +151,7 @@ const asLine = (e: GoalEventDto): GoalLineDto | undefined => {
     case "GoalResumed":
     case "GoalDropped":
     case "GoalPullOpened":
+    case "GoalPullBlocked":
     case "GoalPullMerged":
       return e
     case "GoalSettingsChanged":

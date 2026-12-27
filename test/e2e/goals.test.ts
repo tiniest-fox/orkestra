@@ -48,7 +48,14 @@ import { goalRoutes, startGoal as startWithSpec } from "../../src/app/goals.js"
 import { trakRoutes } from "../../src/app/routes/trak.js"
 import { act, human, idle, logged } from "../support/scenario.js"
 import { library } from "../support/library.js"
-import { crashesOn, hangsOn, onPrompt, onPromptAfter, reply } from "../support/scripted-agent.js"
+import {
+  crashesOn,
+  hangsOn,
+  onPrompt,
+  onPromptAfter,
+  reply,
+  type Turn,
+} from "../support/scripted-agent.js"
 import { Drives, openTrak } from "../../src/app/drive.js"
 import { forgeSweep, sweepMemory } from "../../src/app/forge-sweep.js"
 import { GoalDrives } from "../../src/app/goal-drives.js"
@@ -457,7 +464,9 @@ const replayed = (id: TrakId) =>
 
 const woken = (g: Goal): boolean => g.wakes.length > 0 && isWatching(g)
 const kindsOf = (g: Goal): readonly string[] =>
-  g.wakes.map((w) => `${"trak" in w ? w.trak : w.subgoal}:${w.kind}`)
+  g.wakes.map((w) =>
+    "pull" in w ? `pull:${w.pull}` : `${"trak" in w ? w.trak : w.subgoal}:${w.kind}`,
+  )
 
 /** The composer's turn after a wake, answered every time it is asked. */
 const READS = { ...onPrompt(/traks needs you/, "Read them."), repeatable: true }
@@ -1506,6 +1515,11 @@ interface Said {
   /** What a merge answers, and whether GitHub then says it merged. */
   merge: ForgeMerge
   lands: boolean
+  /** The checks that failed on it, which only the whole answer names. */
+  failing: readonly string[]
+  /** The pull requests of the goal's traks, by branch, and what merging one does to `origin`. */
+  readonly traks: Map<string, PullRequestSummary>
+  land: (branch: string) => void
 }
 
 /**
@@ -1520,6 +1534,9 @@ const forgeOpening = (...answers: readonly ForgeOpen[]) => {
     reachable: true,
     merge: ForgeMerge.Merged(),
     lands: true,
+    failing: [],
+    traks: new Map(),
+    land: () => undefined,
   }
   const opened: { head: string; base: string; title: string; body: string }[] = []
   const reopening: (string | undefined)[] = []
@@ -1531,22 +1548,28 @@ const forgeOpening = (...answers: readonly ForgeOpen[]) => {
           ? ForgeAnswer.Unavailable({ why: "no network" })
           : says.pull === undefined
             ? ForgeAnswer.None()
-            : ForgeAnswer.Found({ pullRequest: wholeOf(says.pull) }),
+            : ForgeAnswer.Found({ pullRequest: wholeOf(says.pull, says.failing) }),
       ),
     listing: (branches) =>
       Effect.sync(() =>
         says.reachable
           ? ForgeListing.Listed({
-              entries: branches.map((branch) => ({
-                branch,
-                ...(says.pull === undefined ? {} : { pull: says.pull }),
-              })),
+              entries: branches.map((branch) => {
+                const pull = branch === GOAL_BRANCH ? says.pull : says.traks.get(branch)
+                return { branch, ...(pull === undefined ? {} : { pull }) }
+              }),
             })
           : ForgeListing.Unavailable({ why: "no network" }),
       ),
-    merge: (_branch, pick) =>
+    merge: (branch, pick) =>
       Effect.sync(() => {
         picks.push(pick)
+        const own = says.traks.get(branch)
+        if (own !== undefined) {
+          says.land(branch)
+          says.traks.set(branch, { ...own, state: "merged", mergeCommit: "9f31c07aa11" })
+          return ForgeMerge.Merged()
+        }
         if (says.pull !== undefined && says.merge._tag === "Merged" && says.lands) {
           says.pull = { ...says.pull, state: "merged" }
         }
@@ -1567,11 +1590,14 @@ const forgeOpening = (...answers: readonly ForgeOpen[]) => {
 }
 
 /** The one-branch answer beside the listing's: the same pull request, with nothing under it. */
-const wholeOf = ({ decision, checks, ...pull }: PullRequestSummary): PullRequest => ({
+const wholeOf = (
+  { decision, checks, ...pull }: PullRequestSummary,
+  failing: readonly string[],
+): PullRequest => ({
   ...pull,
   ...(decision === undefined ? {} : { decision }),
   rollup: checks,
-  checks: [],
+  checks: failing.map((name) => ({ id: name, name, verdict: "failed" })),
   reviews: [],
   conversation: [],
   truncated: [],
@@ -2839,24 +2865,31 @@ const saidByGitHub = (forge: OpeningForge, change: Partial<PullRequestSummary>) 
     yield* sweep
   })
 
-/** `overGoalBranch`, with a composer turn a chat starts held until `released`. */
-const overHeldTurn = (
+/** `overGoalBranch`, with the composer's and the traks' turns scripted. */
+const overTurns = (
   forge: OpeningForge,
-  released: Deferred.Deferred<void>,
-  body: (around: string, repoDir: string) => ReturnType<FlowBody>,
+  turns: readonly Turn[],
+  body: (around: string, repoDir: string, agents: Parameters<FlowBody>[1]) => ReturnType<FlowBody>,
 ) =>
   onGit.runFlow(
-    [heldChat(released)],
-    (_id, _agents, _checks, repoDir) =>
+    turns,
+    (_id, agents, _checks, repoDir) =>
       Effect.gen(function* () {
         const around = yield* unmergedGoal(repoDir)
-        yield* body(around, repoDir)
+        yield* body(around, repoDir, agents)
         rmSync(around, { recursive: true, force: true })
       }),
     undefined,
     undefined,
     forge.layer,
   )
+
+/** `overTurns`, with a composer turn a chat starts held until `released`. */
+const overHeldTurn = (
+  forge: OpeningForge,
+  released: Deferred.Deferred<void>,
+  body: (around: string, repoDir: string) => ReturnType<FlowBody>,
+) => overTurns(forge, [heldChat(released)], body)
 
 describe("a goal awaiting its pull request's merge", () => {
   it("is done, and its checkout gone, once GitHub says it merged", async () => {
@@ -2940,12 +2973,18 @@ describe("what the sweep hears of a goal's pull request", () => {
     await overGoalBranch(forge, (_around, repoDir) =>
       Effect.gen(function* () {
         yield* confirmedOpen(repoDir)
-        yield* saidByGitHub(forge, { merging: "conflicting" })
+        // A review that is missing is the person's, so nothing wakes the composer for it.
+        const memory = yield* sweepMemory
+        if (forge.says.pull !== undefined) {
+          forge.says.pull = { ...forge.says.pull, merging: "blocked", checks: "passed" }
+        }
+        yield* forgeSweep(memory)
+        yield* forgeSweep(memory)
         const { goal, log } = Schema.decodeUnknownSync(GoalDetailDto)(yield* pageOf(""))
         expect(goal).toMatchObject({
           state: { _tag: "AwaitingMerge" },
           offers: ["Chat"],
-          pull: { base: "main", read: { number: 1, merging: "conflicting" }, fixing: [] },
+          pull: { base: "main", read: { number: 1, merging: "blocked" }, fixing: [] },
         })
         expect(goal.waitingSince).toBeDefined()
         expect(log.at(-1)).toMatchObject({ _tag: "GoalPullOpened", base: "main" })
@@ -3003,12 +3042,153 @@ describe("what the sweep hears of a goal's pull request", () => {
         yield* chattedInto(SHIPPING)
         const again = yield* tool(SHIPPING, "propose_done", "p2", { summary: "Again." })
         expect(again).toMatchObject({ isError: true })
-        expect(again.text).toContain("its pull request is open")
+        expect(again.text).toContain("Orkestra has opened its pull request")
         const sub = yield* tool(SHIPPING, "open_subgoal", "s1", { title: "More" })
         expect(sub).toMatchObject({ isError: true })
         expect(sub.text).toContain("Open a trak on the goal branch instead")
         yield* Deferred.succeed(released, undefined)
         yield* goalWhere(SHIPPING, isAwaiting)
+      }),
+    )
+  })
+})
+
+/** What each kind of block is on GitHub, and what its fixing trak merges by. */
+const BLOCKS = [
+  { kind: "conflict", said: { merging: "conflicting" }, method: "merge", told: /conflicts with/ },
+  { kind: "checks", said: { checks: "failed" }, method: undefined, told: /it — lint, unit/ },
+] as const
+
+/** The composer's turn for a problem on the pull request, held until `released`. */
+const heldFix = (released: Deferred.Deferred<void>) =>
+  onPromptAfter(/The goal's pull request cannot merge/, Deferred.await(released), "Opened a fix.")
+
+/** The trak the goal opened last, off its log. */
+const lastTrak = (id: GoalId) =>
+  Effect.flatMap(goalNow(id), (g) => {
+    const last = g?.traks.at(-1)
+    return last === undefined ? Effect.die("the goal opened no trak") : Effect.succeed(last.id)
+  })
+
+/**
+ * The trak the composer opened taken to `Finished` with a file committed on it, and its own
+ * pull request into the goal branch ready: merging it moves the goal's to a new head.
+ */
+const fixReady = (forge: OpeningForge, id: TrakId) =>
+  Effect.gen(function* () {
+    yield* idle(id)
+    writeWork(worktreeOf(yield* replayed(id)), "fix.txt", "fixed\n")
+    yield* act(id, 0, human.approve())
+    yield* act(id, 1, human.approve())
+    const fix = yield* replayed(id)
+    expect(fix.state._tag).toBe("Finished")
+    const { path, branch } = worktreeOf(fix)
+    const own = pullAt("https://example.invalid/2")
+    forge.says.traks.set(branch, { ...own, base: GOAL_BRANCH, checks: "passed" })
+    forge.says.land = () => {
+      gitIn(path, "push", "-q", "origin", `HEAD:${GOAL_BRANCH}`)
+      forge.says.pull = { ...pullAt("https://example.invalid/1"), head: "ccc" }
+    }
+  })
+
+/** Sweeps until the fixing trak's own pull request has merged, and its goal has heard. */
+const fixLands = (id: TrakId) =>
+  Effect.gen(function* () {
+    const memory = yield* sweepMemory
+    // Two readings of a green head, the merge on the second, and a third to hear it.
+    yield* forgeSweep(memory)
+    yield* forgeSweep(memory)
+    yield* forgeSweep(memory)
+    yield* idle(id)
+    yield* reconcileGoals
+    return yield* goalWhere(SHIPPING, answered(2))
+  })
+
+/** The goal awaits its merge again, its composer having read `wakes` wakes. */
+const answered =
+  (wakes: number) =>
+  (g: Goal): boolean =>
+    g.read === wakes && isAwaiting(g)
+
+const problemsFiled = Effect.map(goalTags(SHIPPING), (tags) => countOf(tags, "GoalPullBlocked"))
+
+const FIXES = {
+  title: "Unblock the pull request",
+  description: "Fix what blocks it.",
+  mode: "manual",
+  auto_merge: true,
+}
+
+describe("a problem on a goal's pull request", () => {
+  it.each(BLOCKS)(
+    "wakes the composer once for $kind, and its trak lands on the same pull request",
+    async ({ kind, said: blocked, method, told: names }) => {
+      const forge = forgeOpening()
+      forge.says.failing = kind === "checks" ? ["lint", "unit"] : []
+      const released = Effect.runSync(Deferred.make<void>())
+      const turns = [heldFix(released), ...WORK, READS]
+      await overTurns(forge, turns, (around, repoDir, agents) =>
+        Effect.gen(function* () {
+          yield* confirmedOpen(repoDir)
+          yield* saidByGitHub(forge, blocked)
+          yield* sweep
+          yield* sweep
+          yield* untilRunning(SHIPPING)
+          expect(yield* problemsFiled).toBe(1)
+
+          const opened = yield* tool(SHIPPING, "open_trak", "t1", FIXES)
+          expect(opened.isError).toBe(false)
+          const fix = yield* lastTrak(SHIPPING)
+          expect((yield* replayed(fix)).mergeMethod).toBe(method)
+          yield* Deferred.succeed(released, undefined)
+          yield* goalWhere(SHIPPING, isAwaiting)
+          const asked = askedWith((yield* agents).requests, "pull request cannot merge")
+          expect(asked?.prompt).toMatch(names)
+          // A push halfway through the fix is a new head, still blocked, and wakes nobody.
+          yield* saidByGitHub(forge, { head: "bbb" })
+          expect(yield* problemsFiled).toBe(1)
+          expect((yield* goalNow(SHIPPING))?.waitingSince).toBeUndefined()
+
+          yield* fixReady(forge, fix)
+          expect(kindsOf(yield* fixLands(fix))).toEqual([`pull:${kind}`, `${fix}:landed`])
+          expect(forge.picks).toEqual([method])
+          const origin = join(around, "origin.git")
+          expect(gitIn(origin, "show", `${GOAL_BRANCH}:fix.txt`)).toBe("fixed")
+
+          yield* saidByGitHub(forge, { state: "merged" })
+          expect((yield* goalNow(SHIPPING))?.state._tag).toBe("Done")
+          expect(forge.opened.length).toBe(1)
+          const tags = yield* goalTags(SHIPPING)
+          expect(countOf(tags, "GoalPullOpened")).toBe(1)
+          expect(countOf(tags, "DoneProposed")).toBe(1)
+        }),
+      )
+    },
+  )
+
+  it("wakes the composer for three in a row, then asks the person, whose message starts it over", async () => {
+    const forge = forgeOpening()
+    const tries = { ...onPrompt(/pull request cannot merge/, "Tried."), repeatable: true }
+    const chats = onPrompt(/The person says/, "Trying another way.")
+    await overTurns(forge, [tries, chats], (_around, repoDir) =>
+      Effect.gen(function* () {
+        yield* confirmedOpen(repoDir)
+        for (const [i, head] of ["aaa", "bbb", "ccc"].entries()) {
+          yield* saidByGitHub(forge, { checks: "failed", head })
+          yield* goalWhere(SHIPPING, answered(i + 1))
+        }
+        expect((yield* goalNow(SHIPPING))?.waitingSince).toBeUndefined()
+        yield* saidByGitHub(forge, { head: "ddd" })
+        const stopped = yield* goalNow(SHIPPING)
+        expect(stopped).toMatchObject({ state: { _tag: "AwaitingMerge" }, read: 3 })
+        expect(yield* problemsFiled).toBe(3)
+        expect(stopped?.waitingSince).toBeDefined()
+        expect(yield* told).toBe("Ship goals: its pull request cannot merge")
+
+        yield* post(`/${SHIPPING}/act`, { _tag: "Chat", message: "Try once more." })
+        yield* goalWhere(SHIPPING, isAwaiting)
+        yield* sweep
+        yield* goalWhere(SHIPPING, answered(4))
       }),
     )
   })

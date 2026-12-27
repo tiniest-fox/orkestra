@@ -372,7 +372,8 @@ describe("a boundary with nothing to send", () => {
 const openedForGoal = (id: TrakId, goalBranch?: BranchName) =>
   Effect.gen(function* () {
     const goal = GoalId.make("g-1")
-    yield* advance(id, Events.trakForGoal("Ship", "manual", goal, undefined, false, goalBranch))
+    const lands = goalBranch === undefined ? undefined : { on: goalBranch }
+    yield* advance(id, Events.trakForGoal("Ship", "manual", goal, undefined, false, lands))
     yield* act(id, 0, human.approve())
     return yield* act(id, 1, human.approve())
   })

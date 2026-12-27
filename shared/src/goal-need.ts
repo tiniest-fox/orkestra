@@ -29,7 +29,11 @@ interface GoalStanding {
   }[]
   readonly subgoals: readonly { readonly status: "live" | "done" | "dropped" }[]
   readonly pull?:
-    | { readonly read?: PullStanding | undefined; readonly fixing: readonly string[] }
+    | {
+        readonly read?: PullStanding | undefined
+        readonly stale?: boolean | undefined
+        readonly fixing: readonly string[]
+      }
     | undefined
 }
 
@@ -37,7 +41,7 @@ interface GoalStanding {
  * Whether green checks have held. A commit just pushed reads green until its checks register,
  * so green counts only once `settled`; a rule on the default branch reads `blocked` until then.
  */
-const green = ({ checks, settled }: PullStanding): boolean =>
+export const pullGreen = ({ checks, settled }: PullStanding): boolean =>
   settled === true && (checks === "passed" || checks === "none")
 
 /**
@@ -50,16 +54,22 @@ export const pullBlocked = (read: PullStanding | undefined): boolean => {
   if (read === undefined) return false
   if (read.merging === "conflicting" || read.merging === "behind") return true
   if (read.checks === "failed" || read.held === true) return true
-  return green(read) && (read.isDraft || read.merging === "blocked")
+  return pullGreen(read) && (read.isDraft || read.merging === "blocked")
 }
 
 const pullMergeable = (read: PullStanding | undefined): boolean =>
-  read !== undefined && !pullBlocked(read) && green(read) && read.merging === "clean"
+  read !== undefined && !pullBlocked(read) && pullGreen(read) && read.merging === "clean"
+
+/** Whether a trak opened to fix the pull request is still live. */
+export const pullWorked = (goal: Pick<GoalStanding, "traks" | "pull">): boolean =>
+  goal.traks.some((t) => t.status === "live" && goal.pull?.fixing.includes(t.id) === true)
 
 /**
  * The gate the goal stands at, `failed` for a composer turn the provider lost, `idle`, or what
  * its pull request waits for: `mergeable` for the Merge press, and `blocked` where GitHub will
  * not take it and no trak opened since is working on that. `undefined` where it needs nobody.
+ * What GitHub said before a composer turn ended is `stale` and asks for nobody: the turn may
+ * have pushed the fix, and the next reading says.
  *
  * **A pause hides idle alone.** The person who paused a goal knows why nothing moves, while a
  * gate, a failure or a pull request is still theirs to answer.
@@ -75,10 +85,9 @@ export const goalNeed = (goal: GoalStanding) => {
         ? undefined
         : "idle"
     case "AwaitingMerge": {
-      const { read, fixing = [] } = goal.pull ?? {}
-      if (pullMergeable(read)) return "mergeable"
-      const worked = goal.traks.some((t) => t.status === "live" && fixing.includes(t.id))
-      return pullBlocked(read) && !worked ? "blocked" : undefined
+      if (goal.pull === undefined || goal.pull.stale === true) return undefined
+      if (pullMergeable(goal.pull.read)) return "mergeable"
+      return pullBlocked(goal.pull.read) && !pullWorked(goal) ? "blocked" : undefined
     }
     case "Composing":
     case "Done":

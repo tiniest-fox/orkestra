@@ -76,6 +76,7 @@ import {
   PlannedSubgoal,
   PlannedTrak,
   proposalCall,
+  pullConflicts,
   sharedBudget,
   subgoalBranch,
   subgoalSpec,
@@ -696,6 +697,9 @@ const HANDLERS = {
           autoMerge,
           goalBranchOf(goal),
           goal.owner,
+          // A squash drops the default branch's commit from the goal branch, and GitHub then
+          // reports the same conflict again.
+          pullConflicts(goal) ? "merge" : undefined,
         )
         if (opening._tag === "Busy") return refusedFor({ busy: true })
         return yield* recorded(

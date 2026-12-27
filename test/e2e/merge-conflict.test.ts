@@ -278,7 +278,7 @@ describe("a goal's trak that conflicts with its goal branch", () => {
             GoalId.make("ship-1"),
             BranchName.make("origin/goal/ship"),
             false,
-            BranchName.make("goal/ship"),
+            { on: BranchName.make("goal/ship") },
           )
           const worktree = worktreeOf(yield* advance(id, born))
           writeWork(worktree, "flag.ts", "the trak's answer\n")

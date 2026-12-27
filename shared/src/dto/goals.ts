@@ -201,6 +201,8 @@ export const GoalPullDto = Schema.Struct({
       settled: Schema.optional(Schema.Literal(true)),
     }),
   ),
+  /** A composer turn ended since `read`, which may no longer hold. */
+  stale: Schema.optional(Schema.Literal(true)),
   /** The traks opened while it could not merge, by id: what works on it, while live. */
   fixing: Schema.Array(Schema.String),
 })
@@ -468,6 +470,13 @@ export const GoalPullOpenedDto = Schema.TaggedStruct("GoalPullOpened", {
   base: Schema.String,
   by: Schema.optional(Schema.String),
 })
+/** A conflict or failing checks on the goal's pull request woke its composer. */
+export const GoalPullBlockedDto = Schema.TaggedStruct("GoalPullBlocked", {
+  at: Schema.optional(Schema.Number),
+  kind: Schema.Literal("conflict", "checks"),
+  /** The checks that failed, where GitHub named them. */
+  failed: Schema.optional(Schema.Array(Schema.String)),
+})
 /** The goal's pull request merged, which ended the goal. */
 export const GoalPullMergedDto = Schema.TaggedStruct("GoalPullMerged", {
   at: Schema.optional(Schema.Number),
@@ -501,6 +510,7 @@ export const GoalEventDto = Schema.Union(
   GoalDroppedDto,
   GoalSettingsChangedDto,
   GoalPullOpenedDto,
+  GoalPullBlockedDto,
   GoalPullMergedDto,
 )
 export type GoalEventDto = Schema.Schema.Type<typeof GoalEventDto>

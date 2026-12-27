@@ -50,6 +50,7 @@ import {
   GoalTurnFailedDto,
   GoalTurnStoppedDto,
   GoalAwaitingMergeStateDto,
+  GoalPullBlockedDto,
   GoalPullMergedDto,
   GoalPullOpenedDto,
   type GoalPullDto,
@@ -3242,7 +3243,7 @@ const toActionRequestDto = (request: ActionRequest): GoalActionRequestDto => ({
   ...(request.trak === undefined ? {} : { trak: request.trak }),
 })
 
-const toGoalPullDto = ({ url, base, read, fixing }: GoalPull): GoalPullDto => ({
+const toGoalPullDto = ({ url, base, read, stale, fixing }: GoalPull): GoalPullDto => ({
   url,
   base,
   ...(read === undefined
@@ -3259,6 +3260,7 @@ const toGoalPullDto = ({ url, base, read, fixing }: GoalPull): GoalPullDto => ({
           ...(read.settled === undefined ? {} : { settled: read.settled }),
         },
       }),
+  ...(stale ? { stale } : {}),
   fixing: [...fixing],
 })
 
@@ -3327,6 +3329,23 @@ export const toGoalDto = (goal: Goal, running: boolean, parent?: Goal): GoalDto 
 /** Who pressed, where anybody was named. */
 const pressedField = (by: string | undefined): { readonly by?: string } =>
   by === undefined ? {} : { by }
+
+/** What happened to the goal's pull request. */
+const pullEventBody = (
+  e: Extract<GoalEvent, { readonly _tag: "GoalPullOpened" | "GoalPullBlocked" | "GoalPullMerged" }>,
+): GoalEventDto => {
+  switch (e._tag) {
+    case "GoalPullOpened":
+      return GoalPullOpenedDto.make({ url: e.url, base: e.base, ...pressedField(e.by) })
+    case "GoalPullBlocked":
+      return GoalPullBlockedDto.make({
+        kind: e.kind,
+        ...(e.failed === undefined ? {} : { failed: [...e.failed] }),
+      })
+    case "GoalPullMerged":
+      return GoalPullMergedDto.make({ url: e.url, ...pressedField(e.by) })
+  }
+}
 
 /**
  * `undefined` for a line the page has no use for: a waiting message and its delivery, which
@@ -3431,9 +3450,9 @@ const goalEventBody = (e: GoalEvent): GoalEventDto | undefined => {
     case "GoalSettingsChanged":
       return GoalSettingsChangedDto.make({ limits: toGoalLimitsDto(e.limits) })
     case "GoalPullOpened":
-      return GoalPullOpenedDto.make({ url: e.url, base: e.base, ...pressedField(e.by) })
+    case "GoalPullBlocked":
     case "GoalPullMerged":
-      return GoalPullMergedDto.make({ url: e.url, ...pressedField(e.by) })
+      return pullEventBody(e)
   }
 }
 

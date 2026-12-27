@@ -28,6 +28,7 @@ import {
   type Goal,
   goalAtRest,
   GoalEvents,
+  pullProblem,
   type PullReading,
   sameReading,
 } from "../workflow/domain/goal.js"
@@ -256,33 +257,58 @@ const readingOf = (
 /**
  * What the sweep read of `asked`'s pull request, put on its log where it says something new,
  * and the person told where that begins something only they can move. A merge ends the goal.
+ * A problem its composer can fix — `pullProblem` — is filed beside the reading and wakes it;
+ * `failed` asks the forge which checks failed, and is run only for one being filed.
  *
  * `asked` is the goal as it stood before the forge was asked. Where its pull request was
- * opened again since, the answer is about the one that had closed, and the next tick asks.
+ * opened again since, or a composer turn ended that may have pushed to it, the answer is
+ * about what stood before, and the next tick asks.
  */
 export const hearGoalPull = (
   asked: Goal,
   pull: PullRequestSummary,
-  { held, settled }: { readonly held: boolean; readonly settled: boolean },
+  {
+    held,
+    settled,
+    failed,
+  }: {
+    readonly held: boolean
+    readonly settled: boolean
+    readonly failed: Effect.Effect<readonly string[], never, Forge>
+  },
 ) =>
   Effect.gen(function* () {
     const goals = yield* GoalStore
-    yield* (yield* Locks).withGoal(asked.id)(
+    const woke = yield* (yield* Locks).withGoal(asked.id)(
       readAgainOnConflict(
         Effect.gen(function* () {
           const goal = yield* goalOf(goals, asked.id)
-          if (goal?.pull === undefined || goalAtRest(goal.state)) return
-          if (goal.pull.openedAt !== asked.pull?.openedAt || !isGoalPull(goal, pull)) return
-          if (pull.state === "merged") return yield* pullMerged(goal, pull.url, goal.pull.base)
+          if (goal?.pull === undefined || goalAtRest(goal.state)) return false
+          if (goal.pull.openedAt !== asked.pull?.openedAt || !isGoalPull(goal, pull)) return false
+          if (pull.state === "merged") {
+            yield* pullMerged(goal, pull.url, goal.pull.base)
+            return false
+          }
+          if (goal.pull.stale && asked.pull?.stale !== true) return false
           const reading = readingOf(pull, held, settled)
-          if (reading === undefined || sameReading(goal.pull.read, reading)) return
-          const read = GoalEvents.pullRead(reading)
-          yield* goals.append(goal.id, [read], { after: goal.logged })
-          const heard = applyGoalEvent(goal, read)
+          if (reading === undefined) return false
+          const says = goal.pull.stale || !sameReading(goal.pull.read, reading)
+          const read = says ? [GoalEvents.pullRead(reading)] : []
+          const problem = pullProblem(read.reduce(applyGoalEvent, goal))
+          const filed =
+            problem === undefined
+              ? []
+              : [GoalEvents.pullBlocked(problem, problem.kind === "checks" ? yield* failed : [])]
+          const events = [...read, ...filed]
+          if (events.length === 0) return false
+          yield* goals.append(goal.id, events, { after: goal.logged })
+          const heard = events.reduce(applyGoalEvent, goal)
           if (goalNeed(heard) !== goalNeed(goal)) yield* told(heard)
+          return filed.length > 0
         }),
       ),
     )
+    if (woke) yield* (yield* GoalDrives).kick(asked.id)
   })
 
 const notMerged = (why: string, github?: GitHubRefused) =>

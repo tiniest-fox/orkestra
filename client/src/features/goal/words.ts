@@ -104,6 +104,15 @@ export const lineWords = (
       return note(`The goal was dropped — ${event.reason}`)
     case "GoalPullOpened":
       return note(`You opened the goal's pull request into ${event.base}`)
+    case "GoalPullBlocked": {
+      const failed = event.failed ?? []
+      return note(
+        event.kind === "conflict"
+          ? "The goal's pull request conflicts with its base. The composer was told"
+          : `Checks failed on the goal's pull request${failed.length === 0 ? "" : ` — ${failed.join(", ")}`}. The composer was told`,
+        "bad",
+      )
+    }
     case "GoalPullMerged":
       return note("The goal's pull request merged. The goal is done", "good")
     case "TrakDropped":

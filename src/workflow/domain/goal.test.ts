@@ -16,6 +16,8 @@ import {
   heldGoalChat,
   type GoalSpec,
   outcomeOf,
+  pullConflicts,
+  pullProblem,
   type PullReading,
   sameReading,
   outcomeSince,
@@ -1293,6 +1295,113 @@ describe("what a goal's pull request needs a person for", () => {
   })
 })
 
+const RED: PullReading = { ...READ, checks: "failed" }
+const TORN: PullReading = { ...READ, merging: "conflicting" }
+/** The awaiting goal's log with each reading heard as the sweep hears it: its problem filed. */
+const heard = (log: readonly GoalEvent[], ...readings: readonly PullReading[]) => {
+  const all = [...log]
+  for (const reading of readings) {
+    all.push(read(reading))
+    const problem = pullProblem(after(...all))
+    if (problem !== undefined) all.push(GoalEvents.pullBlocked(problem))
+  }
+  return all
+}
+const filedIn = (log: readonly GoalEvent[]) =>
+  log.flatMap((e) => (e._tag === "GoalPullBlocked" ? [`${e.kind} ${e.head ?? ""}`] : []))
+/** Every wake read by a turn that has ended. */
+const settledOn = (log: readonly GoalEvent[]) => [...log, ended(after(...log).wakes.length)]
+const FIX = GoalEvents.trakOpened("c9", A, "Fix", "smart")
+
+describe("a problem on a goal's pull request", () => {
+  it("wakes the composer once for one kind of block on one commit", () => {
+    const log = heard(awaiting, RED, RED)
+    expect(filedIn(log)).toEqual(["checks aaa"])
+    expect(after(...log)).toMatchObject({ state: { _tag: "Composing" }, owed: { _tag: "Woken" } })
+    expect(filedIn(heard(settledOn(log), RED, RED))).toEqual(["checks aaa"])
+  })
+
+  it("is a conflict for a branch behind too, and nothing for one a person has to move", () => {
+    expect(filedIn(heard(awaiting, { ...READ, merging: "behind" }))).toEqual(["conflict aaa"])
+    const persons = [
+      { ...GREEN, isDraft: true },
+      { ...GREEN, merging: "blocked" as const },
+      { ...READ, held: true as const },
+      { ...TORN, state: "closed" as const },
+    ]
+    for (const reading of persons) expect(filedIn(heard(awaiting, reading))).toEqual([])
+  })
+
+  it("is filed at once the first time, even while a turn runs, which owes another", () => {
+    const log = heard([...awaiting, CHAT], TORN)
+    expect(filedIn(log)).toEqual(["conflict aaa"])
+    expect(after(...log, ended(0))).toMatchObject({ owed: { _tag: "Woken" } })
+  })
+
+  it("waits after the first for the turn to end and its fixing trak to land", () => {
+    const next = { ...RED, head: "bbb" }
+    const woke = heard(awaiting, RED)
+    expect(filedIn(heard(woke, next))).toEqual(["checks aaa"])
+    const fixing = settledOn([...woke, FIX])
+    expect(filedIn(heard(fixing, next))).toEqual(["checks aaa"])
+    const landed = settledOn([...fixing, GoalEvents.trakWoke(A, "landed", 4)])
+    expect(filedIn(heard(landed, next))).toEqual(["checks aaa", "checks bbb"])
+  })
+
+  it("stops after three in a row, and the goal needs its person", () => {
+    let log: readonly GoalEvent[] = awaiting
+    for (const head of ["aaa", "bbb", "ccc", "ddd"]) log = settledOn(heard(log, { ...RED, head }))
+    expect(filedIn(log)).toEqual(["checks aaa", "checks bbb", "checks ccc"])
+    expect(after(...log, read({ ...RED, head: "ddd" }, 70)).waitingSince).toBe(70)
+    // A person's message starts the count over, and never files the same problem again.
+    const said = settledOn([...log, CHAT])
+    expect(filedIn(heard(said, { ...RED, head: "ccc" })).length).toBe(3)
+    expect(filedIn(heard(said, { ...RED, head: "ddd" })).at(-1)).toBe("checks ddd")
+    const waiting = settledOn([...log, GoalEvents.messageWaiting("k1", "Try again.")])
+    expect(filedIn(heard(waiting, { ...RED, head: "ddd" })).at(-1)).toBe("checks ddd")
+  })
+
+  it("starts over once GitHub reads the pull request clear, its checks held", () => {
+    const woke = settledOn(heard(awaiting, RED))
+    expect(filedIn(heard(woke, { ...READ, checks: "passed" }, RED)).length).toBe(1)
+    expect(filedIn(heard(woke, READ, RED)).length).toBe(1)
+    expect(filedIn(heard(woke, GREEN, RED))).toEqual(["checks aaa", "checks aaa"])
+  })
+
+  it("waits for a paused goal's resume, which takes the turn", () => {
+    const paused = heard([...awaiting, GoalEvents.paused([])], TORN)
+    expect(filedIn(paused)).toEqual(["conflict aaa"])
+    expect(owesTurn(after(...paused))).toBe(false)
+    expect(owesTurn(after(...paused, GoalEvents.resumed([])))).toBe(true)
+  })
+
+  it("asks no person off what GitHub said before the turn ended", () => {
+    const log = settledOn(heard(awaiting, TORN))
+    expect(after(...log).waitingSince).toBeUndefined()
+    expect(after(...log, read(TORN, 80)).waitingSince).toBe(80)
+  })
+
+  it("says whether a trak opened now has a conflict to fix", () => {
+    expect(pullConflicts(after(...awaiting, read(TORN)))).toBe(true)
+    expect(pullConflicts(after(...awaiting, read(RED)))).toBe(false)
+    expect(pullConflicts(after(...awaiting))).toBe(false)
+  })
+
+  it("is what the woken turn is told, with the pull request, and no trak is blamed for it", () => {
+    const goal = after(
+      ...awaiting,
+      read(RED),
+      GoalEvents.pullBlocked({ kind: "checks", head: "aaa" }, ["lint", "test"]),
+    )
+    const prompt = buildGoalPrompt(templates, goal, [], [goal])
+    expect(prompt).toContain("cannot merge: a check failed on it — lint, test.")
+    expect(prompt).toContain(`${PULL_URL} takes \`goal/g\` into \`main\``)
+    expect(prompt).not.toContain("traks needs you")
+    const torn = after(...heard(awaiting, TORN))
+    expect(buildGoalPrompt(templates, torn, [], [torn])).toContain("Call `merge_default_branch`")
+  })
+})
+
 describe("a reading that says nothing new", () => {
   it("is the same on every field that moves the goal, and on a close alone once closed", () => {
     expect(sameReading(undefined, READ)).toBe(false)
@@ -1344,6 +1453,7 @@ describe("a goal log written before goals awaited their merge", () => {
     const events = [
       GoalEvents.pullOpened(PULL_URL, "main"),
       read(GREEN),
+      GoalEvents.pullBlocked({ kind: "checks", head: "aaa" }, ["lint"]),
       GoalEvents.pullMerged(PULL_URL),
     ]
     for (const event of events) {

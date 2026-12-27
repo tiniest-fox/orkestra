@@ -44,7 +44,8 @@
 //
 // **A goal's own pull request is watched in the same call**, from the Confirm that opens it
 // until it merges: what GitHub says goes to `hearGoalPull` in `goal-pull.ts`, which is where a
-// goal's log is written. The sweep never merges it — that is a person's, whatever the goal's
+// goal's log is written, and where a conflict or a failed check is filed for the goal's
+// composer. The sweep never merges it — that is a person's, whatever the goal's
 // auto-merge says about its traks.
 //
 // Here rather than in `workflow/` for `conditions.ts`'s reason: it drives nothing itself
@@ -245,8 +246,8 @@ const archive = (trak: Trak, merged?: CommitSha) =>
 
 /**
  * The checks that failed on the head commit, by name — one more call, made only for a
- * trak about to be sent back for them. The forge being unreachable sends it back naming
- * none rather than waiting: the listing has already said they failed.
+ * trak about to be sent back for them, or a goal's composer about to be woken. The forge
+ * being unreachable names none rather than waiting: the listing has already said they failed.
  */
 const failedChecks = (branch: BranchName) =>
   Effect.map(
@@ -455,7 +456,11 @@ const hearGoal = (
     const green = yield* settled(memory, goal.id, pull)
     const held = pull.held === true && pull.state === "open" ? yield* heldChecks(branch) : []
     if (held === undefined) return
-    yield* hearGoalPull(goal, pull, { held: held.length > 0, settled: green })
+    yield* hearGoalPull(goal, pull, {
+      held: held.length > 0,
+      settled: green,
+      failed: failedChecks(branch),
+    })
   }).pipe(
     // The goal moved under the answer, or its log will not read: the next tick asks again.
     Effect.catchTags({

@@ -929,7 +929,8 @@ never sees it.
 - **The composer is woken by `Wake` alone** — a trak that landed, failed, stopped stuck
   or stopped on a failing check (`WakeKind`, decided in `outcomeOf`), one that handed
   work off, or a sub-goal confirmed done, dropped or failed (`SubgoalWoke`, decided in
-  `subgoalOutcome`). An approval or question gate is deliberately not on it:
+  `subgoalOutcome`), or a problem on the goal's own pull request (`GoalPullBlocked`, decided
+  in `pullProblem`). An approval or question gate is deliberately not on it:
   those gates are the person's, and a wake on one would hand the composer a press it may
   not make.
 - **Every goal gate stops for a person** — `file`, `escalation`, `action`, `done`, `closed`, and `plan`,
@@ -952,7 +953,11 @@ never sees it.
   a rule about a settled goal has to name both states. Only `GoalPullMerged` ends such a
   goal, from any state. **A bare `Confirm` on the log is a goal that closed with nothing to
   merge, or one from before this event existed**, and both replay to `Done`: never append one
-  beside a `GoalPullOpened`. `src/app/goal-pull.ts` is where the engine writes all three.
+  beside a `GoalPullOpened`. `src/app/goal-pull.ts` is where the engine writes them.
+- **`pullProblem` is asked on every sweep, not on a changed reading alone**, since a problem
+  held back while a fix runs is filed later off the same reading. A turn's ending marks
+  `Goal.pull` `stale`, so nobody is asked about a block the turn may just have pushed a fix
+  for, and the next reading is logged even where it says the same.
 - **A move that asks for a person is held on `Goal.pending` until the turn ends.** The gate
   opens from `GoalTurnEnded`, so nobody is asked about a move still being made.
 - **`goalOffers(state)` is the one list of presses.** The act route refuses by it and the

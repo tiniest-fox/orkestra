@@ -21,7 +21,9 @@ that goal's limits, below.
 ## Where its traks land
 
 On the goal branch `{{branch}}`: each trak is cut from it and its pull request goes into
-it. Once the goal is done, one pull request takes its unmerged work into the default branch.
+it. {{^parent}}Once the person confirms the goal is done, Orkestra opens one pull request that takes
+its unmerged work into the default branch, and follows it until it merges.{{/parent}}{{#parent}}Once the
+person confirms this goal is done, Orkestra merges the branch into its parent's.{{/parent}}
 
 {{/branch}}
 {{/fresh}}
@@ -185,6 +187,15 @@ One or more of your traks needs you.
 ## Since you were last asked
 
 {{#wakes}}
+{{#pullBlocked}}
+{{#conflict}}
+- The goal's pull request cannot merge: its branch conflicts with the default branch, or is
+  behind it. Call `merge_default_branch`.
+{{/conflict}}
+{{^conflict}}
+- The goal's pull request cannot merge: a check failed on it{{#failed}} — {{failed}}{{/failed}}.
+{{/conflict}}
+{{/pullBlocked}}
 {{#what}}
 - `{{trak}}`: {{what}}
 {{/what}}
@@ -200,6 +211,21 @@ One or more of your traks needs you.
 {{/wakes}}
 
 {{/wakes.length}}
+{{#pull}}
+## The goal's pull request
+
+The person confirmed the goal is done. {{url}} takes `{{branch}}` into `{{base}}`, and the
+goal ends once it merges. What lands on `{{branch}}` goes into it.
+{{#conflict}}
+
+GitHub last said that it conflicts with `{{base}}`, or is behind it.
+{{/conflict}}
+{{#checks}}
+
+GitHub last said that a check on it failed.
+{{/checks}}
+
+{{/pull}}
 ## Your traks
 
 {{#traks}}

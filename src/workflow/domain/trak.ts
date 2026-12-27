@@ -947,7 +947,8 @@ export interface Trak {
   readonly autoMerge: AutoMerge | undefined
   /**
    * The method a person picked on the finished band, which the press and auto-merge both
-   * merge with — `undefined` is the repository's default. Set by `MergeMethodPicked`.
+   * merge with — `undefined` is the repository's default. Set by `MergeMethodPicked`, and by
+   * `TrakCreated` on a goal's trak opened to fix a conflict.
    */
   readonly mergeMethod: MergeMethod | undefined
   /**

@@ -23,7 +23,9 @@ output differs from the one on the log — a word-for-word repeat appends nothin
 (`src/app/forge-sweep.ts`) asks GitHub about every `Finished` trak a goal opened or set to
 auto-merge, never a child, and appends only an archive, a send-back, a stop or a change in the checks held for
 approval (`AutoMergeHeld`) — or, with no `origin`,
-asks nothing and appends the local `Merged` the Merge press appends.
+asks nothing and appends the local `Merged` the Merge press appends. In the same call it asks
+about every pull request a goal is **awaiting merge** on, and writes what changed to that
+goal's log.
 
 **`advance` holds the trak's *log* permit across the read, the decision and the append**,
 and releases it before any command runs — `Locks` in `workflow/ports/locks.ts`, a pair of
@@ -958,6 +960,21 @@ never sees it.
   held back while a fix runs is filed later off the same reading. A turn's ending marks
   `Goal.pull` `stale`, so nobody is asked about a block the turn may just have pushed a fix
   for, and the next reading is logged even where it says the same.
+- **The engine never merges a goal's pull request by itself**, whatever `auto_merge:` says of
+  the goal's traks: the merge is a person's press or a merge on GitHub.
+- **What GitHub says of a goal's pull request is written only through `hearGoalPull` and
+  `mergeGoalPull`.** No answer, a branch left out of the answer and a mergeability not worked
+  out append nothing. An answer naming an older pull request than `Goal.pull` is late, and
+  `isGoalPull` refuses it: ending the goal on it calls unmerged work done.
+- **A push or a merge on GitHub stays outside `readAgainOnConflict`**, which reruns all it
+  wraps when another engine copy has appended: wrap only the read, the decision and the
+  append that follow.
+- **A trak opened while that pull request conflicts is born with `merge` as its merge
+  method** (`pullConflicts`). A squash drops the default branch's commit from the goal
+  branch's history, and GitHub reports the same conflict again.
+- **A new composer tool answers for a goal whose pull request stands**: refuse it, as
+  `propose_done` and `open_subgoal` are refused, where it would ask for a second Confirm or
+  leave work the merge would strand.
 - **A move that asks for a person is held on `Goal.pending` until the turn ends.** The gate
   opens from `GoalTurnEnded`, so nobody is asked about a move still being made.
 - **`goalOffers(state)` is the one list of presses.** The act route refuses by it and the

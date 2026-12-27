@@ -161,7 +161,7 @@ or the state moves to `AgentWorking` with nothing able to move it again.
 clock. There is no reconciler. The two things on a timer are the condition sweep in
 `src/app/conditions.ts`, which asks a resting trak's `conditions:` script again on the
 interval it declares, and the forge sweep in `src/app/forge-sweep.ts`, which asks GitHub
-about finished traks. Neither recovers anything — a trak either finds is at rest.
+about finished traks and goals awaiting merge. Neither recovers anything — a trak either finds is at rest.
 
 ```
 every ork command                           src/ork.ts
@@ -251,7 +251,8 @@ An unclaimed drive races a live `pnpm ork` on one log and leaves a stray `claude
 **Anything here that acts on a trak nobody pressed holds no drive key while it works, and
 re-reads the trak under the permit before it appends.** The condition sweep and the forge
 sweep are the two such actors. The forge sweep appends through `Drives.startIfStill`,
-which drops the event unless the re-read trak still passes the predicate it is given.
+which drops the event unless the re-read trak still passes the predicate it is given, and
+to a goal's log through `hearGoalPull`, which re-reads the goal under `withGoal`.
 `Drives.ask` is the condition sweep's shape: the script runs on a map of its own, so a
 person's archive or merge is never refused by a poll, and the answer becomes a drive only
 through `start`, which reads the log again and drops an answer a press has overtaken.

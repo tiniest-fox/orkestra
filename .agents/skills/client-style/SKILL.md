@@ -806,6 +806,12 @@ tool's view, the ⌘K palette — and a put-away one, which has no summary, as
 and the goal mark on a trak a goal opened; a surface with a row of its own draws neither,
 and nothing fails when it does.
 
+**A goal's Pull request tab is a finished trak's view of its pull request, drawn from the same
+parts** — `PullRequestPane` and what `goal/PullActs` takes from `trak-detail/finished/acts/`.
+A change to one of those parts changes both screens, so check both, and pass in the words that
+differ, as `BoxWords` does. A new row or press on a trak's pull request goes on the goal's tab
+too, except auto-merge, which a goal's pull request never has.
+
 **Work that ran in a sandbox is marked with `PlacePill` wherever it appears** — a step or
 turn head, a check band, a process row — and a sandboxed trak's mark with `CloudDisc`. A
 new surface that draws a turn, a check or a process takes the pill from the `place` its

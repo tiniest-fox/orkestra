@@ -231,12 +231,14 @@ everything a production system would want:
   request merged, and an **auto-merge** trak's pull request merged once it would go in
   cleanly with its checks passed and it waits on nothing but the merge, or sent back to its own composer when it would not —
   merged into the project's checkout instead where there is no `origin` —
+  and a goal's own pull request watched until a person merges it,
   and the one thing that watches moves nothing: a subscriber to the
   event feed sends a phone a push notification when a trak parks at a gate, finishes,
   fails or gives up waiting on a condition. The engine reads a clock for those and to
   stamp the log, never to decide anything else, so every other move is because a person
   ran a command — `ork resume` after a failure, `ork reenter` when the world comes back —
-  or because a goal's composer, woken by one of its traks landing or stopping, made it. A
+  or because a goal's composer, woken by one of its traks landing or stopping or by a
+  problem on the goal's pull request, made it. A
   boot checks every going goal's traks against their logs and runs a turn the goal owes,
   so a composer turn a stopped engine cut off is run again when it starts.
 - **Attachments past the chat bar.** A file can go with a trak or goal chat, a new trak

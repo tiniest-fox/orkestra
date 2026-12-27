@@ -87,6 +87,8 @@ export type GoalLineDto = Extract<
       | "GoalPaused"
       | "GoalResumed"
       | "GoalDropped"
+      | "GoalPullOpened"
+      | "GoalPullMerged"
       | "TrakDropped"
   }
 >
@@ -124,6 +126,8 @@ const asMove = (e: GoalEventDto): GoalMoveDto | undefined => {
     case "GoalResumed":
     case "GoalDropped":
     case "GoalSettingsChanged":
+    case "GoalPullOpened":
+    case "GoalPullMerged":
     case "SubgoalWoke":
       return undefined
   }
@@ -144,6 +148,8 @@ const asLine = (e: GoalEventDto): GoalLineDto | undefined => {
     case "GoalPaused":
     case "GoalResumed":
     case "GoalDropped":
+    case "GoalPullOpened":
+    case "GoalPullMerged":
       return e
     case "GoalSettingsChanged":
     case "GoalDismissed":
@@ -292,6 +298,8 @@ const GATE_MOVE = {
   escalation: "Escalated",
   action: "ActionRequested",
   done: "DoneProposed",
+  // GitHub closed the pull request: no move of the composer's asked.
+  closed: undefined,
 } as const
 
 /**

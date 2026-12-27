@@ -35,6 +35,7 @@ export const ringMark = (
     case "Composing":
       return goal.paused ? "pause" : "spin"
     case "Watching":
+    case "AwaitingMerge":
       return goal.paused ? "pause" : { open: openUnder(goal).open }
   }
 }

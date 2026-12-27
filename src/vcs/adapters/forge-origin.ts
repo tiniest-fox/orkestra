@@ -43,9 +43,9 @@ export const OriginForgeLayer = <E, R>(
         listing: (branches) => unlessNoOrigin(inner.listing(branches), ForgeListing.NoOrigin()),
         merge: (branch, pick) =>
           unlessNoOrigin(inner.merge(branch, pick), ForgeMerge.Refused({ why: NO_ORIGIN })),
-        openPullRequest: (head, base, title, body) =>
+        openPullRequest: (head, base, title, body, reopening) =>
           unlessNoOrigin(
-            inner.openPullRequest(head, base, title, body),
+            inner.openPullRequest(head, base, title, body, reopening),
             ForgeOpen.Refused({ why: NO_ORIGIN }),
           ),
         mergedHeads: (head, base) =>

@@ -102,6 +102,10 @@ export const lineWords = (
       return note("You resumed the goal")
     case "GoalDropped":
       return note(`The goal was dropped — ${event.reason}`)
+    case "GoalPullOpened":
+      return note(`You opened the goal's pull request into ${event.base}`)
+    case "GoalPullMerged":
+      return note("The goal's pull request merged. The goal is done", "good")
     case "TrakDropped":
       return note(`Dropped “${titleIn(goal, event.trak)}” — ${event.reason}`)
     case "GoalActed":
@@ -131,6 +135,7 @@ export const lineWords = (
                 "good",
               )
             : note(`You couldn't do it — ${event.action.note ?? "no reason given"}`, "bad")
+        case "Reopen":
         case "Confirm":
           return note("You confirmed the goal is done", "good")
         case "Retry":

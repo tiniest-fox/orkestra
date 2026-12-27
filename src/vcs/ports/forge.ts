@@ -9,9 +9,9 @@
 //
 // It writes two things. The merge of a pull request — for a trak a person or a goal set
 // to merge itself, made once the forge says it would go in, and for a person's press on
-// the finished band, which the forge itself accepts or refuses. And the one pull request
-// a goal's branch with unmerged work opens into the default branch when a person confirms
-// the goal done. Approving, re-running a check, resolving a thread and replying to a
+// the finished band or on a goal awaiting its merge, which the forge itself accepts or
+// refuses. And the one pull request a goal's branch with unmerged work opens into the
+// default branch when a person confirms the goal done, or opens again after a close. Approving, re-running a check, resolving a thread and replying to a
 // comment are all deliberately absent: what this repository does with a review is re-enter
 // the trak with it, so a forge we can otherwise write to would be a second way for work to
 // happen.
@@ -99,7 +99,11 @@ export interface ForgeShape {
   /**
    * Open a pull request from `head` into `base` under `title` and `body`, or update the
    * open one there already is, so a second call leaves one pull request rather than two.
-   * Nothing is merged. **No error channel, for the reason above**: a refusal and a forge
+   * Nothing is merged.
+   *
+   * `reopening` is the address of one closed without merging, which is opened again rather
+   * than a new one beside it, so its number, reviews and conversation are kept. A forge that
+   * refuses — the branch was pushed over since — opens a new one. **No error channel, for the reason above**: a refusal and a forge
    * that could not be reached are both `Refused`, with the reason.
    */
   readonly openPullRequest: (
@@ -107,6 +111,7 @@ export interface ForgeShape {
     base: BranchName,
     title: string,
     body: string,
+    reopening?: string,
   ) => Effect.Effect<ForgeOpen>
 
   /**

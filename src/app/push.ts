@@ -41,7 +41,7 @@ import {
   type SqliteLines,
   sqliteStorePath,
 } from "../workflow/adapters/store-sqlite.js"
-import type { GoalState } from "../workflow/domain/goal.js"
+import type { GoalNeed } from "@orkestra/shared/goal-need"
 import { replayHistory } from "../workflow/domain/replay.js"
 import {
   asGate,
@@ -552,31 +552,44 @@ export const notificationFor = (
     : { title: "Orkestra", body: line, url: `/traks/${id}`, tag: `trak:${id}` }
 }
 
+/** What each thing a goal needs a person for says on a lock screen; `idle` says nothing. */
+const goalNeedLine = (need: GoalNeed, called: string): string | undefined => {
+  switch (need) {
+    case "file":
+      return `${called}: the drafted goal file is waiting on you`
+    case "plan":
+      return `${called}: the plan is waiting on you`
+    case "escalation":
+      return `${called} has a question for you`
+    case "action":
+      return `${called} needs you to do something`
+    case "done":
+      return `${called} says it is done`
+    case "closed":
+      return `${called}: its pull request was closed without merging`
+    case "mergeable":
+      return `${called}: its pull request can merge`
+    case "blocked":
+      return `${called}: its pull request cannot merge`
+    case "failed":
+      return `${called}: its composer failed`
+    case "idle":
+    case undefined:
+      return undefined
+  }
+}
+
 /**
- * What a goal reaching a state is worth a buzz for: each of its gates, which always
- * wait for a person, and a composer turn the provider lost. Everything else is the goal
- * working, and says nothing.
+ * What a goal coming to need a person is worth a buzz for: each of its gates, a composer
+ * turn the provider lost, and a pull request that can merge or is stuck. Everything else is
+ * the goal working, and says nothing.
  */
 export const goalNotificationFor = (
   id: string,
-  state: GoalState,
+  need: GoalNeed,
   title: string,
 ): PushPayload | undefined => {
-  const called = clipped(title)
-  const line =
-    state._tag === "AtGate"
-      ? state.gate === "file"
-        ? `${called}: the drafted goal file is waiting on you`
-        : state.gate === "plan"
-          ? `${called}: the plan is waiting on you`
-          : state.gate === "escalation"
-            ? `${called} has a question for you`
-            : state.gate === "action"
-              ? `${called} needs you to do something`
-              : `${called} says it is done`
-      : state._tag === "Failed"
-        ? `${called}: its composer failed`
-        : undefined
+  const line = goalNeedLine(need, clipped(title))
   return line === undefined
     ? undefined
     : { title: "Orkestra", body: line, url: `/goals/${id}`, tag: `goal:${id}` }

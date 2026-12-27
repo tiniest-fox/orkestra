@@ -1,11 +1,10 @@
 import { Deferred, Effect, Fiber, Ref } from "effect"
 import { describe, expect, it } from "vitest"
-import { GoalState } from "../workflow/domain/goal.js"
 import { goalNotificationFor, keepDraining } from "./push.js"
 
 describe("a goal's push", () => {
   it("tells the person when the composer needs them to do something by hand", () => {
-    expect(goalNotificationFor("g-1", GoalState.AtGate({ gate: "action" }), "Search")).toEqual({
+    expect(goalNotificationFor("g-1", "action", "Search")).toEqual({
       title: "Orkestra",
       body: "Search needs you to do something",
       url: "/goals/g-1",
@@ -14,7 +13,7 @@ describe("a goal's push", () => {
   })
 
   it("says nothing while the goal watches its traks", () => {
-    expect(goalNotificationFor("g-1", GoalState.Watching(), "Search")).toBeUndefined()
+    expect(goalNotificationFor("g-1", undefined, "Search")).toBeUndefined()
   })
 })
 

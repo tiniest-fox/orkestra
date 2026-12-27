@@ -1200,7 +1200,7 @@ describe("picking the method a finished trak's pull request merges by", () => {
  * A `gh` answering each call by its first two arguments — `pr list` with `found`, `pr
  * create` with progress then the URL — and keeping every call's arguments.
  */
-const ghFinding = (found: string, exit = 0) => {
+const ghFinding = (found: string, exit = 0, reopened = 0) => {
   const calls: (readonly string[])[] = []
   const proc = Layer.succeed(Process, {
     spawn: (spec) =>
@@ -1208,6 +1208,7 @@ const ghFinding = (found: string, exit = 0) => {
         calls.push(spec.args)
         const [verb, sub] = spec.args
         if (verb === "pr" && sub === "list") return exits(exit, found)
+        if (verb === "pr" && sub === "reopen") return exits(reopened, "")
         if (verb === "pr" && sub === "create")
           return exits(0, "Creating…\nhttps://example.invalid/9")
         return exits(0, "")
@@ -1220,7 +1221,7 @@ const ghFinding = (found: string, exit = 0) => {
   return { layer: GhForgeLayer("/repo").pipe(Layer.provide(proc)), calls }
 }
 
-const openGoalPull = (gh: { readonly layer: Layer.Layer<Forge> }) =>
+const openGoalPull = (gh: { readonly layer: Layer.Layer<Forge> }, reopening?: string) =>
   Effect.runPromise(
     Effect.provide(
       Effect.flatMap(Forge, (forge) =>
@@ -1229,6 +1230,7 @@ const openGoalPull = (gh: { readonly layer: Layer.Layer<Forge> }) =>
           BranchName.make("main"),
           "Ship goals",
           "Goals ship.",
+          reopening,
         ),
       ),
       gh.layer,
@@ -1266,6 +1268,34 @@ const headsFrom = (layer: Layer.Layer<Forge>) =>
       layer,
     ),
   )
+
+/** What each `gh pr` call was. */
+const verbs = (gh: ReturnType<typeof ghFinding>) => gh.calls.map((args) => args[1])
+
+describe("opening a goal's closed pull request again on the forge", () => {
+  const CLOSED = "https://example.invalid/3"
+
+  it("reopens that one, and opens none beside it", async () => {
+    const gh = ghFinding("")
+    expect(await openGoalPull(gh, CLOSED)).toEqual(ForgeOpen.Opened({ url: CLOSED }))
+    expect(verbs(gh)).toEqual(["list", "reopen"])
+    expect(gh.calls[1]).toEqual(["pr", "reopen", CLOSED])
+  })
+
+  it("opens a new one where GitHub refuses to reopen it", async () => {
+    const gh = ghFinding("", 0, 1)
+    expect(await openGoalPull(gh, CLOSED)).toEqual(
+      ForgeOpen.Opened({ url: "https://example.invalid/9" }),
+    )
+    expect(verbs(gh)).toEqual(["list", "reopen", "create"])
+  })
+
+  it("updates the open one where somebody reopened it already", async () => {
+    const gh = ghFinding(CLOSED)
+    expect(await openGoalPull(gh, CLOSED)).toEqual(ForgeOpen.Opened({ url: CLOSED }))
+    expect(verbs(gh)).toEqual(["list", "edit"])
+  })
+})
 
 describe("the heads of a goal branch's merged pull requests", () => {
   it("asks for the merged ones from the branch into the base, and lists every head", async () => {

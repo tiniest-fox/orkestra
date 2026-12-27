@@ -932,13 +932,11 @@ never sees it.
   `subgoalOutcome`). An approval or question gate is deliberately not on it:
   those gates are the person's, and a wake on one would hand the composer a press it may
   not make.
-- **Every goal gate stops for a person** — `file`, `escalation`, `action`, `done`, and `plan`,
+- **Every goal gate stops for a person** — `file`, `escalation`, `action`, `done`, `closed`, and `plan`,
   which only an old log reaches: nothing appends `PlanProposed` now, and a goal opens its
   traks with nobody asked, but a log standing at that gate still replays there and is
   approved as before. A goal has
-  no run mode, so nothing reads `attention.ts` for one. A new gate needs its own arm in
-  `goalNotificationFor` in `src/app/push.ts`, whose last arm sends the `done` text and
-  fails no type check. A sub-goal never reaches `file`: its spec is its parent's plan
+  no run mode, so nothing reads `attention.ts` for one. A sub-goal never reaches `file`: its spec is its parent's plan
   entry.
 - **A goal drafted from a sentence usually stops at `escalation` or `action` before it has
   a file.** A goal with no file may call only the tools in `DRAFTING_TOOLS` in
@@ -948,13 +946,21 @@ never sees it.
   assume `file` is a goal's first gate. The turn that answers such a gate has to be told,
   under `{{#drafting}}` in `goal/turn.md`, to draft or ask again: a turn that ends with
   neither leaves the goal Watching with no file.
+- **A goal's pull request is a fact beside its state** — `Goal.pull`, set by
+  `GoalPullOpened` at Confirm. While it stands the goal settles at `AwaitingMerge` where it
+  would settle at `Watching`, or at the `closed` gate once GitHub says it closed unmerged, so
+  a rule about a settled goal has to name both states. Only `GoalPullMerged` ends such a
+  goal, from any state. **A bare `Confirm` on the log is a goal that closed with nothing to
+  merge, or one from before this event existed**, and both replay to `Done`: never append one
+  beside a `GoalPullOpened`. `src/app/goal-pull.ts` is where the engine writes all three.
 - **A move that asks for a person is held on `Goal.pending` until the turn ends.** The gate
   opens from `GoalTurnEnded`, so nobody is asked about a move still being made.
 - **`goalOffers(state)` is the one list of presses.** The act route refuses by it and the
   client draws `GoalDto.offers` from it; a second predicate is a second answer.
 - **`goalNeed` in `shared/src/goal-need.ts` is the one rule for when a goal needs a
-  person**: a gate, a failed turn, or idle — watching, not paused, with no live trak and no
-  live sub-goal. `applyGoalEvent` keeps `Goal.waitingSince` by it and the client's `goalAsk`
+  person**: a gate, a failed turn, idle — watching, not paused, with no live trak and no
+  live sub-goal — or a pull request that can merge, or that GitHub will not take while no
+  trak opened since is working on it. `applyGoalEvent` keeps `Goal.waitingSince` by it and the client's `goalAsk`
   words it, so the time and the ask cannot disagree. A new `GoalState` or gate answers there.
   A reader asks `goalAsk`, never whether `waitingSince` is set: a log with no times has none.
   A host keys a dismissal on `waitingSince`, so an event that leaves the need as it was must
@@ -981,7 +987,7 @@ top goal and of every sub-goal it opened against the top goal's limits, and a su
 own limits against its own traks. `merge_default_branch` moves `origin`'s goal branch and
 appends no event: the merge commit and the answer in the transcript are the record, so
 no replay, wake or `MoveView` sees it ran. `propose_done` and Confirm are refused while a sub-goal
-is still going. `message_subgoal` and `drop_subgoal` reach a live sub-goal this goal
+is still going, and `propose_done` and `open_subgoal` while the goal's pull request stands. `message_subgoal` and `drop_subgoal` reach a live sub-goal this goal
 opened, under the sub-goal's permit taken inside the parent's, and are refused on a
 sub-goal. The parent's log records each as `SubgoalMessaged` or `SubgoalDropped`, the drop
 before it runs: `SubgoalDropped` settles the sub-goal as dropped with no wake, and

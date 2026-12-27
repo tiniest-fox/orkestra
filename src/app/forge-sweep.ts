@@ -1,13 +1,13 @@
-// The forge sweep: every finished trak a goal opened or set to merge itself, asked about
-// on GitHub once a minute — archived once its pull request has merged, and merged once
-// GitHub says it would go in.
+// The forge sweep: every finished trak a goal opened or set to merge itself, and every goal
+// awaiting its own pull request's merge, asked about on GitHub once a minute — a trak
+// archived once its pull request has merged, and merged once GitHub says it would go in.
 //
 // **Why a goal needs it.** A trak holds at `Finished` until somebody archives it, and a
 // goal hears an ending only from the trak's own log — so without this, a goal waits on
 // a person's archive press to learn that work it opened has landed. The archive here is
 // the same `Closed` a person's press appends; asking the forge as it removes the branch
 // is what ends the trak `Merged`, and `Merged` is what wakes the goal as `landed`. Nothing
-// is written to the goal's log from here: `drop_trak` records a drop first, and an archive
+// is written to the goal's log about a trak from here: `drop_trak` records a drop first, and an archive
 // that did the same would hide the landing from the watcher.
 //
 // **Auto-merge is the second arm**, for any trak born with it, in a goal or not. A pull
@@ -42,13 +42,17 @@
 // running, or a time on an entry with no `wait_for`, holds the merge: `mergesPastWait`.
 // With no `origin` a time wait holds it whatever the entry says — `stillMergingLocally`.
 //
+// **A goal's own pull request is watched in the same call**, from the Confirm that opens it
+// until it merges: what GitHub says goes to `hearGoalPull` in `goal-pull.ts`, which is where a
+// goal's log is written. The sweep never merges it — that is a person's, whatever the goal's
+// auto-merge says about its traks.
+//
 // Here rather than in `workflow/` for `conditions.ts`'s reason: it drives nothing itself
 // and takes no key while it asks. One listing call per tick covers every trak it watches,
 // and each archive, send and stop goes through `Drives.startIfStill`, which re-reads the
 // trak under the permit — so a person's press during the forge call wins over it.
 
 import { Effect, Ref, Schedule } from "effect"
-import type { Scope } from "effect"
 import { PULL_REQUEST_BRANCH_LIMIT } from "@orkestra/shared/dto/forge"
 import { CommitSha } from "../vcs/index.js"
 import { Forge } from "../vcs/ports/forge.js"
@@ -57,23 +61,25 @@ import type { PullRequestSummary } from "../vcs/types/pull-request.js"
 import type { BranchName } from "../vcs/types/worktree.js"
 import { autoMerging, sendsSpent } from "../workflow/domain/attention.js"
 import { type Event, Events } from "../workflow/domain/event.js"
+import { type Goal, goalAtRest } from "../workflow/domain/goal.js"
 import {
   type ReentryCause,
   type StopCause,
   type Trak,
+  type GoalId,
   type TrakId,
   engineWait,
   mergesPastWait,
   waitingAt,
 } from "../workflow/domain/trak.js"
-import type { Archive } from "../workflow/ports/archive.js"
-import type { Idle } from "../workflow/ports/idle.js"
-import { heldJob, type Locks } from "../workflow/ports/locks.js"
+import { GoalStore } from "../workflow/ports/goal-store.js"
+import { heldJob } from "../workflow/ports/locks.js"
 import { Store } from "../workflow/ports/store.js"
-import type { StoreFailed } from "../workflow/ports/store-errors.js"
 import { liveTrak } from "./archive.js"
 import { ENGINE_ASKED_EVERY } from "./conditions.js"
 import { Drives } from "./drive.js"
+import { goalOf } from "./goal-drives.js"
+import { goalBranchOf, hearGoalPull } from "./goal-pull.js"
 import { HostGit } from "./host-git.js"
 import { destinationDirty, wouldConflict } from "./merge-destination.js"
 
@@ -130,13 +136,16 @@ interface Held {
   readonly head: string
 }
 
+/** Whose pull request it is: a trak's, or a goal's own. */
+type Pulled = TrakId | GoalId
+
 /**
- * What the sweep carries from one tick to the next, per trak: what the last tick read on
+ * What the sweep carries from one tick to the next, per pull request: what the last tick read on
  * which head, where that was a rollup that has to hold, and how many merges in a row the
  * forge has refused.
  */
 interface Memory {
-  readonly heldOn: ReadonlyMap<TrakId, Held>
+  readonly heldOn: ReadonlyMap<Pulled, Held>
   readonly refusals: ReadonlyMap<TrakId, number>
 }
 
@@ -146,11 +155,13 @@ export const sweepMemory: Effect.Effect<Ref.Ref<Memory>> = Ref.make<Memory>({
   refusals: new Map(),
 })
 
-const onlyFor = <V>(m: ReadonlyMap<TrakId, V>, ids: ReadonlySet<TrakId>): ReadonlyMap<TrakId, V> =>
-  new Map([...m].filter(([id]) => ids.has(id)))
+const onlyFor = <K extends Pulled, V>(
+  m: ReadonlyMap<K, V>,
+  ids: ReadonlySet<Pulled>,
+): ReadonlyMap<K, V> => new Map([...m].filter(([id]) => ids.has(id)))
 
 /** `m` with `id` set to `v`, or without it where `v` is absent. */
-const withEntry = <V>(m: ReadonlyMap<TrakId, V>, id: TrakId, v: V | undefined) => {
+const withEntry = <K extends Pulled, V>(m: ReadonlyMap<K, V>, id: K, v: V | undefined) => {
   const next = new Map(m)
   if (v === undefined) next.delete(id)
   else next.set(id, v)
@@ -188,15 +199,15 @@ const verdictOf = (pull: PullRequestSummary, held: boolean): Verdict => {
  * other reading forgets the head, so a `running` between two `passed` starts it over. A
  * head the forge did not name never settles.
  */
-const settled = (memory: Ref.Ref<Memory>, trak: Trak, pull: PullRequestSummary) =>
+const settled = (memory: Ref.Ref<Memory>, id: Pulled, pull: PullRequestSummary) =>
   Ref.modify(memory, (m): readonly [boolean, Memory] => {
     const { checks, head } = pull
     const holding = checks === "none" || checks === "passed"
-    const before = m.heldOn.get(trak.id)
+    const before = m.heldOn.get(id)
     const now = holding && head !== undefined ? { checks, head } : undefined
     return [
       now !== undefined && before?.checks === now.checks && before.head === now.head,
-      { ...m, heldOn: withEntry(m.heldOn, trak.id, now) },
+      { ...m, heldOn: withEntry(m.heldOn, id, now) },
     ]
   })
 
@@ -339,7 +350,7 @@ const autoMerge = (
   Effect.gen(function* () {
     // Asked on every tick, whatever the mergeability, so the head is recorded on its first
     // `none` or `passed` reading and the second can settle it.
-    const verdict = verdictOf(pull, yield* settled(memory, trak, pull))
+    const verdict = verdictOf(pull, yield* settled(memory, trak.id, pull))
     if (verdict === "wait") return yield* noteHeld(trak, branch, pull)
     if (verdict === "Blocked") return yield* stop(trak, { _tag: "Blocked" })
     if (verdict === "Conflict") return yield* sendBackPull(trak, pull, { _tag: "Conflict" })
@@ -411,52 +422,95 @@ const mergeLocally = (trak: Trak) =>
     }),
   )
 
+/** Every goal whose pull request stands. A log this build cannot decode is left out. */
+const awaitingGoals = Effect.gen(function* () {
+  const goals = yield* GoalStore
+  const found: Goal[] = []
+  for (const id of yield* goals.list()) {
+    const goal = yield* goalOf(goals, id).pipe(
+      Effect.catchTag("StoreUndecodable", (e) =>
+        Effect.as(Effect.logWarning(`forge sweep: left out: ${e.reason}`), undefined),
+      ),
+    )
+    if (goal?.pull !== undefined && !goalAtRest(goal.state)) found.push(goal)
+  }
+  return found
+})
+
+const leftFor = (goal: Goal, why: string) =>
+  Effect.logWarning(`forge sweep: goal ${goal.id}: its pull request was not recorded: ${why}`)
+
 /**
- * Archive every merged one among `traks`, and answer every open one that merges itself,
- * asked in one call. With no `origin` there is no forge to ask, and each trak that merges
- * itself is merged here instead. A merged pull request whose merge commit the forge does not yet
+ * What a goal's pull request says, handed to `hearGoalPull`. A check held for approval is
+ * asked for by name first, as `noteHeld` asks: the listing's flag may be of a run a later one
+ * replaced, and a forge that does not answer that has said nothing this tick.
+ */
+const hearGoal = (
+  memory: Ref.Ref<Memory>,
+  goal: Goal,
+  branch: BranchName,
+  pull: PullRequestSummary,
+) =>
+  Effect.gen(function* () {
+    const green = yield* settled(memory, goal.id, pull)
+    const held = pull.held === true && pull.state === "open" ? yield* heldChecks(branch) : []
+    if (held === undefined) return
+    yield* hearGoalPull(goal, pull, { held: held.length > 0, settled: green })
+  }).pipe(
+    // The goal moved under the answer, or its log will not read: the next tick asks again.
+    Effect.catchTags({
+      StoreUndecodable: (e) => leftFor(goal, e.reason),
+      StoreConflict: () => leftFor(goal, "its log moved"),
+      StoreFenced: () => leftFor(goal, "another engine copy holds it"),
+    }),
+  )
+
+/** One branch the sweep asks about, and whose it is. */
+type Asking =
+  | { readonly branch: BranchName; readonly trak: Trak }
+  | { readonly branch: BranchName; readonly goal: Goal }
+
+/**
+ * Archive every merged one among the traks, answer every open one that merges itself, and
+ * hear every goal's, asked in one call. With no `origin` there is no forge to ask, and each
+ * trak that merges itself is merged here instead. A merged pull request whose merge commit the forge does not yet
  * name is asked again next tick, since the close has nothing to carry.
  */
-const answerFromForge = (memory: Ref.Ref<Memory>, traks: readonly Trak[]) =>
+const answerFromForge = (memory: Ref.Ref<Memory>, asking: readonly Asking[]) =>
   Effect.gen(function* () {
-    const branched = traks.flatMap((t) =>
-      t.worktree === undefined ? [] : [{ trak: t, branch: t.worktree.branch }],
-    )
-    if (branched.length === 0) return
-    const listing = yield* (yield* Forge).listing(branched.map((b) => b.branch))
+    const listing = yield* (yield* Forge).listing(asking.map((a) => a.branch))
     if (listing._tag === "Unavailable") {
       return yield* Effect.logWarning(`forge sweep: could not ask the forge: ${listing.why}`)
     }
     if (listing._tag === "NoOrigin") {
-      for (const { trak } of branched) if (stillMergingLocally(trak)) yield* mergeLocally(trak)
+      for (const a of asking) {
+        if ("trak" in a && stillMergingLocally(a.trak)) yield* mergeLocally(a.trak)
+      }
       return
     }
-    for (const { trak, branch } of branched) {
-      const entry = listing.entries.find((e) => e.branch === branch)
+    for (const a of asking) {
+      const entry = listing.entries.find((e) => e.branch === a.branch)
       // No entry is a branch the forge was not heard on, which says nothing about it.
-      if (entry !== undefined) yield* answer(memory, trak, branch, entry.pull)
+      if (entry === undefined) continue
+      if ("trak" in a) yield* answer(memory, a.trak, a.branch, entry.pull)
+      else if (entry.pull !== undefined) yield* hearGoal(memory, a.goal, a.branch, entry.pull)
     }
   })
 
 /**
  * One pass: archive each goal's trak whose branch has landed — on the trak's own log, or
- * as a merged pull request on the forge — and merge or send back each trak that merges
- * itself.
+ * as a merged pull request on the forge — merge or send back each trak that merges itself,
+ * and tell each goal awaiting its merge what the forge says of its pull request.
  *
  * `StoreFailed` escapes, on `Conditions.sweep`'s argument: a disk that will not list its
  * traks is not a tick to skip quietly.
  */
-export const forgeSweep = (
-  memory: Ref.Ref<Memory>,
-): Effect.Effect<
-  void,
-  StoreFailed,
-  Store | Archive | Idle | Locks | Forge | Drives | HostGit | Vcs
-> =>
+export const forgeSweep = (memory: Ref.Ref<Memory>) =>
   Effect.gen(function* () {
     const traks = yield* watchedTraks
-    // A trak no longer watched takes its memory with it.
-    const ids = new Set(traks.map((t) => t.id))
+    // One no longer watched takes its memory with it.
+    const goals = yield* awaitingGoals
+    const ids = new Set<Pulled>([...traks.map((t) => t.id), ...goals.map((g) => g.id)])
     yield* Ref.update(memory, (m) => ({
       heldOn: onlyFor(m.heldOn, ids),
       refusals: onlyFor(m.refusals, ids),
@@ -468,7 +522,17 @@ export const forgeSweep = (
         yield* archive(trak)
       }
     }
-    const asking = traks.filter((t) => t.landed === undefined)
+    const asking: readonly Asking[] = [
+      ...traks.flatMap((t) =>
+        t.landed !== undefined || t.worktree === undefined
+          ? []
+          : [{ trak: t, branch: t.worktree.branch }],
+      ),
+      ...goals.flatMap((g) => {
+        const branch = goalBranchOf(g)
+        return branch === undefined ? [] : [{ goal: g, branch }]
+      }),
+    ]
     for (const run of inRuns(asking, PULL_REQUEST_BRANCH_LIMIT)) yield* answerFromForge(memory, run)
   })
 
@@ -478,11 +542,7 @@ export const forgeSweep = (
  * Under an external store it runs on the one engine copy holding its job, so a trak is never
  * archived twice. A tick that cannot list the store is logged and the next one tries again.
  */
-export const startForgeSweep: Effect.Effect<
-  void,
-  never,
-  Store | Archive | Idle | Locks | Forge | Drives | HostGit | Vcs | Scope.Scope
-> = Effect.flatMap(sweepMemory, (memory) =>
+export const startForgeSweep = Effect.flatMap(sweepMemory, (memory) =>
   Effect.forkScoped(
     heldJob(
       "forge",

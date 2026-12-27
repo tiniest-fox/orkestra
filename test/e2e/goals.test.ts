@@ -26,7 +26,7 @@ import {
 import { describe, expect, it } from "vitest"
 import { toWeb, type HttpServerResponse } from "@effect/platform/HttpServerResponse"
 import { CreatedDto } from "@orkestra/shared/dto/actions"
-import { McpToolResultDto } from "@orkestra/shared/dto/goals"
+import { GoalDetailDto, McpToolResultDto } from "@orkestra/shared/dto/goals"
 import { TrakDetailDto } from "@orkestra/shared/dto/trak"
 import { McpServer, SessionId } from "../../src/agent/types/session.js"
 import type { TranscriptEntry } from "../../src/agent/types/transcript-entry.js"
@@ -40,7 +40,7 @@ import {
   runFlowWithAgentLog,
   step,
 } from "../support/flow.js"
-import { forgeSaying, refusesMerge } from "../support/forge.js"
+import { forgeSaying } from "../support/forge.js"
 import { PushSent } from "../support/push-memory.js"
 import { worktreeOf, writeWork } from "../support/git.js"
 import { mount } from "../support/http.js"
@@ -58,10 +58,13 @@ import {
   CommitSha,
   ForgeAnswer,
   ForgeListing,
+  ForgeMerge,
   ForgeMergedHeads,
   ForgeOpen,
   MergeInto,
+  type MergeMethod,
 } from "../../src/vcs/index.js"
+import type { PullRequest, PullRequestSummary } from "../../src/vcs/types/pull-request.js"
 import { Forge } from "../../src/vcs/ports/forge.js"
 import { Vcs } from "../../src/vcs/ports/vcs.js"
 import { goalCheckoutPathFor } from "../../src/vcs/logic/paths.js"
@@ -1495,31 +1498,103 @@ describe("a running goal's settings", () => {
   })
 })
 
+/** What GitHub says of the goal branch's pull request, as a case sets it. */
+interface Said {
+  merged: ForgeMergedHeads
+  pull: PullRequestSummary | undefined
+  reachable: boolean
+  /** What a merge answers, and whether GitHub then says it merged. */
+  merge: ForgeMerge
+  lands: boolean
+}
+
 /**
- * A forge keeping every pull request it is asked to open, answering each with the next of
- * `answers`. `says.merged` is what it answers about the ones already merged: none, until a
- * case sets it.
+ * A forge on which each `openPullRequest` is recorded and answers the next of `answers`, and
+ * the goal branch's pull request is what `says` holds: none until one opens, and then open,
+ * its checks running. `reopening` and `picks` are what was handed over beside.
  */
 const forgeOpening = (...answers: readonly ForgeOpen[]) => {
-  const says: { merged: ForgeMergedHeads } = { merged: ForgeMergedHeads.Listed({ commits: [] }) }
+  const says: Said = {
+    merged: ForgeMergedHeads.Listed({ commits: [] }),
+    pull: undefined,
+    reachable: true,
+    merge: ForgeMerge.Merged(),
+    lands: true,
+  }
   const opened: { head: string; base: string; title: string; body: string }[] = []
+  const reopening: (string | undefined)[] = []
+  const picks: (MergeMethod | undefined)[] = []
   const layer = Layer.succeed(Forge, {
-    pullRequest: () => Effect.succeed(ForgeAnswer.None()),
-    listing: () => Effect.succeed(ForgeListing.Listed({ entries: [] })),
-    merge: refusesMerge,
-    openPullRequest: (head, base, title, body) =>
+    pullRequest: () =>
+      Effect.sync(() =>
+        !says.reachable
+          ? ForgeAnswer.Unavailable({ why: "no network" })
+          : says.pull === undefined
+            ? ForgeAnswer.None()
+            : ForgeAnswer.Found({ pullRequest: wholeOf(says.pull) }),
+      ),
+    listing: (branches) =>
+      Effect.sync(() =>
+        says.reachable
+          ? ForgeListing.Listed({
+              entries: branches.map((branch) => ({
+                branch,
+                ...(says.pull === undefined ? {} : { pull: says.pull }),
+              })),
+            })
+          : ForgeListing.Unavailable({ why: "no network" }),
+      ),
+    merge: (_branch, pick) =>
+      Effect.sync(() => {
+        picks.push(pick)
+        if (says.pull !== undefined && says.merge._tag === "Merged" && says.lands) {
+          says.pull = { ...says.pull, state: "merged" }
+        }
+        return says.merge
+      }),
+    openPullRequest: (head, base, title, body, again) =>
       Effect.sync(() => {
         opened.push({ head, base, title, body })
-        return answers[opened.length - 1] ?? ForgeOpen.Opened({ url: "https://example.invalid/1" })
+        reopening.push(again)
+        const answer =
+          answers[opened.length - 1] ?? ForgeOpen.Opened({ url: "https://example.invalid/1" })
+        if (answer._tag === "Opened") says.pull = pullAt(answer.url)
+        return answer
       }),
     mergedHeads: () => Effect.sync(() => says.merged),
   })
-  return { opened, says, layer }
+  return { opened, reopening, picks, says, layer }
 }
+
+/** The one-branch answer beside the listing's: the same pull request, with nothing under it. */
+const wholeOf = ({ decision, checks, ...pull }: PullRequestSummary): PullRequest => ({
+  ...pull,
+  ...(decision === undefined ? {} : { decision }),
+  rollup: checks,
+  checks: [],
+  reviews: [],
+  conversation: [],
+  truncated: [],
+  mergeMethods: [],
+})
+
+/** The pull request at `url` as GitHub first says it: open, clean, its checks running. */
+const pullAt = (url: string): PullRequestSummary => ({
+  number: Number(url.split("/").at(-1)),
+  title: "Ship goals",
+  url,
+  state: "open",
+  isDraft: false,
+  merging: "clean",
+  checks: "running",
+  base: "main",
+  head: "aaa",
+})
 
 const GOAL_BRANCH = "goal/ship"
 const atDone = (g: Goal): boolean => g.state._tag === "AtGate" && g.state.gate === "done"
-const isDone = (g: Goal): boolean => g.state._tag === "Done"
+const atClosed = (g: Goal): boolean => g.state._tag === "AtGate" && g.state.gate === "closed"
+const isAwaiting = (g: Goal): boolean => g.state._tag === "AwaitingMerge"
 
 /** A goal on a goal branch, at its done gate — written straight to its log. */
 const doneGoal = (id: GoalId) =>
@@ -1625,7 +1700,7 @@ describe("a goal with a goal branch", () => {
           expect(atDone(yield* goalWhere(id, atDone))).toBe(true)
 
           expect((yield* post(`/${id}/act`, { _tag: "Confirm" })).status).toBe(202)
-          yield* goalWhere(id, isDone)
+          yield* goalWhere(id, isAwaiting)
           const sent = { head: GOAL_BRANCH, base: "main", title: "Ship goals", body: "Goals ship." }
           expect(forge.opened).toEqual([sent, sent])
           rmSync(around, { recursive: true, force: true })
@@ -2158,6 +2233,7 @@ const pressConfirm = (repoDir: string) =>
   })
 
 const CLOSED = { status: 202, appended: 1, state: "Done", atDoneGate: false }
+const AWAITING = { ...CLOSED, state: "AwaitingMerge" }
 const REFUSED = { status: 409, appended: 0, state: "AtGate", atDoneGate: true }
 
 /** A flow over a goal branch on a real `origin` holding one commit `main` lacks. */
@@ -2334,7 +2410,7 @@ describe("Confirm on a goal whose branch holds unmerged work", () => {
         const checkout = yield* engineCheckout(repoDir)
         squashedOnOrigin(around)
         const unsent = commitIn(checkout, "unsent.txt", "unsent\n")
-        expect((yield* pressConfirm(repoDir)).came).toEqual(CLOSED)
+        expect(yield* pressConfirm(repoDir)).toMatchObject({ came: AWAITING, checkout: true })
         expect(gitIn(join(around, "origin.git"), "rev-parse", GOAL_BRANCH)).toBe(unsent)
         expect(forge.opened).toMatchObject([{ head: GOAL_BRANCH, base: "main" }])
       }),
@@ -2726,7 +2802,7 @@ describe("a goal where origin holds main but names no default branch", () => {
 
           const confirmed = yield* post(`/${id}/act`, { _tag: "Confirm" })
           expect(confirmed.status).toBe(202)
-          yield* goalWhere(id, isDone)
+          yield* goalWhere(id, isAwaiting)
           expect(forge.opened).toEqual([
             { head: GOAL_BRANCH, base: "main", title: "Ship goals", body: "Goals ship." },
           ])
@@ -2735,6 +2811,367 @@ describe("a goal where origin holds main but names no default branch", () => {
       undefined,
       undefined,
       forge.layer,
+    )
+  })
+})
+
+/** Confirm pressed with unmerged work, and the goal awaiting the merge, its checkout there. */
+const confirmedOpen = (repoDir: string) =>
+  Effect.gen(function* () {
+    const checkout = yield* engineCheckout(repoDir)
+    expect(yield* pressConfirm(repoDir)).toMatchObject({ came: AWAITING, checkout: true })
+    return checkout
+  })
+
+const mergePress = (method?: MergeMethod) =>
+  post(`/${SHIPPING}/merge-pull-request`, method === undefined ? {} : { method })
+
+/** What the goal's page reads at `path` under the goal. */
+const pageOf = (path: string) =>
+  Effect.flatMap(call(new Request(`http://localhost/api/goals/${SHIPPING}${path}`)), jsonOf)
+
+type OpeningForge = ReturnType<typeof forgeOpening>
+
+/** The pull request changed on GitHub, and one tick to hear it. */
+const saidByGitHub = (forge: OpeningForge, change: Partial<PullRequestSummary>) =>
+  Effect.gen(function* () {
+    if (forge.says.pull !== undefined) forge.says.pull = { ...forge.says.pull, ...change }
+    yield* sweep
+  })
+
+/** `overGoalBranch`, with a composer turn a chat starts held until `released`. */
+const overHeldTurn = (
+  forge: OpeningForge,
+  released: Deferred.Deferred<void>,
+  body: (around: string, repoDir: string) => ReturnType<FlowBody>,
+) =>
+  onGit.runFlow(
+    [heldChat(released)],
+    (_id, _agents, _checks, repoDir) =>
+      Effect.gen(function* () {
+        const around = yield* unmergedGoal(repoDir)
+        yield* body(around, repoDir)
+        rmSync(around, { recursive: true, force: true })
+      }),
+    undefined,
+    undefined,
+    forge.layer,
+  )
+
+describe("a goal awaiting its pull request's merge", () => {
+  it("is done, and its checkout gone, once GitHub says it merged", async () => {
+    const forge = forgeOpening()
+    await overGoalBranch(forge, (around, repoDir) =>
+      Effect.gen(function* () {
+        const checkout = yield* confirmedOpen(repoDir)
+        yield* sweep
+        expect((yield* goalNow(SHIPPING))?.state._tag).toBe("AwaitingMerge")
+        expect(existsSync(checkout)).toBe(true)
+        // Merged with the branch still there, and then heard.
+        squashedOnOrigin(around)
+        yield* saidByGitHub(forge, { state: "merged" })
+        expect(yield* goalNow(SHIPPING)).toMatchObject({
+          state: { _tag: "Done" },
+          done: "All of it landed.",
+        })
+        expect(existsSync(checkout)).toBe(false)
+        expect(forge.opened.length).toBe(1)
+        expect(forge.picks).toEqual([])
+      }),
+    )
+  })
+
+  it("is done from a running turn, which the merge stops", async () => {
+    const forge = forgeOpening()
+    const released = Effect.runSync(Deferred.make<void>())
+    await overHeldTurn(forge, released, (around, repoDir) =>
+      Effect.gen(function* () {
+        yield* confirmedOpen(repoDir)
+        yield* chattedInto(SHIPPING)
+        squashedOnOrigin(around)
+        yield* saidByGitHub(forge, { state: "merged" })
+        expect((yield* goalNow(SHIPPING))?.state._tag).toBe("Done")
+        expect(yield* runningNow(SHIPPING)).toBe(false)
+        expect((yield* goalTags(SHIPPING)).at(-1)).toBe("GoalPullMerged")
+      }),
+    )
+  })
+
+  it("keeps a checkout that holds a commit origin never had", async () => {
+    const forge = forgeOpening()
+    await overGoalBranch(forge, (around, repoDir) =>
+      Effect.gen(function* () {
+        const checkout = yield* confirmedOpen(repoDir)
+        const unsent = commitIn(checkout, "unsent.txt", "unsent\n")
+        squashedOnOrigin(around)
+        yield* saidByGitHub(forge, { state: "merged" })
+        expect((yield* goalNow(SHIPPING))?.state._tag).toBe("Done")
+        expect(gitIn(checkout, "rev-parse", "HEAD")).toBe(unsent)
+      }),
+    )
+  })
+})
+
+describe("what the sweep hears of a goal's pull request", () => {
+  it("logs what GitHub says once, and tells the person once when it can merge", async () => {
+    const forge = forgeOpening()
+    await overGoalBranch(forge, (_around, repoDir) =>
+      Effect.gen(function* () {
+        yield* confirmedOpen(repoDir)
+        const memory = yield* sweepMemory
+        if (forge.says.pull !== undefined)
+          forge.says.pull = { ...forge.says.pull, checks: "passed" }
+        yield* forgeSweep(memory)
+        // One green reading of a commit is not enough: its checks may not have registered.
+        expect((yield* goalNow(SHIPPING))?.waitingSince).toBeUndefined()
+        yield* forgeSweep(memory)
+        yield* forgeSweep(memory)
+        yield* forgeSweep(memory)
+        expect(countOf(yield* goalTags(SHIPPING), "GoalPullRead")).toBe(2)
+        expect((yield* goalNow(SHIPPING))?.waitingSince).toBeDefined()
+        expect(yield* told).toBe("Ship goals: its pull request can merge")
+        expect(yield* Queue.size(yield* PushSent)).toBe(0)
+      }),
+    )
+  })
+
+  it("puts the pull request on the goal's page, and answers for it whole", async () => {
+    const forge = forgeOpening()
+    await overGoalBranch(forge, (_around, repoDir) =>
+      Effect.gen(function* () {
+        yield* confirmedOpen(repoDir)
+        yield* saidByGitHub(forge, { merging: "conflicting" })
+        const { goal, log } = Schema.decodeUnknownSync(GoalDetailDto)(yield* pageOf(""))
+        expect(goal).toMatchObject({
+          state: { _tag: "AwaitingMerge" },
+          offers: ["Chat"],
+          pull: { base: "main", read: { number: 1, merging: "conflicting" }, fixing: [] },
+        })
+        expect(goal.waitingSince).toBeDefined()
+        expect(log.at(-1)).toMatchObject({ _tag: "GoalPullOpened", base: "main" })
+        expect(yield* pageOf("/pull-request")).toMatchObject({ _tag: "PullRequest", number: 1 })
+      }),
+    )
+  })
+
+  it("stays put while the forge cannot be reached, and on an answer that is not one", async () => {
+    const forge = forgeOpening()
+    await overGoalBranch(forge, (_around, repoDir) =>
+      Effect.gen(function* () {
+        yield* confirmedOpen(repoDir)
+        const before = yield* goalTags(SHIPPING)
+        forge.says.reachable = false
+        yield* saidByGitHub(forge, { state: "merged" })
+        forge.says.reachable = true
+        yield* saidByGitHub(forge, { state: "open", merging: "unknown" })
+        yield* saidByGitHub(forge, { state: "merged", base: "release" })
+        forge.says.pull = undefined
+        yield* sweep
+        expect(yield* goalTags(SHIPPING)).toEqual(before)
+        expect((yield* goalNow(SHIPPING))?.state._tag).toBe("AwaitingMerge")
+      }),
+    )
+  })
+
+  it("is closed on the merge by an engine started after the Confirm", async () => {
+    const forge = forgeOpening()
+    await overGoalBranch(forge, (around) =>
+      Effect.gen(function* () {
+        // The log is all a restarted engine has: no press, no memory of a tick, no turn.
+        yield* seedLog(yield* GoalStore, SHIPPING, [
+          GoalEvents.started({ ...SPEC, title: "Ship goals", branch: GOAL_BRANCH }),
+          GoalEvents.doneProposed("c2", "All of it landed."),
+          GoalEvents.turnEnded(SESSION, 0, undefined),
+          GoalEvents.pullOpened("https://example.invalid/1", "main"),
+        ])
+        yield* reconcileGoals
+        expect((yield* goalNow(SHIPPING))?.state._tag).toBe("AwaitingMerge")
+        squashedOnOrigin(around)
+        forge.says.pull = { ...pullAt("https://example.invalid/1"), state: "merged" }
+        yield* sweep
+        expect((yield* goalNow(SHIPPING))?.state._tag).toBe("Done")
+      }),
+    )
+  })
+
+  it("refuses the composer a second proposal and a sub-goal", async () => {
+    const forge = forgeOpening()
+    const released = Effect.runSync(Deferred.make<void>())
+    await overHeldTurn(forge, released, (_around, repoDir) =>
+      Effect.gen(function* () {
+        yield* confirmedOpen(repoDir)
+        yield* chattedInto(SHIPPING)
+        const again = yield* tool(SHIPPING, "propose_done", "p2", { summary: "Again." })
+        expect(again).toMatchObject({ isError: true })
+        expect(again.text).toContain("its pull request is open")
+        const sub = yield* tool(SHIPPING, "open_subgoal", "s1", { title: "More" })
+        expect(sub).toMatchObject({ isError: true })
+        expect(sub.text).toContain("Open a trak on the goal branch instead")
+        yield* Deferred.succeed(released, undefined)
+        yield* goalWhere(SHIPPING, isAwaiting)
+      }),
+    )
+  })
+})
+
+describe("the Merge press on a goal's pull request", () => {
+  it("merges by the method picked, what only the checkout held included, and ends the goal", async () => {
+    const forge = forgeOpening()
+    await overGoalBranch(forge, (around, repoDir) =>
+      Effect.gen(function* () {
+        const checkout = yield* confirmedOpen(repoDir)
+        const unsent = commitIn(checkout, "unsent.txt", "unsent\n")
+        expect((yield* mergePress("squash")).status).toBe(204)
+        expect(gitIn(join(around, "origin.git"), "rev-parse", GOAL_BRANCH)).toBe(unsent)
+        expect(forge.picks).toEqual(["squash"])
+        expect((yield* goalNow(SHIPPING))?.state._tag).toBe("Done")
+        expect(existsSync(checkout)).toBe(false)
+        expect((yield* mergePress()).status).toBe(409)
+        expect(forge.picks.length).toBe(1)
+      }),
+    )
+  })
+
+  it("hands GitHub's refusal back, and the goal still awaits", async () => {
+    const forge = forgeOpening()
+    forge.says.merge = ForgeMerge.Refused({ why: "gh exited 1: review required" })
+    await overGoalBranch(forge, (_around, repoDir) =>
+      Effect.gen(function* () {
+        yield* confirmedOpen(repoDir)
+        const refused = yield* mergePress()
+        expect(refused.status).toBe(409)
+        expect(yield* jsonOf(refused)).toMatchObject({
+          _tag: "PullNotMerged",
+          github: { write: "merge", ref: "#1", lines: ["review required"] },
+        })
+        expect((yield* goalNow(SHIPPING))?.state._tag).toBe("AwaitingMerge")
+      }),
+    )
+  })
+
+  it("leaves the goal awaiting where GitHub accepted into a queue, until the sweep hears it", async () => {
+    const forge = forgeOpening()
+    forge.says.lands = false
+    await overGoalBranch(forge, (around, repoDir) =>
+      Effect.gen(function* () {
+        const checkout = yield* confirmedOpen(repoDir)
+        expect((yield* mergePress()).status).toBe(204)
+        expect((yield* goalNow(SHIPPING))?.state._tag).toBe("AwaitingMerge")
+        expect(existsSync(checkout)).toBe(true)
+        squashedOnOrigin(around)
+        yield* saidByGitHub(forge, { state: "merged" })
+        expect((yield* goalNow(SHIPPING))?.state._tag).toBe("Done")
+      }),
+    )
+  })
+
+  it("is refused on a goal with no pull request standing", async () => {
+    await runFlow([], () =>
+      Effect.gen(function* () {
+        yield* doneGoal(SHIPPING)
+        const refused = yield* mergePress()
+        expect(refused.status).toBe(409)
+        expect(yield* jsonOf(refused)).toMatchObject({ _tag: "NotParked" })
+      }),
+    )
+  })
+})
+
+/** Confirmed, then closed on GitHub: the goal back with its person, its checkout still there. */
+const closedOnGitHub = (forge: OpeningForge, repoDir: string) =>
+  Effect.gen(function* () {
+    const checkout = yield* confirmedOpen(repoDir)
+    yield* saidByGitHub(forge, { state: "closed" })
+    yield* goalWhere(SHIPPING, atClosed)
+    expect(existsSync(checkout)).toBe(true)
+  })
+
+describe("a goal's pull request closed without merging", () => {
+  it("returns the goal to the person, and Reopen offers the same pull request again", async () => {
+    const forge = forgeOpening()
+    await overGoalBranch(forge, (_around, repoDir) =>
+      Effect.gen(function* () {
+        yield* closedOnGitHub(forge, repoDir)
+        expect(yield* told).toBe("Ship goals: its pull request was closed without merging")
+        expect((yield* post(`/${SHIPPING}/act`, { _tag: "Reopen" })).status).toBe(202)
+        expect((yield* goalNow(SHIPPING))?.state._tag).toBe("AwaitingMerge")
+        expect(forge.reopening).toEqual([undefined, "https://example.invalid/1"])
+      }),
+    )
+  })
+
+  it("follows the new pull request where the old would not reopen, whatever is said of the old", async () => {
+    const forge = forgeOpening(
+      ForgeOpen.Opened({ url: "https://example.invalid/1" }),
+      ForgeOpen.Opened({ url: "https://example.invalid/2" }),
+    )
+    await overGoalBranch(forge, (_around, repoDir) =>
+      Effect.gen(function* () {
+        yield* closedOnGitHub(forge, repoDir)
+        const old = forge.says.pull
+        yield* post(`/${SHIPPING}/act`, { _tag: "Reopen" })
+        // A listing that lags still names the one that closed.
+        forge.says.pull = old
+        yield* sweep
+        expect(yield* goalNow(SHIPPING)).toMatchObject({
+          state: { _tag: "AwaitingMerge" },
+          pull: { url: "https://example.invalid/2" },
+        })
+      }),
+    )
+  })
+
+  it("closes the goal on Reopen where the work landed another way, and refuses what Confirm refuses", async () => {
+    const forge = forgeOpening(
+      ForgeOpen.Opened({ url: "https://example.invalid/1" }),
+      ForgeOpen.Refused({ why: "the forge said no" }),
+    )
+    await overGoalBranch(forge, (around, repoDir) =>
+      Effect.gen(function* () {
+        yield* closedOnGitHub(forge, repoDir)
+        const refused = yield* post(`/${SHIPPING}/act`, { _tag: "Reopen" })
+        expect(refused.status).toBe(409)
+        expect(yield* jsonOf(refused)).toMatchObject({ _tag: "GoalBranchRefused" })
+        yield* goalWhere(SHIPPING, atClosed)
+        squashedOnOrigin(around)
+        expect((yield* post(`/${SHIPPING}/act`, { _tag: "Reopen" })).status).toBe(202)
+        expect((yield* goalNow(SHIPPING))?.state._tag).toBe("Done")
+        expect(forge.opened.length).toBe(2)
+      }),
+    )
+  })
+
+  it("goes back to work on a message, and only a new Confirm opens it again", async () => {
+    const forge = forgeOpening()
+    const released = Effect.runSync(Deferred.make<void>())
+    await overHeldTurn(forge, released, (_around, repoDir) =>
+      Effect.gen(function* () {
+        yield* closedOnGitHub(forge, repoDir)
+        yield* chattedInto(SHIPPING)
+        const again = yield* tool(SHIPPING, "propose_done", "p2", { summary: "Again." })
+        expect(again.isError).toBe(false)
+        yield* Deferred.succeed(released, undefined)
+        yield* goalWhere(SHIPPING, atDone)
+        yield* saidByGitHub(forge, { state: "open" })
+        expect(forge.opened.length).toBe(1)
+        expect((yield* post(`/${SHIPPING}/act`, { _tag: "Confirm" })).status).toBe(202)
+        expect((yield* goalNow(SHIPPING))?.state._tag).toBe("AwaitingMerge")
+        expect(forge.opened.length).toBe(2)
+      }),
+    )
+  })
+
+  it("is dropped by Drop, which leaves the pull request alone", async () => {
+    const forge = forgeOpening()
+    await overGoalBranch(forge, (_around, repoDir) =>
+      Effect.gen(function* () {
+        yield* closedOnGitHub(forge, repoDir)
+        yield* post(`/${SHIPPING}/drop`, { reason: "not wanted" })
+        yield* goalWhere(SHIPPING, isDropped)
+        yield* saidByGitHub(forge, { state: "merged" })
+        expect((yield* goalNow(SHIPPING))?.state._tag).toBe("Dropped")
+        expect(forge.picks).toEqual([])
+      }),
     )
   })
 })

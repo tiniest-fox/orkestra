@@ -431,6 +431,15 @@ const mergeBranch = (
     return Either.isLeft(merged) ? ForgeMerge.Refused({ why: merged.left }) : ForgeMerge.Merged()
   })
 
+/** `ForgeShape.openPullRequest`'s arguments. */
+interface Opening {
+  readonly head: BranchName
+  readonly base: BranchName
+  readonly title: string
+  readonly body: string
+  readonly reopening: string | undefined
+}
+
 /**
  * Found by asking for the open one from `head` into `base`, the question `open-pr.sh`
  * asks, and edited in place where there is one. `gh` prints the URL it created as its
@@ -439,10 +448,7 @@ const mergeBranch = (
 const openPull = (
   proc: ProcessShape,
   cwd: string,
-  head: BranchName,
-  base: BranchName,
-  title: string,
-  body: string,
+  { head, base, title, body, reopening }: Opening,
 ): Effect.Effect<ForgeOpen> =>
   Effect.gen(function* () {
     const found = yield* call(proc, cwd, [
@@ -463,6 +469,10 @@ const openPull = (
     ])
     if (Either.isLeft(found)) return ForgeOpen.Refused({ why: found.left })
     const url = found.right.trim()
+    if (url === "" && reopening !== undefined) {
+      const reopened = yield* call(proc, cwd, ["pr", "reopen", reopening])
+      if (Either.isRight(reopened)) return ForgeOpen.Opened({ url: reopening })
+    }
     const sent = yield* call(
       proc,
       cwd,
@@ -532,8 +542,8 @@ export const GhForgeLayer = (startDir: string): Layer.Layer<Forge, never, Proces
         pullRequest: (branch) => ask(proc, startDir, branch),
         listing: (branches) => list(proc, startDir, branches),
         merge: (branch, pick) => mergeBranch(proc, startDir, branch, pick),
-        openPullRequest: (head, base, title, body) =>
-          openPull(proc, startDir, head, base, title, body),
+        openPullRequest: (head, base, title, body, reopening) =>
+          openPull(proc, startDir, { head, base, title, body, reopening }),
         mergedHeads: (head, base) => mergedHeads(proc, startDir, head, base),
       } satisfies ForgeShape
     }),

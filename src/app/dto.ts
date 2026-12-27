@@ -49,6 +49,10 @@ import {
   GoalTurnEndedDto,
   GoalTurnFailedDto,
   GoalTurnStoppedDto,
+  GoalAwaitingMergeStateDto,
+  GoalPullMergedDto,
+  GoalPullOpenedDto,
+  type GoalPullDto,
   GoalWatchingStateDto,
 } from "@orkestra/shared/dto/goals"
 import { AutoMergeDto, type StopCauseDto } from "@orkestra/shared/dto/log"
@@ -392,7 +396,9 @@ import {
   type Goal,
   type GoalEvent,
   goalName,
+  goalAtRest,
   goalOffers,
+  type GoalPull,
   type GoalSpec,
   type GoalState,
 } from "../workflow/domain/goal.js"
@@ -3184,6 +3190,8 @@ const toGoalStateDto = (state: GoalState): GoalStateDto => {
       return GoalAtGateStateDto.make({ gate: state.gate })
     case "Watching":
       return GoalWatchingStateDto.make({})
+    case "AwaitingMerge":
+      return GoalAwaitingMergeStateDto.make({})
     case "Failed":
       return GoalFailedStateDto.make({ reason: state.reason })
     case "Done":
@@ -3232,6 +3240,26 @@ const toActionRequestDto = (request: ActionRequest): GoalActionRequestDto => ({
   steps: [...request.steps],
   why: request.why,
   ...(request.trak === undefined ? {} : { trak: request.trak }),
+})
+
+const toGoalPullDto = ({ url, base, read, fixing }: GoalPull): GoalPullDto => ({
+  url,
+  base,
+  ...(read === undefined
+    ? {}
+    : {
+        read: {
+          number: read.number,
+          state: read.state,
+          merging: read.merging,
+          checks: read.checks,
+          isDraft: read.isDraft,
+          ...(read.decision === undefined ? {} : { decision: read.decision }),
+          ...(read.held === undefined ? {} : { held: read.held }),
+          ...(read.settled === undefined ? {} : { settled: read.settled }),
+        },
+      }),
+  fixing: [...fixing],
 })
 
 /**
@@ -3286,6 +3314,8 @@ export const toGoalDto = (goal: Goal, running: boolean, parent?: Goal): GoalDto 
     ? { action: toActionRequestDto(goal.action) }
     : {}),
   ...(goal.done === undefined ? {} : { done: goal.done }),
+  // At rest the pull request stands for nothing any more: it merged, or was the person's.
+  ...(goal.pull === undefined || goalAtRest(goal.state) ? {} : { pull: toGoalPullDto(goal.pull) }),
   messages: goal.messages.map(waitingDto),
   ...(goal.startedAt === undefined ? {} : { startedAt: goal.startedAt }),
   ...(goal.endedAt === undefined ? {} : { endedAt: goal.endedAt }),
@@ -3293,6 +3323,10 @@ export const toGoalDto = (goal: Goal, running: boolean, parent?: Goal): GoalDto 
   dismissed: goal.dismissed,
   ...(goal.parent === undefined ? sharedWithField(goal.shares) : {}),
 })
+
+/** Who pressed, where anybody was named. */
+const pressedField = (by: string | undefined): { readonly by?: string } =>
+  by === undefined ? {} : { by }
 
 /**
  * `undefined` for a line the page has no use for: a waiting message and its delivery, which
@@ -3352,10 +3386,7 @@ const goalEventBody = (e: GoalEvent): GoalEventDto | undefined => {
     case "ActionRequested":
       return GoalActionRequestedDto.make({
         call: e.call,
-        title: e.title,
-        steps: [...e.steps],
-        why: e.why,
-        ...(e.trak === undefined ? {} : { trak: e.trak }),
+        ...toActionRequestDto({ ...e, trak: e.trak }),
       })
     case "DoneProposed":
       return GoalDoneProposedDto.make({ call: e.call, summary: e.summary })
@@ -3372,15 +3403,14 @@ const goalEventBody = (e: GoalEvent): GoalEventDto | undefined => {
     case "GoalActed":
       return e.action._tag === "Redraft"
         ? undefined
-        : GoalActedDto.make({
-            action: e.action,
-            ...(e.by === undefined ? {} : { by: e.by }),
-          })
+        : GoalActedDto.make({ action: e.action, ...pressedField(e.by) })
     case "GoalMessageWaiting":
     case "GoalMessageHeard":
     // Whose the goal is, and who it is shared with, show on its screen, not in its thread.
     case "GoalOwnerChanged":
     case "GoalShareChanged":
+    // What GitHub says of the pull request now is `GoalDto.pull`.
+    case "GoalPullRead":
     // The parent's thread draws these calls as ordinary call rows, and the sub-goal's own
     // row says where it stands: no move view is keyed to them yet.
     case "SubgoalMessaged":
@@ -3400,6 +3430,10 @@ const goalEventBody = (e: GoalEvent): GoalEventDto | undefined => {
       return GoalDroppedDto.make({ reason: e.reason })
     case "GoalSettingsChanged":
       return GoalSettingsChangedDto.make({ limits: toGoalLimitsDto(e.limits) })
+    case "GoalPullOpened":
+      return GoalPullOpenedDto.make({ url: e.url, base: e.base, ...pressedField(e.by) })
+    case "GoalPullMerged":
+      return GoalPullMergedDto.make({ url: e.url, ...pressedField(e.by) })
   }
 }
 

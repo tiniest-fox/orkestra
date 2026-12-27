@@ -10,7 +10,7 @@ import {
   NotFinishedDto,
   PullNotMergedDto,
 } from "@orkestra/shared/dto/common"
-import { type ForgeAnswer, ForgeMerge, githubRefused } from "../../vcs/index.js"
+import { ForgeMerge, githubRefused } from "../../vcs/index.js"
 import { Events } from "../../workflow/domain/event.js"
 import { commitMessage } from "../../workflow/domain/git-message.js"
 import { replayHistory } from "../../workflow/domain/replay.js"
@@ -19,7 +19,12 @@ import { Forge } from "../../vcs/ports/forge.js"
 import { Vcs } from "../../vcs/ports/vcs.js"
 import { toMergePreviewDto } from "../dto.js"
 import { HostGit } from "../host-git.js"
-import { destinationDirty, parentCheckout, wouldConflict } from "../merge-destination.js"
+import {
+  destinationDirty,
+  NO_PULL_REQUEST,
+  parentCheckout,
+  wouldConflict,
+} from "../merge-destination.js"
 import { startDrive } from "../drive.js"
 import { pathId, refuse } from "./common.js"
 import { needs } from "../people.js"
@@ -88,13 +93,6 @@ const mergeRoute = Router.post(
     )
   }),
 )
-
-/** Why there is no pull request to merge, for each answer that is not one. */
-const NO_PULL_REQUEST = {
-  None: "there is no pull request",
-  NoOrigin: "there is no `origin` remote",
-  Unavailable: "GitHub could not be asked",
-} satisfies Record<Exclude<ForgeAnswer["_tag"], "Found">, string>
 
 /**
  * Merge a finished trak's pull request on the forge — the press a person would make there,

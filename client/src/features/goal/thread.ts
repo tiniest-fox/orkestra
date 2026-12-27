@@ -46,6 +46,7 @@ export type GoalMoveDto =
           | "TrakRecomposed"
           | "Escalated"
           | "ActionRequested"
+          | "OwnerAsked"
           | "DoneProposed"
       }
     >
@@ -57,7 +58,13 @@ export type GoalMoveDto =
 export type GateMoveDto = Extract<
   GoalMoveDto,
   {
-    readonly _tag: "GoalDrafted" | "PlanProposed" | "Escalated" | "ActionRequested" | "DoneProposed"
+    readonly _tag:
+      | "GoalDrafted"
+      | "PlanProposed"
+      | "Escalated"
+      | "ActionRequested"
+      | "OwnerAsked"
+      | "DoneProposed"
   }
 >
 
@@ -69,6 +76,7 @@ export const isGateMove = (move: GoalMoveDto): move is GateMoveDto =>
   move._tag === "PlanProposed" ||
   move._tag === "Escalated" ||
   move._tag === "ActionRequested" ||
+  move._tag === "OwnerAsked" ||
   move._tag === "DoneProposed"
 
 /** A goal event drawn as a line of the thread rather than as a call. */
@@ -113,6 +121,7 @@ const asMove = (e: GoalEventDto): GoalMoveDto | undefined => {
     case "Escalated":
     case "ActionRequested":
     case "DoneProposed":
+    case "OwnerAsked":
       return e
     case "GoalStarted":
     case "GoalAsked":
@@ -166,6 +175,7 @@ const asLine = (e: GoalEventDto): GoalLineDto | undefined => {
     case "Escalated":
     case "ActionRequested":
     case "DoneProposed":
+    case "OwnerAsked":
     case "SubgoalOpened":
       return undefined
   }
@@ -186,7 +196,7 @@ const logItems = (log: readonly GoalEventDto[], joined: ReadonlySet<string>): re
     at = e.at ?? at
     const move = asMove(e)
     if (move !== undefined)
-      return joined.has(move.call)
+      return move.call !== undefined && joined.has(move.call)
         ? []
         : [{ at, item: { _tag: "Move", event: move, call: undefined } }]
     const line = asLine(e)
@@ -201,7 +211,7 @@ export const threadOf = (
   const moves = new Map(
     log.flatMap((e) => {
       const move = asMove(e)
-      return move === undefined ? [] : [[move.call, move] as const]
+      return move?.call === undefined ? [] : [[move.call, move] as const]
     }),
   )
   const joined = new Set(
@@ -264,6 +274,8 @@ export const toolOf = (move: GoalMoveDto): string => {
       return "escalate"
     case "ActionRequested":
       return "request_action"
+    case "OwnerAsked":
+      return "request_server"
     case "DoneProposed":
       return "propose_done"
   }
@@ -300,6 +312,7 @@ const GATE_MOVE = {
   plan: "PlanProposed",
   escalation: "Escalated",
   action: "ActionRequested",
+  owner: "OwnerAsked",
   done: "DoneProposed",
   // GitHub closed the pull request: no move of the composer's asked.
   closed: undefined,
@@ -308,7 +321,8 @@ const GATE_MOVE = {
 /**
  * Whether this move is what the goal stands at a gate over now: the newest proposal at
  * the plan gate, the newest escalation at the escalation gate, the newest request at the
- * action gate, the newest proposed done at the done gate. Only its card carries the gate's
+ * action gate, the newest ask of the owner at the owner gate, the newest proposed done at the
+ * done gate. Only its card carries the gate's
  * presses; every earlier one is a record.
  */
 export const asksNow = (

@@ -23,10 +23,11 @@ export const pathId = Effect.gen(function* () {
 })
 
 /**
- * The one check in front of every per-trak route — `/api/traks/:id` and everything under it,
+ * The audience check in front of every per-trak route — `/api/traks/:id` and everything under it,
  * GET and POST, a turn's tool routes included: a trak the viewer does not see answers the 404
  * of a missing one (`people.ts`). Applied once to the whole router, in `server.ts`, so a
- * route added to any group is behind it without asking.
+ * route added to any group is behind it without asking. A turn's tool and MCP routes refuse
+ * every named viewer before this is asked — `sessionOnly` in `people.ts`.
  */
 export const trakGate = hiddenUnseen("/api/traks/:id", (id) => ({ trak: TrakId.make(id) }))
 

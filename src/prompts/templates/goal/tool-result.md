@@ -2,6 +2,7 @@
     the key the engine sets. A refusal says why and what to do instead, because the
     composer's next move is all it can do about one. }}
 {{#over}}Refused: the goal is over — done or dropped. Nothing more can be opened or changed.{{/over}}
+{{#noTurn}}Refused: the goal is not in a composer turn, so there is nothing for this call to belong to.{{/noTurn}}
 {{#notComposing}}Refused: the goal is not in a composer turn, so there is nothing for this call to belong to.{{/notComposing}}
 {{#badArguments}}Refused: the arguments do not fit this tool. {{badArguments}}{{/badArguments}}
 {{#drafting}}Refused: the goal has no approved file yet. Draft it with `draft_goal`; traks open after the person approves it.{{/drafting}}
@@ -44,6 +45,10 @@
 {{#replanned}}The plan is replaced.{{/replanned}}
 {{#escalated}}The questions are asked. The person's answers are your next turn.{{/escalated}}
 {{#actionRequested}}The request is up for the person. Their report — done, or why they could not — is your next turn.{{/actionRequested}}
+{{#requestedServer}}Asked the goal's owner to connect `{{requestedServer}}`. This turn ends now: stop here. The session resumes once the owner answers.{{/requestedServer}}
+{{#noServerOffered}}Refused: there is no server you can ask the owner to connect now.{{/noServerOffered}}
+{{#serverNotOffered}}Refused: `{{serverNotOffered}}` is not a server you can ask for here. You can ask for {{offeredServers}}.{{/serverNotOffered}}
+{{#alreadyRequested}}Refused: this turn has already asked the owner for a server. Stop here.{{/alreadyRequested}}
 {{#upToDate}}`{{branch}}` already holds everything on `{{base}}`. Nothing was merged.{{/upToDate}}
 {{#mergedDefault}}Merged `{{base}}` into `{{branch}}` and pushed it. Traks opened from now on start from it.{{/mergedDefault}}
 {{#mergeConflicted}}`{{base}}` at `{{commit}}` conflicts with `{{branch}}` in {{paths}}. Nothing was merged. Open a trak with `open_trak` that merges `{{commit}}` into its own branch, resolves these paths, and lands on the goal branch.{{/mergeConflicted}}

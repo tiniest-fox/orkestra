@@ -20,6 +20,11 @@ export interface ScriptedTurn {
    * request, so it can reach the servers the session was given the way the CLI would.
    */
   readonly during?: (req: SessionRequest) => Effect.Effect<void>
+  /**
+   * `during` made this MCP call, which ends the turn. The turn reports the call and its answer
+   * and runs on in place of `text`, since the engine is what ends it, once the answer is read.
+   */
+  readonly endsOn?: { readonly call: string; readonly detail: string }
 }
 
 /**
@@ -39,6 +44,31 @@ export interface ScriptedQueues {
 }
 
 const answering = (req: SessionRequest, turn: ScriptedTurn): Stream.Stream<ProviderEvent> =>
+  turn.endsOn === undefined ? replying(req, turn) : endingOn(req, turn, turn.endsOn)
+
+const endingOn = (
+  req: SessionRequest,
+  turn: ScriptedTurn,
+  { call, detail }: NonNullable<ScriptedTurn["endsOn"]>,
+): Stream.Stream<ProviderEvent> =>
+  Stream.make(
+    ProviderEvent.SessionStarted({ id: req.sessionId }),
+    ProviderEvent.ToolUse({
+      name: detail,
+      kind: "Mcp",
+      detail,
+      command: undefined,
+      backgrounded: undefined,
+      call,
+      parent: undefined,
+    }),
+  ).pipe(
+    Stream.concat(Stream.fromEffect(turn.during?.(req) ?? Effect.void).pipe(Stream.drain)),
+    Stream.concat(Stream.make(ProviderEvent.ToolResult({ ok: true, call, parent: undefined }))),
+    Stream.concat(Stream.never),
+  )
+
+const replying = (req: SessionRequest, turn: ScriptedTurn): Stream.Stream<ProviderEvent> =>
   Stream.concat(
     Stream.fromEffect(turn.during?.(req) ?? Effect.void).pipe(Stream.drain),
     Stream.make(

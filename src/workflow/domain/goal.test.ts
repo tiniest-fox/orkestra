@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest"
 import { SessionId } from "../../agent/types/session.js"
 import { TEMPLATE_NAMES, type Templates } from "../../prompts/index.js"
 import {
+  applyGoalEvent,
   buildGoalPrompt,
   type Goal,
   GoalEvent,
@@ -288,6 +289,177 @@ describe("whose goal it is", () => {
     expect(
       replayGoal(id, [GoalEvents.started(SPEC), GoalEvents.ownerChanged(undefined, bob)])?.owner,
     ).toBe(bob)
+  })
+})
+
+const ASKED = { server: "slack", reason: "the summary goes there", call: "c9" }
+
+const serverAsked = GoalEvents.serverRequested(SESSION, 0, ASKED, undefined)
+const ownerSays = (connected: boolean) => GoalEvents.acted({ _tag: "AnswerServer", connected })
+
+const lost = GoalEvents.turnFailed(SESSION, 0, "provider went away", undefined)
+const turnOver = GoalEvents.turnEnded(SESSION, 0, undefined)
+
+const goOn = GoalEvents.acted({ _tag: "Chat", message: "go on" })
+const CONNECTED = "connected `slack`, and its tools are in this session"
+
+/** The turn after the owner's answer, in a session handed `servers`. */
+const toldAfter = (connected: boolean, servers: readonly string[]) => {
+  const goal = after(...watching, serverAsked, ownerSays(connected))
+  return buildGoalPrompt(templates, goal, [], [], "", undefined, servers)
+}
+
+describe("a server asked of the goal's owner", () => {
+  it("ends the turn at the server gate, which takes the owner's answer and no chat", () => {
+    const parked = after(...watching, serverAsked, GoalEvents.messageWaiting("k1", "hurry"))
+    expect(parked.state).toEqual({ _tag: "AtGate", gate: "server" })
+    expect(goalOffers(parked.state)).toEqual(["AnswerServer"])
+    expect(heldGoalChat(parked)).toBeUndefined()
+    const chatted = applyGoalEvent(parked, GoalEvents.acted({ _tag: "Chat", message: "go on" }))
+    expect(chatted.state).toEqual(parked.state)
+  })
+
+  it("asks what the turn also asked once the turn after the answer ends", () => {
+    const parked = after(...watching, GoalEvents.escalated("c3", undefined, WHICH), serverAsked)
+    expect(parked.state).toEqual({ _tag: "AtGate", gate: "server" })
+    const resumed = [ownerSays(true), GoalEvents.turnEnded(SESSION, 0, undefined)]
+    const later = resumed.reduce(applyGoalEvent, parked)
+    expect(later.state).toEqual({ _tag: "AtGate", gate: "escalation" })
+    expect(later.escalation?.questions).toEqual(WHICH)
+  })
+
+  it.each([
+    ["file", GoalEvents.drafted("c3", SPEC), "draft", SPEC],
+    [
+      "escalation",
+      GoalEvents.escalated("c3", undefined, WHICH),
+      "escalation",
+      { questions: WHICH },
+    ],
+    ["action", GoalEvents.actionRequested("c3", REQUEST), "action", REQUEST],
+    ["done", GoalEvents.doneProposed("c3", "it works"), "done", "it works"],
+  ] as const)(
+    "keeps a carried %s gate through a failed turn, and opens it once a retry ends",
+    (gate, asking, holds, content) => {
+      const failed = asked(asking, serverAsked, ownerSays(false), lost)
+      expect(failed.state).toEqual({ _tag: "Failed", reason: "provider went away" })
+      expect(goalOffers(failed.state)).toContain("Retry")
+      const answer = { server: "slack", connected: false }
+      expect(failed.serverAnswer).toEqual(answer)
+
+      const retried = applyGoalEvent(failed, GoalEvents.acted({ _tag: "Retry" }))
+      expect(owesTurn(retried)).toBe(true)
+      expect(retried.owed?._tag).toBe("ServerAnswered")
+      expect(retried.serverAnswer).toEqual(answer)
+
+      // Lost again, or spoken to instead of retried, it is still to be asked.
+      for (const between of [[], [lost, GoalEvents.acted({ _tag: "Retry" })], [lost, goOn]]) {
+        const ended = [...between, turnOver].reduce(applyGoalEvent, retried)
+        expect(ended.state).toEqual({ _tag: "AtGate", gate })
+        expect(ended).toMatchObject({ [holds]: content })
+        expect(ended.carried).toBeUndefined()
+      }
+    },
+  )
+
+  it("opens the gate a failed turn asked for itself, over one carried to it", () => {
+    const failed = after(
+      ...watching,
+      GoalEvents.escalated("c3", undefined, WHICH),
+      serverAsked,
+      ownerSays(true),
+      GoalEvents.actionRequested("c4", REQUEST),
+      lost,
+    )
+    expect(failed.state).toEqual({ _tag: "AtGate", gate: "action" })
+    expect(failed.carried).toBeUndefined()
+
+    // The failed turn may never have read the owner's answer, so the next is told both.
+    const reported = applyGoalEvent(failed, GoalEvents.acted({ _tag: "Reported", done: true }))
+    const told = buildGoalPrompt(templates, reported, [], [], "", undefined, ["slack"])
+    expect(told).toContain(CONNECTED)
+    expect(told).toContain("They report it done.")
+  })
+
+  it("carries a gate across a second server request", () => {
+    const again = after(
+      ...watching,
+      GoalEvents.escalated("c3", undefined, WHICH),
+      serverAsked,
+      ownerSays(true),
+      serverAsked,
+    )
+    expect(again.state).toEqual({ _tag: "AtGate", gate: "server" })
+    const later = [ownerSays(true), turnOver].reduce(applyGoalEvent, again)
+    expect(later.state).toEqual({ _tag: "AtGate", gate: "escalation" })
+  })
+
+  it("tells the session what the owner answered, by the servers it was started with", () => {
+    expect(toldAfter(true, ["slack"])).toContain(CONNECTED)
+    expect(toldAfter(true, ["slack"])).not.toContain("escalate")
+    expect(toldAfter(true, [])).toContain("the host still does not list it")
+    expect(toldAfter(false, [])).toContain("you cannot ask for it again on this goal")
+  })
+
+  it("tells a goal still drafting to go on to its draft", () => {
+    const goal = asked(serverAsked, ownerSays(false))
+    expect(buildGoalPrompt(templates, goal, [], [])).toContain("unless your draft already stands")
+  })
+
+  it("replays from its encoded log", () => {
+    const [wrote, press] = [serverAsked, ownerSays(false)].map((e) =>
+      Schema.decodeUnknownSync(GoalEvent)(Schema.encodeSync(GoalEvent)(e)),
+    )
+    expect([wrote, press]).toEqual([serverAsked, ownerSays(false)])
+  })
+})
+
+describe.each([
+  ["drafting", asked],
+  ["with a spec", (...events: readonly GoalEvent[]) => after(...watching, ...events)],
+] as const)("the owner's answer, on a goal %s", (_, goalOf) => {
+  it.each([
+    [true, CONNECTED],
+    [false, "chose to carry on without `slack`"],
+  ] as const)("tells a chat after a failure the answer, connected: %s", (connected, words) => {
+    const failed = [serverAsked, ownerSays(connected), lost] as const
+    const retry = GoalEvents.acted({ _tag: "Retry" })
+    const anew = GoalEvents.acted({ _tag: "NewSession" })
+    const told = (goal: Goal) =>
+      buildGoalPrompt(templates, goal, [], [], "", undefined, connected ? ["slack"] : [])
+
+    for (const later of [[], [lost, retry], [lost, anew], [lost, goOn]]) {
+      const goal = goalOf(...failed, goOn, ...later)
+      expect(goal.owed?._tag).toBe("Said")
+      expect(goal.serverAnswer).toEqual({ server: "slack", connected })
+      // The answer closes before the person's words open.
+      expect(told(goal)).toMatch(/Carry on[^]*\n\nThe person says:\n\ngo on\n/)
+      expect(told(goal)).toContain(words)
+    }
+
+    const fresh = goalOf(...failed, anew)
+    expect(fresh.session).toBeUndefined()
+    expect(told(fresh)).toContain(words)
+    expect(told(fresh)).toContain(fresh.spec === undefined ? "# A goal, asked" : "# The goal: G")
+  })
+
+  it.each([
+    ["ended", turnOver],
+    ["stopped", GoalEvents.turnStopped(SESSION)],
+    ["asked for another server", serverAsked],
+  ] as const)("tells the answer to no turn after one that %s", (_how, ending) => {
+    const goal = goalOf(serverAsked, ownerSays(true), lost, goOn, ending)
+    expect(goal.serverAnswer).toBeUndefined()
+  })
+
+  it("sends a waiting message after a failure, with the owner's answer beside it", () => {
+    const waiting = GoalEvents.messageWaiting("k1", "hurry")
+    const failed = goalOf(serverAsked, waiting, ownerSays(false), lost)
+    const held = heldGoalChat(failed)
+    if (held === undefined) throw new Error("a chat is held")
+    const told = buildGoalPrompt(templates, applyGoalEvent(failed, held), [], [])
+    expect(told).toContain("The person says:\n\nhurry")
+    expect(told).toContain("chose to carry on without `slack`")
   })
 })
 
@@ -1077,6 +1249,7 @@ describe("when a goal began needing a person", () => {
     ["escalation", [start, escalated, ends]],
     ["action", [start, GoalEvents.actionRequested("c1", REQUEST), ends]],
     ["done", [start, GoalEvents.doneProposed("c1", "All done."), ends]],
+    ["server", [start, trakOpened, GoalEvents.serverRequested(SESSION, 0, ASKED, undefined)]],
   ] as const)("is when the turn that opened the %s gate ended", (gate, log) => {
     const goal = replayGoal(GoalId.make("g-1"), timed(...log))
     expect(goal?.state).toEqual({ _tag: "AtGate", gate })
@@ -1215,6 +1388,7 @@ describe("a goal awaiting its pull request's merge", () => {
     ["a running turn", [CHAT]],
     ["the composer's own gate", [CHAT, GoalEvents.escalated("c3", undefined, WHICH), ended()]],
     ["a failed turn", [CHAT, GoalEvents.turnFailed(SESSION, 0, "lost", undefined)]],
+    ["a server request", [CHAT, serverAsked]],
     ["a pause", [GoalEvents.paused([])]],
     ["the closed gate", [read(SHUT)]],
   ])("is done on the merge from %s, and a turn's late ending changes nothing", (_where, events) => {
@@ -1223,6 +1397,24 @@ describe("a goal awaiting its pull request's merge", () => {
     expect(after(...awaiting, ...events, GoalEvents.pullMerged(PULL_URL), ended()).state).toEqual(
       merged.state,
     )
+  })
+})
+
+describe("a server asked of the owner while a goal awaits its merge", () => {
+  const asking = [...awaiting, read(TORN), CHAT, serverAsked] as const
+
+  it("holds the gate, takes no chat, and asks nobody about what GitHub said before", () => {
+    const goal = after(...asking)
+    expect(gateOf(goal)).toBe("AtGate server")
+    expect(goalOffers(goal.state)).toEqual(["AnswerServer"])
+    expect(goal).toMatchObject({ pull: { stale: true }, done: "All landed." })
+  })
+
+  it("comes back to the wait once the answered turn ends, or to the closed gate", () => {
+    const answered = [...asking, ownerSays(false)]
+    expect(gateOf(after(...answered))).toBe("Composing")
+    expect(gateOf(after(...answered, ended()))).toBe("AwaitingMerge")
+    expect(gateOf(after(...asking, read(SHUT), ownerSays(true), ended()))).toBe("AtGate closed")
   })
 })
 

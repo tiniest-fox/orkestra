@@ -182,6 +182,16 @@ describe("the done card of a top goal", () => {
 })
 
 describe("the goal's Pull request tab", () => {
+  it("keeps the Merge press and takes no message while the composer waits on the owner", async () => {
+    const atOwner = awaiting({ state: { _tag: "AtGate", gate: "owner" }, offers: [] }, conflicting)
+    serving(makeGoalDetail({ goal: atOwner }))
+    forgeSays(found({ mergeVerdict: { _tag: "Blocked", holds: [{ cause: "conflicting" }] } }))
+    renderAt("/goals/g1")
+    await userEvent.click(await screen.findByRole("button", { name: /^Pull request/ }))
+    expect(await screen.findByText("The composer is waiting on the goal's owner.")).toBeVisible()
+    expect(screen.queryByRole("button", { name: "Send to the composer" })).toBeNull()
+  })
+
   it("is absent until the pull request is opened", async () => {
     serving(makeGoalDetail({ goal: makeGoal({ id: "g1", branch: "goal/search" }) }))
     renderAt("/goals/g1")

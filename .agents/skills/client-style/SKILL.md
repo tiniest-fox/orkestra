@@ -865,9 +865,11 @@ request's server and reason ride `TrakDetailDto.serverRequests`, sent only where
 owns the trak, never on a frame, which every watcher receives. Everyone else reads the
 `server` gate as an `answers` wait, the request and its answer as `OwnerAsked` and
 `OwnerAnswered`, and an owner-only transcript line as `concealed`'s stand-in — kept rather
-than dropped, so the line count matches the frames' `seq`. A reader that writes out a
-trak's raw log — a read tool, a snapshot, a report — encodes each event with
-`encodedForAnyone` (`src/app/dto.ts`) and passes each transcript line through `concealed`
+than dropped, so the line count matches the frames' `seq`. A goal's requests ride
+`GoalDetailDto.serverRequests` the same way: everyone reads its gate as `owner`, and
+`AnswerServer` is left out of `GoalDto.offers`. A reader that writes out a
+trak's or a goal's raw log — a read tool, a snapshot, a report — encodes each event with
+`encodedForAnyone` or `encodedGoalForAnyone` (`src/app/dto.ts`) and passes each transcript line through `concealed`
 (`src/agent/logic/transcript-entry.ts`).
 
 **But a value the engine can resolve, it resolves.** `AgentStepDto.waitUntil` and

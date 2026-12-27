@@ -17,7 +17,7 @@ import { USER_HEADER } from "../../src/app/access.js"
 import { Drives } from "../../src/app/drive.js"
 import { GoalDrives } from "../../src/app/goal-drives.js"
 import { goalRoutes, startGoal } from "../../src/app/goals.js"
-import { People, type PeopleShape, type Person, sharedLevel } from "../../src/app/people.js"
+import type { Person } from "../../src/app/people.js"
 import { actionRoutes } from "../../src/app/routes/actions.js"
 import { mergeRoutes } from "../../src/app/routes/merge.js"
 import { settingRoutes } from "../../src/app/routes/settings.js"
@@ -39,6 +39,7 @@ import { Store } from "../../src/workflow/ports/store.js"
 import { advance } from "../../src/workflow/runtime.js"
 import { BranchName, CommitSha, WorktreePath } from "../../src/vcs/index.js"
 import { composer, runFlow, runFlowWithAgentLog, step } from "../support/flow.js"
+import { hostOf } from "../support/hosted-people.js"
 import { gated, mount } from "../support/http.js"
 import { library } from "../support/library.js"
 import { idle } from "../support/scenario.js"
@@ -92,25 +93,8 @@ const aliceMidTurn = [
 /** The same trak at its plan gate, before the approval that started the step. */
 const aliceAtPlan = aliceMidTurn.slice(0, 3)
 
-/**
- * A host of two: Alice and Bob, each seeing what they own or were let into — the rule the
- * engine hands a host as `sharedLevel`.
- */
-const twoUsers = Effect.gen(function* () {
-  const base = yield* People
-  const reads = yield* Effect.context<Store | GoalStore>()
-  const hosted: PeopleShape = {
-    ...base,
-    levels: (viewer) =>
-      Effect.succeed((item) => sharedLevel(viewer, item).pipe(Effect.provide(reads), Effect.orDie)),
-    people: () => Effect.succeed(LISTED),
-  }
-  return hosted
-})
-
-/** `body` with the host of two in place of the one person `pnpm serve` serves. */
-const hosted = <A, E, R>(body: Effect.Effect<A, E, R>) =>
-  Effect.flatMap(twoUsers, (people) => Effect.provideService(body, People, people))
+/** `body` on a host of two, Alice and Bob, in place of the one person `pnpm serve` serves. */
+const hosted = <A, E, R>(body: Effect.Effect<A, E, R>) => hostOf(LISTED, body)
 
 const request = (user: UserId | undefined, method: string, path: string, body?: unknown) =>
   call(
@@ -525,9 +509,9 @@ const goalHeard = (id: GoalId) =>
     Effect.map(store.transcript(id), (lines) => lines.filter(isSaid).map((l) => l.text)),
   )
 
-/** One goal tool call, as Alice's turn makes it through `orkestra goal-tools`. */
+/** One goal tool call, as Alice's turn makes it through `orkestra goal-tools`: naming nobody. */
 const tool = (goal: GoalId, name: string, args: unknown) =>
-  request(ALICE, "POST", `goals/${goal}/tools/${name}`, { call: `${name}-1`, arguments: args })
+  request(undefined, "POST", `goals/${goal}/tools/${name}`, { call: `${name}-1`, arguments: args })
 
 const goalAt = (id: GoalId, done: (tag: string) => boolean) =>
   Effect.flatMap(GoalStore, (store) => store.events(id)).pipe(

@@ -166,6 +166,10 @@ const resolved = (
   return Either.left(`${secretsPhrase(unfilled.missing)} not set in the engine's environment`)
 }
 
+/** The transcript's line for one server left out. */
+const leftOut = (name: string, reason: string): string =>
+  `MCP server \`${name}\` was left out of this turn: ${reason}.`
+
 /**
  * Resolved once: a filled value is never read for references again. `withheld` are the
  * backup file's `secrets:`, which leave out any server that names one.
@@ -184,11 +188,7 @@ export const resolveServers = (
         ? Either.left("this turn's owner has not connected it")
         : resolved(server, env, dialed, withheld)
     Either.match(answer, {
-      onLeft: (reason) =>
-        skipped.set(
-          server.name,
-          `MCP server \`${server.name}\` was left out of this turn: ${reason}.`,
-        ),
+      onLeft: (reason) => skipped.set(server.name, leftOut(server.name, reason)),
       onRight: (session) => {
         servers[server.name] = session
       },
@@ -201,6 +201,34 @@ export const resolveServers = (
     connections: connectionsOf(list),
     offered: offeredOf(list),
   }
+}
+
+/**
+ * `declared` for a session in a sandbox, where a `Connection` server's stdio proxy must not
+ * go: its command is not there, and its `env` holds the engine's key to the host. Each one
+ * the host would hand a token for becomes what `route` answers for its name — the engine's
+ * route that forwards it — and one with no route is left out with its line.
+ */
+export const routedConnections = (
+  declared: ResolvedServers,
+  route: (name: string) => McpServer | undefined,
+): ResolvedServers => {
+  const servers: Record<string, McpServer> = { ...declared.servers }
+  const skipped = new Map(declared.skipped)
+  const lines = [...declared.lines]
+  for (const { name } of declared.connections) {
+    if (!(name in declared.servers)) continue
+    const routed = route(name)
+    if (routed === undefined) {
+      const line = leftOut(name, "the engine has no route to it from this turn's sandbox")
+      delete servers[name]
+      skipped.set(name, line)
+      lines.push(line)
+    } else {
+      servers[name] = routed
+    }
+  }
+  return { ...declared, servers, skipped, lines }
 }
 
 /** What a session dials when the host could not be asked: none of its servers, and why. */

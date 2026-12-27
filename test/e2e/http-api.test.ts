@@ -39,11 +39,13 @@ import { createServer } from "node:http"
 import { gunzipSync } from "node:zlib"
 import {
   Cause,
+  Deferred,
   type Duration,
   Effect,
   Either,
   Exit,
   Fiber,
+  FiberId,
   Layer,
   Option,
   Ref,
@@ -98,6 +100,8 @@ import {
   logged,
   logTags,
   workWaitingOn,
+  inFlightTogether,
+  turnInFlight,
 } from "../support/scenario.js"
 import { library, workDeclaring } from "../support/library.js"
 import { git, inWorktree, repoOf, worktreeOf, writeWork } from "../support/git.js"
@@ -493,28 +497,6 @@ const daemonDrove = (
 /** Whether this daemon holds a fiber for a trak — the question the list route asks. */
 const driving = (id: TrakId): Effect.Effect<boolean, never, Drives> =>
   Effect.flatMap(Drives, (drives) => drives.driving(id))
-
-/**
- * Wait until a turn is recorded as in flight for this trak, and hand it back.
- *
- * **The wait `logged` cannot do, and the stop cases need it.** A turn's record is written
- * inside `SpawnStep`, after the event that entered the position is already on the log — so
- * a test that stopped as soon as `HumanActed` landed would sometimes read the record
- * before the turn wrote it and file a stop carrying no session, which is precisely the
- * bug these cases exist to catch. It is also the value: the session `Stopped` must carry
- * is this record's, and asserting against it is what says the two are the same.
- */
-const turnInFlight = (id: TrakId): Effect.Effect<InFlightTurn, never, Runs> =>
-  Effect.gen(function* () {
-    const runs = yield* Runs
-    // Read again after the wait rather than using what `repeat` hands back: with a
-    // `schedule` it returns the schedule's own output, which is a repetition count —
-    // the same trap `logged` records.
-    yield* runs
-      .inFlight(id)
-      .pipe(Effect.repeat({ until: (t) => t !== undefined, schedule: Schedule.spaced("1 millis") }))
-    return (yield* runs.inFlight(id)) ?? (yield* Effect.die("no turn in flight"))
-  }).pipe(Effect.timeout("20 seconds"), Effect.orDie)
 
 /** Wait until the turn in flight has announced its session on the transcript. */
 const announcedIn = (id: TrakId): Effect.Effect<void, never, Store> =>
@@ -1966,90 +1948,146 @@ const hostList =
 const linear = (url: string) => DeclaredServer.Connection({ name: "linear", url })
 const files = () => DeclaredServer.Stdio({ name: "files", command: "files-mcp", args: [], env: {} })
 
-describe("a `Connection` server, through the engine's route", () => {
-  const OWNER = UserId.make("gh:583231")
+/** One owned item whose session dials the route: how its log is seeded, and where it is served. */
+const CONNECTION_ROUTES = [
+  {
+    of: "trak",
+    under: "/api/traks/t/mcp",
+    seed: (owner: UserId) =>
+      Effect.flatMap(Store, (store) =>
+        seedLog(store, TrakId.make("t"), [
+          Events.trakCreated("Post the summary", undefined, "manual", false, owner),
+        ]),
+      ),
+  },
+  {
+    of: "goal",
+    under: "/api/goals/g/mcp",
+    seed: (owner: UserId) =>
+      Effect.flatMap(GoalStore, (store) =>
+        seedLog(store, GoalId.make("g"), [
+          GoalEvents.asked("Post the summary", ["smart"], undefined, owner),
+        ]),
+      ),
+  },
+] as const
 
-  /**
-   * What the route answers for `name` on an engine whose host lists `servers`, and the
-   * `authorization` each request the server behind it was sent carried.
-   */
-  const answerFor = async (
-    name: string,
-    servers: (url: string) => Either.Either<readonly DeclaredServer[], string>,
-    heard?: Ref.Ref<readonly ConnectionAsk[]>,
-  ): Promise<{ readonly status: number; readonly body: string; readonly sent: string[] }> => {
-    const sent: string[] = []
-    const upstream = createServer((req, res) => {
-      sent.push(req.headers.authorization ?? "")
-      res.writeHead(200, { "content-type": "application/json" })
-      res.end('{"jsonrpc":"2.0","id":1,"result":{}}')
-    })
-    await new Promise<void>((resolve) => upstream.listen(0, "127.0.0.1", resolve))
-    const address = upstream.address()
-    const port = typeof address === "object" && address !== null ? address.port : 0
-    let answer = { status: 0, body: "" }
-    try {
-      await runFlowWithAgentLog(
-        [],
-        () =>
-          Effect.gen(function* () {
-            yield* seedLog(yield* Store, TrakId.make("t"), [
-              Events.trakCreated("Post the summary", undefined, "manual", false, OWNER),
-            ])
-            const response = yield* call(
-              new Request(`http://localhost/api/traks/t/mcp/${name}`, {
-                method: "POST",
-                body: '{"jsonrpc":"2.0","id":1,"method":"tools/list"}',
-              }),
-            )
-            answer = { status: response.status, body: yield* textOf(response) }
-          }),
-        library(),
-        undefined,
-        undefined,
-        undefined,
-        hostListing(servers(`http://127.0.0.1:${port}/mcp`), {}, heard),
-      )
-    } finally {
-      await new Promise<void>((resolve) => upstream.close(() => resolve()))
+describe.each(CONNECTION_ROUTES)(
+  "a `Connection` server, through the engine's route for a $of",
+  ({ under, seed }) => {
+    const OWNER = UserId.make("gh:583231")
+
+    /**
+     * What the route answers for `name` on an engine whose host lists `servers`, and the
+     * `authorization` each request the server behind it was sent carried.
+     */
+    const answerFor = async (
+      name: string,
+      servers: (url: string) => Either.Either<readonly DeclaredServer[], string>,
+      heard?: Ref.Ref<readonly ConnectionAsk[]>,
+      headers: Readonly<Record<string, string>> = {},
+    ): Promise<{ readonly status: number; readonly body: string; readonly sent: string[] }> => {
+      const sent: string[] = []
+      const upstream = createServer((req, res) => {
+        sent.push(req.headers.authorization ?? "")
+        res.writeHead(200, { "content-type": "application/json" })
+        res.end('{"jsonrpc":"2.0","id":1,"result":{}}')
+      })
+      await new Promise<void>((resolve) => upstream.listen(0, "127.0.0.1", resolve))
+      const address = upstream.address()
+      const port = typeof address === "object" && address !== null ? address.port : 0
+      let answer = { status: 0, body: "" }
+      try {
+        await runFlowWithAgentLog(
+          [],
+          () =>
+            Effect.gen(function* () {
+              yield* seed(OWNER)
+              const response = yield* call(
+                new Request(`http://localhost${under}/${name}`, {
+                  method: "POST",
+                  headers,
+                  body: '{"jsonrpc":"2.0","id":1,"method":"tools/list"}',
+                }),
+              )
+              answer = { status: response.status, body: yield* textOf(response) }
+            }),
+          library(),
+          undefined,
+          undefined,
+          undefined,
+          hostListing(servers(`http://127.0.0.1:${port}/mcp`), {}, heard),
+        )
+      } finally {
+        await new Promise<void>((resolve) => upstream.close(() => resolve()))
+      }
+      return { ...answer, sent }
     }
-    return { ...answer, sent }
-  }
-  it("forwards a request for a server the host lists, with the host's token", async () => {
-    const answer = await answerFor("linear", hostList(linear, files))
-    expect(answer).toEqual({
-      status: 200,
-      body: '{"jsonrpc":"2.0","id":1,"result":{}}',
-      sent: [`Bearer ${HOST_TOKEN}`],
+    it("forwards a request for a server the host lists, with the host's token", async () => {
+      const answer = await answerFor("linear", hostList(linear, files))
+      expect(answer).toEqual({
+        status: 200,
+        body: '{"jsonrpc":"2.0","id":1,"result":{}}',
+        sent: [`Bearer ${HOST_TOKEN}`],
+      })
     })
-  })
 
-  it("asks the host for the list and the token as the trak's owner", async () => {
+    it("asks the host for the list and the token as its owner", async () => {
+      const heard = Effect.runSync(Ref.make<readonly ConnectionAsk[]>([]))
+      expect((await answerFor("linear", hostList(linear), heard)).status).toBe(200)
+      expect(Effect.runSync(Ref.get(heard))).toStrictEqual([
+        { ask: "servers", owner: OWNER },
+        { ask: "token", owner: OWNER },
+      ])
+    })
+
+    it("is 404 for a name the host lists as no `Connection`, and forwards nothing", async () => {
+      expect(await answerFor("drive", hostList(linear, files))).toMatchObject({
+        status: 404,
+        sent: [],
+      })
+      expect(await answerFor("files", hostList(linear, files))).toMatchObject({
+        status: 404,
+        sent: [],
+      })
+    })
+
+    it("answers a resent request itself, and forwards nothing", async () => {
+      const answer = await answerFor("linear", hostList(linear), undefined, {
+        "orkestra-resent": "1",
+      })
+      expect(answer).toMatchObject({ status: 200, sent: [] })
+      expect(JSON.parse(answer.body)).toMatchObject({ id: 1, error: { code: -32603 } })
+    })
+
+    it("is 503 with the host's reason when the host cannot be asked", async () => {
+      expect(await answerFor("linear", () => Either.left("the host did not answer"))).toEqual({
+        status: 503,
+        body: "the host did not answer",
+        sent: [],
+      })
+    })
+  },
+)
+
+describe("the goal route for a `Connection` server", () => {
+  it("is 404 for a goal with no log, and asks the host nothing", async () => {
     const heard = Effect.runSync(Ref.make<readonly ConnectionAsk[]>([]))
-    expect((await answerFor("linear", hostList(linear), heard)).status).toBe(200)
-    expect(Effect.runSync(Ref.get(heard))).toStrictEqual([
-      { ask: "servers", owner: OWNER },
-      { ask: "token", owner: OWNER },
-    ])
-  })
-
-  it("is 404 for a name the host lists as no `Connection`, and forwards nothing", async () => {
-    expect(await answerFor("drive", hostList(linear, files))).toMatchObject({
-      status: 404,
-      sent: [],
-    })
-    expect(await answerFor("files", hostList(linear, files))).toMatchObject({
-      status: 404,
-      sent: [],
-    })
-  })
-
-  it("is 503 with the host's reason when the host cannot be asked", async () => {
-    expect(await answerFor("linear", () => Either.left("the host did not answer"))).toEqual({
-      status: 503,
-      body: "the host did not answer",
-      sent: [],
-    })
+    await runFlowWithAgentLog(
+      [],
+      () =>
+        Effect.gen(function* () {
+          const response = yield* call(new Request("http://localhost/api/goals/none/mcp/linear"))
+          expect(response.status).toBe(404)
+          expect(response.headers["connection"]).toBe("close")
+        }),
+      library(),
+      undefined,
+      undefined,
+      undefined,
+      hostListing(Either.right([linear("http://127.0.0.1:1/mcp")]), {}, heard),
+    )
+    expect(Effect.runSync(Ref.get(heard))).toEqual([])
   })
 })
 
@@ -4108,6 +4146,44 @@ describe("a spawn gate approved over HTTP", () => {
           kind: "approval",
         })
       }),
+    )
+  })
+})
+
+/** Six pieces of work, for a spawn wide enough that a limit on drives would show. */
+const SIX = ["one", "two", "three", "four", "five", "six"] as const
+
+describe("a spawn wider than a few children", () => {
+  it("runs a turn for every child of a spawn of six at the same time", async () => {
+    const release = Deferred.unsafeMake<void>(FiberId.none)
+    await runFlow(
+      [
+        composer("work", spawn(...SIX.map((lens) => child("review", lens)))),
+        step(1, "work", reply.artifact("the change")),
+        ...SIX.map((lens) => ({
+          ...childStep("review", lens, reply.artifact("nothing found")),
+          until: Deferred.await(release),
+        })),
+      ],
+      (id) =>
+        Effect.gen(function* () {
+          yield* createAndStart(id, "Rate-limit the public API")
+          yield* drove(id, "act", yield* gated(id, { action: "approve" }))
+          const children = yield* childrenOf(id)
+          expect(children).toHaveLength(SIX.length)
+          expect(yield* inFlightTogether(children)).toStrictEqual(children)
+
+          yield* Deferred.succeed(release, undefined)
+          for (const lens of children) {
+            expect(yield* daemonDrove(lens, hasChecksPassed)).toStrictEqual([
+              "TrakCreated",
+              "WorktreeReady",
+              "ConditionsMet",
+              "AgentReturned",
+              "ChecksPassed",
+            ])
+          }
+        }),
     )
   })
 })

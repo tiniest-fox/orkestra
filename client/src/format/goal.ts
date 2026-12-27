@@ -22,7 +22,7 @@
  */
 
 import { goalNeed, pullWorked } from "../api/goalNeed"
-import type { GoalDto, GoalPullDto } from "../api/types"
+import type { GoalDto, GoalPullDto, GoalStateDto } from "../api/types"
 import { toneInk, toneSolid, type Tone } from "./tone"
 
 /**
@@ -64,14 +64,15 @@ const underRunning = (goal: Pick<GoalDto, "traks" | "subgoals">): string => {
   return `${String(open)} ${noun}${open === 1 ? "" : "s"} running`
 }
 
-type Need = NonNullable<ReturnType<typeof goalNeed>>
-type Gate = Exclude<Need, "failed" | "idle" | "mergeable" | "blocked">
+type Gate = Extract<GoalStateDto, { readonly _tag: "AtGate" }>["gate"]
+type Need = Gate | "failed" | "idle" | "mergeable" | "blocked"
 
 const GATE_LABEL: Record<Gate, string> = {
   file: "File to approve",
   plan: "Plan to approve",
   escalation: "Needs you",
   action: "Needs you to act",
+  owner: "Waiting on its owner",
   done: "Proposed done",
   closed: "Closed, not merged",
 }
@@ -84,6 +85,7 @@ const ASK: Record<Exclude<Need, PullNeed>, string> = {
   plan: "Approve the plan",
   escalation: "The composer is asking you",
   action: "The composer needs you to do something",
+  owner: "The composer is asking the goal's owner",
   done: "Is the goal done?",
   failed: "The composer's turn failed",
   idle: "Nothing is running. Tell the composer what next",
@@ -202,6 +204,7 @@ export const goalAsk = (
     case "plan":
     case "escalation":
     case "action":
+    case "owner":
     case "done":
     case "failed":
     case "idle":

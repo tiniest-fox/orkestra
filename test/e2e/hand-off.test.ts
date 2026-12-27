@@ -11,7 +11,7 @@
 // `driveChild`; that the daemon forks one per named trak is asserted through `Drives`.
 
 import { seedLog } from "../support/seed.js"
-import { Effect, Schema } from "effect"
+import { Deferred, Effect, FiberId, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { toWeb } from "@effect/platform/HttpServerResponse"
 import { TrakDetailDto } from "@orkestra/shared/dto/trak"
@@ -45,6 +45,7 @@ import {
   expectState,
   human,
   idle,
+  inFlightTogether,
   logged,
   logTags,
   workWaitingOn,
@@ -111,6 +112,20 @@ const landing = (): Library => {
 /** The event a forked drive is born from, hoisted: one callback deeper is one too many. */
 const bornAuto = (): ReturnType<typeof Events.trakCreated> =>
   Events.trakCreated("Check the deploy once this is live", undefined, "auto")
+
+/** Six descriptions, for a hand-off wide enough that a limit on drives would show. */
+const SIX = [
+  "Fix the deploy hook for region one.",
+  "Fix the deploy hook for region two.",
+  "Fix the deploy hook for region three.",
+  "Fix the deploy hook for region four.",
+  "Fix the deploy hook for region five.",
+  "Fix the deploy hook for region six.",
+] as const
+
+/** The plan gate's approval, hoisted for `bornAuto`'s reason. */
+const approveCompose = (): ReturnType<typeof Events.humanActed> =>
+  Events.humanActed(0, human.approve())
 
 /** Did the log reach the composer's turn? Hoisted for the same reason. */
 const hasComposed = (tags: readonly string[]): boolean => tags.includes("ComposerReturned")
@@ -198,6 +213,37 @@ describe("a trak whose branch has merged", () => {
           expect(yield* logTags(child)).toEqual(before)
         }),
       landing(),
+    )
+  })
+})
+
+describe("a hand-off of more than a few traks", () => {
+  it("runs the first turn of every one of six traks it opens at the same time", async () => {
+    const release = Deferred.unsafeMake<void>(FiberId.none)
+    await runFlow(
+      [
+        composerFinishes("Nothing to build on this branch.", SIX),
+        ...SIX.map((off) => ({ ...composerOf(off, "work"), until: Deferred.await(release) })),
+      ],
+      (id, _agent, _checks, repoDir) =>
+        Effect.gen(function* () {
+          withDefaultBranch(repoDir)
+          yield* create(id, "Check the deploy once this is live")
+          const drives = yield* Drives
+          yield* drives.start(id, approveCompose)
+          yield* idle(id)
+          const [named] = yield* handedOff(id)
+          const opened = named?.ids ?? []
+          expect(opened).toHaveLength(SIX.length)
+          expect(yield* inFlightTogether(opened)).toStrictEqual(opened)
+
+          yield* Deferred.succeed(release, undefined)
+          for (const trak of opened) {
+            yield* logged(trak, hasComposed)
+            yield* idle(trak)
+            expectAwaitingProposal(yield* current(trak))
+          }
+        }),
     )
   })
 })

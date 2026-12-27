@@ -4,29 +4,41 @@ import type { ProviderEvent } from "../../agent/types/provider-event.js"
 import type { TurnPosition } from "../../agent/types/transcript-entry.js"
 import type { GoalId, TrakId } from "../domain/trak.js"
 
-/** A step's turn in flight in this process, held open to the engine's tools. */
-export interface OpenTurn {
-  readonly step: number
+/** What holds for any turn open to `request_server`: a step's, or a goal composer's. */
+export interface AskingTurn {
   /** Closed when the turn ends however it ends — what a tool call's work is forked into. */
   readonly scope: Scope.Scope
   /**
    * The servers `request_server` may name this turn: the host's offered ones the owner
-   * has not declined in this step, and none on a turn with no owner. Empty is no tool.
+   * has not declined in this step or on this goal, and none on a turn with no owner. Empty
+   * is no tool.
    */
   readonly requestable: readonly string[]
 }
 
-/** What a step asked its trak's owner for through `request_server`. */
+/** A step's turn in flight in this process, held open to the engine's tools. */
+export interface OpenTurn extends AskingTurn {
+  readonly step: number
+}
+
+/** What a turn asked its owner for through `request_server`; `call` is the CLI's id for the call. */
 export interface ServerAsk {
   readonly server: string
   readonly reason: string
+  readonly call?: string | undefined
 }
+
+/** Whose turn called `request_server`: a trak's step, or a goal's composer. */
+export type Asker =
+  | { readonly kind: "trak"; readonly id: TrakId }
+  | { readonly kind: "goal"; readonly id: GoalId }
 
 /** How a `request_server` call landed on the turn in flight. */
 export type AskLanded = "asked" | "again" | "noTurn"
 
 /**
- * How a session whose CLI runs in the trak's sandbox reaches the engine, where neither
+ * How a session whose CLI runs in a sandbox — the trak's, or the project's for a composer
+ * turn before the trak has a checkout — reaches the engine, where neither
  * the shim's command nor the proxy's exists: each server as an HTTP route on the engine,
  * dialed at the engine's own loopback port, which a tunnel brings into the sandbox.
  */
@@ -38,7 +50,7 @@ export interface ReachedTools {
   /**
    * What the turn's environment adds in the sandbox: under a host's GitHub App, the `gh`
    * wrapper and the git helper that ask the engine for a token through the tunnel at each
-   * use, which a host may provide. Absent everywhere else.
+   * use, which a host may provide for the trak's sandbox. Absent everywhere else.
    */
   readonly env?: Readonly<Record<string, string>>
   /**
@@ -54,13 +66,14 @@ export interface ReachedTools {
 }
 
 /**
- * The servers a goal composer's session may be handed for the goal's tools: the shim, for
- * a turn on this machine, and for a turn in the project's sandbox the same tools over HTTP
- * with the tunnel that brings the engine's port there.
+ * What a goal composer's session reaches the engine by: the shim that serves the goal's
+ * tools, for a turn on this machine, and for a turn in the project's sandbox the same tools
+ * and each `Connection` server the host lists over HTTP, with the tunnel that brings the
+ * engine's port there.
  */
 export interface GoalServers {
   readonly here: McpServer
-  readonly reached: Pick<ReachedTools, "tools" | "reach">
+  readonly reached: Pick<ReachedTools, "tools" | "connection" | "reach">
 }
 
 /**
@@ -78,9 +91,11 @@ export interface TurnToolsShape {
   /**
    * Where this trak's session reaches the engine from its sandbox, or `undefined` where
    * its CLI runs on this machine — no runner file, or no engine listening. Asked at every
-   * turn, as the runner file is read.
+   * turn, as the runner file is read. `inProject` is a turn of the trak's that runs in the
+   * project's sandbox: the same routes and token, with the tunnel into that sandbox, and
+   * `undefined` only where no engine is listening. The caller starts that sandbox first.
    */
-  readonly reached: (id: TrakId) => Effect.Effect<ReachedTools | undefined>
+  readonly reached: (id: TrakId, inProject?: boolean) => Effect.Effect<ReachedTools | undefined>
   /**
    * Hold this trak's turn open to the tools for the length of the caller's scope. Answers
    * the wait for a `request_server` call, which the caller races against the CLI: it
@@ -93,13 +108,20 @@ export interface TurnToolsShape {
     step: number,
     requestable: readonly string[],
   ) => Effect.Effect<Effect.Effect<ServerAsk>, never, Scope.Scope>
+  /** `open`, for a turn of this goal's composer. */
+  readonly openGoal: (
+    id: GoalId,
+    requestable: readonly string[],
+  ) => Effect.Effect<Effect.Effect<ServerAsk>, never, Scope.Scope>
   /**
    * Record a `request_server` call on the turn in flight: `again` where the turn already
-   * asked, which it does once, and `noTurn` where none is open. `call` is the CLI's id.
+   * asked, which it does once, and `noTurn` where none is open.
    */
-  readonly ask: (id: TrakId, ask: ServerAsk, call: string | undefined) => Effect.Effect<AskLanded>
+  readonly ask: (asker: Asker, ask: ServerAsk) => Effect.Effect<AskLanded>
   /** The turn in flight at this trak, or `undefined` where none is. */
   readonly current: (id: TrakId) => Effect.Effect<OpenTurn | undefined>
+  /** The composer turn in flight on this goal, or `undefined` where none is. */
+  readonly currentGoal: (id: GoalId) => Effect.Effect<AskingTurn | undefined>
   /**
    * Hold a turn on the live list for the length of the caller's scope: a trak's step or
    * composer turn, or a goal's composer turn. What it answers is handed every event the

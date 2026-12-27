@@ -520,6 +520,7 @@ describe("a turn's own token", () => {
           ["POST", "/api/traks/u/tools/start_process"],
           ["POST", "/api/traks/u/mcp"],
           ["POST", "/api/traks/u/mcp/linear"],
+          ["POST", "/api/goals/t/mcp/linear"],
           ["POST", "/api/traks/u/github"],
           ["POST", "/api/traks/u/units/db-prepare"],
           ["GET", "/api/traks/t/processes"],
@@ -566,6 +567,10 @@ describe("a goal composer's token", () => {
           ["POST", "/api/goals/h/tools/open_trak", 401],
           ["POST", "/api/goals/g/mcp", 200],
           ["POST", "/api/goals/h/mcp", 401],
+          ["POST", "/api/goals/g/mcp/linear", 200],
+          ["GET", "/api/goals/g/mcp/linear", 200],
+          ["POST", "/api/goals/h/mcp/linear", 401],
+          ["POST", "/api/traks/g/mcp/linear", 401],
           ["POST", "/api/goals/g/act", 401],
           ["GET", "/api/traks/g/tools", 401],
         ] as const) {

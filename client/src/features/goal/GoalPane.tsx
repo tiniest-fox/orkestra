@@ -29,6 +29,7 @@ const GoalPane = ({
   now,
   level,
   viewer,
+  owner,
   phone,
   onChat,
   onDrop,
@@ -44,6 +45,8 @@ const GoalPane = ({
   readonly level: GoalLevel
   /** The viewer's host user id — `TrakAccessDto.user`. */
   readonly viewer: string | undefined
+  /** The goal's owner by login, whom a server request waits on. */
+  readonly owner: string | undefined
   readonly phone: boolean
   readonly onChat: () => void
   /** Asks the screen's drop sheet to show. */
@@ -78,7 +81,14 @@ const GoalPane = ({
           drives={level.drives}
         />
       ) : tab === "chat" ? (
-        <ChatTab detail={detail} act={act} phone={phone} viewer={viewer} drivers={level.drivers} />
+        <ChatTab
+          detail={detail}
+          act={act}
+          phone={phone}
+          viewer={viewer}
+          owner={owner}
+          drivers={level.drivers}
+        />
       ) : (
         <GoalTab goal={goal} phone={phone} settings={settings} drives={level.drives} />
       )}

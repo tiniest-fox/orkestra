@@ -156,6 +156,7 @@ export const TEMPLATE_NAMES = [
   "goal/tool-escalate",
   "goal/tool-merge_default_branch",
   "goal/tool-request_action",
+  "goal/tool-request_server",
   "goal/tool-propose_done",
   // What each of those calls answers with: one outcome per call, refusals included.
   "goal/tool-result",

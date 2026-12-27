@@ -1,6 +1,7 @@
 /**
- * A person's press on a goal: approve the drafted file, answer an escalation, report on work asked
- * of them by hand, confirm done, open a closed pull request again, say something to the composer, or retry a turn the provider lost. **Spends money** for every
+ * A person's press on a goal: approve the drafted file, answer an escalation or a server request,
+ * report on work asked of them by hand, confirm done, open a closed pull request again, say
+ * something to the composer, or retry a turn the provider lost. **Spends money** for every
  * action but `Confirm` and `Reopen` — each owes the composer a turn, which runs at once unless the goal
  * is paused.
  *
@@ -35,6 +36,8 @@ export interface GoalAct {
   /** The files attached to the chat bar's draft, emptied once a `say` lands. */
   readonly attached: Attachments
   readonly isPending: boolean
+  /** The action in flight, for a card whose two presses each draw their own spinner. */
+  readonly pressed: GoalActionDto | undefined
   readonly disabled: boolean
   readonly said: string | undefined
   /** Which refusal the last press earned, where a surface draws more than `said` for it. */
@@ -102,6 +105,7 @@ export const useGoalAct = (id: string, running: boolean): GoalAct => {
       )
     },
     isPending: mutation.isPending,
+    pressed: mutation.isPending ? mutation.variables.action : undefined,
     disabled,
     said:
       error === undefined

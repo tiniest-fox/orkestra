@@ -16,8 +16,9 @@ import { goalAsk } from "../../format/goal"
 import { groupEntries, withoutEndedPauses, workOnly } from "../../format/transcriptRows"
 import WaitingMessages from "../trak-detail/turns/output/WaitingMessages"
 import TurnRows from "../trak-detail/turns/TurnRows"
-import { answerTo, askOfMove, doneMergeOf } from "./gate/gate"
+import { answerTo, askOfMove, doneMergeOf, requestOf } from "./gate/gate"
 import GateCard from "./gate/GateCard"
+import OwnerAskCard from "./gate/OwnerAskCard"
 import MoveRow from "./moves/MoveRow"
 import MoveView from "./moves/MoveView"
 import { asksNow, isGateMove, threadOf, toolOf } from "./thread"
@@ -31,6 +32,7 @@ const ChatTab = ({
   act,
   phone,
   viewer,
+  owner,
   drivers,
 }: {
   readonly detail: GoalDetailDto
@@ -38,6 +40,8 @@ const ChatTab = ({
   readonly phone: boolean
   /** The viewer's host user id, whose own messages say *You* — `TrakAccessDto.user`. */
   readonly viewer: string | undefined
+  /** The goal's owner by login, whom a server request waits on. */
+  readonly owner: string | undefined
   /** Who presses a gate in the viewer's stead — `goalLevel`'s; `undefined` for a driver. */
   readonly drivers: string | undefined
 }): ReactNode => {
@@ -72,18 +76,28 @@ const ChatTab = ({
                   <li key={i} className="min-w-0">
                     {/* The open gate's card is named by what it asks, as the head says it. */}
                     <section aria-label={live ? goalAsk(goal) : undefined} className="min-w-0">
-                      <GateCard
-                        ask={askOfMove(item.event)}
-                        live={live}
-                        offers={goal.offers}
-                        act={act}
-                        answer={
-                          item.event._tag === "Escalated" ? answerTo(log, item.event) : undefined
-                        }
-                        merge={doneMergeOf(goal, pullBase(detail))}
-                        phone={phone}
-                        drivers={drivers}
-                      />
+                      {item.event._tag === "OwnerAsked" ? (
+                        <OwnerAskCard
+                          goal={goal}
+                          request={requestOf(detail, item.event)}
+                          live={live}
+                          owner={owner}
+                          act={act}
+                        />
+                      ) : (
+                        <GateCard
+                          ask={askOfMove(item.event)}
+                          live={live}
+                          offers={goal.offers}
+                          act={act}
+                          answer={
+                            item.event._tag === "Escalated" ? answerTo(log, item.event) : undefined
+                          }
+                          merge={doneMergeOf(goal, pullBase(detail))}
+                          phone={phone}
+                          drivers={drivers}
+                        />
+                      )}
                     </section>
                   </li>
                 )

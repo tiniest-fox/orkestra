@@ -18,7 +18,8 @@
 // while its turn is still running — the turn itself ends in prose. A move that asks for a
 // person (`Escalated`, `ActionRequested`, `DoneProposed`, and `PlanProposed` on an old log) is
 // held on `Goal.pending` until the turn ends, so nobody is asked about a move the composer
-// is still making.
+// is still making. `request_server` is the one that ends the turn itself: `ServerRequested`
+// is the ending, as it is a step's.
 
 import { goalNeed, pullBlocked, pullGreen, pullWorked } from "@orkestra/shared/goal-need"
 import { Array as Arr, Data, ParseResult, Schema } from "effect"
@@ -26,10 +27,12 @@ import { SessionId } from "../../agent/types/session.js"
 import { Usage } from "../../agent/types/usage.js"
 import { render, type Templates } from "../../prompts/index.js"
 import { applyEvent } from "./replay.js"
+import { AnswerServerAction } from "./human-action.js"
 import {
   emptyTrak,
   GoalId,
   RunMode,
+  type ServerRequest,
   type Shares,
   sharesAfter,
   ShareTo,
@@ -209,6 +212,8 @@ export const GoalAction = Schema.Union(
     done: Schema.Boolean,
     note: Schema.optional(Schema.NonEmptyTrimmedString),
   }),
+  /** The goal's owner answering a `ServerRequested`, and nobody else: the sign-in is theirs. */
+  AnswerServerAction,
   GoalChat,
   Schema.TaggedStruct("Retry", {}),
   /**
@@ -297,6 +302,12 @@ const GoalTurnStopped = Schema.TaggedStruct("GoalTurnStopped", {
   ...recorded,
   sessionId: Schema.optional(SessionId),
 })
+/**
+ * The provider lost the turn. A gate the turn itself asked for still opens. Otherwise the goal
+ * is `Failed`, with what the turn was owed for still owed and a carried gate kept: a retry
+ * hears the first, and opens the second as it ends. The owner's answer on a server is kept
+ * either way.
+ */
 const GoalTurnFailed = Schema.TaggedStruct("GoalTurnFailed", {
   ...recorded,
   sessionId: Schema.optional(SessionId),
@@ -426,6 +437,21 @@ const DoneProposed = Schema.TaggedStruct("DoneProposed", {
   ...recorded,
   ...called,
   summary: Schema.String,
+})
+/**
+ * The composer called `request_server`, asking the goal's owner for an MCP server the host
+ * offers and they have not connected — a step's `ServerRequested`. The call was answered and
+ * the turn then ended, so it ends a turn as `GoalTurnEnded` does, and opens the `server` gate.
+ * The server and the reason reach the owner alone.
+ */
+const ServerRequested = Schema.TaggedStruct("ServerRequested", {
+  ...recorded,
+  call: Schema.optional(Schema.String),
+  sessionId: SessionId,
+  read: Schema.Number,
+  server: Schema.String,
+  reason: Schema.String,
+  usage: Schema.optional(Usage),
 })
 /**
  * A trak of the goal ended or stopped in a way the composer is owed a turn about.
@@ -623,6 +649,7 @@ export const GoalEvent = Schema.Union(
   EscalatedOnce,
   ActionRequested,
   DoneProposed,
+  ServerRequested,
   TrakWoke,
   SubgoalWoke,
   TrakHandedOff,
@@ -682,6 +709,20 @@ export const GoalEvents = {
       read,
       reason,
       ...(sessionId === undefined ? {} : { sessionId }),
+      ...(usage === undefined ? {} : { usage }),
+    }),
+  serverRequested: (
+    sessionId: SessionId,
+    read: number,
+    ask: { readonly server: string; readonly reason: string; readonly call?: string | undefined },
+    usage: Usage | undefined,
+  ): GoalEvent =>
+    ServerRequested.make({
+      sessionId,
+      read,
+      server: ask.server,
+      reason: ask.reason,
+      ...(ask.call === undefined ? {} : { call: ask.call }),
       ...(usage === undefined ? {} : { usage }),
     }),
   turnStopped: (sessionId: SessionId | undefined): GoalEvent =>
@@ -775,11 +816,13 @@ export const GoalEvents = {
 
 /**
  * What a goal stops for a person about: its drafted file, an escalation, work asked of
+ * What a goal stops for a person about: its drafted file, an escalation, work asked of
  * them by hand, its proposed done, and its pull request closed without merging — and its
- * plan, reached only on an old log, since nothing proposes one now. Each always stops: a
- * goal has no run mode.
+ * plan, reached only on an old log, since nothing proposes one now. `server` is an MCP
+ * server its composer asked the goal's owner to connect, which the owner alone answers.
+ * Each always stops: a goal has no run mode.
  */
-export type GoalGate = "file" | "plan" | "escalation" | "action" | "done" | "closed"
+export type GoalGate = "file" | "plan" | "escalation" | "action" | "server" | "done" | "closed"
 
 /**
  * Where a goal stands.
@@ -826,6 +869,8 @@ export type GoalTrigger = Data.TaggedEnum<{
     readonly done: boolean
     readonly note: string | undefined
   }
+  /** The owner answered the composer's server request. The answer is `Goal.serverAnswer`. */
+  ServerAnswered: {}
   Woken: {}
   Resumed: {}
 }>
@@ -887,6 +932,11 @@ export interface ActionRequest {
   readonly title: string
   readonly steps: readonly [string, ...string[]]
   readonly why: string
+}
+
+/** A `ServerRequested` as the goal holds it, with the call that made it where it had an id. */
+export interface GoalServerRequest extends ServerRequest {
+  readonly call: string | undefined
 }
 
 /** A message waiting for the composer: `id` is the key its delivery is reported by. */
@@ -965,10 +1015,31 @@ export interface Goal {
   /** Every wake, oldest first. A turn is shown `wakes.slice(read)`. */
   readonly wakes: readonly Wake[]
   readonly read: number
-  /** A gate the running turn asked for, opened when the turn ends. */
+  /**
+   * A gate the running turn asked for, opened when the turn ends, however it ends. A turn that
+   * ends on `ServerRequested` opens the `server` gate instead, and this moves to `carried`.
+   */
   readonly pending: GoalGate | undefined
+  /**
+   * A gate an earlier turn asked for before it ended on `ServerRequested`, opened once a later
+   * turn ends or is stopped, unless that turn asked for one of its own. Apart from `pending`
+   * because a failed turn opens only what it asked for itself: this one opened there would
+   * hide the failure.
+   */
+  readonly carried: GoalGate | undefined
   readonly escalation: Escalation | undefined
   readonly action: ActionRequest | undefined
+  /**
+   * Every server the composer asked the owner for, oldest first; the last is what a
+   * `server` gate is about. One declined is not offered again on this goal.
+   */
+  readonly serverRequests: readonly GoalServerRequest[]
+  /**
+   * The owner's answer to a server request, until a turn ends or is stopped: every turn after
+   * the answer is told it. Apart from `owed` because a chat on a failed goal replaces what is
+   * owed, and the composer would never hear whether it has the server.
+   */
+  readonly serverAnswer: { readonly server: string; readonly connected: boolean } | undefined
   /**
    * The composer's account of the finished goal, while it is proposed, awaiting its merge or
    * done.
@@ -1042,8 +1113,11 @@ const fresh = (id: GoalId, first: Opening): Goal => ({
   wakes: [],
   read: 0,
   pending: undefined,
+  carried: undefined,
   escalation: undefined,
   action: undefined,
+  serverRequests: [],
+  serverAnswer: undefined,
   done: undefined,
   pull: undefined,
   messages: [],
@@ -1106,7 +1180,9 @@ export const unread = (goal: Goal): readonly Wake[] => goal.wakes.slice(goal.rea
  * and a surface's buttons cannot disagree. `Retry` at `Composing` is for a turn a dead
  * engine left owed — the route offers it only where nothing is running. `Chat` at
  * `Composing` is written as a waiting message rather than acted on: the turn owed or
- * running is for something else, which a chat must not replace.
+ * running is for something else, which a chat must not replace. `server` takes no `Chat`:
+ * it would resume the session with the request still open, and the composer would never
+ * read whether it has the server. What waits is read by the turn the answer starts.
  */
 export const goalOffers = (state: GoalState): readonly Exclude<GoalAction["_tag"], "Redraft">[] => {
   switch (state._tag) {
@@ -1120,6 +1196,8 @@ export const goalOffers = (state: GoalState): readonly Exclude<GoalAction["_tag"
           return ["Answer", "Chat"]
         case "action":
           return ["Reported", "Chat"]
+        case "server":
+          return ["AnswerServer"]
         case "done":
           return ["Confirm", "Chat"]
         case "closed":
@@ -1237,6 +1315,10 @@ export const pullProblem = (goal: Goal): PullProblem | undefined => {
 export const pullConflicts = (goal: Goal): boolean =>
   goal.pull?.read !== undefined && blockIn(goal.pull.read) === "conflict"
 
+/** A turn's ending may have pushed a fix, so what GitHub said before it asks for nobody. */
+const unheard = (pull: GoalPull | undefined): GoalPull | undefined =>
+  pull === undefined ? undefined : { ...pull, stale: true }
+
 /** A person's words to the composer start the count of problems over. */
 const recounted = (pull: GoalPull | undefined): GoalPull | undefined =>
   pull === undefined ? undefined : { ...pull, inRow: 0 }
@@ -1259,15 +1341,21 @@ const awaiting = (pull: GoalPull): GoalState =>
   pull.read?.state === "closed" ? GoalState.AtGate({ gate: "closed" }) : GoalState.AwaitingMerge()
 
 /**
- * Where a turn's ending leaves the goal: the gate it asked for, the file gate while a draft
- * waits, its pull request where one stands, or watching. A stopped turn owes nothing and
- * settles here alone; an ended one adds the turn its unread wakes are owed — `afterTurn`.
+ * Where a turn's ending leaves the goal: the gate it asked for, else the one carried to it,
+ * the file gate while a draft waits, its pull request where one stands, or watching. A stopped
+ * turn owes nothing and settles here alone; an ended one adds the turn its unread wakes are
+ * owed — `afterTurn`.
  */
 const settledAfter = (goal: Goal): Goal => {
-  const pull = goal.pull === undefined ? undefined : { ...goal.pull, stale: true }
-  const settled = { ...goal, pull, pending: undefined, owed: undefined }
-  if (goal.pending !== undefined)
-    return { ...settled, state: GoalState.AtGate({ gate: goal.pending }) }
+  const settled = {
+    ...goal,
+    pull: unheard(goal.pull),
+    pending: undefined,
+    carried: undefined,
+    owed: undefined,
+  }
+  const gate = goal.pending ?? goal.carried
+  if (gate !== undefined) return { ...settled, state: GoalState.AtGate({ gate }) }
   // A draft with no file approved is still waiting on the person: a turn that answered a
   // question about it, or was told something and did not redraft, leaves the same draft.
   if (goal.spec === undefined && goal.draft !== undefined)
@@ -1308,13 +1396,70 @@ const standsAt = (goal: Goal, gate: GoalGate): boolean =>
  * A person's words, owed a turn. After a close they put the goal back to ordinary work: its
  * pull request stands no more, and only a new Confirm opens one. While it stands otherwise
  * the composer's account of the finished goal is kept, since no second `propose_done`
- * writes one.
+ * writes one. A carried `done` gate has yet to open, and opens with its summary.
  */
 const chatted = (goal: Goal, chat: Extract<GoalAction, { readonly _tag: "Chat" }>): Goal => {
   const pull = standsAt(goal, "closed") ? undefined : recounted(goal.pull)
   // The message already holds every waiting one — `goalChatWith` — so they go with it.
   const heard = { ...goal, owed: undefined, messages: [], pull }
-  return owe(pull === undefined ? { ...heard, done: undefined } : heard, GoalTrigger.Said(chat))
+  const done = pull !== undefined || goal.carried === "done" ? goal.done : undefined
+  return owe({ ...heard, done }, GoalTrigger.Said(chat))
+}
+
+/**
+ * A gate this turn asked for before the provider went is still asked: the call was answered,
+ * and what it asked for is on the log. A carried one waits for a retry.
+ */
+const turnFailed = (goal: Goal, event: typeof GoalTurnFailed.Type): Goal => {
+  const kept = { ...goal, session: event.sessionId ?? goal.session }
+  return kept.pending === undefined
+    ? { ...kept, read: event.read, state: GoalState.Failed({ reason: event.reason }) }
+    : afterTurn(kept, event.read)
+}
+
+/** The turn ended on `request_server`, carrying any gate it had already asked for. */
+const serverAsked = (goal: Goal, event: typeof ServerRequested.Type): Goal => ({
+  ...goal,
+  session: event.sessionId,
+  read: event.read,
+  pending: undefined,
+  carried: goal.pending ?? goal.carried,
+  // A turn's ending like any other: it may have pushed to the pull request.
+  pull: unheard(goal.pull),
+  serverAnswer: undefined,
+  owed: undefined,
+  state: GoalState.AtGate({ gate: "server" }),
+  serverRequests: [
+    ...goal.serverRequests,
+    { server: event.server, reason: event.reason, call: event.call, connected: undefined },
+  ],
+})
+
+/**
+ * The composer's own drop takes the trak off the plan, so progress is of what it still means
+ * to land. A person's archive leaves the plan for the composer to redo.
+ */
+const trakDropped = (goal: Goal, event: typeof TrakDropped.Type): Goal => {
+  const title = goal.traks.find((t) => t.id === event.trak)?.title
+  const dropped = withTrak(goal, event.trak, "dropped")
+  return event.call === undefined || title === undefined
+    ? dropped
+    : { ...dropped, plan: dropped.plan.filter((p) => p.title !== title) }
+}
+
+/** The owner's answer, written on the request it is about, and the turn that hears it. */
+const answeredServer = (goal: Goal, connected: boolean): Goal => {
+  const asked = goal.serverRequests.at(-1)
+  if (asked === undefined) return goal
+  return owe(
+    {
+      ...goal,
+      owed: undefined,
+      serverRequests: [...goal.serverRequests.slice(0, -1), { ...asked, connected }],
+      serverAnswer: { server: asked.server, connected },
+    },
+    GoalTrigger.ServerAnswered(),
+  )
 }
 
 const acted = (goal: Goal, action: GoalAction, at: number | undefined): Goal => {
@@ -1350,6 +1495,8 @@ const acted = (goal: Goal, action: GoalAction, at: number | undefined): Goal => 
         { ...goal, owed: undefined, action: undefined },
         GoalTrigger.Reported({ request: goal.action, done: action.done, note: action.note }),
       )
+    case "AnswerServer":
+      return answeredServer(goal, action.connected)
     case "Confirm":
     case "Reopen":
       return { ...goal, state: GoalState.Done(), owed: undefined, endedAt: at }
@@ -1526,17 +1673,17 @@ const moved = (goal: Goal, event: GoalEvent): Goal => {
     case "GoalDrafted":
       return goal.spec === undefined ? { ...goal, draft: event.draft, pending: "file" } : goal
     case "GoalTurnEnded":
-      return afterTurn({ ...goal, session: event.sessionId }, event.read)
+      return afterTurn({ ...goal, session: event.sessionId, serverAnswer: undefined }, event.read)
+    case "ServerRequested":
+      return serverAsked(goal, event)
     case "GoalTurnStopped":
-      return settledAfter({ ...goal, session: event.sessionId ?? goal.session })
-    case "GoalTurnFailed": {
-      const kept = { ...goal, session: event.sessionId ?? goal.session }
-      // A gate the turn asked for before the provider went is still asked: the call was
-      // answered, and what it asked for is on the log.
-      return kept.pending === undefined
-        ? { ...kept, read: event.read, state: GoalState.Failed({ reason: event.reason }) }
-        : afterTurn(kept, event.read)
-    }
+      return settledAfter({
+        ...goal,
+        session: event.sessionId ?? goal.session,
+        serverAnswer: undefined,
+      })
+    case "GoalTurnFailed":
+      return turnFailed(goal, event)
     case "PlanProposed":
       return { ...goal, plan: event.traks, subgoalPlan: event.subgoals ?? [], pending: "plan" }
     case "Replanned":
@@ -1553,15 +1700,8 @@ const moved = (goal: Goal, event: GoalEvent): Goal => {
     case "TrakMessaged":
     case "TrakRecomposed":
       return goal
-    case "TrakDropped": {
-      // The composer's own drop takes the trak off the plan, so progress is of what it
-      // still means to land. A person's archive leaves the plan for the composer to redo.
-      const title = goal.traks.find((t) => t.id === event.trak)?.title
-      const dropped = withTrak(goal, event.trak, "dropped")
-      return event.call === undefined || title === undefined
-        ? dropped
-        : { ...dropped, plan: dropped.plan.filter((p) => p.title !== title) }
-    }
+    case "TrakDropped":
+      return trakDropped(goal, event)
     case "Escalated":
       return {
         ...goal,
@@ -1711,7 +1851,8 @@ const pullView = ({ url, base, read, stale }: GoalPull, branch: string | undefin
  * read by the caller — the goal's log knows only what it opened. `goals` is every goal the
  * caller could read, this one among them; the others still going are listed. `rules` is the
  * project's `GOALS.md`, handed to the turn that opens the session and to no other: a
- * resumed session already holds it.
+ * resumed session already holds it. `servers` is the names of the MCP servers the session is
+ * handed, which say whether one the owner connected is there.
  */
 export const buildGoalPrompt = (
   templates: Templates,
@@ -1720,9 +1861,10 @@ export const buildGoalPrompt = (
   goals: readonly Goal[],
   rules = "",
   speakers?: Speakers,
+  servers: readonly string[] = [],
 ): string => {
   const owed = goal.owed ?? GoalTrigger.Woken()
-  const { spec } = goal
+  const { spec, serverAnswer: answer } = goal
   const wakes = unread(goal)
   const parent = goals.find((g) => g.id === goal.parent?.goal)
   const limits = sharedBudget(spec?.limits ?? {}, parent?.spec?.limits)
@@ -1772,6 +1914,15 @@ export const buildGoalPrompt = (
     saidFiles: owed._tag === "Said" ? attachedView(owed.attachments ?? []) : undefined,
     answered: owed._tag === "Answered" ? answeredPairs(owed) : undefined,
     reported: owed._tag === "Reported" ? reportedWork(owed) : undefined,
+    serverAnswered:
+      answer === undefined
+        ? undefined
+        : {
+            server: answer.server,
+            listed: answer.connected && servers.includes(answer.server),
+            missing: answer.connected && !servers.includes(answer.server),
+            declined: !answer.connected,
+          },
     resumed: owed._tag === "Resumed",
     woken: owed._tag === "Woken" && (wakes.length === 0 || wakes.some((w) => !("pull" in w))),
     pull: goal.pull === undefined ? undefined : pullView(goal.pull, spec?.branch),

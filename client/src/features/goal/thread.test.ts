@@ -101,6 +101,9 @@ describe("asksNow", () => {
     expect(asksNow(at, [first, second], second)).toBe(true)
     expect(asksNow(at, [first, second], first)).toBe(false)
     expect(asksNow({ state: { _tag: "Watching" } }, [first, second], second)).toBe(false)
+    // An earlier question is a record while the goal waits on its owner for something else.
+    const owner = { state: { _tag: "AtGate", gate: "owner" } } as const
+    expect(asksNow(owner, [first, second, { _tag: "OwnerAsked" }], second)).toBe(false)
   })
 })
 

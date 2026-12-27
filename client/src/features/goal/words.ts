@@ -56,6 +56,54 @@ const voicesOf = (chat: ChatPressDto, by: string | undefined): readonly Voice[] 
 
 const traks = (n: number): string => `${String(n)} ${n === 1 ? "trak" : "traks"}`
 
+/** A person's press on the goal, as its line in the thread. */
+const actedWords = (
+  event: Extract<GoalEventDto, { readonly _tag: "GoalActed" }>,
+  log: readonly GoalEventDto[],
+): LineWords => {
+  switch (event.action._tag) {
+    case "Chat":
+      return {
+        _tag: "Said",
+        voices: voicesOf(event.action, event.by),
+        attachments: event.action.attachments ?? [],
+      }
+    case "Answer":
+      return note(`You answered: ${event.action.answers.join(" · ")}`)
+    case "Approve":
+      // The first approval of a goal started from a sentence is of its file: no plan
+      // had been proposed before it.
+      return note(
+        log.slice(0, log.indexOf(event)).some((e) => e._tag === "PlanProposed")
+          ? "You approved the plan"
+          : "You approved the goal file",
+      )
+    case "Reported":
+      return event.action.done
+        ? note(
+            event.action.note === undefined
+              ? "You reported it done"
+              : `You reported it done — ${event.action.note}`,
+            "good",
+          )
+        : note(`You couldn't do it — ${event.action.note ?? "no reason given"}`, "bad")
+    // Logged only where there was nothing left to open: otherwise it is a `GoalPullOpened`.
+    case "Reopen":
+      return note(
+        "You opened the pull request again, and nothing was left to merge. The goal is done",
+        "good",
+      )
+    case "OwnerAnswered":
+      return note("The goal's owner answered the composer")
+    case "Confirm":
+      return note("You confirmed the goal is done", "good")
+    case "Retry":
+      return note("You asked the composer to try again")
+    case "NewSession":
+      return note("You asked the composer to try again in a new session")
+  }
+}
+
 export const lineWords = (
   event: GoalLineDto,
   goal: Pick<GoalDto, "traks" | "subgoals" | "file" | "parent">,
@@ -118,45 +166,7 @@ export const lineWords = (
     case "TrakDropped":
       return note(`Dropped “${titleIn(goal, event.trak)}” — ${event.reason}`)
     case "GoalActed":
-      switch (event.action._tag) {
-        case "Chat":
-          return {
-            _tag: "Said",
-            voices: voicesOf(event.action, event.by),
-            attachments: event.action.attachments ?? [],
-          }
-        case "Answer":
-          return note(`You answered: ${event.action.answers.join(" · ")}`)
-        case "Approve":
-          // The first approval of a goal started from a sentence is of its file: no plan
-          // had been proposed before it.
-          return note(
-            log.slice(0, log.indexOf(event)).some((e) => e._tag === "PlanProposed")
-              ? "You approved the plan"
-              : "You approved the goal file",
-          )
-        case "Reported":
-          return event.action.done
-            ? note(
-                event.action.note === undefined
-                  ? "You reported it done"
-                  : `You reported it done — ${event.action.note}`,
-                "good",
-              )
-            : note(`You couldn't do it — ${event.action.note ?? "no reason given"}`, "bad")
-        // Logged only where there was nothing left to open: otherwise it is a `GoalPullOpened`.
-        case "Reopen":
-          return note(
-            "You opened the pull request again, and nothing was left to merge. The goal is done",
-            "good",
-          )
-        case "Confirm":
-          return note("You confirmed the goal is done", "good")
-        case "Retry":
-          return note("You asked the composer to try again")
-        case "NewSession":
-          return note("You asked the composer to try again in a new session")
-      }
+      return actedWords(event, log)
   }
 }
 

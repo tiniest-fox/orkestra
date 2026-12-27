@@ -1,7 +1,7 @@
 /**
  * A server request's answers, in the footer of the card quoting the agent's reason: Carry on
  * without it, quiet, and the host's Connect, which the `ServerConnect` slot draws. Either
- * resumes the step's session.
+ * resumes the session that asked.
  *
  * **With no host there is no slot to draw**, so the question becomes the one the remaining
  * press answers — *Carry on without Slack?* — and nothing marks the missing press. The left of
@@ -12,17 +12,18 @@
 
 import type { ReactNode } from "react"
 import { ArrowRight } from "lucide-react"
-import type { TrakDetailDto } from "../../../../api/types"
+import type { GoalDto, TrakDetailDto } from "../../../../api/types"
 import Button from "../../../../components/Button"
 import { ServerConnect } from "../../../../slots"
 import type { AnsweringServer } from "../../useAnswerServer"
 
 const ServerRequestPresses = ({
-  trak,
+  asker,
   server,
   answering,
 }: {
-  readonly trak: TrakDetailDto
+  /** What asked, which the host's Connect is handed. */
+  readonly asker: { readonly trak: TrakDetailDto } | { readonly goal: GoalDto }
   readonly server: string
   readonly answering: AnsweringServer
 }): ReactNode => (
@@ -52,7 +53,7 @@ const ServerRequestPresses = ({
       </Button>
       {ServerConnect === undefined ? undefined : (
         <ServerConnect
-          trak={trak}
+          {...asker}
           server={server}
           disabled={answering.disabled}
           busy={answering.pending === true}

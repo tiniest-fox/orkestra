@@ -114,9 +114,9 @@ const PermitAction = Schema.TaggedStruct("Permit", { granted: Schema.Boolean })
  * **Offered at a `server` gate and refused everywhere else**, and pressed by the owner
  * alone — the sign-in is theirs. It names no server: the server is read off the slot, so
  * the answer is about exactly what the step asked for. Either answer resumes the step's
- * session.
+ * session. A goal's `GoalAction` takes the same press, at its own `server` gate.
  */
-const AnswerServerAction = Schema.TaggedStruct("AnswerServer", { connected: Schema.Boolean })
+export const AnswerServerAction = Schema.TaggedStruct("AnswerServer", { connected: Schema.Boolean })
 
 export const HumanAction = Schema.Union(
   ApproveAction,

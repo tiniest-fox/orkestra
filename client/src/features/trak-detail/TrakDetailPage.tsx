@@ -911,7 +911,7 @@ const gatesFor = (
     // A server request's are the same, on the card quoting the agent's reason.
     actions:
       asked !== undefined ? (
-        <ServerRequestPresses trak={trak} server={asked.server} answering={answeringServer} />
+        <ServerRequestPresses asker={{ trak }} server={asked.server} answering={answeringServer} />
       ) : workAwaitsPermission(state) ? (
         <PermitPresses permitting={permitting} />
       ) : approveOnCard || recomposeOnCard ? (

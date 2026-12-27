@@ -42,6 +42,7 @@ import {
   sqliteStorePath,
 } from "../workflow/adapters/store-sqlite.js"
 import type { GoalNeed } from "@orkestra/shared/goal-need"
+import type { GoalGate } from "../workflow/domain/goal.js"
 import { replayHistory } from "../workflow/domain/replay.js"
 import {
   asGate,
@@ -553,7 +554,7 @@ export const notificationFor = (
 }
 
 /** What each thing a goal needs a person for says on a lock screen; `idle` says nothing. */
-const goalNeedLine = (need: GoalNeed, called: string): string | undefined => {
+const goalNeedLine = (need: GoalNeed<GoalGate>, called: string): string | undefined => {
   switch (need) {
     case "file":
       return `${called}: the drafted goal file is waiting on you`
@@ -565,6 +566,8 @@ const goalNeedLine = (need: GoalNeed, called: string): string | undefined => {
       return `${called} needs you to do something`
     case "done":
       return `${called} says it is done`
+    case "server":
+      return `${called} is waiting on its owner`
     case "closed":
       return `${called}: its pull request was closed without merging`
     case "mergeable":
@@ -586,7 +589,7 @@ const goalNeedLine = (need: GoalNeed, called: string): string | undefined => {
  */
 export const goalNotificationFor = (
   id: string,
-  need: GoalNeed,
+  need: GoalNeed<GoalGate>,
   title: string,
 ): PushPayload | undefined => {
   const line = goalNeedLine(need, clipped(title))

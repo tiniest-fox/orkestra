@@ -26,8 +26,8 @@ import { TranscriptEntry } from "../agent/types/transcript-entry.js"
 import { concealed } from "../agent/logic/transcript-entry.js"
 import { Sandboxes } from "../vcs/ports/sandboxes.js"
 import type { Event } from "../workflow/domain/event.js"
-import { encodedForAnyone } from "./dto.js"
-import { GoalEvent, goalName, replayGoal } from "../workflow/domain/goal.js"
+import { encodedForAnyone, encodedGoalForAnyone } from "./dto.js"
+import { type GoalEvent, goalName, replayGoal } from "../workflow/domain/goal.js"
 import { replayHistory } from "../workflow/domain/replay.js"
 import type { GoalId, Trak, TrakId } from "../workflow/domain/trak.js"
 import { type EngineLogLine, EngineLog } from "../workflow/ports/engine-log.js"
@@ -133,7 +133,7 @@ const eventLines = (events: readonly Event[]) =>
   events.map((e) => encoded(encodedForAnyone(e), e._tag))
 
 const goalEventLines = (events: readonly GoalEvent[]) =>
-  events.map((e) => encoded(Schema.encodeEither(GoalEvent)(e), e._tag))
+  events.map((e) => encoded(encodedGoalForAnyone(e), e._tag))
 
 const transcriptLines = (entries: readonly TranscriptEntry[]) =>
   entries.map(concealed).map((e) => encoded(Schema.encodeEither(TranscriptEntry)(e), e._tag))

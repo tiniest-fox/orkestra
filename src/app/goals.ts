@@ -29,6 +29,7 @@ import {
   type RefusalDto,
   SubgoalsLiveDto,
   AttachmentRefusedDto,
+  BelowLevelDto,
 } from "@orkestra/shared/dto/common"
 import {
   DropGoalRequestDto,
@@ -98,6 +99,7 @@ import { Feed, type Framed } from "../workflow/ports/feed.js"
 import { GoalStore } from "../workflow/ports/goal-store.js"
 import { heldJob, Locks } from "../workflow/ports/locks.js"
 import { Runs } from "../workflow/ports/runs.js"
+import { TurnTools } from "../workflow/ports/turn-tools.js"
 import { Store } from "../workflow/ports/store.js"
 import {
   type AppendFailed,
@@ -137,7 +139,9 @@ import {
   type ReadTool,
 } from "./read-tools.js"
 import { hidingAnswers, inputSchemaOf, refused } from "./tool-answer.js"
+import { REQUEST_SERVER, requestArguments, requestServer } from "./server-request.js"
 import {
+  goalServerRequestsOf,
   toGoalDto,
   toGoalLogDto,
   toOwnersEntryDto,
@@ -208,7 +212,7 @@ const isTool = (name: string): name is ToolName => Object.hasOwn(TOOLS, name)
 
 const toolNames = (): readonly ToolName[] => Object.keys(TOOLS).filter(isTool)
 
-const descriptionOf = (name: ToolName): TemplateName => `goal/tool-${name}`
+const descriptionOf = (name: ToolName | typeof REQUEST_SERVER): TemplateName => `goal/tool-${name}`
 
 /** What a call answers: one outcome key of `goal/tool-result`, and whether it was refused. */
 interface Outcome {
@@ -1241,9 +1245,10 @@ const subgoalDtos = (goal: Goal) =>
   })
 
 /**
- * The one check in front of every per-goal route — `/api/goals/:id` and everything under it,
- * here and the composer's MCP endpoint in `trak-mcp.ts`: a goal the viewer does not see
- * answers the 404 of a missing one (`hiddenUnseen` in `people.ts`).
+ * The audience check in front of every per-goal route — `/api/goals/:id` and everything under it,
+ * here and the composer's MCP endpoints in `trak-mcp.ts`: a goal the viewer does not see
+ * answers the 404 of a missing one (`hiddenUnseen` in `people.ts`). The composer's tool and MCP
+ * routes refuse every named viewer before this is asked — `sessionOnly`, in the same file.
  */
 export const goalGate = hiddenUnseen("/api/goals/:id", (id) => ({ goal: GoalId.make(id) }))
 
@@ -1316,6 +1321,7 @@ const goalRoute = Router.get(
   Effect.gen(function* () {
     const goal = yield* foundGoal
     const store = yield* GoalStore
+    const owns = yield* ownsHere(goal.owner)
     const root = yield* rootOfItem({ goal: goal.id })
     const log = yield* store.events(goal.id)
     const speakers = yield* speakersFor(root, writersOn(log))
@@ -1323,10 +1329,11 @@ const goalRoute = Router.get(
     const detail: GoalDetailDto = {
       goal: yield* goalDto(goal),
       log: toGoalLogDto(log),
+      ...(owns ? goalServerRequestsOf(goal) : {}),
       settled: yield* settledRows(goal),
       subgoals: yield* subgoalDtos(goal),
       transcript: (yield* store.transcript(goal.id)).map(
-        (yield* ownsHere(goal.owner)) ? toOwnersEntryDto : toTranscriptEntryDto,
+        owns ? toOwnersEntryDto : toTranscriptEntryDto,
       ),
       ...(base === undefined ? {} : { base }),
       ...(speakers === undefined ? {} : { speakers }),
@@ -1597,7 +1604,8 @@ const confirmed = (
 
 /**
  * A person's press on a goal: approve the draft, answer an escalation, report on work asked
- * of them by hand, confirm done, offer a closed pull request again, talk
+ * of them by hand, answer the server its composer asked the owner for, confirm done, offer
+ * a closed pull request again, talk
  * to the composer, or retry a turn that failed, in its session or a new one. Refused where
  * the goal does not offer it, and a `Retry` or `NewSession` while a turn is running. Every press but `Confirm` and `Reopen` owes a turn, which
  * starts at once unless the goal is paused — and a chat while one is owed or running,
@@ -1618,6 +1626,14 @@ const actGoalRoute = Router.post(
       Effect.gen(function* () {
         const goal = yield* goalOf(yield* GoalStore, id)
         if (goal === undefined) return "missing" as const
+        // A server request asks for the owner's own sign-in, so nobody else answers it,
+        // whatever level they hold.
+        if (action._tag === "AnswerServer" && !(yield* ownsHere(goal.owner))) {
+          return BelowLevelDto.make({
+            needed: "owner",
+            reason: "Only the goal's owner can answer what its composer asked.",
+          })
+        }
         if (goalAtRest(goal.state)) return "rest" as const
         if (running && (action._tag === "Retry" || action._tag === "NewSession"))
           return "running" as const
@@ -1654,7 +1670,9 @@ const actGoalRoute = Router.post(
       }),
     )
     if (typeof outcome === "object") {
-      return yield* refuse(outcome._tag === "AttachmentRefused" ? 422 : 409, outcome)
+      const status =
+        outcome._tag === "AttachmentRefused" ? 422 : outcome._tag === "BelowLevel" ? 403 : 409
+      return yield* refuse(status, outcome)
     }
     if (outcome === "missing") return ServerResponse.empty({ status: 404 })
     if (outcome === "rest") return yield* refuse(409, AtRestDto.make({}))
@@ -1925,34 +1943,67 @@ const readToolCall = (id: GoalId, name: ReadTool, args: unknown) =>
   })
 
 /**
- * The goal's tools as MCP lists them, the descriptions rendered from their templates: its
- * own, then the read tools a trak's turn has, but for `snapshot_logs`. What the shim's
- * route and the HTTP endpoint a session in the project's sandbox dials both answer.
+ * The composer asking the goal's owner for a server, on the turn in flight. **No permit and
+ * no event here**: the turn ends on it, and `ServerRequested` is that ending's to append.
  */
-export const goalToolList = Effect.map(Prompts, (prompts): McpToolListDto => ({
-  tools: [
-    ...toolNames().map((name) => ({
-      name,
-      description: render(prompts, descriptionOf(name), {}),
-      inputSchema: inputSchemaOf(TOOLS[name]),
-    })),
-    ...composerReadToolNames().map((name) => ({
-      name,
-      description: render(prompts, `trak/tool-${name}`, {}),
-      inputSchema: inputSchemaOf(READ_TOOLS[name]),
-    })),
-  ],
-}))
+const goalRequestServer = (id: GoalId, request: McpToolCallDto) =>
+  Effect.gen(function* () {
+    const turn = yield* (yield* TurnTools).currentGoal(id)
+    if (turn === undefined) return refusedFor({ notComposing: true })
+    if (turn.requestable.length === 0) return refusedFor({ noServerOffered: true })
+    return yield* requestServer(
+      { kind: "goal", id },
+      turn.requestable,
+      request.arguments,
+      request.call,
+    )
+  })
+
+/**
+ * The goal's tools as MCP lists them, the descriptions rendered from their templates: its
+ * own, `request_server` where the turn in flight has a server to ask for, then the read
+ * tools a trak's turn has, but for `snapshot_logs`. What the shim's route and the HTTP
+ * endpoint a session in the project's sandbox dials both answer.
+ */
+export const goalToolList = Effect.fn("goalToolList")(function* (id: GoalId) {
+  const prompts = yield* Prompts
+  const requestable = (yield* (yield* TurnTools).currentGoal(id))?.requestable ?? []
+  const list: McpToolListDto = {
+    tools: [
+      ...toolNames().map((name) => ({
+        name,
+        description: render(prompts, descriptionOf(name), {}),
+        inputSchema: inputSchemaOf(TOOLS[name]),
+      })),
+      ...(requestable.length === 0
+        ? []
+        : [
+            {
+              name: REQUEST_SERVER,
+              description: render(prompts, descriptionOf(REQUEST_SERVER), {}),
+              inputSchema: inputSchemaOf(requestArguments(requestable)),
+            },
+          ]),
+      ...composerReadToolNames().map((name) => ({
+        name,
+        description: render(prompts, `trak/tool-${name}`, {}),
+        inputSchema: inputSchemaOf(READ_TOOLS[name]),
+      })),
+    ],
+  }
+  return list
+})
 
 const toolsRoute = Router.get(
   "/api/goals/:id/tools",
-  Effect.flatMap(goalToolList, (list) => ServerResponse.json(list)),
+  Effect.flatMap(Effect.flatMap(pathGoal, goalToolList), (list) => ServerResponse.json(list)),
 )
 
 /** One call on the goal's tool `name`, answered — or `undefined` where it names none. */
 export const goalToolCall = (id: GoalId, name: string, request: McpToolCallDto) =>
   Effect.gen(function* () {
     if (isComposerReadTool(name)) return yield* readToolCall(id, name, request.arguments)
+    if (name === REQUEST_SERVER) return yield* answered(yield* goalRequestServer(id, request))
     if (!isTool(name)) return undefined
     // Random rather than timed: two calls with no id of the CLI's can land in one millisecond.
     const call = request.call ?? `goal-${randomUUID()}`
@@ -1964,7 +2015,8 @@ const toolCallRoute = Router.post(
   Effect.gen(function* () {
     const id = yield* pathGoal
     const name = (yield* Router.params)["name"] ?? ""
-    if (!isComposerReadTool(name) && !isTool(name)) return ServerResponse.empty({ status: 404 })
+    if (!isComposerReadTool(name) && !isTool(name) && name !== REQUEST_SERVER)
+      return ServerResponse.empty({ status: 404 })
     const request = yield* ServerRequest.schemaBodyJson(McpToolCallDto)
     const answer = yield* goalToolCall(id, name, request)
     return answer === undefined

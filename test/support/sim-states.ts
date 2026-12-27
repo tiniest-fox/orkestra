@@ -15,8 +15,9 @@ import type { ScriptedTurn } from "../../src/agent/adapters/scripted.js"
 import type { SessionRequest } from "../../src/agent/types/session.js"
 import { type Agent, requiredTitles } from "../../src/library/types/agent.js"
 import type { Library } from "../../src/library/types/library.js"
-import type { GoalSpec } from "../../src/workflow/domain/goal.js"
+import type { GoalSpec, GoalState } from "../../src/workflow/domain/goal.js"
 import { Actions, type HumanAction } from "../../src/workflow/domain/human-action.js"
+import { UserId } from "../../src/workflow/domain/trak.js"
 import { reply } from "./scripted-agent.js"
 
 /** The check `build` runs in the simulated project. */
@@ -234,28 +235,68 @@ const PLANNED = [
   { title: "The second trak", description: "Open the goal's second trak.", mode: "manual" },
 ] as const
 
-/**
- * A goal partway through: its first turn opened the first trak, which is at its own plan
- * gate, and kept the second in its plan. Its composer's turns run in the project root, so
- * they are that directory's queue.
- */
-export const SIM_GOAL = {
-  spec: {
-    file: "sim-goal",
-    title: "Ship the simulated goal",
-    line: "Two traks, opened one after the other.",
-    finished: "Both traks have landed.",
-    limits: { modes: ["manual"] },
-  } satisfies GoalSpec,
-  rests: "watching: the first trak open, the second still to open",
-  answers: [
-    {
-      text: reply.prose("Opened the first trak, and planned the second."),
-      during: (req: SessionRequest) =>
-        Effect.andThen(
-          goalTool("replan", { traks: PLANNED, why: "The second waits on the first." })(req),
-          goalTool("open_trak", PLANNED[0])(req),
-        ),
-    },
-  ] satisfies readonly ScriptedTurn[],
+/** The person every page of the simulated engine is read as, and who owns `sim-goal-owner`. */
+export const SIM_OWNER = UserId.make("sim-owner")
+
+/** The server the simulated host offers and nobody has connected. */
+export const SIM_OFFERED = "slack"
+
+interface SimGoal {
+  readonly spec: GoalSpec
+  readonly owner: UserId | undefined
+  /** The state its seeding waits for. */
+  readonly reaches: GoalState["_tag"]
+  readonly rests: string
+  readonly answers: readonly ScriptedTurn[]
 }
+
+/**
+ * The seeded goals, each started once the one before it rests. A composer's turns run in the
+ * project root, so every goal's answers are that one directory's queue, in this order.
+ */
+export const SIM_GOALS: readonly SimGoal[] = [
+  {
+    spec: {
+      file: "sim-goal",
+      title: "Ship the simulated goal",
+      line: "Two traks, opened one after the other.",
+      finished: "Both traks have landed.",
+      limits: { modes: ["manual"] },
+    },
+    owner: undefined,
+    reaches: "Watching",
+    rests: "watching: the first trak open at its own plan gate, the second still to open",
+    answers: [
+      {
+        text: reply.prose("Opened the first trak, and planned the second."),
+        during: (req) =>
+          Effect.andThen(
+            goalTool("replan", { traks: PLANNED, why: "The second waits on the first." })(req),
+            goalTool("open_trak", PLANNED[0])(req),
+          ),
+      },
+    ],
+  },
+  {
+    spec: {
+      file: "sim-goal-owner",
+      title: "Announce the simulated release",
+      line: "Post the release notes where the team reads them.",
+      finished: "The release notes are posted.",
+      limits: { modes: ["manual"] },
+    },
+    owner: SIM_OWNER,
+    reaches: "AtGate",
+    rests: `waiting on its owner: its composer asked them to connect ${SIM_OFFERED}`,
+    answers: [
+      {
+        text: "",
+        during: goalTool("request_server", {
+          server: SIM_OFFERED,
+          reason: "The release notes go to **#launches**, which I can only post to through Slack.",
+        }),
+        endsOn: { call: "sim-request_server", detail: "orkestra-goal/request_server" },
+      },
+    ],
+  },
+]

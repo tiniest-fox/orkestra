@@ -2,7 +2,7 @@
  * The chat bar under the goal's Chat tab. **Send spends**: what is said owes the composer
  * a turn on its session, which runs at once unless the goal is paused.
  *
- * Open wherever the goal offers `Chat` — at each gate, while it watches its traks, after a
+ * Open wherever the goal offers `Chat` — at each gate but the owner's, while it watches its traks, after a
  * failed turn, and while a composer turn runs or is owed. A message sent then starts no
  * turn: the engine keeps it, the running composer reads it, and the Chat tab draws it as
  * waiting until it does. The draft is this bar's own; the screen is keyed on the goal, so
@@ -23,7 +23,8 @@ import StopControl from "../trak-detail/chat-bar/StopControl"
 import type { Stopping } from "../trak-detail/useStop"
 import type { GoalAct } from "./useGoalAct"
 
-const placeholderOf = (goal: GoalDto, open: boolean): string => {
+const placeholderOf = (goal: GoalDto, closed: string | undefined, open: boolean): string => {
+  if (closed !== undefined) return closed
   if (goalAtRest(goal) || !open) return "The goal is at rest"
   if (goal.paused) return "Message the composer — it answers once you resume"
   return goal.running ? "Message the composer — it reads it as it works" : "Message the composer"
@@ -31,11 +32,14 @@ const placeholderOf = (goal: GoalDto, open: boolean): string => {
 
 const GoalChatBar = ({
   goal,
+  closed,
   act,
   stopping,
   stops,
 }: {
   readonly goal: GoalDto
+  /** Why the bar is closed at the owner's gate — `closedForOwner`; `undefined` anywhere else. */
+  readonly closed: string | undefined
   readonly act: GoalAct
   readonly stopping: Stopping
   /** The viewer may stop the composer — `drive` and up. */
@@ -56,7 +60,7 @@ const GoalChatBar = ({
           setDraft("")
         })
       }}
-      placeholder={placeholderOf(goal, open)}
+      placeholder={placeholderOf(goal, closed, open)}
       busy={act.isPending}
       disabled={!open || act.isPending}
       said={act.said ?? stopping.said}

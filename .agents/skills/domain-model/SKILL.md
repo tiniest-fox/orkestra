@@ -935,7 +935,7 @@ never sees it.
   in `pullProblem`). An approval or question gate is deliberately not on it:
   those gates are the person's, and a wake on one would hand the composer a press it may
   not make.
-- **Every goal gate stops for a person** — `file`, `escalation`, `action`, `done`, `closed`, and `plan`,
+- **Every goal gate stops for a person** — `file`, `escalation`, `action`, `server`, `done`, `closed`, and `plan`,
   which only an old log reaches: nothing appends `PlanProposed` now, and a goal opens its
   traks with nobody asked, but a log standing at that gate still replays there and is
   approved as before. A goal has
@@ -976,7 +976,19 @@ never sees it.
   `propose_done` and `open_subgoal` are refused, where it would ask for a second Confirm or
   leave work the merge would strand.
 - **A move that asks for a person is held on `Goal.pending` until the turn ends.** The gate
-  opens from `GoalTurnEnded`, so nobody is asked about a move still being made.
+  opens from the turn's ending, a failed or stopped one included, so nobody is asked about a
+  move still being made.
+- **`request_server` is the one goal tool that ends the turn, and it appends nothing itself.**
+  `ServerRequested` is the turn's ending, as a step's is, and opens the `server` gate, which
+  only the goal's owner answers and which takes no `Chat`. It moves `Goal.pending` to
+  `Goal.carried`, so what the turn also asked opens its own gate once a later turn ends or is
+  stopped, unless that turn asked for a gate of its own, which opens instead. A
+  `GoalTurnFailed` opens `pending` and never `carried`: the goal is `Failed`
+  and `Retry` is owed the same turn. The owner's answer is `Goal.serverAnswer`, apart from
+  `Goal.owed`, which a `Chat` replaces: every turn is told it until one ends or is stopped.
+  Anything else the composer must not miss needs a field of its own too: a chat on a failed
+  goal loses what only `owed` holds.
+  A server the owner declined, off `Goal.serverRequests`, is not offered again on that goal.
 - **`goalOffers(state)` is the one list of presses.** The act route refuses by it and the
   client draws `GoalDto.offers` from it; a second predicate is a second answer.
 - **`goalNeed` in `shared/src/goal-need.ts` is the one rule for when a goal needs a

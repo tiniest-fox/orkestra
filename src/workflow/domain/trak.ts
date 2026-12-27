@@ -1520,9 +1520,14 @@ export interface ServerRequest {
   readonly connected: boolean | undefined
 }
 
-/** The servers the owner declined at this position, which `request_server` no longer offers. */
-export const declinedServers = (slot: Slot): readonly string[] =>
-  slot.serverRequests.flatMap((r) => (r.connected === false ? [r.server] : []))
+/**
+ * The servers the owner declined — at one position of a trak, or on a goal — which
+ * `request_server` no longer offers there.
+ */
+export const declinedServers = (asked: {
+  readonly serverRequests: readonly ServerRequest[]
+}): readonly string[] =>
+  asked.serverRequests.flatMap((r) => (r.connected === false ? [r.server] : []))
 
 /** What a position waits on: the condition by name, and whether it has given up. */
 export interface Waiting {

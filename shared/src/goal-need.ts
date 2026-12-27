@@ -12,16 +12,14 @@ interface PullStanding {
   readonly settled?: true | undefined
 }
 
-/** The fields the rule reads, which the engine's own goal and the wire's `GoalDto` both have. */
-interface GoalStanding {
+/**
+ * The fields the rule reads, which the engine's own goal and the wire's `GoalDto` both have.
+ * `Gate` is each side's own list: the wire names the engine's `server` gate `owner`.
+ */
+interface GoalStanding<Gate extends string> {
   readonly state:
-    | {
-        readonly _tag: "AtGate"
-        readonly gate: "file" | "plan" | "escalation" | "action" | "done" | "closed"
-      }
-    | {
-        readonly _tag: "Composing" | "Watching" | "AwaitingMerge" | "Failed" | "Done" | "Dropped"
-      }
+    | { readonly _tag: "AtGate"; readonly gate: Gate }
+    | { readonly _tag: "Composing" | "Watching" | "AwaitingMerge" | "Failed" | "Done" | "Dropped" }
   readonly paused: boolean
   readonly traks: readonly {
     readonly id: string
@@ -61,7 +59,7 @@ const pullMergeable = (read: PullStanding | undefined): boolean =>
   read !== undefined && !pullBlocked(read) && pullGreen(read) && read.merging === "clean"
 
 /** Whether a trak opened to fix the pull request is still live. */
-export const pullWorked = (goal: Pick<GoalStanding, "traks" | "pull">): boolean =>
+export const pullWorked = (goal: Pick<GoalStanding<string>, "traks" | "pull">): boolean =>
   goal.traks.some((t) => t.status === "live" && goal.pull?.fixing.includes(t.id) === true)
 
 /**
@@ -74,7 +72,7 @@ export const pullWorked = (goal: Pick<GoalStanding, "traks" | "pull">): boolean 
  * **A pause hides idle alone.** The person who paused a goal knows why nothing moves, while a
  * gate, a failure or a pull request is still theirs to answer.
  */
-export const goalNeed = (goal: GoalStanding) => {
+export const goalNeed = <Gate extends string>(goal: GoalStanding<Gate>): GoalNeed<Gate> => {
   switch (goal.state._tag) {
     case "AtGate":
       return goal.state.gate
@@ -96,4 +94,11 @@ export const goalNeed = (goal: GoalStanding) => {
   }
 }
 
-export type GoalNeed = ReturnType<typeof goalNeed>
+/** What `goalNeed` answers, over one side's gates. */
+export type GoalNeed<Gate extends string> =
+  | Gate
+  | "failed"
+  | "idle"
+  | "mergeable"
+  | "blocked"
+  | undefined

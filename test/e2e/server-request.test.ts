@@ -4,6 +4,10 @@
 // owner's answer resumes the same session — with the server, or told it is unavailable for
 // the rest of the step.
 //
+// A goal's composer asks its goal's owner the same way, on the `server` gate of the goal: the
+// last describe holds it to the same end-to-end, over a goal driver whose sessions are
+// handed a tool server.
+//
 // The host is scripted: its list is a `Ref` the test moves between turns, as a person
 // connecting their account moves the host's answer. The agent is scripted too, and its
 // `request_server` turns hang until the test has made the call.
@@ -11,11 +15,13 @@
 import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { toWeb } from "@effect/platform/HttpServerResponse"
-import { McpToolListDto, McpToolResultDto } from "@orkestra/shared/dto/goals"
+import { GoalDetailDto, McpToolListDto, McpToolResultDto } from "@orkestra/shared/dto/goals"
 import { TrakDetailDto } from "@orkestra/shared/dto/trak"
 import { Deferred, Effect, Either, Layer, Ref, Schedule, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { McpServer, type SessionRequest } from "../../src/agent/types/session.js"
+import { GoalDrives, goalDrivesLayer } from "../../src/app/goal-drives.js"
+import { goalRoutes, startGoal } from "../../src/app/goals.js"
 import { actionRoutes } from "../../src/app/routes/actions.js"
 import { stopRoutes } from "../../src/app/routes/stop.js"
 import { trakRoutes } from "../../src/app/routes/trak.js"
@@ -29,9 +35,11 @@ import { NO_CONNECTIONS } from "../../src/workflow/adapters/environment-shell.js
 import { Events } from "../../src/workflow/domain/event.js"
 import { DeclaredServer } from "../../src/workflow/domain/mcp-servers.js"
 import { replayHistory } from "../../src/workflow/domain/replay.js"
-import { type TrakId, TrakState, UserId } from "../../src/workflow/domain/trak.js"
+import { GoalEvents, type GoalState, replayGoal } from "../../src/workflow/domain/goal.js"
+import { type GoalId, type TrakId, TrakState, UserId } from "../../src/workflow/domain/trak.js"
 import { startDrive } from "../../src/app/drive.js"
 import { Environment } from "../../src/workflow/ports/environment.js"
+import { GoalStore } from "../../src/workflow/ports/goal-store.js"
 import { Store } from "../../src/workflow/ports/store.js"
 import { TurnTools } from "../../src/workflow/ports/turn-tools.js"
 import { composer, type FlowDeps, runFlowWithAgentLog } from "../support/flow.js"
@@ -39,7 +47,7 @@ import { gated, mount } from "../support/http.js"
 import { idle } from "../support/scenario.js"
 import { type AgentLog, onPromptAfter, reply, type Turn } from "../support/scripted-agent.js"
 
-const { call } = mount(actionRoutes, stopRoutes, trakRoutes, trakToolRoutes)
+const { call } = mount(actionRoutes, goalRoutes, stopRoutes, trakRoutes, trakToolRoutes)
 
 const ANN = UserId.make("ann")
 const BOB = UserId.make("bob")
@@ -447,6 +455,224 @@ describe("a turn that cannot ask", () => {
           expect((yield* trakNow(id)).state._tag).toBe("Finished")
           expect(requestsFor(yield* agent, /artifact named `1-work`/)).toHaveLength(1)
         }),
+    )
+  })
+})
+
+/** What each goal session is handed for its tools; the test makes the calls itself. */
+const GOAL_SERVER = McpServer.Http({ url: "http://127.0.0.1:1/goal" })
+const GOAL_TOOLS = () => ({
+  here: GOAL_SERVER,
+  reached: { tools: GOAL_SERVER, connection: () => GOAL_SERVER, reach: () => Effect.void },
+})
+
+const goalDetail = (id: GoalId, who: UserId) =>
+  Effect.flatMap(
+    call(new Request(`http://localhost/api/goals/${id}`, { headers: viewer(who) })),
+    (r) => Effect.map(jsonOf(r), Schema.decodeUnknownSync(GoalDetailDto)),
+  )
+
+const goalPress = (id: GoalId, who: UserId, body: object) =>
+  call(
+    new Request(`http://localhost/api/goals/${id}/act`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...viewer(who) },
+      body: JSON.stringify(body),
+    }),
+  )
+
+const goalToolNames = (id: GoalId) =>
+  Effect.flatMap(call(new Request(`http://localhost/api/goals/${id}/tools`)), (r) =>
+    Effect.map(jsonOf(r), (j) =>
+      Schema.decodeUnknownSync(McpToolListDto)(j).tools.map((t) => t.name),
+    ),
+  )
+
+const goalTool = (id: GoalId, name: string, callId: string, args: object) =>
+  Effect.flatMap(
+    call(
+      new Request(`http://localhost/api/goals/${id}/tools/${name}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ call: callId, arguments: args }),
+      }),
+    ),
+    (r) => Effect.map(jsonOf(r), Schema.decodeUnknownSync(McpToolResultDto)),
+  )
+
+const goalLog = (id: GoalId) => Effect.flatMap(GoalStore, (store) => store.events(id))
+
+const goalSettles = (id: GoalId, tag: GoalState["_tag"]) =>
+  Effect.map(goalLog(id), (log) => replayGoal(id, log)?.state).pipe(
+    Effect.repeat({ until: (s) => s?._tag === tag, schedule: Schedule.spaced("1 millis") }),
+    Effect.timeout("20 seconds"),
+    Effect.orDie,
+  )
+
+const goalTurnOpen = (id: GoalId) =>
+  Effect.flatMap(TurnTools, (tools) =>
+    tools
+      .currentGoal(id)
+      .pipe(
+        Effect.repeat({ until: (t) => t !== undefined, schedule: Schedule.spaced("1 millis") }),
+      ),
+  ).pipe(Effect.timeout("20 seconds"), Effect.orDie)
+
+/** Start a goal `owner` owns, and wait for its first composer turn to open to its tools. */
+const goalOpen = (owner: UserId | undefined) =>
+  Effect.gen(function* () {
+    const spec = {
+      file: "ship",
+      title: "Ship it",
+      line: "Ship",
+      finished: "It ships.",
+      limits: {},
+    }
+    const id = yield* startGoal("ship", GoalEvents.started(spec, owner))
+    yield* goalTurnOpen(id)
+    return id
+  })
+
+/** The composer asks for Slack once, is refused a second time, and the goal reaches the gate. */
+const goalAsks = (id: GoalId, heard: Deferred.Deferred<void>) =>
+  Effect.gen(function* () {
+    expect(yield* goalToolNames(id)).toContain("request_server")
+    const wrong = yield* goalTool(id, "request_server", "toolu_w", { server: "x", reason: REASON })
+    expect(wrong.text).toContain("You can ask for `slack`")
+    const asked = { server: "slack", reason: REASON }
+    const said = yield* goalTool(id, "request_server", "toolu_1", asked)
+    expect(said).toMatchObject({ isError: false })
+    expect(said.text).toContain("Asked the goal's owner to connect `slack`")
+    const again = yield* goalTool(id, "request_server", "toolu_2", asked)
+    expect(again.text).toContain("already asked")
+    // Answered, and the turn still runs until the CLI has read it.
+    expect((yield* goalLog(id)).map(tagOf)).not.toContain("ServerRequested")
+    yield* Deferred.succeed(heard, undefined)
+    yield* goalSettles(id, "AtGate")
+  })
+
+/** What anyone but the owner reads of the request and its answer, on every reader. */
+const goalConceals = (id: GoalId) =>
+  Effect.gen(function* () {
+    const theirs = yield* goalDetail(id, BOB)
+    expect(theirs.serverRequests).toBeUndefined()
+    expect(theirs.log.map(tagOf)).toContain("OwnerAsked")
+    const goal = replayGoal(id, yield* goalLog(id))
+    if (goal === undefined) return yield* Effect.die("the goal has no log")
+    const reads = yield* Effect.forEach(["read_goal", "read_events"] as const, (name) =>
+      readCall({ kind: "goal", goal }, name, { goal: id }, (text) => text),
+    )
+    for (const out of [theirs, ...reads].map((o) => JSON.stringify(o))) {
+      expect(out).toContain("OwnerAsked")
+      expect(out).not.toContain("slack")
+      expect(out).not.toContain(REASON)
+      expect(out).not.toContain("AnswerServer")
+      expect(out).not.toContain("ServerAnswered")
+    }
+  })
+
+/** The gate as the wire draws it, and every press but the owner's answer refused at it. */
+const goalGateHolds = (id: GoalId) =>
+  Effect.gen(function* () {
+    const mine = yield* goalDetail(id, ANN)
+    expect(mine.goal.state).toEqual({ _tag: "AtGate", gate: "owner" })
+    expect(mine.goal.offers).toEqual([])
+    expect(mine.serverRequests).toEqual([{ call: "toolu_1", server: "slack", reason: REASON }])
+    yield* goalConceals(id)
+    const before = (yield* goalLog(id)).length
+    const answered = { _tag: "AnswerServer", connected: true }
+    expect((yield* goalPress(id, BOB, answered)).status).toBe(403)
+    expect((yield* goalPress(id, ANN, { _tag: "Chat", message: "go on" })).status).toBe(409)
+    expect(yield* goalLog(id)).toHaveLength(before)
+  })
+
+const goalFlow = (
+  turns: readonly Turn[],
+  body: (
+    agent: Effect.Effect<AgentLog>,
+    listed: Ref.Ref<readonly DeclaredServer[]>,
+  ) => Effect.Effect<void, unknown, FlowDeps>,
+) =>
+  flow(turns, (_id, agent, listed) =>
+    body(agent, listed).pipe(Effect.provide(goalDrivesLayer(GOAL_TOOLS))),
+  )
+
+const goalAsking = (heard: Deferred.Deferred<void>): Turn => ({
+  label: "goal composer asks",
+  when: (r) => /Open the traks you are confident in/.test(r.prompt),
+  reply: "",
+  hangs: true,
+  answered: [{ call: "toolu_1", after: Deferred.await(heard) }],
+})
+
+describe("a goal's composer asking the goal's owner for a server the host offers", () => {
+  it("waits on the owner alone, and resumes the same session with the server once connected", async () => {
+    const heard = Effect.runSync(Deferred.make<void>())
+    await goalFlow(
+      [goalAsking(heard), onPromptAfter(/connected `slack`, and its tools/, Effect.void, "On it.")],
+      (agent, listed) =>
+        Effect.gen(function* () {
+          const id = yield* goalOpen(ANN)
+          yield* goalAsks(id, heard)
+          yield* goalGateHolds(id)
+          yield* Ref.set(listed, DIALED)
+          const answered = { _tag: "AnswerServer", connected: true }
+          expect((yield* goalPress(id, ANN, answered)).status).toBe(202)
+          yield* goalSettles(id, "Watching")
+
+          const [first, resumed] = (yield* agent).requests
+          expect(resumed?.resumeFrom).toBe(first?.sessionId)
+          expect(resumed?.mcpServers?.["slack"]).toEqual(
+            McpServer.Http({ url: SLACK_URL, headers: {} }),
+          )
+          expect((yield* goalDetail(id, ANN)).serverRequests).toMatchObject([{ connected: true }])
+          yield* goalConceals(id)
+          // An answer with nothing asked is refused.
+          expect((yield* goalPress(id, ANN, answered)).status).toBe(409)
+        }),
+    )
+  })
+
+  it("resumes without the server once declined, and is not offered it again on the goal", async () => {
+    const heard = Effect.runSync(Deferred.make<void>())
+    const carryOn = Effect.runSync(Deferred.make<void>())
+    await goalFlow(
+      [
+        goalAsking(heard),
+        onPromptAfter(/carry on without `slack`/, Deferred.await(carryOn), "Without it, then."),
+      ],
+      (agent) =>
+        Effect.gen(function* () {
+          const id = yield* goalOpen(ANN)
+          yield* goalAsks(id, heard)
+          const declined = { _tag: "AnswerServer", connected: false }
+          expect((yield* goalPress(id, ANN, declined)).status).toBe(202)
+          yield* goalTurnOpen(id)
+          expect(yield* goalToolNames(id)).not.toContain("request_server")
+          const args = { server: "slack", reason: REASON }
+          expect((yield* goalTool(id, "request_server", "toolu_3", args)).isError).toBe(true)
+          yield* Deferred.succeed(carryOn, undefined)
+          yield* goalSettles(id, "Watching")
+          const [first, resumed] = (yield* agent).requests
+          expect(resumed?.resumeFrom).toBe(first?.sessionId)
+          expect(resumed?.mcpServers?.["slack"]).toBeUndefined()
+        }),
+    )
+  })
+
+  it("offers no request tool on a goal with no owner, or once its turn is over", async () => {
+    const release = Effect.runSync(Deferred.make<void>())
+    await goalFlow([onPromptAfter(/./, Deferred.await(release), "Nothing yet.")], () =>
+      Effect.gen(function* () {
+        const id = yield* goalOpen(undefined)
+        expect(yield* goalToolNames(id)).not.toContain("request_server")
+        yield* Deferred.succeed(release, undefined)
+        yield* goalSettles(id, "Watching")
+        const args = { server: "slack", reason: REASON }
+        const late = yield* goalTool(id, "request_server", "toolu_late", args)
+        expect(late.text).toContain("not in a composer turn")
+        expect(yield* (yield* GoalDrives).running(id)).toBe(false)
+      }),
     )
   })
 })

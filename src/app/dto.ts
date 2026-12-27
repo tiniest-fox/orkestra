@@ -18,6 +18,8 @@ import {
   GoalAtGateStateDto,
   GoalComposingStateDto,
   GoalDoneProposedDto,
+  GoalOwnerAskedDto,
+  GoalServerRequestDto,
   GoalDoneStateDto,
   GoalDroppedDto,
   GoalSettingsChangedDto,
@@ -26,7 +28,7 @@ import {
   GoalEscalatedDto,
   GoalActionRequestedDto,
   type GoalActionRequestDto,
-  type GoalEventDto,
+  GoalEventDto,
   GoalFailedStateDto,
   GoalPausedDto,
   GoalPlanProposedDto,
@@ -395,9 +397,10 @@ import {
 import {
   type ActionRequest,
   type Goal,
-  type GoalEvent,
+  GoalEvent,
   goalName,
   goalAtRest,
+  type GoalGate,
   goalOffers,
   type GoalPull,
   type GoalSpec,
@@ -3183,12 +3186,23 @@ export const toSyncRefusalDto = (refusal: SyncRefusal, templates: Templates): Re
 // Goals
 // ============================================================================
 
+/**
+ * A goal gate as the wire names it. A `server` gate reads as `owner` to everyone: that the
+ * goal waits on its owner is no secret, and what for is `GoalDetailDto.serverRequests`'.
+ */
+export const wireGoalGate = (gate: GoalGate): (typeof GoalAtGateStateDto.Type)["gate"] =>
+  gate === "server" ? "owner" : gate
+
+/** `goalOffers` as everyone reads it, without the press that is the owner's alone. */
+export const wireGoalOffers = (state: GoalState): GoalDto["offers"] =>
+  goalOffers(state).filter((a) => a !== "AnswerServer")
+
 const toGoalStateDto = (state: GoalState): GoalStateDto => {
   switch (state._tag) {
     case "Composing":
       return GoalComposingStateDto.make({})
     case "AtGate":
-      return GoalAtGateStateDto.make({ gate: state.gate })
+      return GoalAtGateStateDto.make({ gate: wireGoalGate(state.gate) })
     case "Watching":
       return GoalWatchingStateDto.make({})
     case "AwaitingMerge":
@@ -3296,7 +3310,9 @@ export const toGoalDto = (goal: Goal, running: boolean, parent?: Goal): GoalDto 
   state: toGoalStateDto(goal.state),
   paused: goal.paused,
   running,
-  offers: goalOffers(goal.state).filter((a) => !(running && (a === "Retry" || a === "NewSession"))),
+  offers: wireGoalOffers(goal.state).filter(
+    (a) => !(running && (a === "Retry" || a === "NewSession")),
+  ),
   plan: goal.plan.map((p) => ({ ...p })),
   subgoalPlan: goal.subgoalPlan.map((p) => ({ ...p })),
   traks: goal.traks.map((t) => ({ id: t.id, title: t.title, mode: t.mode, status: t.status })),
@@ -3346,6 +3362,21 @@ const pullEventBody = (
       return GoalPullMergedDto.make({ url: e.url, ...pressedField(e.by) })
   }
 }
+
+/** A server request, naming neither the server nor the reason — see `GoalOwnerAskedDto`. */
+const toGoalOwnerAskedDto = (e: Extract<GoalEvent, { readonly _tag: "ServerRequested" }>) =>
+  GoalOwnerAskedDto.make({
+    ...(e.call === undefined ? {} : { call: e.call }),
+    ...toSpentDto(e.usage),
+  })
+
+const toGoalActedDto = (e: Extract<GoalEvent, { readonly _tag: "GoalActed" }>) =>
+  e.action._tag === "Redraft"
+    ? undefined
+    : GoalActedDto.make({
+        action: e.action._tag === "AnswerServer" ? OwnerAnsweredActionDto.make({}) : e.action,
+        ...pressedField(e.by),
+      })
 
 /**
  * `undefined` for a line the page has no use for: a waiting message and its delivery, which
@@ -3409,6 +3440,8 @@ const goalEventBody = (e: GoalEvent): GoalEventDto | undefined => {
       })
     case "DoneProposed":
       return GoalDoneProposedDto.make({ call: e.call, summary: e.summary })
+    case "ServerRequested":
+      return toGoalOwnerAskedDto(e)
     case "TrakWoke":
       return GoalTrakWokeDto.make({ trak: e.trak, kind: e.kind })
     case "SubgoalWoke":
@@ -3420,9 +3453,7 @@ const goalEventBody = (e: GoalEvent): GoalEventDto | undefined => {
     case "TrakHandedOff":
       return GoalTrakHandedOffDto.make({ trak: e.trak, handOff: [...e.handOff] })
     case "GoalActed":
-      return e.action._tag === "Redraft"
-        ? undefined
-        : GoalActedDto.make({ action: e.action, ...pressedField(e.by) })
+      return toGoalActedDto(e)
     case "GoalMessageWaiting":
     case "GoalMessageHeard":
     // Whose the goal is, and who it is shared with, show on its screen, not in its thread.
@@ -3455,6 +3486,39 @@ const goalEventBody = (e: GoalEvent): GoalEventDto | undefined => {
       return pullEventBody(e)
   }
 }
+
+/**
+ * `encodedForAnyone`, for a goal's event: as the store writes it, except a server request and
+ * its answer, which go as the wire shows them. **Every reader that writes out a goal's raw log
+ * calls this.**
+ */
+export const encodedGoalForAnyone = (
+  e: GoalEvent,
+): Either.Either<unknown, ParseResult.ParseError> => {
+  const owners =
+    e._tag === "ServerRequested" || (e._tag === "GoalActed" && e.action._tag === "AnswerServer")
+  const [shown] = owners ? toGoalLogDto([e]) : []
+  return shown === undefined
+    ? Schema.encodeEither(GoalEvent)(e)
+    : Schema.encodeEither(GoalEventDto)(shown)
+}
+
+/** Every server request on the goal, for its owner's read alone; absent where none was asked. */
+export const goalServerRequestsOf = (
+  goal: Goal,
+): { serverRequests?: readonly GoalServerRequestDto[] } =>
+  goal.serverRequests.length === 0
+    ? {}
+    : {
+        serverRequests: goal.serverRequests.map((r) =>
+          GoalServerRequestDto.make({
+            server: r.server,
+            reason: r.reason,
+            ...(r.call === undefined ? {} : { call: r.call }),
+            ...(r.connected === undefined ? {} : { connected: r.connected }),
+          }),
+        ),
+      }
 
 /** The goal's log as the page reads it: each line it draws, with its time where it has one. */
 export const toGoalLogDto = (log: readonly GoalEvent[]): readonly GoalEventDto[] =>

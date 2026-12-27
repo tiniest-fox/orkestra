@@ -37,6 +37,7 @@ export const owedTab = (goal: GoalDto): GoalTabName | undefined => {
     case "plan":
     case "escalation":
     case "action":
+    case "owner":
     case "done":
       return "chat"
   }
@@ -66,6 +67,8 @@ const onIt = (goal: GoalDto): string => {
     return goal.paused
       ? "The goal is paused. The composer takes this up once you resume."
       : "The composer is looking at it. The fix lands on this same pull request."
+  if (goal.state._tag === "AtGate" && goal.state.gate === "owner")
+    return "The composer is waiting on the goal's owner."
   if (goal.state._tag === "AtGate") return "The composer is waiting for your answer in Chat."
   if (goalNeed(goal) === "blocked")
     return "Nothing is working on it. Tell the composer what to do, or fix it on GitHub."

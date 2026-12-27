@@ -113,24 +113,23 @@ export const trakToolsOf: Effect.Effect<
   }),
 )
 
+/** `MatchedTrak`, for a goal's routes. */
+class MatchedGoal extends Data.TaggedError("MatchedGoal")<{ readonly goal: string | undefined }> {}
+
+const goalOfPath = Effect.flatMap(Router.params, (p) =>
+  Effect.fail(new MatchedGoal({ goal: p["id"] })),
+)
+
 /**
- * A goal's tool routes — the two the shim forwards to, and the MCP endpoint a goal
- * composer in the project's sandbox dials — which the credential its composer's server
- * holds is checked against.
+ * A goal's tool routes — the two the shim forwards to, and the MCP endpoints a goal
+ * composer in the project's sandbox dials: the goal's tools, and each `Connection` server
+ * under them — which the credential its composer's servers hold is checked against.
  */
 const goalToolRoutes = Router.empty.pipe(
-  Router.all(
-    "/api/goals/:id/tools",
-    Effect.flatMap(Router.params, (p) => Effect.fail(new MatchedTrak({ trak: p["id"] }))),
-  ),
-  Router.all(
-    "/api/goals/:id/tools/*",
-    Effect.flatMap(Router.params, (p) => Effect.fail(new MatchedTrak({ trak: p["id"] }))),
-  ),
-  Router.all(
-    "/api/goals/:id/mcp",
-    Effect.flatMap(Router.params, (p) => Effect.fail(new MatchedTrak({ trak: p["id"] }))),
-  ),
+  Router.all("/api/goals/:id/tools", goalOfPath),
+  Router.all("/api/goals/:id/tools/*", goalOfPath),
+  Router.all("/api/goals/:id/mcp", goalOfPath),
+  Router.all("/api/goals/:id/mcp/*", goalOfPath),
 )
 
 /** The goal a request is for when its target is one of that goal's tool routes. */
@@ -141,7 +140,7 @@ export const goalToolsOf: Effect.Effect<
 > = goalToolRoutes.pipe(
   Effect.map((): string | undefined => undefined),
   Effect.catchTags({
-    MatchedTrak: (e) => Effect.succeed(e.trak),
+    MatchedGoal: (e) => Effect.succeed(e.goal),
     RouteNotFound: () => Effect.succeed(undefined),
   }),
 )

@@ -81,8 +81,8 @@ export const KeptWork = Data.taggedEnum<KeptWork>()
  * What taking a checkout away has to run in its sandbox — `removalFor` answers it, and
  * `removeWorktree` is told it rather than deciding again.
  *
- * `Held`: this machine already holds everything the sandbox could give, so nothing runs
- * there at all and `release` is the whole of the removal. **Every command sent into a
+ * `Held`: this machine already holds everything the sandbox could give — or, for a drop
+ * whose checkout has no git repository, the target branch holds it — so nothing runs there and `release` is the whole of the removal. **Every command sent into a
  * sandbox is a way for an archive to fail on one that cannot be reached**, and a sandbox
  * an archive gave up on keeps billing; `why` is what the log says it released on.
  * `Reach`: something has to run there first, and `kept` judges a last fetch that fails.

@@ -3,7 +3,7 @@
 // exercising a worktree was a second implementation written for the tests.
 
 import { execFileSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Effect, Layer, Logger, Ref } from "effect"
@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest"
 import { NodeProcessLayer } from "../../src/agent/adapters/process-node.js"
 import { Process } from "../../src/agent/ports/process.js"
 import { GitCliLayer } from "../../src/vcs/adapters/git-cli.js"
-import { branchFor } from "../../src/vcs/logic/paths.js"
+import { branchFor, worktreePathFor } from "../../src/vcs/logic/paths.js"
 import { Sandboxes, type SandboxesShape } from "../../src/vcs/ports/sandboxes.js"
 import { Vcs } from "../../src/vcs/ports/vcs.js"
 import { GitFailed } from "../../src/vcs/types/errors.js"
@@ -20,6 +20,7 @@ import {
   CommitSha,
   KeptWork,
   Removal,
+  type Worktree,
   WorktreePath,
 } from "../../src/vcs/types/worktree.js"
 import { git as gitIn } from "../support/git.js"
@@ -311,6 +312,138 @@ describe("a commit whose trak has no sandbox", () => {
           }).pipe(Effect.provide(GitCliLayer(repo).pipe(Layer.provide(sandboxed)))),
         ),
       ),
+    )
+  }, 20_000)
+})
+
+/**
+ * `body` over the real adapter and a sandbox at `t1`'s checkout path, as `make` leaves that
+ * directory — inside the project's own repository, which git would find by walking up.
+ */
+const onSandbox = (
+  make: (path: string) => void,
+  body: (at: {
+    readonly repo: string
+    readonly worktree: Worktree
+    readonly released: Ref.Ref<number>
+  }) => Effect.Effect<void, unknown, Vcs>,
+): Promise<void> => {
+  const released = Effect.runSync(Ref.make(0))
+  const sandboxed = Layer.merge(NodeProcessLayer, Layer.succeed(Sandboxes, sandboxHere(released)))
+  return Effect.runPromise(
+    Effect.scoped(
+      Effect.flatMap(testRepo, (repo) => {
+        const path = worktreePathFor(repo, "t1")
+        mkdirSync(path, { recursive: true })
+        make(path)
+        const base = CommitSha.make(gitIn(repo, "rev-parse", "main"))
+        const worktree = { path: WorktreePath.make(path), branch: branchFor("t1"), base }
+        return body({ repo, worktree, released }).pipe(
+          Effect.provide(GitCliLayer(repo).pipe(Layer.provide(sandboxed))),
+        )
+      }),
+    ),
+  )
+}
+
+const noted = (path: string): void => {
+  writeFileSync(join(path, "notes.md"), "left here\n")
+}
+
+/** A checkout whose `.git` is there and names a repository git cannot find. */
+const damaged = (path: string): void => {
+  writeFileSync(join(path, ".git"), "gitdir: /nowhere/repository\n")
+}
+
+const NOT_A_REPOSITORY = /exited 128: fatal: not a git repository/
+
+describe("a sandbox whose checkout has no git repository", () => {
+  it("is reported as that to a commit, a status and a carry, its files left alone", async () => {
+    expect.hasAssertions()
+    await onSandbox(noted, ({ repo, worktree }) =>
+      Effect.gen(function* () {
+        const vcs = yield* Vcs
+        const commit = yield* Effect.flip(vcs.commitWork(worktree, "1-work"))
+        expect(commit).toMatchObject({ op: "commit", noRepository: true })
+        expect(commit.reason).toContain("has no git repository, so nothing was committed")
+        expect(yield* Effect.flip(vcs.dirty(worktree))).toMatchObject({ noRepository: true })
+        expect(yield* Effect.flip(vcs.carryOut("t1"))).toMatchObject({ noRepository: true })
+        expect(readFileSync(join(worktree.path, "notes.md"), "utf8")).toBe("left here\n")
+        expect(gitIn(repo, "rev-list", "--count", "--all")).toBe("1")
+      }),
+    )
+  }, 20_000)
+
+  it("is reported as that where the checkout's directory is empty", async () => {
+    expect.hasAssertions()
+    await onSandbox(
+      () => undefined,
+      ({ worktree }) =>
+        Effect.gen(function* () {
+          const commit = yield* Effect.flip((yield* Vcs).commitWork(worktree, "1-work"))
+          expect(commit.noRepository).toBe(true)
+        }),
+    )
+  }, 20_000)
+
+  it("is not what a `.git` git cannot read is reported as, though git's words are the same", async () => {
+    expect.hasAssertions()
+    await onSandbox(damaged, ({ worktree }) =>
+      Effect.gen(function* () {
+        const vcs = yield* Vcs
+        const commit = yield* Effect.flip(vcs.commitWork(worktree, "1-work"))
+        const status = yield* Effect.flip(vcs.dirty(worktree))
+        const carry = yield* Effect.flip(vcs.carryOut("t1"))
+        expect(commit.reason).toMatch(NOT_A_REPOSITORY)
+        expect(status.reason).toMatch(NOT_A_REPOSITORY)
+        expect(carry.reason).toMatch(NOT_A_REPOSITORY)
+        const marked = [commit.noRepository, status.noRepository, carry.noRepository]
+        expect(marked).toEqual([undefined, undefined, undefined])
+      }),
+    )
+  }, 20_000)
+
+  it("is released where this machine's branch is at the last commit", async () => {
+    expect.hasAssertions()
+    await onSandbox(noted, ({ repo, worktree, released }) =>
+      Effect.gen(function* () {
+        gitIn(repo, "branch", worktree.branch, "main")
+        const vcs = yield* Vcs
+        const kept = KeptWork.At({ head: worktree.base })
+        expect((yield* vcs.removalFor(worktree, kept))._tag).toBe("Held")
+        yield* vcs.removeWorktree(worktree, Removal.Reach({ kept }))
+        expect(yield* Ref.get(released)).toBe(1)
+      }),
+    )
+  }, 20_000)
+
+  it("is kept, its removal marked, where this machine has no such branch", async () => {
+    expect.hasAssertions()
+    await onSandbox(noted, ({ worktree, released }) =>
+      Effect.gen(function* () {
+        const vcs = yield* Vcs
+        const kept = KeptWork.At({ head: worktree.base })
+        const refused = yield* Effect.flip(vcs.removeWorktree(worktree, Removal.Reach({ kept })))
+        expect(refused).toMatchObject({ noRepository: true })
+        expect(refused.reason).toContain("The sandbox is kept")
+        expect(yield* Ref.get(released)).toBe(0)
+      }),
+    )
+  }, 20_000)
+})
+
+describe("whether the trak's branch holds a commit", () => {
+  it("is no where there is no branch or no such commit, and yes for a commit behind its tip", async () => {
+    expect.hasAssertions()
+    await onSandbox(noted, ({ repo, worktree }) =>
+      Effect.gen(function* () {
+        const vcs = yield* Vcs
+        expect(yield* vcs.branchHolds("t1", worktree.base)).toBe(false)
+        gitIn(repo, "commit", "--quiet", "--allow-empty", "-m", "later")
+        gitIn(repo, "branch", worktree.branch, "main")
+        expect(yield* vcs.branchHolds("t1", worktree.base)).toBe(true)
+        expect(yield* vcs.branchHolds("t1", CommitSha.make("c".repeat(40)))).toBe(false)
+      }),
     )
   }, 20_000)
 })

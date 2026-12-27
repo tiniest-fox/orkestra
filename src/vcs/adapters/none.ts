@@ -80,6 +80,7 @@ export const NoVcsLayer = Layer.succeed(Vcs, {
   // The same world: every branch is already in, so nothing is ever dropped.
   contains: () => Effect.succeed(true),
   holdsCommit: () => Effect.succeed(true),
+  branchHolds: () => Effect.succeed(true),
   // No remote to hold a goal branch, so a goal naming one is refused as a repository
   // with no `origin` refuses it.
   createGoalBranch: () =>

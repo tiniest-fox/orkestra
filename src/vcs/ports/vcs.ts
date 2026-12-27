@@ -179,10 +179,11 @@ export interface VcsShape {
    * still there, prunes the admin record if it is not, and deletes nothing twice.
    *
    * Under a runner it releases the sandbox, and `removal` says what it runs there first.
-   * `Held` is the last fetch skipped, because this machine already holds everything the
-   * sandbox could give. `Reach` fetches a last time, and its `kept` judges a fetch that
+   * `Held` is the last fetch skipped, because everything the sandbox could give is already
+   * held outside it. `Reach` fetches a last time, and its `kept` judges a fetch that
    * fails: the sandbox is released anyway where nothing is lost with it, and kept,
-   * failing the removal with what could be, where it is not.
+   * failing the removal with what could be, where it is not. That failure is marked
+   * `noRepository` where the sandbox's checkout has none, so no fetch could succeed.
    */
   readonly removeWorktree: (worktree: Worktree, removal: Removal) => Effect.Effect<void, GitFailed>
   /**
@@ -262,7 +263,7 @@ export interface VcsShape {
    * `carryIn`. The checkout and its index are left as they were. Under a runner only:
    * with none it fails, since a checkout on this machine is never made again. Refused,
    * carrying the ref, while `leftBehind` answers one. `unborn`, keeping nothing, where the
-   * checkout's `HEAD` is unborn.
+   * checkout's `HEAD` is unborn. Fails, marked `noRepository`, where it has no repository.
    */
   readonly carryOut: (trakId: string) => Effect.Effect<CarriedOut, GitFailed>
   /**
@@ -455,6 +456,12 @@ export interface VcsShape {
    */
   readonly holdsCommit: (into: MergeInto, commit: CommitSha) => Effect.Effect<boolean, GitFailed>
   /**
+   * Does the trak's branch hold `commit` — `trak/<id>` as a sandbox made again is seeded
+   * from it: this repository's, or `origin`'s under an external store, fetched first.
+   * `false` where there is no such branch here, or no such commit.
+   */
+  readonly branchHolds: (trakId: string, commit: CommitSha) => Effect.Effect<boolean, GitFailed>
+  /**
    * The branch the host repository is currently on, or `undefined` on a detached
    * `HEAD`.
    *
@@ -516,7 +523,8 @@ export interface VcsShape {
    * refuses to merge over an uncommitted copy of a file the branch touches, and
    * asking first is what keeps the child at `Finished` with its press instead of
    * failing it. So does a sandbox about to be made again, which only its path and branch
-   * name — the base is no part of the answer.
+   * name — the base is no part of the answer. A checkout in a sandbox with no repository
+   * fails, marked `noRepository`.
    */
   readonly dirty: (
     checkout?: Pick<Worktree, "path" | "branch">,

@@ -735,6 +735,11 @@ const shape = (repo: Repo): VcsShape => ({
         ? Either.left(failed("holds commit", `no branch named ${intoBranch(repo, into)}`))
         : Either.right(isAncestor(repo, sha, tip))
     }),
+  branchHolds: (trakId, sha) =>
+    Effect.sync(() => {
+      const tip = repo.branches.get(branchFor(trakId))
+      return tip !== undefined && isAncestor(repo, sha, tip)
+    }),
   createGoalBranch: () => Effect.fail(failed("create goal branch", "no remote in this world")),
   pushGoal: () => Effect.void,
   removeGoalCheckout: () => Effect.void,

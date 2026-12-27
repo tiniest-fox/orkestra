@@ -350,14 +350,18 @@ export interface SandboxesShape {
   readonly remakeWith: (remake: Remake) => Effect.Effect<void>
   /**
    * A person's Rebuild: the sandbox made again by `Remake.stale`, its uncommitted changes
-   * carried. **Never while anything holds it** — then queued in this engine's memory and
-   * started once the last hold closes, and an engine restart forgets it. Answers where it
+   * carried, except out of a checkout with no git repository, which gives none. **Never
+   * while anything holds it** — then queued in this engine's memory and started once the last hold closes, and an engine restart forgets it. Answers where it
    * stands. A failure is logged and told to `leftBehindTo`'s recorder; where the recorder
    * does not record it — a drive is moving the trak — it is owed to that trak's next work
    * in the sandbox, which fails on it.
    */
   readonly rebuild: (trak: string) => Effect.Effect<Rebuild>
-  /** Where a person's Rebuild stands, or `undefined` where none is owed. */
+  /**
+   * Where a person's Rebuild stands, or `undefined` where none is owed. **`rebuilding` for
+   * as long as `Remake.stale` runs for one**: it is how that remake knows a person asked,
+   * and so may leave files behind that it keeps the sandbox for otherwise.
+   */
   readonly rebuildOf: (trak: string) => Effect.Effect<Rebuild | undefined>
   /**
    * How a remake that left the uncommitted changes behind reaches the trak, handed once at
@@ -425,7 +429,9 @@ export interface Remake {
    * A sandbox seeded by another engine version, or one a person asked to rebuild, whose
    * checkout is at `checkout`: fetched, released, then made again as `lost` makes one with
    * its uncommitted changes carried across — or kept as it is, where it could not be read
-   * or an earlier remake's changes are still kept.
+   * or an earlier remake's changes are still kept. A checkout with no git repository is
+   * neither fetched nor carried: it is made again from the branch where that holds the
+   * log's last commit, and where nothing ran since it or `rebuildOf` answers `rebuilding`.
    */
   readonly stale: (trak: string, checkout: string) => Effect.Effect<void, GitFailed>
   /**

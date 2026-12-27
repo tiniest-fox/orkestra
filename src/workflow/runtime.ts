@@ -2475,9 +2475,10 @@ const inCheckout = <E, R>(trak: Trak, work: (beside: Beside) => Effect.Effect<Ev
  * writes cannot overwrite them. Files git ignores are not carried — the setup makes the
  * installed ones again. **A checkout whose `HEAD` is unborn carries nothing**: no commit is
  * checked out there, so no step's work was made on the trak's branch, and its files only
- * stand where a seed's checkout never ran — the remake from the branch is the repair. Kept
- * as it is where its checkout could not be read, and where `refs/orkestra/carried/<trak>`
- * still holds changes an earlier remake left behind — a capture would overwrite them, so
+ * stand where a seed's checkout never ran — the remake from the branch is the repair. **A
+ * checkout with no git repository is neither fetched nor carried** — see
+ * `remadeWithoutRepository`. Kept as it is where its checkout could not be read, and where
+ * `refs/orkestra/carried/<trak>` still holds changes an earlier remake left behind — a capture would overwrite them, so
  * `carryOut` refuses.
  *
  * A failure after the release fails the work, as a lost sandbox's remake does, and the
@@ -2497,7 +2498,13 @@ const renewed = Effect.fn("renewSandbox")(function* (trakId: string, checkout: s
     const carriedOut = changed.length > 0 ? yield* vcs.carryOut(trakId) : undefined
     yield* vcs.fetchWork(trakId)
     return { carriedOut } as const
-  }).pipe(Effect.catchTag("GitFailed", (e) => Effect.succeed({ kept: `${e.op}: ${e.reason}` })))
+  }).pipe(
+    Effect.catchTag("GitFailed", (e) =>
+      e.noRepository === true
+        ? remadeWithoutRepository(trakId, e)
+        : Effect.succeed({ kept: `${e.op}: ${e.reason}` }),
+    ),
+  )
   if ("kept" in read) {
     return yield* Effect.logWarning(
       `${trakId}: the sandbox is not made again and is kept as it is: ${read.kept}`,
@@ -2506,6 +2513,11 @@ const renewed = Effect.fn("renewSandbox")(function* (trakId: string, checkout: s
   if (read.carriedOut === "unborn") {
     yield* Effect.logWarning(
       `${trakId}: the sandbox's checkout has no commit checked out, so nothing in it was made on ${branchFor(trakId)}; it is made again from the branch, and its files are not carried across`,
+    )
+  }
+  if (read.carriedOut === "no repository") {
+    yield* Effect.logWarning(
+      `${trakId}: the sandbox's checkout has no git repository, so it is made again from ${branchFor(trakId)}, and the files in the old checkout are not carried across`,
     )
   }
   yield* (yield* Sandboxes).release(trakId)
@@ -2525,6 +2537,42 @@ const renewed = Effect.fn("renewSandbox")(function* (trakId: string, checkout: s
     `${trakId}: the sandbox is made again, its uncommitted changes carried across`,
   )
 })
+
+/**
+ * Whether a sandbox whose checkout has no git repository is made again, its files left
+ * behind: nothing can be fetched or carried out of it. `kept` says why not, where the
+ * branch it would be made from does not hold the log's last commit, or that could not be
+ * read. **Where something ran since that commit only a person's Rebuild makes it again** —
+ * it is the way forward for a drop refused for that reason, and a remake nobody asked for
+ * would discard what ran.
+ */
+const remadeWithoutRepository = Effect.fn("remadeWithoutRepository")(
+  function* (trakId: string, e: GitFailed) {
+    const id = TrakId.make(trakId)
+    const history = yield* (yield* Store).events(id)
+    const trak = replayHistory(id, history)
+    if (trak.worktree === undefined) return { kept: `${e.reason}, and its log records no checkout` }
+    const ran = atLastCommit(trak, history)
+    const asked = (yield* (yield* Sandboxes).rebuildOf(trakId)) === "rebuilding"
+    if (ran._tag !== "At" && !asked) {
+      return {
+        kept: `${e.reason}, and ${keptWhy(ran)}, so its files may be the only copy of what that wrote; Rebuild makes it again without them`,
+      }
+    }
+    const head = lastCommitted(history) ?? trak.worktree.base
+    return (yield* (yield* Vcs).branchHolds(trakId, head))
+      ? ({ carriedOut: "no repository" } as const)
+      : {
+          kept: `${e.reason}, and ${branchFor(trakId)}, which it would be made from, does not hold ${head}, the last recorded commit`,
+        }
+  },
+  (work, _trakId, e) =>
+    Effect.catchAll(work, (unread) =>
+      Effect.succeed({
+        kept: `${e.reason}, and whether anything would be lost could not be read: ${unread.message}`,
+      }),
+    ),
+)
 
 /**
  * Keep the work: everything in the checkout, onto the branch. The checkout stays
@@ -2547,14 +2595,14 @@ const CommitWork = Effect.fn("CommitWork")(function* (
 })
 
 /**
- * A drop's commit whose sandbox could not be reached, whose sandbox's `HEAD` is unborn, or
- * whose trak has no sandbox at all. Where nothing ran in an unreached checkout since the
- * last commit there is nothing for it to commit, and an unborn one never has anything on
+ * A drop's commit whose sandbox could not be reached, whose sandbox's `HEAD` is unborn,
+ * whose sandbox's checkout has no git repository, or whose trak has no sandbox at all.
+ * Where nothing ran in an unreached checkout since the last commit there is nothing for it to commit, and an unborn one never has anything on
  * the trak's branch to commit, so the drop carries on to the removal at that commit — and
  * the removal releases the sandbox only once this machine's branch is confirmed there. An
- * absent sandbox carries on only where nothing can be lost with it — see `droppedAbsent`.
- * Anything else gives up, as every other commit does, an unborn `HEAD` or an absent
- * sandbox outside a drop included.
+ * absent sandbox, or a checkout with no repository, carries on only where nothing can be
+ * lost with it — see `droppedAbsent` and `droppedWithoutRepository`. Anything else gives up,
+ * as every other commit does, each of these outside a drop included.
  */
 const droppedUnreached = Effect.fn("droppedUnreached")(function* (
   trak: Trak,
@@ -2571,6 +2619,7 @@ const droppedUnreached = Effect.fn("droppedUnreached")(function* (
     return Events.workCommitted(head)
   }
   if (e.absent === true) return yield* droppedAbsent(trak, worktree, history, e)
+  if (e.noRepository === true) return yield* droppedWithoutRepository(trak, worktree, history, e)
   if (!isUnreached(e.runner)) return yield* gaveUp(e)
   const kept = atLastCommit(trak, history)
   if (kept._tag !== "At") return yield* gaveUp(e)
@@ -2610,6 +2659,95 @@ const droppedAbsent = Effect.fn("droppedAbsent")(function* (
     `${trak.id}: the drop commits nothing, because the trak has no sandbox; nothing ran since ${kept.head}, and its target branch already holds that commit: ${e.reason}`,
   )
   return Events.workCommitted(kept.head === worktree.base ? undefined : kept.head)
+})
+
+/**
+ * A drop's commit in a checkout with no git repository, where nothing can be committed or
+ * fetched. Nothing can be lost where nothing ran since the log's last commit and that commit
+ * is held outside the sandbox — see `heldOutside`. Anything short of that gives up, saying
+ * what may be lost: the event that ran, or the commit.
+ */
+const droppedWithoutRepository = Effect.fn("droppedWithoutRepository")(function* (
+  trak: Trak,
+  worktree: Worktree,
+  history: History,
+  e: GitFailed,
+) {
+  const stopped = (why: string) =>
+    gaveUp(
+      new GitFailed({
+        op: e.op,
+        reason: `the sandbox's checkout at ${worktree.path} has no git repository, and ${why}. The sandbox is kept.`,
+        noRepository: true,
+      }),
+    )
+  const kept = atLastCommit(trak, history)
+  if (kept._tag !== "At") {
+    return yield* stopped(
+      `${keptWhy(kept)}, so whatever that wrote may be lost. Rebuild makes the sandbox again without those files`,
+    )
+  }
+  const held = yield* heldOutside(trak, worktree, kept.head)
+  if (Either.isLeft(held)) return yield* stopped(held.left)
+  yield* Effect.logWarning(
+    `${trak.id}: the drop commits nothing, because its sandbox's checkout has no git repository; nothing ran since ${kept.head}, and ${held.right}`,
+  )
+  return Events.workCommitted(kept.head === worktree.base ? undefined : kept.head)
+})
+
+/** Why `atLastCommit` could not answer `At`. */
+const keptWhy = (kept: Exclude<KeptWork, { _tag: "At" }>): string =>
+  kept._tag === "Unsure" ? kept.why : "its branch is merged"
+
+/**
+ * Where `head` is held outside the trak's sandbox: its branch, or its target branch.
+ * `Left` where neither holds it, naming it — and saying which could not be read, since
+ * that is not the same as not holding it.
+ */
+const heldOutside = Effect.fn("heldOutside")(function* (
+  trak: Trak,
+  worktree: Worktree,
+  head: CommitSha,
+) {
+  const vcs = yield* Vcs
+  const onBranch = yield* Effect.either(vcs.branchHolds(trak.id, head))
+  if (Either.isRight(onBranch) && onBranch.right) {
+    return Either.right(`${worktree.branch} holds that commit`)
+  }
+  const into = yield* mergeDestination(trak)
+  const onTarget =
+    into === undefined ? Either.right(false) : yield* Effect.either(vcs.holdsCommit(into, head))
+  if (Either.isRight(onTarget) && onTarget.right) {
+    return Either.right("its target branch holds that commit")
+  }
+  const unread = [onBranch, onTarget].flatMap((read) =>
+    Either.isLeft(read) ? [`${read.left.op}: ${read.left.reason}`] : [],
+  )
+  const could = unread.length === 0 ? "" : ` (could not be read: ${unread.join("; ")})`
+  return Either.left(
+    `neither ${worktree.branch} nor its target branch is known to hold ${head}, its last recorded commit, so that commit may be lost${could}`,
+  )
+})
+
+/**
+ * A drop's removal that failed on its last fetch, `e`. Where the fetch failed because the
+ * checkout has no git repository, `removeWorktree` has compared only this machine's branch
+ * tip, so the commit is looked for where the drop's commit looks — `heldOutside` — and the
+ * sandbox is released where it is held. Every other failure stands.
+ */
+const releasedWithoutRepository = Effect.fn("releasedWithoutRepository")(function* (
+  trak: Trak,
+  worktree: Worktree,
+  kept: KeptWork,
+  e: GitFailed,
+) {
+  if (trak.state._tag !== "Abandoning" || e.noRepository !== true || kept._tag !== "At") {
+    return yield* e
+  }
+  const held = yield* heldOutside(trak, worktree, kept.head)
+  if (Either.isLeft(held)) return yield* e
+  const why = `its checkout has no git repository, nothing ran since ${kept.head}, and ${held.right}`
+  yield* (yield* Vcs).removeWorktree(worktree, Removal.Held({ why }))
 })
 
 /**
@@ -2781,7 +2919,8 @@ export const RemoveWorktree = Effect.fn("RemoveWorktree")(function* (trak: Trak)
   return yield* Effect.gen(function* () {
     const sha = yield* mergedOnForge(trak, worktree.branch)
     const history = yield* (yield* Store).events(trak.id)
-    const removal = yield* removalOf(worktree, keptWork(trak, history, sha !== undefined))
+    const kept = keptWork(trak, history, sha !== undefined)
+    const removal = yield* removalOf(worktree, kept)
     // Before `teardown.sh`, which may drop what a server is still using, and before the
     // checkout goes from under a process whose working directory it is. Not where the
     // sandbox is released untouched: a process there goes with it, and stopping one
@@ -2789,7 +2928,9 @@ export const RemoveWorktree = Effect.fn("RemoveWorktree")(function* (trak: Trak)
     if (removal._tag === "Reach") yield* hosted.stopAll(trak.id)
     const torn = yield* runTeardown(trak.id, worktree)
     if (torn.blocked !== undefined) return torn.blocked
-    yield* vcs.removeWorktree(worktree, removal)
+    yield* vcs
+      .removeWorktree(worktree, removal)
+      .pipe(Effect.catchTag("GitFailed", (e) => releasedWithoutRepository(trak, worktree, kept, e)))
     yield* vcs.deleteBranch(worktree)
     return Events.worktreeRemoved(sha, torn.place)
   }).pipe(Effect.catchTag("GitFailed", gaveUp))

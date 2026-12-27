@@ -13,7 +13,13 @@
 import { Effect, Layer } from "effect"
 import { Forge, type ForgeShape } from "../ports/forge.js"
 import { Vcs } from "../ports/vcs.js"
-import { ForgeAnswer, ForgeListing, ForgeMerge, ForgeOpen } from "../types/pull-request.js"
+import {
+  ForgeAnswer,
+  ForgeListing,
+  ForgeMerge,
+  ForgeMergedHeads,
+  ForgeOpen,
+} from "../types/pull-request.js"
 
 const NO_ORIGIN = "there is no `origin` remote"
 
@@ -41,6 +47,11 @@ export const OriginForgeLayer = <E, R>(
           unlessNoOrigin(
             inner.openPullRequest(head, base, title, body),
             ForgeOpen.Refused({ why: NO_ORIGIN }),
+          ),
+        mergedHeads: (head, base) =>
+          unlessNoOrigin(
+            inner.mergedHeads(head, base),
+            ForgeMergedHeads.Unavailable({ why: NO_ORIGIN }),
           ),
       } satisfies ForgeShape
     }),

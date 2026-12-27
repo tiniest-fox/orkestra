@@ -367,3 +367,14 @@ export type ForgeOpen = Data.TaggedEnum<{
   Refused: { readonly why: string }
 }>
 export const ForgeOpen = Data.taggedEnum<ForgeOpen>()
+
+/**
+ * The head commits of the merged pull requests from one branch into another. An empty
+ * `Listed` is the forge's word that there is none; `Unavailable` is a forge that could not
+ * be asked, which says nothing about what merged.
+ */
+export type ForgeMergedHeads = Data.TaggedEnum<{
+  Listed: { readonly commits: readonly string[] }
+  Unavailable: { readonly why: string }
+}>
+export const ForgeMergedHeads = Data.taggedEnum<ForgeMergedHeads>()

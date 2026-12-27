@@ -34,6 +34,7 @@ import { Lib } from "../../src/library/ports/library.js"
 import {
   composer,
   composerFinishes,
+  type FlowBody,
   onGit,
   runFlow,
   runFlowWithAgentLog,
@@ -57,6 +58,7 @@ import {
   CommitSha,
   ForgeAnswer,
   ForgeListing,
+  ForgeMergedHeads,
   ForgeOpen,
   MergeInto,
 } from "../../src/vcs/index.js"
@@ -1493,8 +1495,13 @@ describe("a running goal's settings", () => {
   })
 })
 
-/** A forge keeping every pull request it is asked to open, answering each with the next of `answers`. */
+/**
+ * A forge keeping every pull request it is asked to open, answering each with the next of
+ * `answers`. `says.merged` is what it answers about the ones already merged: none, until a
+ * case sets it.
+ */
 const forgeOpening = (...answers: readonly ForgeOpen[]) => {
+  const says: { merged: ForgeMergedHeads } = { merged: ForgeMergedHeads.Listed({ commits: [] }) }
   const opened: { head: string; base: string; title: string; body: string }[] = []
   const layer = Layer.succeed(Forge, {
     pullRequest: () => Effect.succeed(ForgeAnswer.None()),
@@ -1505,8 +1512,9 @@ const forgeOpening = (...answers: readonly ForgeOpen[]) => {
         opened.push({ head, base, title, body })
         return answers[opened.length - 1] ?? ForgeOpen.Opened({ url: "https://example.invalid/1" })
       }),
+    mergedHeads: () => Effect.sync(() => says.merged),
   })
-  return { opened, layer }
+  return { opened, says, layer }
 }
 
 const GOAL_BRANCH = "goal/ship"
@@ -1527,6 +1535,15 @@ const doneGoal = (id: GoalId) =>
       GoalEvents.turnEnded(SESSION, 0, undefined),
     ]),
   )
+
+/** `mergedOnOrigin`, with the goal branch cut on `origin` and one commit on it that `main` lacks. */
+const unmergedGoal = (repoDir: string) =>
+  Effect.gen(function* () {
+    const around = mergedOnOrigin(repoDir)
+    yield* Effect.orDie((yield* Vcs).createGoalBranch(BranchName.make(GOAL_BRANCH)))
+    commitOnOrigin(around, GOAL_BRANCH, "ship.txt", "ship\n")
+    return around
+  })
 
 /** The draft a sentence's first turn files, proposing the goal branch. */
 const BRANCHED = { ...DRAFTED, branch: GOAL_BRANCH }
@@ -1594,7 +1611,7 @@ describe("a goal with a goal branch", () => {
       [],
       (_id, _agents, _checks, repoDir) =>
         Effect.gen(function* () {
-          const around = mergedOnOrigin(repoDir)
+          const around = yield* unmergedGoal(repoDir)
           const id = GoalId.make("ship-1")
           yield* doneGoal(id)
           const before = (yield* (yield* GoalStore).events(id)).length
@@ -1628,7 +1645,7 @@ describe("a goal's pull request gh refused at Confirm", () => {
       [],
       (_id, _agents, _checks, repoDir) =>
         Effect.gen(function* () {
-          const around = mergedOnOrigin(repoDir)
+          const around = yield* unmergedGoal(repoDir)
           const id = GoalId.make("ship-1")
           yield* doneGoal(id)
 
@@ -2090,6 +2107,316 @@ const commitOnOrigin = (around: string, branch: string, name: string, content: s
   gitIn(clone, "push", "-q", "origin", `HEAD:${branch}`)
 }
 
+/** A commit made in the checkout at `cwd`, and its sha. */
+const commitIn = (cwd: string, name: string, content: string): string => {
+  writeFileSync(join(cwd, name), content)
+  gitIn(cwd, "add", "-A")
+  gitIn(cwd, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", name)
+  return gitIn(cwd, "rev-parse", "HEAD")
+}
+
+/** `origin`'s own merge of the goal branch into `main`: one commit under a new sha. */
+const squashedOnOrigin = (around: string): void => {
+  const clone = mkdtempSync(join(around, "clone-"))
+  gitIn(around, "clone", "-q", join(around, "origin.git"), clone)
+  gitIn(clone, "merge", "-q", "--squash", `origin/${GOAL_BRANCH}`)
+  gitIn(clone, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "squashed")
+  gitIn(clone, "push", "-q", "origin", "HEAD:main")
+}
+
+const deletedOnOrigin = (around: string): void => {
+  gitIn(join(around, "origin.git"), "branch", "-q", "-D", GOAL_BRANCH)
+}
+
+const SHIPPING = GoalId.make("ship-1")
+
+/** The engine's checkout of the goal branch, made as a trak's landing makes it, and its path. */
+const engineCheckout = (repoDir: string) =>
+  Effect.gen(function* () {
+    const into = MergeInto.Goal({ goal: SHIPPING, branch: BranchName.make(GOAL_BRANCH) })
+    yield* Effect.orDie((yield* Vcs).merge(into, BranchName.make("origin/main"), "Merge main"))
+    return goalCheckoutPathFor(repoDir, SHIPPING)
+  })
+
+/** Confirm pressed on the goal at its done gate, and what came of it. */
+const pressConfirm = (repoDir: string) =>
+  Effect.gen(function* () {
+    yield* doneGoal(SHIPPING)
+    const before = (yield* goalTags(SHIPPING)).length
+    const response = yield* post(`/${SHIPPING}/act`, { _tag: "Confirm" })
+    const goal = yield* goalNow(SHIPPING)
+    return {
+      came: {
+        status: response.status,
+        appended: (yield* goalTags(SHIPPING)).length - before,
+        state: goal?.state._tag,
+        atDoneGate: goal !== undefined && atDone(goal),
+      },
+      answer: JSON.stringify(yield* jsonOf(response)),
+      checkout: existsSync(goalCheckoutPathFor(repoDir, SHIPPING)),
+    }
+  })
+
+const CLOSED = { status: 202, appended: 1, state: "Done", atDoneGate: false }
+const REFUSED = { status: 409, appended: 0, state: "AtGate", atDoneGate: true }
+
+/** A flow over a goal branch on a real `origin` holding one commit `main` lacks. */
+const overGoalBranch = (
+  forge: ReturnType<typeof forgeOpening>,
+  body: (around: string, repoDir: string) => ReturnType<FlowBody>,
+) =>
+  onGit.runFlow(
+    [],
+    (_id, _agents, _checks, repoDir) =>
+      Effect.gen(function* () {
+        const around = yield* unmergedGoal(repoDir)
+        yield* body(around, repoDir)
+        rmSync(around, { recursive: true, force: true })
+      }),
+    undefined,
+    undefined,
+    forge.layer,
+  )
+
+describe("Confirm on a goal whose branch holds nothing the default branch lacks", () => {
+  it("closes it where the branch is on origin with no commits ahead", async () => {
+    const forge = forgeOpening()
+    await onGit.runFlow(
+      [],
+      (_id, _agents, _checks, repoDir) =>
+        Effect.gen(function* () {
+          const around = mergedOnOrigin(repoDir)
+          yield* Effect.orDie((yield* Vcs).createGoalBranch(BranchName.make(GOAL_BRANCH)))
+          expect(yield* pressConfirm(repoDir)).toMatchObject({ came: CLOSED, checkout: false })
+          expect(forge.opened).toEqual([])
+          rmSync(around, { recursive: true, force: true })
+        }),
+      undefined,
+      undefined,
+      forge.layer,
+    )
+  })
+
+  it("closes it where the branch was deleted once merged, and the engine has no checkout of it", async () => {
+    const forge = forgeOpening()
+    await overGoalBranch(forge, (around, repoDir) =>
+      Effect.gen(function* () {
+        squashedOnOrigin(around)
+        deletedOnOrigin(around)
+        expect(yield* pressConfirm(repoDir)).toMatchObject({ came: CLOSED, checkout: false })
+        expect(forge.opened).toEqual([])
+      }),
+    )
+  })
+
+  it("closes it where the branch was deleted once merged, and removes the engine's checkout", async () => {
+    const forge = forgeOpening()
+    await overGoalBranch(forge, (around, repoDir) =>
+      Effect.gen(function* () {
+        expect(existsSync(yield* engineCheckout(repoDir))).toBe(true)
+        squashedOnOrigin(around)
+        deletedOnOrigin(around)
+        expect(yield* pressConfirm(repoDir)).toMatchObject({ came: CLOSED, checkout: false })
+        expect(forge.opened).toEqual([])
+      }),
+    )
+  })
+
+  it("closes it where the work was squash-merged and the branch kept", async () => {
+    const forge = forgeOpening()
+    await overGoalBranch(forge, (around, repoDir) =>
+      Effect.gen(function* () {
+        squashedOnOrigin(around)
+        expect(yield* pressConfirm(repoDir)).toMatchObject({ came: CLOSED, checkout: false })
+        expect(forge.opened).toEqual([])
+      }),
+    )
+  })
+
+  it("closes it on a merged pull request's head where the default branch has changed the same lines since", async () => {
+    const forge = forgeOpening()
+    await overGoalBranch(forge, (around, repoDir) =>
+      Effect.gen(function* () {
+        const head = gitIn(join(around, "origin.git"), "rev-parse", GOAL_BRANCH)
+        squashedOnOrigin(around)
+        commitOnOrigin(around, "main", "ship.txt", "ship, then more\n")
+        forge.says.merged = ForgeMergedHeads.Listed({ commits: [head] })
+        expect(yield* pressConfirm(repoDir)).toMatchObject({ came: CLOSED, checkout: false })
+        expect(forge.opened).toEqual([])
+      }),
+    )
+  })
+})
+
+/**
+ * The goal branch moved on past the engine's copy with a change to the same file, squashed
+ * into `main` and deleted. The merged head, which the engine never fetched.
+ */
+const mergedPastTheEngine = (around: string): string => {
+  commitOnOrigin(around, GOAL_BRANCH, "ship.txt", "ship, then more\n")
+  const head = gitIn(join(around, "origin.git"), "rev-parse", GOAL_BRANCH)
+  squashedOnOrigin(around)
+  deletedOnOrigin(around)
+  return head
+}
+
+describe("Confirm on a goal whose merged branch is gone, over a copy older than what merged", () => {
+  it("closes it where the last fetch of the branch is what is older", async () => {
+    const forge = forgeOpening()
+    await overGoalBranch(forge, (around, repoDir) =>
+      Effect.gen(function* () {
+        yield* Effect.orDie((yield* Vcs).fetch())
+        const head = mergedPastTheEngine(around)
+        forge.says.merged = ForgeMergedHeads.Listed({ commits: [head] })
+        expect(yield* pressConfirm(repoDir)).toMatchObject({ came: CLOSED, checkout: false })
+        expect(forge.opened).toEqual([])
+      }),
+    )
+  })
+
+  it("closes it where the engine's checkout is what is older, and removes the checkout", async () => {
+    const forge = forgeOpening()
+    await overGoalBranch(forge, (around, repoDir) =>
+      Effect.gen(function* () {
+        const checkout = yield* engineCheckout(repoDir)
+        // The checkout alone holds the older copy.
+        gitIn(repoDir, "update-ref", "-d", `refs/remotes/origin/${GOAL_BRANCH}`)
+        expect(existsSync(checkout)).toBe(true)
+        const head = mergedPastTheEngine(around)
+        forge.says.merged = ForgeMergedHeads.Listed({ commits: [head] })
+        expect(yield* pressConfirm(repoDir)).toMatchObject({ came: CLOSED, checkout: false })
+        expect(forge.opened).toEqual([])
+      }),
+    )
+  })
+
+  it("is refused where the older checkout also holds a commit that never merged", async () => {
+    const forge = forgeOpening()
+    await overGoalBranch(forge, (around, repoDir) =>
+      Effect.gen(function* () {
+        const checkout = yield* engineCheckout(repoDir)
+        const unsent = commitIn(checkout, "unsent.txt", "unsent\n")
+        const head = mergedPastTheEngine(around)
+        forge.says.merged = ForgeMergedHeads.Listed({ commits: [head] })
+        const { came, answer, checkout: kept } = yield* pressConfirm(repoDir)
+        expect(came).toEqual(REFUSED)
+        expect(answer).toContain(`unmerged commits remain: ${unsent.slice(0, 12)}`)
+        expect(kept).toBe(true)
+        expect(forge.opened).toEqual([])
+      }),
+    )
+  })
+
+  it("is refused with the reason where origin cannot serve the merged head", async () => {
+    const forge = forgeOpening()
+    await overGoalBranch(forge, (around, repoDir) =>
+      Effect.gen(function* () {
+        yield* Effect.orDie((yield* Vcs).fetch())
+        mergedPastTheEngine(around)
+        const missing = "1".repeat(40)
+        forge.says.merged = ForgeMergedHeads.Listed({ commits: [missing] })
+        const { came, answer } = yield* pressConfirm(repoDir)
+        expect(came).toEqual(REFUSED)
+        expect(answer).toContain("could not be read")
+        expect(answer).toContain(missing)
+        expect(answer).not.toContain("unmerged commits remain")
+        expect(forge.opened).toEqual([])
+      }),
+    )
+  })
+})
+
+describe("Confirm on a goal whose branch holds unmerged work", () => {
+  it("pushes the commits only the engine's checkout holds, and opens the pull request", async () => {
+    const forge = forgeOpening()
+    await overGoalBranch(forge, (around, repoDir) =>
+      Effect.gen(function* () {
+        const checkout = yield* engineCheckout(repoDir)
+        squashedOnOrigin(around)
+        const unsent = commitIn(checkout, "unsent.txt", "unsent\n")
+        expect((yield* pressConfirm(repoDir)).came).toEqual(CLOSED)
+        expect(gitIn(join(around, "origin.git"), "rev-parse", GOAL_BRANCH)).toBe(unsent)
+        expect(forge.opened).toMatchObject([{ head: GOAL_BRANCH, base: "main" }])
+      }),
+    )
+  })
+
+  it("is refused where the forge refuses to open it", async () => {
+    const forge = forgeOpening(ForgeOpen.Refused({ why: "the forge said no" }))
+    await overGoalBranch(forge, (_around, repoDir) =>
+      Effect.gen(function* () {
+        const { came, answer } = yield* pressConfirm(repoDir)
+        expect(came).toEqual(REFUSED)
+        expect(answer).toContain("GoalBranchRefused")
+        expect(answer).toContain("the forge said no")
+        expect(forge.opened.length).toBe(1)
+      }),
+    )
+  })
+
+  it("is refused, opening nothing, where the forge cannot say whether it already merged", async () => {
+    const forge = forgeOpening()
+    forge.says.merged = ForgeMergedHeads.Unavailable({ why: "gh exited 1: no network" })
+    await overGoalBranch(forge, (_around, repoDir) =>
+      Effect.gen(function* () {
+        const { came, answer } = yield* pressConfirm(repoDir)
+        expect(came).toEqual(REFUSED)
+        expect(answer).toContain("GoalBranchRefused")
+        expect(answer).toContain("no network")
+        expect(forge.opened).toEqual([])
+      }),
+    )
+  })
+
+  it("is refused where origin lost the branch and the engine's checkout holds commits, naming the checkout", async () => {
+    const forge = forgeOpening()
+    await overGoalBranch(forge, (around, repoDir) =>
+      Effect.gen(function* () {
+        const checkout = yield* engineCheckout(repoDir)
+        squashedOnOrigin(around)
+        commitIn(checkout, "unsent.txt", "unsent\n")
+        deletedOnOrigin(around)
+        const { came, answer, checkout: kept } = yield* pressConfirm(repoDir)
+        expect(came).toEqual(REFUSED)
+        expect(answer).toContain("is gone from `origin`")
+        expect(answer).toContain(checkout)
+        expect(kept).toBe(true)
+        expect(gitIn(join(around, "origin.git"), "branch", "--list", GOAL_BRANCH)).toBe("")
+        expect(forge.opened).toEqual([])
+      }),
+    )
+  })
+
+  it("is refused where origin lost the branch and only the last fetch of it holds commits", async () => {
+    const forge = forgeOpening()
+    await overGoalBranch(forge, (around, repoDir) =>
+      Effect.gen(function* () {
+        yield* Effect.orDie((yield* Vcs).fetch())
+        deletedOnOrigin(around)
+        const { came, answer } = yield* pressConfirm(repoDir)
+        expect(came).toEqual(REFUSED)
+        expect(answer).toContain("GoalBranchRefused")
+        expect(answer).toContain(`at \`origin/${GOAL_BRANCH}\``)
+        expect(forge.opened).toEqual([])
+      }),
+    )
+  })
+
+  it("is refused where origin cannot be reached", async () => {
+    const forge = forgeOpening()
+    await overGoalBranch(forge, (around, repoDir) =>
+      Effect.gen(function* () {
+        gitIn(repoDir, "remote", "set-url", "origin", join(around, "nowhere.git"))
+        const { came, answer } = yield* pressConfirm(repoDir)
+        expect(came).toEqual(REFUSED)
+        expect(answer).toContain("GoalBranchRefused")
+        expect(answer).toContain("could not be read")
+        expect(forge.opened).toEqual([])
+      }),
+    )
+  })
+})
+
 const SUB_DONE = "Accounts sign in."
 
 describe("a sub-goal under a parent with a goal branch", () => {
@@ -2392,7 +2719,7 @@ describe("a goal where origin holds main but names no default branch", () => {
       [],
       (_id, _agents, _checks, repoDir) =>
         Effect.gen(function* () {
-          const around = mergedOnOrigin(repoDir)
+          const around = yield* unmergedGoal(repoDir)
           originHeadUnset(repoDir)
           const id = GoalId.make("ship-1")
           yield* doneGoal(id)

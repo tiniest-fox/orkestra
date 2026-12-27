@@ -21,7 +21,7 @@ import { replayHistory } from "../../src/workflow/domain/replay.js"
 import type { TrakId } from "../../src/workflow/domain/trak.js"
 import { Store } from "../../src/workflow/ports/store.js"
 import { afterReentry, composer, onGit, runFlow, step } from "../support/flow.js"
-import { refusesMerge, refusesOpen } from "../support/forge.js"
+import { refusesMerge, noneMerged, refusesOpen } from "../support/forge.js"
 import {
   addOrigin,
   commitInWorktree,
@@ -52,6 +52,7 @@ const forge = Layer.succeed(Forge, {
   listing: () => Effect.sync(() => listed),
   merge: refusesMerge,
   openPullRequest: refusesOpen,
+  mergedHeads: noneMerged,
 } satisfies ForgeShape)
 
 const mergedPull = (branch: string, head: string): ForgeListing =>

@@ -169,7 +169,7 @@ const engineMemory = Layer.mergeAll(
  * on a person, which keeps its sandbox for `idle_minutes_waiting`.
  */
 const handedToSandboxes = Effect.gen(function* () {
-  const held = yield* Effect.context<Vcs | Checks | Lib | Sandboxes | Preparation>()
+  const held = yield* Effect.context<Vcs | Checks | Lib | Sandboxes | Preparation | Store>()
   const sandboxes = yield* Sandboxes
   yield* sandboxes.remakeWith({
     lost: (trak) => withProjectFiles(remakeSandbox(trak)).pipe(Effect.provide(held)),

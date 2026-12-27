@@ -191,7 +191,7 @@ with the `generic` agent opens one through its `open_goal` tool and the goal nam
 trak. A top-level trak's composer may also propose one as it finishes, and the goal
 starts once the trak has finished, drafting its file from the trak's documents. Either is followed on its own screen and in a banner over the traks list. A goal
 file's `branch:` lands every trak of the goal on one goal branch instead of the default
-branch, which receives the goal as one pull request a person merges once it is done; between traks
+branch, which receives the goal branch's unmerged work as one pull request a person merges once the goal is done; between traks
 the composer merges the default branch into it, opening a trak only where that merge conflicts. A goal's
 plan may also hold sub-goals, which its composer opens as goals of their own, each with
 its own composer and gates and opening its traks at once, landing on the parent's goal branch where it has one.

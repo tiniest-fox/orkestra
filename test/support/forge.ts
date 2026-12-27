@@ -11,7 +11,13 @@
 
 import { Effect, Layer } from "effect"
 import { Forge, type ForgeShape } from "../../src/vcs/ports/forge.js"
-import { ForgeAnswer, ForgeListing, ForgeMerge, ForgeOpen } from "../../src/vcs/index.js"
+import {
+  ForgeAnswer,
+  ForgeListing,
+  ForgeMerge,
+  ForgeMergedHeads,
+  ForgeOpen,
+} from "../../src/vcs/index.js"
 
 /** A forge that merges nothing — every fake whose case is not about the merge. */
 export const refusesMerge: ForgeShape["merge"] = () =>
@@ -20,6 +26,10 @@ export const refusesMerge: ForgeShape["merge"] = () =>
 /** A forge that opens nothing — every fake whose case is not about a goal's pull request. */
 export const refusesOpen: ForgeShape["openPullRequest"] = () =>
   Effect.succeed(ForgeOpen.Refused({ why: "this fake opens nothing" }))
+
+/** A forge with no merged pull request — every fake whose case is not about a goal's Confirm. */
+export const noneMerged: ForgeShape["mergedHeads"] = () =>
+  Effect.succeed(ForgeMergedHeads.Listed({ commits: [] }))
 
 /**
  * `listing` defaults to an answer with no entries rather than to the same fact as
@@ -40,6 +50,7 @@ export const forgeSaying = (
     listing: () => Effect.succeed(listing),
     merge: refusesMerge,
     openPullRequest: refusesOpen,
+    mergedHeads: noneMerged,
   } satisfies ForgeShape)
 
 /** What every flow that is not about a pull request should see. */

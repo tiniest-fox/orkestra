@@ -30,7 +30,7 @@ import { recordingAfterMerge } from "../support/host-git.js"
 import { forgeSweep, sweepMemory } from "../../src/app/forge-sweep.js"
 import { BranchName, ForgeAnswer, ForgeListing, ForgeMerge } from "../../src/vcs/index.js"
 import { Forge } from "../../src/vcs/ports/forge.js"
-import { forgeSaying, refusesOpen } from "../support/forge.js"
+import { forgeSaying, noneMerged, refusesOpen } from "../support/forge.js"
 import type { PullRequestSummary } from "../../src/vcs/types/pull-request.js"
 import { type Event, Events } from "../../src/workflow/domain/event.js"
 import { replayHistory } from "../../src/workflow/domain/replay.js"
@@ -94,6 +94,7 @@ const forgeSays = (first: PullRequestSummary, failed: readonly string[] = [], re
           : ForgeMerge.Merged()
       }),
     openPullRequest: refusesOpen,
+    mergedHeads: noneMerged,
   })
   const say = (next: PullRequestSummary): void => {
     pull = next
@@ -174,6 +175,7 @@ const forgeHolding = (checks: readonly string[], silent = false) => {
         return ForgeMerge.Merged()
       }),
     openPullRequest: refusesOpen,
+    mergedHeads: noneMerged,
   })
   return { layer, merged, state }
 }

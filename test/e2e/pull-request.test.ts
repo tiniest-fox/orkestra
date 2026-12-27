@@ -43,6 +43,7 @@ import {
   ForgeAnswer,
   ForgeListing,
   ForgeMerge,
+  ForgeMergedHeads,
   ForgeOpen,
   type MergeMethod,
 } from "../../src/vcs/index.js"
@@ -53,7 +54,7 @@ import { Store } from "../../src/workflow/ports/store.js"
 import { TrakId } from "../../src/workflow/domain/trak.js"
 import { advance, type RuntimeError } from "../../src/workflow/runtime.js"
 import { composer, type FlowDeps, runFlow, step } from "../support/flow.js"
-import { forgeSaying, refusesMerge, refusesOpen } from "../support/forge.js"
+import { forgeSaying, refusesMerge, noneMerged, refusesOpen } from "../support/forge.js"
 import { recordingAfterMerge } from "../support/host-git.js"
 import { act, create, expectState, human } from "../support/scenario.js"
 import { reply } from "../support/scripted-agent.js"
@@ -408,6 +409,7 @@ const neverAsked = Layer.succeed(Forge, {
   listing: () => Effect.die("the forge was asked about a project with no origin"),
   merge: () => Effect.die("the forge was asked about a project with no origin"),
   openPullRequest: () => Effect.die("the forge was asked about a project with no origin"),
+  mergedHeads: () => Effect.die("the forge was asked about a project with no origin"),
 })
 
 /** A `Vcs` whose host status is `status`, and otherwise the offline one. */
@@ -851,6 +853,7 @@ describe("what the listing route will say", () => {
       pullRequest: () => Effect.succeed(ForgeAnswer.None()),
       merge: refusesMerge,
       openPullRequest: refusesOpen,
+      mergedHeads: noneMerged,
       listing: (branches) => {
         handedOn = branches
         return Effect.succeed(ForgeListing.Listed({ entries: [] }))
@@ -956,6 +959,7 @@ const forgeMerging = (answer: ForgeAnswer, outcome: ForgeMerge = ForgeMerge.Merg
         return outcome
       }),
     openPullRequest: refusesOpen,
+    mergedHeads: noneMerged,
   })
   return { merges, picks, layer }
 }
@@ -1196,14 +1200,14 @@ describe("picking the method a finished trak's pull request merges by", () => {
  * A `gh` answering each call by its first two arguments — `pr list` with `found`, `pr
  * create` with progress then the URL — and keeping every call's arguments.
  */
-const ghFinding = (found: string) => {
+const ghFinding = (found: string, exit = 0) => {
   const calls: (readonly string[])[] = []
   const proc = Layer.succeed(Process, {
     spawn: (spec) =>
       Effect.sync(() => {
         calls.push(spec.args)
         const [verb, sub] = spec.args
-        if (verb === "pr" && sub === "list") return exits(0, found)
+        if (verb === "pr" && sub === "list") return exits(exit, found)
         if (verb === "pr" && sub === "create")
           return exits(0, "Creating…\nhttps://example.invalid/9")
         return exits(0, "")
@@ -1250,5 +1254,46 @@ describe("opening a goal's pull request on the forge", () => {
     )
     expect(gh.calls.map((args) => args.slice(0, 2).join(" "))).toEqual(["pr list", "pr create"])
     expect(gh.calls[1]?.slice(2, 6)).toEqual(["--head", "goal/ship", "--base", "main"])
+  })
+})
+
+const headsFrom = (layer: Layer.Layer<Forge>) =>
+  Effect.runPromise(
+    Effect.provide(
+      Effect.flatMap(Forge, (forge) =>
+        forge.mergedHeads(BranchName.make("goal/ship"), BranchName.make("main")),
+      ),
+      layer,
+    ),
+  )
+
+describe("the heads of a goal branch's merged pull requests", () => {
+  it("asks for the merged ones from the branch into the base, and lists every head", async () => {
+    const gh = ghFinding("aaa\nbbb\n")
+    expect(await headsFrom(gh.layer)).toStrictEqual(
+      ForgeMergedHeads.Listed({ commits: ["aaa", "bbb"] }),
+    )
+    expect(gh.calls[0]?.slice(0, 8)).toEqual([
+      "pr",
+      "list",
+      "--head",
+      "goal/ship",
+      "--base",
+      "main",
+      "--state",
+      "merged",
+    ])
+  })
+
+  it("lists none where gh finds none, and is unavailable where gh fails", async () => {
+    expect(await headsFrom(ghFinding("").layer)).toStrictEqual(
+      ForgeMergedHeads.Listed({ commits: [] }),
+    )
+    expect(await headsFrom(ghFinding("", 4).layer)).toMatchObject({ _tag: "Unavailable" })
+  })
+
+  it("is unavailable, never a short list, where gh fills the whole page", async () => {
+    const full = ghFinding(Array.from({ length: 1000 }, (_, i) => String(i)).join("\n"))
+    expect(await headsFrom(full.layer)).toMatchObject({ _tag: "Unavailable" })
   })
 })

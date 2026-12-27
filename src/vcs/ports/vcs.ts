@@ -17,7 +17,7 @@
 // a child's branch goes into its parent's checkout when a human closes it as
 // *merge*, and a finished trak goes into the branch they are standing on — or, for a
 // goal's trak with a goal branch, into the engine's checkout of that branch, which
-// `createGoalBranch`, `pushGoal` and `removeGoalCheckout` keep.
+// `createGoalBranch`, `goalStanding`, `pushGoal` and `removeGoalCheckout` keep.
 // `wouldConflict` is the same question asked before anybody presses anything, and
 // it is here rather than beside `merge` for the reason `hasCheckout` is: it
 // answers about a destination this tool does not own. `hostBranch` feeds one
@@ -41,6 +41,7 @@ import type {
   BranchName,
   ChangeRange,
   CommitSha,
+  GoalStanding,
   KeptWork,
   MergeInto,
   MergeOutcome,
@@ -179,10 +180,11 @@ export interface VcsShape {
    * still there, prunes the admin record if it is not, and deletes nothing twice.
    *
    * Under a runner it releases the sandbox, and `removal` says what it runs there first.
-   * `Held` is the last fetch skipped, because this machine already holds everything the
-   * sandbox could give. `Reach` fetches a last time, and its `kept` judges a fetch that
+   * `Held` is the last fetch skipped, because everything the sandbox could give is already
+   * held outside it. `Reach` fetches a last time, and its `kept` judges a fetch that
    * fails: the sandbox is released anyway where nothing is lost with it, and kept,
-   * failing the removal with what could be, where it is not.
+   * failing the removal with what could be, where it is not. That failure is marked
+   * `noRepository` where the sandbox's checkout has none, so no fetch could succeed.
    */
   readonly removeWorktree: (worktree: Worktree, removal: Removal) => Effect.Effect<void, GitFailed>
   /**
@@ -262,7 +264,7 @@ export interface VcsShape {
    * `carryIn`. The checkout and its index are left as they were. Under a runner only:
    * with none it fails, since a checkout on this machine is never made again. Refused,
    * carrying the ref, while `leftBehind` answers one. `unborn`, keeping nothing, where the
-   * checkout's `HEAD` is unborn.
+   * checkout's `HEAD` is unborn. Fails, marked `noRepository`, where it has no repository.
    */
   readonly carryOut: (trakId: string) => Effect.Effect<CarriedOut, GitFailed>
   /**
@@ -374,8 +376,8 @@ export interface VcsShape {
    * is under this merge rather than overwritten by its push. A merge that goes in is
    * pushed; a push that fails is logged and left for the next one, and the merge
    * stands. **One goal's checkout takes one operation at a time**: a `Goal` merge, from
-   * its fetch to its push, `pushGoal` and `removeGoalCheckout` each wait for the one
-   * before them on the same goal.
+   * its fetch to its push, `goalStanding`, `pushGoal` and `removeGoalCheckout` each wait
+   * for the one before them on the same goal.
    *
    * **Under an external store, with the project's sandbox in use, a `Host` or `Goal` merge
    * lands on `origin` instead**: merged in sandbox `project` from `origin`'s copies of
@@ -422,6 +424,37 @@ export interface VcsShape {
     from?: BranchName,
   ) => Effect.Effect<void, GitFailed>
   /**
+   * What the goal branch still holds that the default branch does not, asked of `origin` as
+   * it is now and of the engine's own copies: its goal checkout, whose merges may never have
+   * been pushed, and `origin/<branch>`, which is the last-fetched copy where `origin` no
+   * longer holds the branch. Reads only: nothing is pushed and no branch is made.
+   *
+   * **Landed is more than ancestry**: a tip is left out where merging it into the default
+   * branch would change nothing, which is how a squash or a rebase merge reads. One the
+   * default branch has since moved on from can still be listed, and so can a copy older than
+   * what a squash merged. Whether those landed takes the forge's word for what merged:
+   * `Forge.mergedHeads`, read through `historyHolds`.
+   *
+   * **Every question git could not answer fails**: an `origin` that cannot be reached, a
+   * fetch refused, no default branch. An empty `unlanded` is always an answer.
+   */
+  readonly goalStanding: (
+    goal: string,
+    branch: BranchName,
+  ) => Effect.Effect<GoalStanding, GitFailed>
+  /**
+   * Is `commit` one of `heads`, or an ancestor of one? Asked of the heads of merged pull
+   * requests, whose branch may be gone from `origin`: a head this repository lacks is
+   * fetched from there by its sha.
+   *
+   * `true` once any one head proves it. **`false` only where every head's history was read
+   * in full**: a head that could not be fetched, or a shallow clone, fails with the reason.
+   */
+  readonly historyHolds: (
+    heads: readonly CommitSha[],
+    commit: CommitSha,
+  ) => Effect.Effect<boolean, GitFailed>
+  /**
    * Push the engine's checkout of a goal branch, where there is one — the merges a
    * failed push after `merge` left behind. Fetched first: nothing is sent where
    * `origin/<branch>` already holds the checkout's `HEAD`, and a checkout that has
@@ -454,6 +487,12 @@ export interface VcsShape {
    * way, as `contains` reads it.
    */
   readonly holdsCommit: (into: MergeInto, commit: CommitSha) => Effect.Effect<boolean, GitFailed>
+  /**
+   * Does the trak's branch hold `commit` — `trak/<id>` as a sandbox made again is seeded
+   * from it: this repository's, or `origin`'s under an external store, fetched first.
+   * `false` where there is no such branch here, or no such commit.
+   */
+  readonly branchHolds: (trakId: string, commit: CommitSha) => Effect.Effect<boolean, GitFailed>
   /**
    * The branch the host repository is currently on, or `undefined` on a detached
    * `HEAD`.
@@ -516,7 +555,8 @@ export interface VcsShape {
    * refuses to merge over an uncommitted copy of a file the branch touches, and
    * asking first is what keeps the child at `Finished` with its press instead of
    * failing it. So does a sandbox about to be made again, which only its path and branch
-   * name — the base is no part of the answer.
+   * name — the base is no part of the answer. A checkout in a sandbox with no repository
+   * fails, marked `noRepository`.
    */
   readonly dirty: (
     checkout?: Pick<Worktree, "path" | "branch">,

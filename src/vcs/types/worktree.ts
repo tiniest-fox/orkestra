@@ -81,8 +81,8 @@ export const KeptWork = Data.taggedEnum<KeptWork>()
  * What taking a checkout away has to run in its sandbox — `removalFor` answers it, and
  * `removeWorktree` is told it rather than deciding again.
  *
- * `Held`: this machine already holds everything the sandbox could give, so nothing runs
- * there at all and `release` is the whole of the removal. **Every command sent into a
+ * `Held`: this machine already holds everything the sandbox could give — or, for a drop
+ * whose checkout has no git repository, the target branch holds it — so nothing runs there and `release` is the whole of the removal. **Every command sent into a
  * sandbox is a way for an archive to fail on one that cannot be reached**, and a sandbox
  * an archive gave up on keeps billing; `why` is what the log says it released on.
  * `Reach`: something has to run there first, and `kept` judges a last fetch that fails.
@@ -137,6 +137,25 @@ export type BranchMove = Data.TaggedEnum<{
   Refused: { readonly why: string }
 }>
 export const BranchMove = Data.taggedEnum<BranchMove>()
+
+/**
+ * What a goal branch holds that the default branch does not — `Vcs.goalStanding`.
+ *
+ * `unlanded` is empty where git shows every copy's work in `base` already. Each
+ * entry is a tip no other copy's history holds, so one entry stands for every commit beneath
+ * it, and `at` is where a person finds it: the engine's goal checkout by path,
+ * `origin/<branch>` by name. With `onOrigin` false, `origin/<branch>` is the copy last fetched before the branch went.
+ */
+export interface GoalStanding {
+  readonly base: BranchName
+  readonly onOrigin: boolean
+  readonly unlanded: readonly UnlandedTip[]
+}
+
+interface UnlandedTip {
+  readonly commit: CommitSha
+  readonly at: readonly [string, ...string[]]
+}
 
 /**
  * Which changes to read — the three slices of a trak's work anybody asks for.

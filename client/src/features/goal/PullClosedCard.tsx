@@ -6,6 +6,10 @@
  * GitHub allows it. **Message the composer** opens Chat, where a message puts the goal back
  * to ordinary work until the next Confirm. **Drop the goal** asks first — here at a desk, and
  * in the screen's sheet on a phone, for `DropQuestion`'s reason.
+ *
+ * **On a phone the number's link is padded out to the 44px floor** without moving the
+ * sentence: inline padding adds no height to the line, and the margin takes the width back.
+ * `relative` keeps the line under it from covering the padding.
  */
 
 import { GitPullRequestClosed, MessageSquare, RotateCcw, Trash2 } from "lucide-react"
@@ -67,7 +71,7 @@ const PullClosedCard = ({
               href={pull.url}
               target="_blank"
               rel="noreferrer"
-              className="underline decoration-border underline-offset-2"
+              className="relative underline decoration-border underline-offset-2 max-sm:-mx-3.5 max-sm:px-3.5 max-sm:py-3"
             >
               {pull.read === undefined ? "The pull request" : `#${String(pull.read.number)}`}
             </a>{" "}

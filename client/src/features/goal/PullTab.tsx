@@ -117,7 +117,8 @@ const PullTab = ({
           />
         </div>
       ) : (
-        <p className="text-sm text-fg-muted">
+        // The 44px floor on a phone, grown from here because a trak's surfaces share the link.
+        <p className="text-sm text-fg-muted max-sm:[&>a]:-my-3.5 max-sm:[&>a]:py-3.5">
           <ForgeLink url={standing.url}>Open the pull request on GitHub</ForgeLink>
         </p>
       )}

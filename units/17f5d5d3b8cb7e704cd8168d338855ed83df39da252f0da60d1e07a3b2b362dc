@@ -1,9 +1,14 @@
 client/src/App.base.test.tsx
 client/src/App.test.tsx
+client/src/backStack.test.ts
 client/src/features/files/FilesSheet.phone.test.tsx
 client/src/features/goal/GoalPage.phone.test.tsx
 client/src/features/goal/GoalPage.pull.test.tsx
 client/src/features/goal/GoalPage.test.tsx
+client/src/features/goal/gate/gate.test.ts
+client/src/features/goal/pull.test.ts
+client/src/features/goal/thread.test.ts
+client/src/features/goal/useGoalPull.test.ts
 client/src/features/launcher/LauncherPage.test.tsx
 client/src/features/new-trak/NewTrakPage.blocked.test.tsx
 client/src/features/new-trak/NewTrakPage.phone.test.tsx
@@ -13,6 +18,8 @@ client/src/features/rail/EmptyWindow.test.tsx
 client/src/features/rail/RailPage.drawer.test.tsx
 client/src/features/rail/RailPage.header.test.tsx
 client/src/features/rail/RailPage.test.tsx
+client/src/features/rail/tile.test.ts
+client/src/features/rail/useIconForm.test.tsx
 client/src/features/trak-detail/DrawerPane.test.tsx
 client/src/features/trak-detail/TrakDetailPage.controls.test.tsx
 client/src/features/trak-detail/TrakDetailPage.endings.test.tsx
@@ -30,6 +37,12 @@ client/src/features/traks-list/TrakRow.test.tsx
 client/src/features/traks-list/TraksListPage.doors.test.tsx
 client/src/features/traks-list/TraksListPage.phone.test.tsx
 client/src/features/traks-list/TraksListPage.test.tsx
+client/src/features/traks-list/goalOrder.test.ts
+client/src/features/traks-list/ringMark.test.ts
+client/src/format/goal.test.ts
+client/src/format/subgoals.test.ts
+client/src/hooks/useShare.test.ts
+client/src/hooks/useStartDoors.test.ts
 src/app/changes.test.ts
 src/app/conditions.test.ts
 src/app/dto.test.ts

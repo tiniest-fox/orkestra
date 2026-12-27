@@ -476,6 +476,9 @@ const openPull = (
     })
   })
 
+/** How many merged pull requests are asked for. A full page may be cut short. */
+const MERGED_LIMIT = 1000
+
 /** `openPull`'s question asked of the merged ones, for the commits they merged. */
 const mergedHeads = (
   proc: ProcessShape,
@@ -493,7 +496,7 @@ const mergedHeads = (
     "--state",
     "merged",
     "--limit",
-    "100",
+    String(MERGED_LIMIT),
     "--json",
     "headRefOid",
     "--jq",
@@ -502,8 +505,14 @@ const mergedHeads = (
     Effect.map(
       Either.match({
         onLeft: (why): ForgeMergedHeads => ForgeMergedHeads.Unavailable({ why }),
-        onRight: (out) =>
-          ForgeMergedHeads.Listed({ commits: out.split("\n").filter((line) => line !== "") }),
+        onRight: (out) => {
+          const commits = out.split("\n").filter((line) => line !== "")
+          return commits.length < MERGED_LIMIT
+            ? ForgeMergedHeads.Listed({ commits })
+            : ForgeMergedHeads.Unavailable({
+                why: `gh listed ${String(MERGED_LIMIT)} merged pull requests, and there may be more`,
+              })
+        },
       }),
     ),
   )

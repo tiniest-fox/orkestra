@@ -53,6 +53,7 @@ import { render, type TemplateName } from "../prompts/index.js"
 import { Prompts } from "../prompts/ports/prompts.js"
 import {
   BranchName,
+  CommitSha,
   type GitHubRefused,
   githubRefused,
   type GoalStanding,
@@ -1517,6 +1518,34 @@ const whereabouts = (tips: GoalStanding["unlanded"]): string =>
     .map((tip) => `${tip.commit.slice(0, 12)} at ${tip.at.map((at) => `\`${at}\``).join(" and ")}`)
     .join(", ")
 
+/** Why nobody could say whether a commit merged, and which of the two was asked. */
+interface Unread {
+  readonly why: string
+  readonly asked: "forge" | "git"
+}
+
+/**
+ * The tips of a goal branch that no merged pull request from it into `base` landed: a merge
+ * lands its head and every commit beneath it, so a copy older than the head is landed too.
+ * `Left` where the forge could not list what merged, or git could not read its history —
+ * never a tip called unmerged on half an answer.
+ */
+const unmergedOf = (branch: BranchName, base: BranchName, tips: GoalStanding["unlanded"]) =>
+  Effect.gen(function* () {
+    const vcs = yield* Vcs
+    const merged = yield* (yield* Forge).mergedHeads(branch, base)
+    if (merged._tag === "Unavailable") {
+      return Either.left<Unread>({ why: merged.why, asked: "forge" })
+    }
+    const heads = merged.commits.map((sha) => CommitSha.make(sha))
+    const unmerged = yield* Effect.either(
+      Effect.filter(tips, (tip) =>
+        Effect.map(vcs.historyHolds(heads, tip.commit), (landed) => !landed),
+      ),
+    )
+    return Either.mapLeft(unmerged, (e): Unread => ({ why: e.reason, asked: "git" }))
+  })
+
 /**
  * Confirm done on a goal with a goal branch, settled by what the branch still holds that
  * the default branch does not:
@@ -1529,9 +1558,9 @@ const whereabouts = (tips: GoalStanding["unlanded"]): string =>
  * - **unmerged work, and the branch gone from `origin`**: refused, naming where the commits
  *   are. The branch is not made again, since somebody deleted it.
  *
- * Git answers first, and the forge is asked only about a commit git cannot show landed.
- * The refusal where anything fails, a question neither could answer included, so the goal
- * stays at its done gate and the next Confirm tries again.
+ * Git answers first, and the forge is asked only about a commit git cannot show landed
+ * (`unmergedOf`). The refusal where anything fails, a question neither could answer
+ * included, so the goal stays at its done gate and the next Confirm tries again.
  */
 const goalPullOpened = (goal: Goal) =>
   Effect.gen(function* () {
@@ -1539,7 +1568,6 @@ const goalPullOpened = (goal: Goal) =>
     const branch = goalBranchOf(goal)
     if (spec === undefined || branch === undefined) return undefined
     const vcs = yield* Vcs
-    const forge = yield* Forge
     const read = yield* Effect.either(vcs.goalStanding(goal.id, branch))
     if (Either.isLeft(read)) {
       return refusedBranch(
@@ -1549,22 +1577,20 @@ const goalPullOpened = (goal: Goal) =>
     }
     const { base, onOrigin, unlanded } = read.right
     if (unlanded.length === 0) return undefined
-    const merged = yield* forge.mergedHeads(branch, base)
-    const unmerged =
-      merged._tag === "Listed"
-        ? unlanded.filter((tip) => !merged.commits.includes(tip.commit))
-        : unlanded
-    if (unmerged.length === 0) return undefined
-    const unread =
-      merged._tag === "Unavailable"
-        ? `whether a pull request from \`${branch}\` into \`${base}\` already merged could not be read: ${merged.why}`
-        : undefined
-    if (!onOrigin) {
-      const gone = `\`${branch}\` is gone from \`origin\`, and unmerged commits remain: ${whereabouts(unmerged)}`
-      return refusedBranch(unread === undefined ? gone : `${gone}; ${unread}`)
+    const settled = yield* unmergedOf(branch, base, unlanded)
+    if (Either.isLeft(settled)) {
+      const { why, asked } = settled.left
+      const unread = `whether a merged pull request into \`${base}\` holds ${whereabouts(unlanded)} could not be read: ${why}`
+      return onOrigin
+        ? refusedBranch(unread, asked === "forge" ? githubRefused("open", branch, why) : undefined)
+        : refusedBranch(`\`${branch}\` is gone from \`origin\`, and ${unread}`)
     }
-    if (merged._tag === "Unavailable") {
-      return refusedBranch(unread ?? merged.why, githubRefused("open", branch, merged.why))
+    const unmerged = settled.right
+    if (unmerged.length === 0) return undefined
+    if (!onOrigin) {
+      return refusedBranch(
+        `\`${branch}\` is gone from \`origin\`, and unmerged commits remain: ${whereabouts(unmerged)}`,
+      )
     }
     const sent = yield* Effect.either(vcs.pushGoal(goal.id, branch))
     if (Either.isLeft(sent)) {
@@ -1573,7 +1599,7 @@ const goalPullOpened = (goal: Goal) =>
         sent.left.github,
       )
     }
-    const opened = yield* forge.openPullRequest(branch, base, spec.title, spec.finished)
+    const opened = yield* (yield* Forge).openPullRequest(branch, base, spec.title, spec.finished)
     return opened._tag === "Opened"
       ? undefined
       : refusedBranch(

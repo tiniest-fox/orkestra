@@ -87,6 +87,8 @@ export const NoVcsLayer = Layer.succeed(Vcs, {
   contains: () => Effect.succeed(true),
   holdsCommit: () => Effect.succeed(true),
   branchHolds: () => Effect.succeed(true),
+  historyHolds: () =>
+    Effect.fail(new GitFailed({ op: "read merged history", reason: "no git in this world" })),
   // No remote to hold a goal branch, so a goal naming one is refused as a repository
   // with no `origin` refuses it.
   createGoalBranch: () =>

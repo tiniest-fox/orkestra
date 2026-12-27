@@ -2877,6 +2877,60 @@ const goalStandingOnGit = (inRepo: InRepo): void => {
   })
 }
 
+/** Whether a commit is in what merged, where the merged branch is gone from `origin`. */
+const historyHoldsOnGit = (inRepo: InRepo): void => {
+  it("fetches a merged head whose branch is gone, and holds what is beneath it and nothing else", async () => {
+    await inRepo(async ({ repo, vcs, run }) => {
+      await withGoalOrigin(repo, async (from) => {
+        await run(vcs.createGoalBranch(GOAL))
+        const older = CommitSha.make(goalAhead(from, "a.txt"))
+        await run(vcs.fetch())
+        const head = CommitSha.make(goalAhead(from, "b.txt"))
+        git(from.origin, "branch", "-D", GOAL)
+        commitFile(repo, "outside.txt")
+        const outside = CommitSha.make(git(repo, "rev-parse", "HEAD"))
+
+        expect(await run(vcs.historyHolds([head], older))).toBe(true)
+        expect(await run(vcs.historyHolds([head], head))).toBe(true)
+        expect(await run(vcs.historyHolds([older], head))).toBe(false)
+        expect(await run(vcs.historyHolds([head], outside))).toBe(false)
+        expect(await run(vcs.historyHolds([], older))).toBe(false)
+      })
+    })
+  })
+
+  it("fails where a head cannot be fetched, unless another head proves it", async () => {
+    await inRepo(async ({ repo, vcs, run }) => {
+      await withGoalOrigin(repo, async (from) => {
+        await run(vcs.createGoalBranch(GOAL))
+        const older = CommitSha.make(goalAhead(from, "a.txt"))
+        await run(vcs.fetch())
+        const head = CommitSha.make(goalAhead(from, "b.txt"))
+        const missing = CommitSha.make("1".repeat(older.length))
+
+        const unread = await run(Effect.either(vcs.historyHolds([missing], older)))
+        expect(unread).toMatchObject({ _tag: "Left", left: { op: "fetch merged head" } })
+        expect(await run(vcs.historyHolds([missing, head], older))).toBe(true)
+      })
+    })
+  })
+
+  it("fails rather than answers no where a shallow clone cuts the history", async () => {
+    await inRepo(async ({ repo, vcs, run }) => {
+      await withGoalOrigin(repo, async (from) => {
+        await run(vcs.createGoalBranch(GOAL))
+        const older = CommitSha.make(goalAhead(from, "a.txt"))
+        await run(vcs.fetch())
+        const head = CommitSha.make(goalAhead(from, "b.txt"))
+        git(repo, "fetch", "--quiet", "--depth=1", `file://${from.origin}`, GOAL)
+
+        const cut = await run(Effect.either(vcs.historyHolds([head], older)))
+        expect(cut._tag === "Left" ? cut.left.reason : "answered").toContain("shallow")
+      })
+    })
+  })
+}
+
 export const vcsGitRemoteContract = (c: VcsUnderTest): void => {
   const inRepo = inRepoFor(c)
   describe(`Vcs contract, git only, against a remote: ${c.label}`, () => {
@@ -2902,5 +2956,6 @@ export const vcsGitPushContract = (c: VcsUnderTest): void => {
     goalBranchOnGit(inRepo)
     goalCheckoutOnGit(inRepo)
     goalStandingOnGit(inRepo)
+    historyHoldsOnGit(inRepo)
   })
 }

@@ -431,8 +431,9 @@ export interface VcsShape {
    *
    * **Landed is more than ancestry**: a tip is left out where merging it into the default
    * branch would change nothing, which is how a squash or a rebase merge reads. One the
-   * default branch has since moved on from can still be listed, and only the forge can say
-   * that it merged — `Forge.mergedHeads`.
+   * default branch has since moved on from can still be listed, and so can a copy older than
+   * what a squash merged. Whether those landed takes the forge's word for what merged:
+   * `Forge.mergedHeads`, read through `historyHolds`.
    *
    * **Every question git could not answer fails**: an `origin` that cannot be reached, a
    * fetch refused, no default branch. An empty `unlanded` is always an answer.
@@ -441,6 +442,18 @@ export interface VcsShape {
     goal: string,
     branch: BranchName,
   ) => Effect.Effect<GoalStanding, GitFailed>
+  /**
+   * Is `commit` one of `heads`, or an ancestor of one? Asked of the heads of merged pull
+   * requests, whose branch may be gone from `origin`: a head this repository lacks is
+   * fetched from there by its sha.
+   *
+   * `true` once any one head proves it. **`false` only where every head's history was read
+   * in full**: a head that could not be fetched, or a shallow clone, fails with the reason.
+   */
+  readonly historyHolds: (
+    heads: readonly CommitSha[],
+    commit: CommitSha,
+  ) => Effect.Effect<boolean, GitFailed>
   /**
    * Push the engine's checkout of a goal branch, where there is one — the merges a
    * failed push after `merge` left behind. Fetched first: nothing is sent where

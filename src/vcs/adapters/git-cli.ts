@@ -1411,7 +1411,9 @@ const goalCheckout = (
       ])
       return path
     }
-    if ((yield* goalStanding(proc, path, branch, "fast-forward goal checkout")) === "held") {
+    if (
+      (yield* checkoutAgainstOrigin(proc, path, branch, "fast-forward goal checkout")) === "held"
+    ) {
       yield* git(proc, path, "fast-forward goal checkout", ["checkout", "--detach", remote])
     }
     return path
@@ -1422,7 +1424,7 @@ const goalCheckout = (
  * `held` where the remote already has it, `ahead` where it holds merges the remote does
  * not. Diverged is refused under `op`, the one standing a person has to settle.
  */
-const goalStanding = (
+const checkoutAgainstOrigin = (
   proc: ProcessShape,
   path: string,
   branch: BranchName,
@@ -1495,7 +1497,7 @@ const pushGoal = (
     const path = goalCheckoutPathFor(repoRoot, goal)
     if (!(yield* hasCheckout(proc, repoRoot, path))) return
     yield* gitRemote(proc, repoRoot, "fetch goal branch", ["fetch", "origin", branch])
-    if ((yield* goalStanding(proc, path, branch, "push goal branch")) === "ahead") {
+    if ((yield* checkoutAgainstOrigin(proc, path, branch, "push goal branch")) === "ahead") {
       yield* pushGoalHead(proc, path, branch)
     }
   })
@@ -1740,13 +1742,60 @@ const branchHolds = (
     return yield* gitAnswers(proc, repoRoot, op, ["merge-base", "--is-ancestor", commit, tip])
   })
 
+/**
+ * `Vcs.historyHolds`. The heads already here are asked first, so a proof this repository
+ * holds costs no fetch. One it lacks is fetched by its sha, which a forge keeps serving
+ * after it deletes the branch.
+ *
+ * **A shallow repository's *no* is no answer**: `merge-base` reads the cut as the root and
+ * exits 1, as it does where the commit is truly outside.
+ */
+const historyHolds = (
+  proc: ProcessShape,
+  repoRoot: string,
+  heads: readonly CommitSha[],
+  commit: CommitSha,
+): Effect.Effect<boolean, GitFailed> =>
+  Effect.gen(function* () {
+    const op = "read merged history"
+    if (heads.includes(commit)) return true
+    const asked = yield* Effect.forEach(heads, (head) =>
+      Effect.map(commitHeld(proc, repoRoot, head), (held) => ({ head, held })),
+    )
+    const hereFirst = [...asked.filter((at) => at.held), ...asked.filter((at) => !at.held)]
+    let unread: GitFailed | undefined
+    for (const { head, held } of hereFirst) {
+      const under = gitAnswers(proc, repoRoot, op, ["merge-base", "--is-ancestor", commit, head])
+      const fetch = ["fetch", "--quiet", "--no-tags", "origin", head]
+      // Kept rather than failed at once: a head after this one may still prove it.
+      const read = yield* Effect.either(
+        held
+          ? under
+          : Effect.zipRight(gitRemote(proc, repoRoot, "fetch merged head", fetch), under),
+      )
+      if (Either.isLeft(read)) unread = read.left
+      else if (read.right) return true
+    }
+    if (unread !== undefined) return yield* Effect.fail(unread)
+    if (heads.length === 0) return false
+    const shallow = yield* git(proc, repoRoot, op, ["rev-parse", "--is-shallow-repository"])
+    if (shallow === "false") return false
+    return yield* Effect.fail(
+      new GitFailed({
+        op,
+        reason: `${repoRoot} is a shallow clone, so the merged history may be cut short: \`git fetch --unshallow\` completes it`,
+      }),
+    )
+  })
+
 const holdsWith = (
   proc: ProcessShape,
   repoRoot: string,
   record: RecordedOn,
-): Pick<VcsShape, "holdsCommit" | "branchHolds"> => ({
+): Pick<VcsShape, "holdsCommit" | "branchHolds" | "historyHolds"> => ({
   holdsCommit: (into, commit) => holdsCommit(proc, repoRoot, record, into, commit),
   branchHolds: (trakId, commit) => branchHolds(proc, repoRoot, record, trakId, commit),
+  historyHolds: (heads, commit) => historyHolds(proc, repoRoot, heads, commit),
 })
 
 /** `origin`'s copy of a `Host` or `Goal` destination, fetched now — `undefined` with no default branch. */

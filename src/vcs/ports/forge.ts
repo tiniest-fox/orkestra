@@ -111,11 +111,14 @@ export interface ForgeShape {
 
   /**
    * The head commit of every merged pull request from `head` into `base` — what proves a
-   * squash or a rebase landed a commit once the base has moved on and git cannot show it.
+   * squash or a rebase landed a commit where git cannot show it. A merge lands its head and
+   * everything beneath it, so a commit is proved by being any of these or an ancestor of one,
+   * which `Vcs.historyHolds` answers.
    *
    * **Every one, where `listing` names only the branch's newest**: a pull request opened
-   * after the merge, or into another base, would hide the one that merged. **No error
-   * channel, for the reason above.**
+   * after the merge, or into another base, would hide the one that merged. More than one
+   * answer can hold is `Unavailable`, never a short list. **No error channel, for the reason
+   * above.**
    */
   readonly mergedHeads: (head: BranchName, base: BranchName) => Effect.Effect<ForgeMergedHeads>
 }

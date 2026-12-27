@@ -1291,4 +1291,9 @@ describe("the heads of a goal branch's merged pull requests", () => {
     )
     expect(await headsFrom(ghFinding("", 4).layer)).toMatchObject({ _tag: "Unavailable" })
   })
+
+  it("is unavailable, never a short list, where gh fills the whole page", async () => {
+    const full = ghFinding(Array.from({ length: 1000 }, (_, i) => String(i)).join("\n"))
+    expect(await headsFrom(full.layer)).toMatchObject({ _tag: "Unavailable" })
+  })
 })

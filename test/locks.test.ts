@@ -8,8 +8,8 @@
 // across processes and could never see it inside one.
 //
 // Both halves are asserted, and the second is the one an over-eager fix breaks: a
-// single global lock would also pass the first test, and would serialise a spawn's four
-// children down to one.
+// single global lock would also pass the first test, and would run a spawn's
+// children one at a time.
 
 import { Effect, Fiber, Ref } from "effect"
 import { describe, expect, it } from "vitest"

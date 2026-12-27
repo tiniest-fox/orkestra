@@ -16,9 +16,9 @@ import { Events } from "../../src/workflow/domain/event.js"
 /**
  * What happens at a parked spawn, reduced to what a flow test needs.
  *
- * The daemon runs four children at once and a human answers them one at a time;
+ * The daemon runs every child at once and a human answers them one at a time;
  * here it is serial throughout, because the concurrency is `app/drive.ts`'s
- * decision and nothing about the engine's behaviour depends on it.
+ * decision and nothing about the engine's behavior depends on it.
  */
 const answerFor =
   (verdict: "merge" | "drop") =>

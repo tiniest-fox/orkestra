@@ -81,7 +81,7 @@ import { EngineVersion } from "../../src/workflow/ports/engine-version.js"
 import type { Environment } from "../../src/workflow/ports/environment.js"
 import { Ids } from "../../src/workflow/ports/ids.js"
 import { Observer } from "../../src/workflow/ports/observer.js"
-import { Runs } from "../../src/workflow/ports/runs.js"
+import { type InFlightTurn, Runs } from "../../src/workflow/ports/runs.js"
 import { Store } from "../../src/workflow/ports/store.js"
 import type { StoreFailed } from "../../src/workflow/ports/store-errors.js"
 import { advance } from "../../src/workflow/runtime.js"
@@ -567,3 +567,41 @@ export const workWaitingOn = (
   if (work === undefined) throw new Error("the fixture fleet lost its `work` agent")
   return { ...lib, agents: new Map(lib.agents).set("work", { ...work, conditions }) }
 }
+
+/**
+ * Wait until a turn is recorded as in flight for this trak, and hand it back.
+ *
+ * **The wait `logged` cannot do, and the stop cases need it.** A turn's record is written
+ * inside `SpawnStep`, after the event that entered the position is already on the log — so
+ * a test that stopped as soon as `HumanActed` landed would sometimes read the record
+ * before the turn wrote it and file a stop carrying no session, which is precisely the
+ * bug these cases exist to catch. It is also the value: the session `Stopped` must carry
+ * is this record's, and asserting against it is what says the two are the same.
+ */
+export const turnInFlight = (id: TrakId): Effect.Effect<InFlightTurn, never, Runs> =>
+  Effect.gen(function* () {
+    const runs = yield* Runs
+    // Read again after the wait rather than using what `repeat` hands back: with a
+    // `schedule` it returns the schedule's own output, which is a repetition count —
+    // the same trap `logged` records.
+    yield* runs
+      .inFlight(id)
+      .pipe(Effect.repeat({ until: (t) => t !== undefined, schedule: Schedule.spaced("1 millis") }))
+    return (yield* runs.inFlight(id)) ?? (yield* Effect.die("no turn in flight"))
+  }).pipe(Effect.timeout("20 seconds"), Effect.orDie)
+
+/**
+ * Wait for a turn in flight on every one of `ids`, then read them all again: the traks
+ * that hold one now. With every turn held open, a drive that waits on another never gets
+ * there and the wait times out.
+ */
+export const inFlightTogether = (
+  ids: readonly TrakId[],
+): Effect.Effect<readonly TrakId[], never, Runs> =>
+  Effect.gen(function* () {
+    const runs = yield* Runs
+    yield* Effect.forEach(ids, turnInFlight, { discard: true })
+    return yield* Effect.filter(ids, (id) =>
+      Effect.map(runs.inFlight(id), (turn) => turn !== undefined),
+    )
+  }).pipe(Effect.orDie)

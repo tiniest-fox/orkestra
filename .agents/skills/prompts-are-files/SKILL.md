@@ -210,7 +210,7 @@ turn of a trak with an owner gets it where the host's list holds an `Offered` se
 owner has not declined at that position — `askable` in `src/workflow/runtime.ts` — and a
 trak's composer turn never does. A goal's composer gets it by the same rule, declined for the
 whole goal, with `goal/tool-request_server.md` and the `serverAnswered` section of
-`goal/turn.md`; `src/app/server-request.ts` is the call both share. Its description is `trak/tool-request_server.md`, and the session
+`goal/turn.md`; `src/app/server-request.ts` is the call both share. A step's description is `trak/tool-request_server.md`, and the session
 it resumes reads `step-server-connected.md` or `step-server-declined.md`.
 
 **Every read tool asks `People.readable(caller)`** (`src/app/people.ts`) which traks and goals

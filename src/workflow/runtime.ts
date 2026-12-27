@@ -5434,8 +5434,7 @@ const carriedOn = (
  *
  * **The engine does not drive children; the daemon does** — this is the shared
  * rule rather than the driving. `app/drive.ts` forks one of these per child that
- * needs one, four at a time, and a flow test calls it directly; both get the same
- * two behaviours:
+ * needs one, and a flow test calls it directly; both get the same two behaviors:
  *
  *   · a child with no log is *born* — its request, its origin, the plan the spawn
  *     entry describes, and the parent's decisions so far;

@@ -35,7 +35,7 @@
 // A trak parked in `AwaitingChildren` waits on traks rather than on a person, so a
 // drive that leaves one there is followed by a drive for every child that has not been
 // born and every child a dead process cut off — each on its own fiber, under its own
-// key, four at a time. Nothing joins them: a child runs to its own first gate and
+// key, all at once. Nothing joins them: a child runs to its own first gate and
 // stops, and a human answers it by its own id through the routes every other trak
 // uses. **So are the traks a composer handed off**, opened once by the drive that took
 // the plan gate they rode on, and then somebody's from their first gate on.
@@ -175,19 +175,6 @@ import { Vcs } from "../vcs/ports/vcs.js"
 import { keepRecord } from "./records.js"
 import { moveIfMerged } from "./reentry-move.js"
 import { Deploys, deployStatusOf } from "./deploys.js"
-
-/**
- * How many children of one spawn run at once.
- *
- * Each is a `claude`, and four of them is already four models' worth of tokens per
- * minute. A drive a person asked for takes no slot: there is one person, and a queue
- * in front of a request is a daemon that reads as having stopped.
- *
- * **A slot is taken outside every permit**, which is what keeps the bound
- * deadlock-free: nothing holding a trak's permit is ever waiting for a slot, so a
- * queued child can never be behind a drive that is behind the queue.
- */
-const CHILD_CONCURRENCY = 4
 
 /** Every trak a compose entry of this one handed off, with the entry and its place in the list. */
 const namedHandOffs = (
@@ -495,9 +482,7 @@ export interface DrivesShape {
   ) => Effect.Effect<"started" | "busy">
   /**
    * Whether a fiber here is driving this trak, or under an external store another copy holds
-   * its lease — which is not the same question as *is a turn running for it*, and misses
-   * in both directions. A child waiting for
-   * one of the child slots has a fiber and nothing running yet; a parent being
+   * its lease — which is not the same question as *is this trak moving*: a parent being
    * carried through its next steps by the child that just landed on it has no fiber
    * of its own, because that work is on the child's.
    *
@@ -694,7 +679,7 @@ const needsDriving = (store: StoreShape, id: TrakId): Effect.Effect<boolean, Run
  * at: the drive that took the gate has usually carried the trak on by the time it
  * ends. **Only a trak with no log at all is opened** — one with a log is somebody's
  * from its first gate on, and it has no siblings or parent for the daemon to answer
- * to. A slot each, as a child takes: a birth is a composer's turn.
+ * to.
  *
  * Takes the store and the forker rather than closing over them, for `needsDriving`'s
  * reason.
@@ -1094,7 +1079,6 @@ export const DrivesLayer = Layer.scoped(
     // Taken from the request instead it would carry that request's `HttpServerRequest`,
     // which is dead by the time the turn runs.
     const fork = yield* FiberMap.runtime(map)<RuntimeDeps | Feed>()
-    const slots = yield* Effect.makeSemaphore(CHILD_CONCURRENCY)
     /**
      * The asks in flight, keyed by trak — a second map rather than the first, because
      * an ask must not hold a trak's drive key. Its own key is what keeps one script
@@ -1159,15 +1143,13 @@ export const DrivesLayer = Layer.scoped(
 
     /**
      * A trak this daemon opens rather than is asked for — a spawn's child or a
-     * hand-off — under its own key and holding one of the bounded slots.
+     * hand-off — under its own key, and at once.
      */
     const forkBorn = (child: TrakId, turn: Turn): Effect.Effect<void> =>
-      Effect.asVoid(
-        forkDrive(child, slots.withPermits(1)(one(child, turn)), { onlyIfMissing: true }),
-      )
+      Effect.asVoid(forkDrive(child, one(child, turn), { onlyIfMissing: true }))
 
     /**
-     * One child, bounded, born or picked up by `driveChild`, under its own key.
+     * One child, born or picked up by `driveChild`, under its own key.
      *
      * The turn it is picking up is deliberately not passed on: which turn the
      * pick-up's `Restarted` ends is stamped at the append from the same record

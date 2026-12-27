@@ -39,11 +39,13 @@ import { createServer } from "node:http"
 import { gunzipSync } from "node:zlib"
 import {
   Cause,
+  Deferred,
   type Duration,
   Effect,
   Either,
   Exit,
   Fiber,
+  FiberId,
   Layer,
   Option,
   Ref,
@@ -98,6 +100,8 @@ import {
   logged,
   logTags,
   workWaitingOn,
+  inFlightTogether,
+  turnInFlight,
 } from "../support/scenario.js"
 import { library, workDeclaring } from "../support/library.js"
 import { git, inWorktree, repoOf, worktreeOf, writeWork } from "../support/git.js"
@@ -493,28 +497,6 @@ const daemonDrove = (
 /** Whether this daemon holds a fiber for a trak — the question the list route asks. */
 const driving = (id: TrakId): Effect.Effect<boolean, never, Drives> =>
   Effect.flatMap(Drives, (drives) => drives.driving(id))
-
-/**
- * Wait until a turn is recorded as in flight for this trak, and hand it back.
- *
- * **The wait `logged` cannot do, and the stop cases need it.** A turn's record is written
- * inside `SpawnStep`, after the event that entered the position is already on the log — so
- * a test that stopped as soon as `HumanActed` landed would sometimes read the record
- * before the turn wrote it and file a stop carrying no session, which is precisely the
- * bug these cases exist to catch. It is also the value: the session `Stopped` must carry
- * is this record's, and asserting against it is what says the two are the same.
- */
-const turnInFlight = (id: TrakId): Effect.Effect<InFlightTurn, never, Runs> =>
-  Effect.gen(function* () {
-    const runs = yield* Runs
-    // Read again after the wait rather than using what `repeat` hands back: with a
-    // `schedule` it returns the schedule's own output, which is a repetition count —
-    // the same trap `logged` records.
-    yield* runs
-      .inFlight(id)
-      .pipe(Effect.repeat({ until: (t) => t !== undefined, schedule: Schedule.spaced("1 millis") }))
-    return (yield* runs.inFlight(id)) ?? (yield* Effect.die("no turn in flight"))
-  }).pipe(Effect.timeout("20 seconds"), Effect.orDie)
 
 /** Wait until the turn in flight has announced its session on the transcript. */
 const announcedIn = (id: TrakId): Effect.Effect<void, never, Store> =>
@@ -4164,6 +4146,44 @@ describe("a spawn gate approved over HTTP", () => {
           kind: "approval",
         })
       }),
+    )
+  })
+})
+
+/** Six pieces of work, for a spawn wide enough that a limit on drives would show. */
+const SIX = ["one", "two", "three", "four", "five", "six"] as const
+
+describe("a spawn wider than a few children", () => {
+  it("runs a turn for every child of a spawn of six at the same time", async () => {
+    const release = Deferred.unsafeMake<void>(FiberId.none)
+    await runFlow(
+      [
+        composer("work", spawn(...SIX.map((lens) => child("review", lens)))),
+        step(1, "work", reply.artifact("the change")),
+        ...SIX.map((lens) => ({
+          ...childStep("review", lens, reply.artifact("nothing found")),
+          until: Deferred.await(release),
+        })),
+      ],
+      (id) =>
+        Effect.gen(function* () {
+          yield* createAndStart(id, "Rate-limit the public API")
+          yield* drove(id, "act", yield* gated(id, { action: "approve" }))
+          const children = yield* childrenOf(id)
+          expect(children).toHaveLength(SIX.length)
+          expect(yield* inFlightTogether(children)).toStrictEqual(children)
+
+          yield* Deferred.succeed(release, undefined)
+          for (const lens of children) {
+            expect(yield* daemonDrove(lens, hasChecksPassed)).toStrictEqual([
+              "TrakCreated",
+              "WorktreeReady",
+              "ConditionsMet",
+              "AgentReturned",
+              "ChecksPassed",
+            ])
+          }
+        }),
     )
   })
 })

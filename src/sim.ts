@@ -17,14 +17,17 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:f
 import { createServer } from "node:http"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
-import { Cause, Console, Effect, Exit, Fiber, Layer, Schedule } from "effect"
+import { Cause, Console, Effect, Either, Exit, Fiber, Layer, Schedule } from "effect"
+import * as Headers from "@effect/platform/Headers"
+import type * as HttpApp from "@effect/platform/HttpApp"
 import * as HttpServer from "@effect/platform/HttpServer"
+import * as ServerRequest from "@effect/platform/HttpServerRequest"
 // Named submodules, as `serve.ts` imports them: the package root pulls in a peer this
 // repository does not install.
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer"
 import * as NodeContext from "@effect/platform-node/NodeContext"
 import { ScriptedQueuesLayer, type ScriptedTurn } from "./agent/adapters/scripted.js"
-import { mintToken } from "./app/access.js"
+import { mintToken, USER_HEADER } from "./app/access.js"
 import { startConditionSweep } from "./app/conditions.js"
 import { canonical, PROJECT_DIR_ENV } from "./app/discovery.js"
 import { Drives } from "./app/drive.js"
@@ -36,12 +39,17 @@ import { Reports } from "./app/reports.js"
 import { loadLibrary } from "./library/adapters/library-fs.js"
 import { Vcs } from "./vcs/ports/vcs.js"
 import { worktreePathFor } from "./vcs/logic/paths.js"
+import { ShellEnvironmentLayer } from "./workflow/adapters/environment-shell.js"
 import { Events } from "./workflow/domain/event.js"
 import { GoalEvents, replayGoal } from "./workflow/domain/goal.js"
+import { DeclaredServer } from "./workflow/domain/mcp-servers.js"
 import { type GoalId, TrakId } from "./workflow/domain/trak.js"
+import { Environment } from "./workflow/ports/environment.js"
 import { GoalStore } from "./workflow/ports/goal-store.js"
 import {
-  SIM_GOAL,
+  SIM_GOALS,
+  SIM_OFFERED,
+  SIM_OWNER,
   SIM_PROJECT,
   SIM_TRAKS,
   type SimTrak,
@@ -101,8 +109,8 @@ const { apiRouter } = await import("./app/server.js")
 const LIB = await Effect.runPromise(loadLibrary(ROOT, SHIPPED_AGENTS))
 const QUEUES = new Map<string, readonly ScriptedTurn[]>([
   ...SIM_TRAKS.map((t) => [worktreePathFor(ROOT, t.id), t.answers(LIB)] as const),
-  // A goal's composer runs in the project root, so the root's queue is the goal's.
-  [ROOT, SIM_GOAL.answers],
+  // A goal's composer runs in the project root, so the root's queue is every goal's.
+  [ROOT, SIM_GOALS.flatMap((g) => g.answers)],
 ])
 
 /** Wait until nothing is driving the trak: the press before has landed. */
@@ -147,14 +155,46 @@ const goalReaches = (id: GoalId, state: string) =>
   )
 
 /**
- * The goal, started with its spec already approved — as a sub-goal starts — so its first
- * turn opens traks rather than drafting.
+ * A goal, started with its spec already approved — as a sub-goal starts — so its first
+ * turn makes its moves rather than drafting.
  */
-const seedGoal = Effect.gen(function* () {
-  const id = yield* startGoal(SIM_GOAL.spec.file, GoalEvents.started(SIM_GOAL.spec))
-  yield* goalReaches(id, "Watching")
-  yield* Console.log(`sim: goal ${id} — ${SIM_GOAL.rests}`)
-})
+const seedGoal = (goal: (typeof SIM_GOALS)[number]) =>
+  Effect.gen(function* () {
+    const id = yield* startGoal(
+      goal.spec.file ?? goal.spec.title,
+      GoalEvents.started(goal.spec, goal.owner),
+    )
+    yield* goalReaches(id, goal.reaches)
+    yield* Console.log(`sim: goal ${id} — ${goal.rests}`)
+  })
+
+/** The engine's own environment, under a host that offers one server nobody has connected. */
+const OfferingLayer = Layer.effect(
+  Environment,
+  Effect.map(Environment, (environment) => ({
+    ...environment,
+    connection: {
+      ...environment.connection,
+      servers: () => Effect.succeed(Either.right([DeclaredServer.Offered({ name: SIM_OFFERED })])),
+    },
+  })),
+).pipe(Layer.provide(ShellEnvironmentLayer()))
+
+/**
+ * `app`, with a request that carries no credential made as `SIM_OWNER` — a page's, since a
+ * turn's tool server carries its token. A host names the viewer; here nobody else does, and
+ * what only an owner reads would never draw. Inside the guard, which drops an unvouched name.
+ */
+const asOwner = <E, R>(app: HttpApp.Default<E, R>): HttpApp.Default<E, R> =>
+  Effect.flatMap(ServerRequest.HttpServerRequest, (request) =>
+    request.headers["authorization"] === undefined
+      ? Effect.provideService(
+          app,
+          ServerRequest.HttpServerRequest,
+          request.modify({ headers: Headers.set(request.headers, USER_HEADER, SIM_OWNER) }),
+        )
+      : app,
+  )
 
 const serving = (engine: string) =>
   Effect.gen(function* () {
@@ -166,12 +206,12 @@ const serving = (engine: string) =>
     })
     yield* startGoalWatching
     yield* startConditionSweep
-    yield* HttpServer.serveEffect()(guard(apiRouter()))
+    yield* HttpServer.serveEffect()(guard(asOwner(apiRouter())))
     yield* Console.log(`sim: project ${ROOT}`)
     yield* (yield* Vcs).ensureIgnored()
     // One after another: each opens a git worktree, and the states are few.
     yield* Effect.forEach(SIM_TRAKS, seedTrak, { discard: true })
-    yield* seedGoal
+    yield* Effect.forEach(SIM_GOALS, seedGoal, { discard: true })
     yield* Console.log(`sim: ready on ${engine}/`)
     yield* Effect.never
   }).pipe(
@@ -179,6 +219,7 @@ const serving = (engine: string) =>
       engineLayers(ROOT, {
         hosting: { engine, token: TOKEN },
         reports: SimReportsLayer,
+        environment: OfferingLayer,
         scripted: ScriptedQueuesLayer({ queues: QUEUES, repeat: simRepeat(LIB) }),
       }),
     ),

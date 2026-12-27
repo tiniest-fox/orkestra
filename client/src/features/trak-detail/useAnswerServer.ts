@@ -24,7 +24,7 @@ export interface AnsweringServer {
    * it: a Connect finishing would otherwise spin Carry on without it.
    */
   readonly pending: boolean | undefined
-  /** Set while an answer is in flight, while something drives the trak, and off a gate. */
+  /** Set while an answer is in flight, while something drives the trak or goal, and off a gate. */
   readonly disabled: boolean
   /** Why the last press did not land, in a sentence. `undefined` when none has failed. */
   readonly said: string | undefined

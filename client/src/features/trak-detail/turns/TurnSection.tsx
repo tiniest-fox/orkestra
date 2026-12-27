@@ -54,10 +54,11 @@ const AskedCard = ({
   readonly actions: ReactNode
 }): ReactNode =>
   asked === undefined ? undefined : asked._tag === "Owner" ? (
-    <OwnerWaitCard owner={asked.owner} />
+    <OwnerWaitCard owner={asked.owner} asker="step" />
   ) : (
     <ServerRequestCard
       request={asked.request}
+      asker="step"
       actions={asked.request.connected === undefined ? actions : undefined}
       connected={asked.request.connected}
     />

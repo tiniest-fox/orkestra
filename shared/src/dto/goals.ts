@@ -369,7 +369,7 @@ export const GoalDoneProposedDto = Schema.TaggedStruct("DoneProposed", {
 /**
  * The composer's turn ended by asking the goal's owner something only they can answer — a
  * trak's `OwnerAskedDto`, naming neither the server nor the reason. `call` is the tool call
- * that asked, which `GoalServerRequestDto.call` pairs with.
+ * that asked, which its transcript row carries too.
  */
 export const GoalOwnerAskedDto = Schema.TaggedStruct("OwnerAsked", {
   at: Schema.optional(Schema.Number),
@@ -472,7 +472,7 @@ export type GoalListDto = Schema.Schema.Type<typeof GoalListDto>
 /**
  * One MCP server the composer asked the goal's owner to connect, with the agent's own reason
  * and the owner's answer once there is one: `true` connected, `false` gone on without for the
- * rest of the goal. A trak's `ServerRequestDto`, placed by its `call`.
+ * rest of the goal. A trak's `ServerRequestDto`, one per `OwnerAsked` in the log's order.
  */
 export const GoalServerRequestDto = Schema.Struct({
   call: Schema.optional(Schema.String),

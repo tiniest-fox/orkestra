@@ -80,6 +80,7 @@ export type {
   GoalEventDto,
   GoalLimitsDto,
   GoalListDto,
+  GoalServerRequestDto,
   GoalSettingsDto,
   GoalStateDto,
   GoalTrakDto,

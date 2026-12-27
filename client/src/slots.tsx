@@ -2,7 +2,7 @@ import type { ReactNode } from "react"
 import type { LucideIcon } from "lucide-react"
 import type { Step } from "./api/frame"
 import type { HostTransport } from "./api/rail"
-import type { RailProjectDto, RailStateDto, TrakDetailDto } from "./api/types"
+import type { GoalDto, RailProjectDto, RailStateDto, TrakDetailDto } from "./api/types"
 import type { Cli } from "./format/modelName"
 
 // Where a host may draw something of its own into a public screen. Each slot is a
@@ -13,12 +13,18 @@ import type { Cli } from "./format/modelName"
 // is, the build decides.
 // No registry and no lookup at runtime.
 
-export type ServerConnectProps = {
-  readonly trak: TrakDetailDto
-  /** The server the step asked for, as the host's list named it. */
+/**
+ * `trak` where a step asked and `goal` where a goal's composer did, never both: each is
+ * answered by its own owner, and either may be the one a host's fill is drawn for.
+ */
+export type ServerConnectProps = (
+  | { readonly trak: TrakDetailDto; readonly goal?: undefined }
+  | { readonly goal: GoalDto; readonly trak?: undefined }
+) & {
+  /** The server that was asked for, as the host's list named it. */
   readonly server: string
   /**
-   * An answer is in flight, or something drives the trak. **The host must not start a
+   * An answer is in flight, or something drives the trak or goal. **The host must not start a
    * sign-in while this is set**: `onConnected` does nothing then, so a sign-in finished
    * under it connects the account and leaves the request answered as it already was.
    */
@@ -30,8 +36,8 @@ export type ServerConnectProps = {
 }
 
 /**
- * The Connect press on a server request's card, beside Carry on without it. Only the trak's
- * owner is shown the card. A host draws it disabled while `disabled` is set, as the card
+ * The Connect press on a server request's card, beside Carry on without it. Only the
+ * owner of the trak or goal is shown the card. A host draws it disabled while `disabled` is set, as the card
  * draws Carry on without it.
  *
  * **`undefined` rather than a component drawing nothing**, because the card has to know

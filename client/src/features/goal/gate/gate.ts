@@ -7,14 +7,17 @@ import type {
   GoalDto,
   GoalActionDto,
   GoalActionRequestDto,
+  GoalDetailDto,
   GoalDraftDto,
   GoalEventDto,
+  GoalServerRequestDto,
   PlannedSubgoalDto,
   PlannedTrakDto,
   QuestionDto,
 } from "../../../api/types"
 import type { Answered } from "../../trak-detail/filed"
 import type { Answering, Sent } from "../../trak-detail/useAnswer"
+import type { AnsweringServer } from "../../trak-detail/useAnswerServer"
 import type { GateMoveDto } from "../thread"
 import type { GoalAct } from "../useGoalAct"
 
@@ -46,7 +49,10 @@ export const doneMergeOf = (goal: Pick<GoalDto, "branch" | "parent">): DoneMerge
 /** Every ask but the question and the work asked by hand, which have cards of their own. */
 export type CardAsk = Exclude<GateAsk, { readonly _tag: "escalation" | "action" }>
 
-export const askOfMove = (move: GateMoveDto): GateAsk => {
+export type OwnerAskedDto = Extract<GateMoveDto, { readonly _tag: "OwnerAsked" }>
+
+/** Every gate move but the one asking the owner, which draws a trak's cards — `OwnerAskCard`. */
+export const askOfMove = (move: Exclude<GateMoveDto, OwnerAskedDto>): GateAsk => {
   switch (move._tag) {
     case "GoalDrafted":
       return { _tag: "file", draft: move.draft }
@@ -114,4 +120,39 @@ export const reportAction = (done: boolean, note: string): GoalActionDto | undef
   const said = note.trim()
   if (!done && said === "") return undefined
   return { _tag: "Reported", done, ...(said === "" ? {} : { note: said }) }
+}
+
+/**
+ * The server request `move` made, which only the owner's detail holds. **The k-th
+ * `OwnerAsked` is the k-th request**: the engine lists one per ask in the log's order, and a
+ * call the CLI gave no id has nothing else to pair by.
+ */
+export const requestOf = (
+  { log, serverRequests }: Pick<GoalDetailDto, "log" | "serverRequests">,
+  move: OwnerAskedDto,
+): GoalServerRequestDto | undefined =>
+  serverRequests?.[log.filter((e) => e._tag === "OwnerAsked").indexOf(move)]
+
+/** The goal's one press hook, as the server request's footer takes it. */
+export const answeringServerOf = (act: GoalAct): AnsweringServer => ({
+  send: (connected) => {
+    act.act({ _tag: "AnswerServer", connected })
+  },
+  pending: act.pressed?._tag === "AnswerServer" ? act.pressed.connected : undefined,
+  disabled: act.disabled,
+  said: act.said,
+})
+
+/**
+ * Why the chat bar is closed at the `owner` gate, where the engine takes no chat: the owner
+ * has the request to answer, and anyone else waits on them. `undefined` at any other state.
+ */
+export const closedForOwner = ({
+  goal,
+  serverRequests,
+}: Pick<GoalDetailDto, "goal" | "serverRequests">): string | undefined => {
+  if (goal.state._tag !== "AtGate" || goal.state.gate !== "owner") return undefined
+  return serverRequests === undefined
+    ? "The composer is waiting on the goal's owner"
+    : "Answer the request above"
 }

@@ -49,7 +49,11 @@ const answering = (said?: string, over: Partial<AnsweringServer> = {}): Answerin
 })
 
 const presses = (said?: string, over: Partial<AnsweringServer> = {}) => (
-  <ServerRequestPresses trak={makeDetail()} server="Slack" answering={answering(said, over)} />
+  <ServerRequestPresses
+    asker={{ trak: makeDetail() }}
+    server="Slack"
+    answering={answering(said, over)}
+  />
 )
 
 /** The props the host's Connect was last handed. */
@@ -57,7 +61,9 @@ const connectProps = () => connect.mock.lastCall?.[0]
 
 describe("a request the owner is standing at, with no host", () => {
   it("quotes the reason and offers only Carry on without it", () => {
-    render(<ServerRequestCard request={ASK} actions={presses()} connected={undefined} />)
+    render(
+      <ServerRequestCard asker="step" request={ASK} actions={presses()} connected={undefined} />,
+    )
     expect(screen.getByText("Asks to use Slack")).toBeTruthy()
     expect(screen.getByText("The release notes go to #launches.")).toBeTruthy()
     expect(screen.getByText("Carry on without Slack?")).toBeTruthy()
@@ -67,6 +73,7 @@ describe("a request the owner is standing at, with no host", () => {
   it("puts a refused press in place of the question", () => {
     render(
       <ServerRequestCard
+        asker="step"
         request={ASK}
         actions={presses("Something is already driving this trak.")}
         connected={undefined}
@@ -80,7 +87,9 @@ describe("a request the owner is standing at, with no host", () => {
 describe("a request the owner is standing at, under a host", () => {
   it("asks the Connect question and draws the host's press beside Carry on without it", () => {
     slot.connect = connect
-    render(<ServerRequestCard request={ASK} actions={presses()} connected={undefined} />)
+    render(
+      <ServerRequestCard asker="step" request={ASK} actions={presses()} connected={undefined} />,
+    )
     expect(screen.getByText("Connect your Slack account?")).toBeTruthy()
     expect(connectProps()).toMatchObject({ server: "Slack", disabled: false, busy: false })
   })
@@ -94,6 +103,7 @@ describe("an answer in flight, under a host", () => {
   it("disables both presses and spins Carry on without it, when that was the answer", () => {
     render(
       <ServerRequestCard
+        asker="step"
         request={ASK}
         actions={presses(undefined, { pending: false, disabled: true })}
         connected={undefined}
@@ -108,6 +118,7 @@ describe("an answer in flight, under a host", () => {
   it("spins the host's Connect and not Carry on without it, when Connect was the answer", () => {
     render(
       <ServerRequestCard
+        asker="step"
         request={ASK}
         actions={presses(undefined, { pending: true, disabled: true })}
         connected={undefined}
@@ -122,7 +133,7 @@ describe("an answer in flight, under a host", () => {
 
 describe("a request the owner answered", () => {
   it("says it connected, drops the reason, and offers nothing to press", () => {
-    render(<ServerRequestCard request={ASK} actions={undefined} connected />)
+    render(<ServerRequestCard asker="step" request={ASK} actions={undefined} connected />)
     expect(screen.getByText("Asked to use Slack")).toBeTruthy()
     expect(screen.getByText(/Connected — the session resumed with Slack/)).toBeTruthy()
     expect(screen.queryByText("The release notes go to #launches.")).toBeNull()
@@ -130,7 +141,7 @@ describe("a request the owner answered", () => {
   })
 
   it("says it carried on without it", () => {
-    render(<ServerRequestCard request={ASK} actions={undefined} connected={false} />)
+    render(<ServerRequestCard asker="step" request={ASK} actions={undefined} connected={false} />)
     expect(screen.getByText(/Carried on without it — the session was told Slack/)).toBeTruthy()
     expect(screen.queryByText(/Connected/)).toBeNull()
   })

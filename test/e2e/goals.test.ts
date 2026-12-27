@@ -85,6 +85,7 @@ import {
   type GoalSpec,
   type PlannedSubgoal,
   type PlannedTrak,
+  type PullReading,
   replayGoal,
   subgoalSpec,
 } from "../../src/workflow/domain/goal.js"
@@ -1521,6 +1522,10 @@ interface Said {
   /** The pull requests of the goal's traks, by branch, and what merging one does to `origin`. */
   readonly traks: Map<string, PullRequestSummary>
   land: (branch: string) => void
+  /** What happens elsewhere while GitHub makes a merge, before it answers. */
+  meanwhile: Effect.Effect<void>
+  /** The pull request the whole answer names after a merge, where GitHub's is late. */
+  late: PullRequestSummary | undefined
 }
 
 /**
@@ -1538,6 +1543,8 @@ const forgeOpening = (...answers: readonly ForgeOpen[]) => {
     failing: [],
     traks: new Map(),
     land: () => undefined,
+    meanwhile: Effect.void,
+    late: undefined,
   }
   const opened: { head: string; base: string; title: string; body: string }[] = []
   const reopening: (string | undefined)[] = []
@@ -1572,10 +1579,10 @@ const forgeOpening = (...answers: readonly ForgeOpen[]) => {
           return ForgeMerge.Merged()
         }
         if (says.pull !== undefined && says.merge._tag === "Merged" && says.lands) {
-          says.pull = { ...says.pull, state: "merged" }
+          says.pull = says.late ?? { ...says.pull, state: "merged" }
         }
         return says.merge
-      }),
+      }).pipe(Effect.zipLeft(Effect.suspend(() => says.meanwhile))),
     openPullRequest: (head, base, title, body, again) =>
       Effect.sync(() => {
         opened.push({ head, base, title, body })
@@ -3381,6 +3388,83 @@ describe("the Merge press on a goal's pull request", () => {
         const refused = yield* mergePress()
         expect(refused.status).toBe(409)
         expect(yield* jsonOf(refused)).toMatchObject({ _tag: "NotParked" })
+      }),
+    )
+  })
+})
+
+/** The goal's pull request where it is the branch's second, and the merged one before it. */
+const SECOND = ForgeOpen.Opened({ url: "https://example.invalid/2" })
+const OLDER: PullRequestSummary = { ...pullAt("https://example.invalid/1"), state: "merged" }
+
+const READ_ELSEWHERE: PullReading = {
+  number: 1,
+  url: "https://example.invalid/1",
+  state: "open",
+  merging: "clean",
+  checks: "running",
+  isDraft: false,
+  head: "aaa",
+}
+
+describe("the Merge press where GitHub or the goal's log moved under it", () => {
+  // What the sweep on another engine copy logs, over a permit this copy does not hold.
+  it.each([
+    ["a reading", GoalEvents.pullRead(READ_ELSEWHERE)],
+    ["the merge itself", GoalEvents.pullMerged(READ_ELSEWHERE.url)],
+  ])("ends the goal once where another engine copy logs %s during the merge", async (_, event) => {
+    const forge = forgeOpening()
+    await overGoalBranch(forge, (_around, repoDir) =>
+      Effect.gen(function* () {
+        yield* confirmedOpen(repoDir)
+        forge.says.meanwhile = Effect.orDie(seedLog(yield* GoalStore, SHIPPING, [event]))
+        expect((yield* mergePress()).status).toBe(204)
+        expect(forge.picks.length).toBe(1)
+        expect((yield* goalNow(SHIPPING))?.state._tag).toBe("Done")
+        const tags = yield* goalTags(SHIPPING)
+        expect(tags).toContain(event._tag)
+        expect(countOf(tags, "GoalPullMerged")).toBe(1)
+      }),
+    )
+  })
+
+  it("is refused, and asks for no merge, while GitHub names an older merged pull request", async () => {
+    const forge = forgeOpening(SECOND)
+    await overGoalBranch(forge, (_around, repoDir) =>
+      Effect.gen(function* () {
+        const checkout = yield* confirmedOpen(repoDir)
+        const unsent = commitIn(checkout, "unsent.txt", "unsent\n")
+        const length = (yield* goalTags(SHIPPING)).length
+        forge.says.pull = OLDER
+        const refused = yield* mergePress()
+        expect(refused.status).toBe(409)
+        expect(yield* jsonOf(refused)).toMatchObject({
+          _tag: "PullNotMerged",
+          why: "GitHub has not named the goal's pull request #2 yet, only the older #1",
+        })
+        expect(forge.picks).toEqual([])
+        expect(gitIn(checkout, "ls-remote", "origin", GOAL_BRANCH)).not.toContain(unsent)
+        expect(yield* goalTags(SHIPPING)).toHaveLength(length)
+        expect((yield* goalNow(SHIPPING))?.state._tag).toBe("AwaitingMerge")
+        expect(existsSync(checkout)).toBe(true)
+      }),
+    )
+  })
+
+  it("leaves the goal awaiting where GitHub names an older merged pull request after the merge", async () => {
+    const forge = forgeOpening(SECOND)
+    forge.says.late = OLDER
+    await overGoalBranch(forge, (around, repoDir) =>
+      Effect.gen(function* () {
+        const checkout = yield* confirmedOpen(repoDir)
+        expect((yield* mergePress()).status).toBe(204)
+        expect(forge.picks.length).toBe(1)
+        expect((yield* goalNow(SHIPPING))?.state._tag).toBe("AwaitingMerge")
+        expect(existsSync(checkout)).toBe(true)
+        squashedOnOrigin(around)
+        forge.says.pull = { ...pullAt("https://example.invalid/2"), state: "merged" }
+        yield* sweep
+        expect((yield* goalNow(SHIPPING))?.state._tag).toBe("Done")
       }),
     )
   })

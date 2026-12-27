@@ -32,7 +32,7 @@ import {
   type PullReading,
   sameReading,
 } from "../workflow/domain/goal.js"
-import type { UserId } from "../workflow/domain/trak.js"
+import type { GoalId, UserId } from "../workflow/domain/trak.js"
 import { GoalStore } from "../workflow/ports/goal-store.js"
 import { Locks } from "../workflow/ports/locks.js"
 import { readAgainOnConflict } from "../workflow/ports/store-errors.js"
@@ -229,7 +229,7 @@ const numberIn = (url: string): number => Number(/\/(\d+)$/.exec(url)?.[1] ?? 0)
  * Whether what the forge named is this goal's pull request: into the base it was opened into,
  * and no older than it — a listing can lag a pull request just opened and name the one before.
  */
-const isGoalPull = (goal: Goal, pull: PullRequestSummary): boolean =>
+const isGoalPull = (goal: Goal, pull: Pick<PullRequestSummary, "base" | "number">): boolean =>
   goal.pull !== undefined && pull.base === goal.pull.base && pull.number >= numberIn(goal.pull.url)
 
 const readingOf = (
@@ -330,40 +330,69 @@ const notMerged = (why: string, github?: GitHubRefused) =>
   PullNotMergedDto.make({ why, ...(github === undefined ? {} : { github }) })
 
 /**
+ * The goal ended on `merged`, from a read made after GitHub answered: another engine copy may
+ * have appended while it was asked, and this permit does not hold that copy off. Only the read
+ * and the append run again, never the push or the merge. Nothing is appended where another
+ * writer has ended the goal, or where it no longer stands on that pull request.
+ */
+const endOnMerge = (
+  id: GoalId,
+  merged: Pick<PullRequestSummary, "base" | "number" | "url">,
+  by?: UserId,
+) =>
+  readAgainOnConflict(
+    Effect.gen(function* () {
+      const goal = yield* goalOf(yield* GoalStore, id)
+      if (goal?.pull === undefined || goalAtRest(goal.state) || !isGoalPull(goal, merged)) return
+      yield* pullMerged(goal, merged.url, goal.pull.base, by)
+    }),
+  )
+
+/**
  * The Merge press on a goal's pull request, under the goal's permit: what only the engine's
  * checkout holds pushed first, so the merge carries it, then the forge asked to merge. The
  * refusal where the push or the forge refuses, and `undefined` once the forge has accepted.
  *
  * **The goal ends only where the forge then says it merged.** One that accepts into a merge
- * queue has merged nothing yet, and the sweep hears it when it does.
+ * queue has merged nothing yet, and the sweep hears it when it does. An answer naming an older
+ * pull request than the goal's is late, and its merge is not this one's — `isGoalPull`: before
+ * the merge the press is refused, and after it the goal waits for the sweep.
  */
 export const mergeGoalPull = (goal: Goal, method: MergeMethod | undefined, by?: UserId) =>
   Effect.gen(function* () {
     const branch = goalBranchOf(goal)
     if (goal.pull === undefined || branch === undefined) return NotParkedDto.make({})
-    const { base } = goal.pull
+    const { base, url: standing } = goal.pull
     const forge = yield* Forge
     const found = yield* forge.pullRequest(branch)
     if (found._tag !== "Found") return notMerged(NO_PULL_REQUEST[found._tag])
-    const { number, state, url, base: into } = found.pullRequest
+    const { number, state, base: into } = found.pullRequest
+    if (number < numberIn(standing)) {
+      return notMerged(
+        `GitHub has not named the goal's pull request #${String(numberIn(standing))} yet, only the older #${String(number)}`,
+      )
+    }
     if (into !== base)
       return notMerged(`the newest pull request of \`${branch}\` is not into \`${base}\``)
     if (state === "closed") return notMerged("the pull request was closed without merging")
-    if (state === "open") {
-      const sent = yield* Effect.either((yield* Vcs).pushGoal(goal.id, branch))
-      if (Either.isLeft(sent)) {
-        return refusedBranch(
-          `\`${branch}\` could not be pushed: ${sent.left.reason}`,
-          sent.left.github,
-        )
-      }
-      const merged = yield* forge.merge(branch, method)
-      if (merged._tag === "Refused") {
-        return notMerged(merged.why, githubRefused("merge", `#${String(number)}`, merged.why))
-      }
-      const after = yield* forge.pullRequest(branch)
-      if (after._tag !== "Found" || after.pullRequest.state !== "merged") return undefined
+    if (state === "merged") {
+      yield* endOnMerge(goal.id, found.pullRequest, by)
+      return undefined
     }
-    yield* pullMerged(goal, url, base, by)
+    const sent = yield* Effect.either((yield* Vcs).pushGoal(goal.id, branch))
+    if (Either.isLeft(sent)) {
+      return refusedBranch(
+        `\`${branch}\` could not be pushed: ${sent.left.reason}`,
+        sent.left.github,
+      )
+    }
+    const merged = yield* forge.merge(branch, method)
+    if (merged._tag === "Refused") {
+      return notMerged(merged.why, githubRefused("merge", `#${String(number)}`, merged.why))
+    }
+    const after = yield* forge.pullRequest(branch)
+    if (after._tag === "Found" && after.pullRequest.state === "merged") {
+      yield* endOnMerge(goal.id, after.pullRequest, by)
+    }
     return undefined
   })

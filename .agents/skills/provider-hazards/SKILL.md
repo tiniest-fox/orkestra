@@ -727,6 +727,22 @@ goes in `env`, and the token a CLI signs in with goes in its spec's `credentials
 `cli-provider.ts` sets on the CLI's spawns and nowhere else. A spec that leaves its token
 out works on this machine and is signed out in a sandbox.
 
+**No stdio proxy that holds the host's key enters a sandbox**: not in `mcpServers`, `env`,
+argv or a file written there. `declaredServers` answers each `Connection` server as that
+proxy, which is right only for a session on this machine. In a sandbox its command does not
+exist, and its `env` hands the engine's key to the host to every owner's process there. So a
+sandboxed session passes a route to `sessionServers` or `listedServers` in `runtime.ts`, and
+`routedConnections` puts the engine's HTTP route in the proxy's place. **Where no engine is
+listening, pass a route that answers `undefined`, never no route**: no route means this
+machine and keeps the proxy, while `undefined` leaves the server out with a transcript line.
+Two sites do not hold to this yet: a view's press in `src/app/views.ts`, and a turn in a
+trak's own sandbox with no engine listening.
+
+**A composer's turn in the project's sandbox dials the engine as a step's does**, with its
+own trak's or goal's token: `composerServers` for a trak with no checkout, `goalServers` for
+a goal. The project's sandbox is started before `reach` opens the tunnel into it, and the
+tunnel is held for the turn.
+
 **A CLI that signs in through a file signs each turn in from a home of its own.** Where
 `SessionRequest.signIn` carries the token its spec's `signInWrite` names, every spawn of the
 turn runs under `sh` with the variable naming its home set to `~/<turns>/<sessionId>`,

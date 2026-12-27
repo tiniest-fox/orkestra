@@ -76,8 +76,8 @@ command that starts one and keeps running without being work, as a declared proc
 sets `ProcessSpec.keepsAwake: false`, or the engine never stops that sandbox for idleness. The same
 holds for what such a command is handed: a file written on this machine for it to read goes
 in the spec's `carries`, a port is reached across only while `Sandboxes.expose` or `reach`
-is held, and a session's MCP servers come from `TurnTools.reached`, since the stdio shim's
-command is not in the sandbox.
+is held, and a session's MCP servers come from `TurnTools.reached`, or `GoalServers.reached`
+for a goal's composer, since the stdio shim's command is not in the sandbox.
 
 **Nothing under `src/` imports `node:child_process` but the files that already do**, each
 with a lint exception on the import saying why. Spawn through the `Process` tag: the `machine` seam may put a guard beneath it that
@@ -290,7 +290,9 @@ does: an empty 404, on every method and for every body. A per-trak route lives u
 once to `apiRouter` and matches that prefix: a trak named by any other path, a query
 parameter or a body is not checked. A per-goal route lives under `/api/goals/:id`, and a
 router outside `goals.ts` that serves one adds `Router.use(goalGate)` itself, as
-`trak-mcp.ts` does. A route that lists or searches traks or goals filters by `People.levels` before
+`trak-mcp.ts` does. A route a session dials for its MCP servers is also listed in `trakToolRoutes` or
+`goalToolRoutes` in `src/app/target.ts`, or the guard refuses that trak's or goal's token on
+it. A route that lists or searches traks or goals filters by `People.levels` before
 it builds a row or takes a cap, as `GET /api/traks/archived` does.
 
 **A route that presses on a trak or a goal goes through the level gate as well**, `needs` in

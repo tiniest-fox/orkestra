@@ -954,9 +954,12 @@ never sees it.
   `ServerRequested` is the turn's ending, as a step's is, and opens the `server` gate, which
   only the goal's owner answers and which takes no `Chat`. It moves `Goal.pending` to
   `Goal.carried`, so what the turn also asked opens its own gate once a later turn ends or is
-  stopped. A `GoalTurnFailed` opens `pending` and never `carried`: the goal is `Failed`
+  stopped, unless that turn asked for a gate of its own, which opens instead. A
+  `GoalTurnFailed` opens `pending` and never `carried`: the goal is `Failed`
   and `Retry` is owed the same turn. The owner's answer is `Goal.serverAnswer`, apart from
   `Goal.owed`, which a `Chat` replaces: every turn is told it until one ends or is stopped.
+  Anything else the composer must not miss needs a field of its own too: a chat on a failed
+  goal loses what only `owed` holds.
   A server the owner declined, off `Goal.serverRequests`, is not offered again on that goal.
 - **`goalOffers(state)` is the one list of presses.** The act route refuses by it and the
   client draws `GoalDto.offers` from it; a second predicate is a second answer.

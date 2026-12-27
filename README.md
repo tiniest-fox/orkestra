@@ -185,7 +185,7 @@ and a composer that reaches it by opening the traks it is confident in, keeping 
 plan of what is likely next, and adding traks as each lands or stops. Every move it makes is a tool call on an MCP server only its session
 is handed, and the engine refuses one the goal's limits forbid — its approved file's, or a person's
 change since. It stops for a person at
-its drafted file, an escalation, work it asks the person to do by hand, and done; the gates of the traks it opens stay
+its drafted file, an escalation, work it asks the person to do by hand, an MCP server it asks the goal's owner to connect, and done; the gates of the traks it opens stay
 their person's. A person starts one from a sentence in the New Goal drawer, or a chat
 with the `generic` agent opens one through its `open_goal` tool and the goal names that
 trak. A top-level trak's composer may also propose one as it finishes, and the goal

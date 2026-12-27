@@ -87,9 +87,9 @@ the repository. A person running locally sets a server up in Claude Code, which 
 session reads from the checkout and `~/.claude/` itself. A `${NAME}` in a listed server is filled
 from the engine's own environment only — never from `worktrees/env.sh`, a backup file's
 `secrets:` or a reserved variable. A server left out — an unset secret, a
-sign-in the host will not hand, a server offered to an owner who has not connected it, or
-a host that could not be asked — costs a `Note` on the
-session's transcript, never the turn.
+sign-in the host will not hand, a server offered to an owner who has not connected it, a
+`Connection` server the engine has no route to from the turn's sandbox, or a host that
+could not be asked — costs a `Note` on the session's transcript, never the turn.
 
 **`.local/` is a private mirror of the directory, merged over it at load** — a way to
 run an agent nobody has been asked to review yet. The engine adds it to the

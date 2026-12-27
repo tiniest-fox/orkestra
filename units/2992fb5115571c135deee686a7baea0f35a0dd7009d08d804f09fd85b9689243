@@ -4,6 +4,7 @@ test/e2e/boot-refusal.test.ts
 test/e2e/check-tool.test.ts
 test/e2e/engine-tools.test.ts
 test/e2e/goal-proposal.test.ts
+test/e2e/goals.test.ts
 test/e2e/guard-wire.test.ts
 test/e2e/http-api.test.ts
 test/e2e/login.test.ts

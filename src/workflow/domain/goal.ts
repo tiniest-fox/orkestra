@@ -298,8 +298,8 @@ const GoalTurnStopped = Schema.TaggedStruct("GoalTurnStopped", {
 })
 /**
  * The provider lost the turn. A gate the turn itself asked for still opens. Otherwise the goal
- * is `Failed`, with what the turn was owed for still owed and a carried gate kept, so a retry
- * hears both.
+ * is `Failed`, with what the turn was owed for still owed and a carried gate kept: a retry
+ * hears the first, and opens the second as it ends.
  */
 const GoalTurnFailed = Schema.TaggedStruct("GoalTurnFailed", {
   ...recorded,
@@ -1113,8 +1113,9 @@ export const goalAttachments = (goal: Goal): readonly Attachment[] => [
  * The chat a goal owes itself once a composer turn has ended: the messages that turn never
  * read, joined oldest first. `undefined` where none waits, or where the goal does not take
  * `Chat`, or where the turn that failed was to hear the owner's answer on a server: the chat
- * would take the answer's place, so the messages wait for the retry. Asked by the driver after each ending it appends and never of a stop, which owes
- * no turn: what waits through a stop goes with the next chat, or to the next turn's pipe.
+ * would take the answer's place, so the messages wait for the retry. Asked by the driver
+ * after each ending it appends and never of a stop, which owes no turn: what waits through a
+ * stop goes with the next chat, or to the next turn's pipe.
  */
 export const heldGoalChat = (goal: Goal): GoalEvent | undefined =>
   goal.messages.length === 0 ||
@@ -1143,8 +1144,8 @@ const woken = (goal: Goal, wake: Wake): Goal => {
 
 /**
  * Where a turn's ending leaves the goal: the gate it asked for, else the one carried to it,
- * the file gate while a draft waits, or watching. A stopped turn owes nothing and settles here alone; an ended one
- * adds the turn its unread wakes are owed — `afterTurn`.
+ * the file gate while a draft waits, or watching. A stopped turn owes nothing and settles
+ * here alone; an ended one adds the turn its unread wakes are owed — `afterTurn`.
  */
 const settledAfter = (goal: Goal): Goal => {
   const settled = { ...goal, pending: undefined, carried: undefined, owed: undefined }

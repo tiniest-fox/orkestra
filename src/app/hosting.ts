@@ -59,12 +59,22 @@ const writeShim = (bin: string): Effect.Effect<void, Error> =>
 /** Where the shim is written: `.database/bin/` beside `daemon.json`. */
 const binOf = (cwd: string) => Effect.map(orkestraDir(cwd), (dir) => join(dir, ".database", "bin"))
 
+/** Where `trak-mcp.ts` serves a goal's MCP routes. */
+const goalRoutes = (hosting: Hosting, goal: GoalId) =>
+  `${hosting.engine}/api/goals/${encodeURIComponent(goal)}/mcp`
+
+/** The bearer a goal's tool routes admit, as an HTTP server's headers. */
+const goalBearer = (hosting: Hosting, goal: GoalId) => ({
+  authorization: `Bearer ${goalToken(hosting.token, goal)}`,
+})
+
 /**
  * The servers a goal composer's session may be handed. On this machine, the same shim as
  * `orkestra goal-tools`, told which engine to forward each call to, which goal it serves
  * and the credential for that goal's tool routes. In the project's sandbox, where the shim
- * is not, the routes `trak-mcp.ts` serves for the goal at the engine's loopback address,
- * with the engine's port held open there for the turn as a trak's is (`reachedTools`).
+ * is not, the routes `trak-mcp.ts` serves for the goal at the engine's loopback address —
+ * its tools, and each `Connection` server the host lists — under that same credential, with
+ * the engine's port held open there for the turn as a trak's is (`reachedTools`).
  * `undefined` where no engine is listening, since a tool call would have nowhere to go.
  */
 export const goalToolsServer = (cwd: string, hosting: Hosting | undefined) =>
@@ -86,9 +96,14 @@ export const goalToolsServer = (cwd: string, hosting: Hosting | undefined) =>
             }),
             reached: {
               tools: McpServer.Http({
-                url: `${hosting.engine}/api/goals/${encodeURIComponent(goal)}/mcp`,
-                headers: { authorization: `Bearer ${goalToken(hosting.token, goal)}` },
+                url: goalRoutes(hosting, goal),
+                headers: goalBearer(hosting, goal),
               }),
+              connection: (name) =>
+                McpServer.Http({
+                  url: `${goalRoutes(hosting, goal)}/${encodeURIComponent(name)}`,
+                  headers: goalBearer(hosting, goal),
+                }),
               reach: (say) =>
                 heldUntilAnswered(
                   sandboxes,

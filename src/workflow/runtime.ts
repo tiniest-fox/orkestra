@@ -184,7 +184,7 @@ import {
   writerOf,
 } from "./domain/trak.js"
 import { loginOf, saidAsWritten, type Speakers } from "./domain/voices.js"
-import type { ResolvedServers } from "./domain/mcp-servers.js"
+import { routedConnections } from "./domain/mcp-servers.js"
 import { spellLocal } from "./domain/wait-until.js"
 import { type CheckOutcome, type CheckUnits, Checks } from "./ports/checks.js"
 import { EngineVersion } from "./ports/engine-version.js"
@@ -768,14 +768,15 @@ export const withSessionCopies =
  * or a host that could not be asked — through `note`, into the transcript a person reads
  * the turn in. None of them fails the session: a missing tool is the whole cost. An
  * `Offered` server's line is noted `forOwner`, since it says the owner has not signed in.
- * `owner` is the user who owns the turn, whose servers the host lists.
+ * `owner` is the user who owns the turn, whose servers the host lists. `route` is given for
+ * a session in a sandbox, and absent for one on this machine, which starts the stdio proxies.
  */
 const sessionServers = <R>(
   owner: UserId | undefined,
   own: Readonly<Record<string, McpServer>>,
   note: ServersNote<R>,
-  reached?: ReachedTools,
-) => Effect.map(listedServers(owner, own, note, reached), (listed) => listed.field)
+  route?: ConnectionRoute,
+) => Effect.map(listedServers(owner, own, note, route), (listed) => listed.field)
 
 /**
  * `sessionServers`, with the names of the host's `Offered` servers beside it — what a
@@ -785,17 +786,17 @@ const listedServers = <R>(
   owner: UserId | undefined,
   own: Readonly<Record<string, McpServer>>,
   note: ServersNote<R>,
-  reached?: ReachedTools,
+  route?: ConnectionRoute,
 ) =>
   Effect.gen(function* () {
-    const resolved = yield* declaredServers(yield* Environment, owner)
+    const declared = yield* declaredServers(yield* Environment, owner)
+    const resolved = route === undefined ? declared : routedConnections(declared, route)
     const unsigned = new Set(resolved.offered.map((name) => resolved.skipped.get(name)))
     yield* Effect.forEach(resolved.lines, (line) => note(line, unsigned.has(line)), {
       discard: true,
     })
     const servers = {
       ...resolved.servers,
-      ...reachedConnections(resolved, reached),
       ...own,
     }
     const field: { mcpServers?: Readonly<Record<string, McpServer>> } =
@@ -803,23 +804,8 @@ const listedServers = <R>(
     return { field, names: Object.keys(servers), offered: resolved.offered }
   })
 
-/**
- * Each `Connection` server the host would hand a token for, as the engine's route that
- * proxies it, for a session in a sandbox — where the stdio proxy's command is not. One the
- * host refused is already left out, with its line. Read from what `declaredServers`
- * resolved, so the host is asked for its list once per session start.
- */
-const reachedConnections = (
-  resolved: ResolvedServers,
-  reached: ReachedTools | undefined,
-): Readonly<Record<string, McpServer>> =>
-  reached === undefined
-    ? {}
-    : Object.fromEntries(
-        resolved.connections.flatMap((s) =>
-          s.name in resolved.servers ? [[s.name, reached.connection(s.name)]] : [],
-        ),
-      )
+/** The engine's route to a `Connection` server from a sandbox, or `undefined` where it has none. */
+type ConnectionRoute = (name: string) => McpServer | undefined
 
 /** Writes one of `sessionServers`' lines; `unsigned` is a line about the owner's sign-in. */
 type ServersNote<R> = (text: string, unsigned: boolean) => Effect.Effect<void, never, R>
@@ -840,6 +826,30 @@ const trakNote =
       const line = carried(entry, position, yield* Clock.currentTimeMillis)
       yield* (yield* Store).appendTranscript(trak.id, line)
     }).pipe(Effect.catchTag("StoreFailed", (e) => Effect.logDebug(`mcp note: ${e.reason}`)))
+
+/** `sessionServers` for a turn of a trak's composer. */
+const composerServers = (
+  trak: Trak,
+  own: Readonly<Record<string, McpServer>>,
+  reached: ReachedTools | undefined,
+) => sessionServers(trak.owner, own, trakNote(trak, "composer"), reached?.connection)
+
+/**
+ * `sessionServers` for a goal composer's turn: over HTTP in the project's sandbox, and on
+ * this machine the shim and the stdio proxies. In the sandbox `route` is given even where no
+ * engine is listening and `tools` is absent, so a proxy is left out rather than handed over.
+ */
+const goalServers = <R>(
+  goal: Goal,
+  tools: GoalServers | undefined,
+  inProject: CheckoutPlace | undefined,
+  note: ServersNote<R>,
+) => {
+  const own = inProject === undefined ? tools?.here : tools?.reached.tools
+  const route: ConnectionRoute | undefined =
+    inProject === undefined ? undefined : (name) => tools?.reached.connection(name)
+  return sessionServers(goal.owner, own === undefined ? {} : { [GOAL_TOOLS]: own }, note, route)
+}
 
 /** `trakNote` with the store already in hand, for a callback that runs outside this context. */
 const noteOn = (trak: Trak, position: TurnPosition) =>
@@ -863,7 +873,7 @@ const stepServers = (
     trak.owner,
     checks === undefined ? {} : { [TRAK_TOOLS]: checks },
     trakNote(trak, step),
-    reached,
+    reached?.connection,
   )
 
 /**
@@ -2998,7 +3008,7 @@ const composeTurn = Effect.fn("composeTurn")(function* (
   const shim = (yield* TurnTools).server?.(trak.id)
   const server = reached?.tools ?? (inProject === undefined ? shim : undefined)
   const own = server === undefined ? {} : { [TRAK_TOOLS]: sideOf(server, READS_SIDE) }
-  const servers = yield* sessionServers(trak.owner, own, trakNote(trak, "composer"), reached)
+  const servers = yield* composerServers(trak, own, reached)
   const { rejoin, execId } = yield* spawnedAs(trak.id, undefined, cmd.trigger)
   const request: SessionRequest = {
     prompt: buildComposerPrompt(prompts, {
@@ -5733,10 +5743,7 @@ export const ComposeGoal = Effect.fn("ComposeGoal")(function* (
       const line = carried(entry, "composer", yield* Clock.currentTimeMillis)
       yield* goals.appendTranscript(goal.id, line).pipe(Effect.ignore)
     })
-  const own =
-    tools === undefined ? undefined : inProject === undefined ? tools.here : tools.reached.tools
-  const goalTools = own === undefined ? {} : { [GOAL_TOOLS]: own }
-  const servers = yield* sessionServers(goal.owner, goalTools, note)
+  const servers = yield* goalServers(goal, tools, inProject, note)
   const said = yield* goalSpeakers(goal)
   const request: SessionRequest = {
     prompt: buildGoalPrompt(prompts, goal, traks, yield* everyGoal(goals), lib.goals, said),
@@ -5920,7 +5927,7 @@ export const ConverseComposer = Effect.fn("ConverseComposer")(function* (
     trak.worktree === undefined ? undefined : yield* (yield* TurnTools).reached(trak.id)
   const server = reached?.tools ?? tools
   const own = server === undefined ? {} : { [TRAK_TOOLS]: sideOf(server, COMPOSER_SIDE) }
-  const servers = yield* sessionServers(trak.owner, own, trakNote(trak, "composer"), reached)
+  const servers = yield* composerServers(trak, own, reached)
   const running = trak.state._tag === "AgentWorking" ? trak.state.step : undefined
   const speakers = yield* speakersOf(rootOf(trak), writersIn(undefined, trak.composerMessages))
   const request: SessionRequest = {

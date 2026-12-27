@@ -54,13 +54,14 @@ export interface ReachedTools {
 }
 
 /**
- * The servers a goal composer's session may be handed for the goal's tools: the shim, for
- * a turn on this machine, and for a turn in the project's sandbox the same tools over HTTP
- * with the tunnel that brings the engine's port there.
+ * What a goal composer's session reaches the engine by: the shim that serves the goal's
+ * tools, for a turn on this machine, and for a turn in the project's sandbox the same tools
+ * and each `Connection` server the host lists over HTTP, with the tunnel that brings the
+ * engine's port there.
  */
 export interface GoalServers {
   readonly here: McpServer
-  readonly reached: Pick<ReachedTools, "tools" | "reach">
+  readonly reached: Pick<ReachedTools, "tools" | "connection" | "reach">
 }
 
 /**

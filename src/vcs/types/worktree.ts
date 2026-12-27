@@ -139,6 +139,25 @@ export type BranchMove = Data.TaggedEnum<{
 export const BranchMove = Data.taggedEnum<BranchMove>()
 
 /**
+ * What a goal branch holds that the default branch does not — `Vcs.goalStanding`.
+ *
+ * `unlanded` is empty where git shows every copy's work in `base` already. Each
+ * entry is a tip no other copy's history holds, so one entry stands for every commit beneath
+ * it, and `at` is where a person finds it: the engine's goal checkout by path,
+ * `origin/<branch>` by name. With `onOrigin` false, `origin/<branch>` is the copy last fetched before the branch went.
+ */
+export interface GoalStanding {
+  readonly base: BranchName
+  readonly onOrigin: boolean
+  readonly unlanded: readonly UnlandedTip[]
+}
+
+interface UnlandedTip {
+  readonly commit: CommitSha
+  readonly at: readonly [string, ...string[]]
+}
+
+/**
  * Which changes to read — the three slices of a trak's work anybody asks for.
  *
  * A tagged trio rather than a pair of refs, because the third one is not a

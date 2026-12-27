@@ -19,7 +19,7 @@ import type { Library } from "../../src/library/types/library.js"
 import { BranchName, ForgeAnswer, ForgeListing } from "../../src/vcs/index.js"
 import type { PullRequestSummary } from "../../src/vcs/types/pull-request.js"
 import { Forge } from "../../src/vcs/ports/forge.js"
-import { refusesMerge, refusesOpen } from "../support/forge.js"
+import { refusesMerge, noneMerged, refusesOpen } from "../support/forge.js"
 import { Conditions } from "../../src/app/conditions.js"
 import { DEPLOY_ANSWER_REUSED_FOR } from "../../src/app/deploys.js"
 import { loggedDeployOf } from "../../src/app/dto.js"
@@ -170,6 +170,7 @@ const movingForge = () => {
       pullRequest: () => Effect.succeed(ForgeAnswer.None()),
       merge: refusesMerge,
       openPullRequest: refusesOpen,
+      mergedHeads: noneMerged,
       listing: () => Ref.get(listing),
     }),
     say: (next: ForgeListing) => Ref.set(listing, next),
@@ -191,6 +192,7 @@ const heldForge = () => {
       pullRequest: () => Effect.succeed(ForgeAnswer.None()),
       merge: refusesMerge,
       openPullRequest: refusesOpen,
+      mergedHeads: noneMerged,
       listing: () =>
         Effect.flatMap(Ref.get(holding), (held) =>
           held

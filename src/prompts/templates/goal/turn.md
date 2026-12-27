@@ -21,7 +21,7 @@ that goal's limits, below.
 ## Where its traks land
 
 On the goal branch `{{branch}}`: each trak is cut from it and its pull request goes into
-it. Once the goal is done, one pull request takes the branch into the default branch.
+it. Once the goal is done, one pull request takes its unmerged work into the default branch.
 
 {{/branch}}
 {{/fresh}}

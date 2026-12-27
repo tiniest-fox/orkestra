@@ -100,9 +100,10 @@ export const GitHubRefusedDto = Schema.Struct({
 })
 export type GitHubRefusedDto = Schema.Schema.Type<typeof GitHubRefusedDto>
 /**
- * The goal branch could not be made when the goal started, or its pull request into the
- * default branch could not be opened at Confirm done; `reason` says which and why. Nothing
- * was recorded, so pressing again retries.
+ * The goal branch could not be made when the goal started, or at Confirm done what it still
+ * holds could not be read, pushed or opened as a pull request into the default branch, or is
+ * no longer on `origin` to open one from; `reason` says which and why. Nothing was recorded,
+ * so pressing again retries.
  */
 export const GoalBranchRefusedDto = Schema.TaggedStruct("GoalBranchRefused", {
   reason: Schema.String,

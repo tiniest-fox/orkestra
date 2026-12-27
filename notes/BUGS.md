@@ -13,3 +13,8 @@
   setup.sh failed…" and "runs once a failed setup.sh is retried…". Reproduced by pausing
   700 ms between the two; not seen failing without the pause. Waiting for the events each
   asserts, as `units-place.test.ts` does, fixes them.
+- **`failedThenRetried` in `test/e2e/units-flow.test.ts` can fail when the log is late.** It
+  reads `UnitPassed` off the log once `bundle`'s status file says `passed`, and that file is
+  written first. Seen once, in a `verify-light` under load, as `expected [] to deeply equal
+  [ 'bundle' ]`; passed on every run after. Waiting on the log first, as `waitsBesideSetup`
+  above it does, fixes it.

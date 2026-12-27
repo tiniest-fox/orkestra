@@ -50,8 +50,8 @@ const DraftBranch = ({
         className="h-9 w-full min-w-0 rounded-control border border-border bg-canvas px-2.5 font-mono text-sm text-fg placeholder:font-sans placeholder:text-fg-subtle focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-accent max-sm:h-11 max-sm:text-base"
       />
       <span className="text-2xs text-fg-subtle">
-        Every trak lands here, and one pull request takes it to the default branch when the goal is
-        done.
+        Every trak lands here. When the goal is done, one pull request takes any unmerged work to
+        the default branch.
       </span>
     </div>
   )

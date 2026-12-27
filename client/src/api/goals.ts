@@ -60,7 +60,8 @@ export const dismissGoal = async (id: string): Promise<void> => {
  * paused. A `Chat` while a turn runs or is owed starts none: that turn reads it. `409
  * NotParked` where the goal does not offer the action, `409 Driving` for a `Retry` or
  * `NewSession` while a turn runs, `409 AtRest` once the goal is done or dropped, and `409
- * GoalBranchRefused` where approving a draft that names a goal branch could not make it.
+ * GoalBranchRefused` where approving a draft that names a goal branch could not make it, or
+ * a `Confirm` could not settle the unmerged work on one.
  * `attachments` are upload ids, and only a `Chat` carries any.
  */
 export const actOnGoal = async (

@@ -296,6 +296,11 @@ const GoalTurnStopped = Schema.TaggedStruct("GoalTurnStopped", {
   ...recorded,
   sessionId: Schema.optional(SessionId),
 })
+/**
+ * The provider lost the turn. A gate the turn itself asked for still opens. Otherwise the goal
+ * is `Failed`, with what the turn was owed for still owed and a carried gate kept, so a retry
+ * hears both.
+ */
 const GoalTurnFailed = Schema.TaggedStruct("GoalTurnFailed", {
   ...recorded,
   sessionId: Schema.optional(SessionId),
@@ -894,11 +899,17 @@ export interface Goal {
   readonly wakes: readonly Wake[]
   readonly read: number
   /**
-   * A gate the running turn asked for, opened when the turn ends. A turn that ends on
-   * `ServerRequested` opens the `server` gate instead and leaves this standing, so what it
-   * also asked for is asked once the turn the owner's answer starts has ended.
+   * A gate the running turn asked for, opened when the turn ends, however it ends. A turn that
+   * ends on `ServerRequested` opens the `server` gate instead, and this moves to `carried`.
    */
   readonly pending: GoalGate | undefined
+  /**
+   * A gate an earlier turn asked for before it ended on `ServerRequested`, opened once a later
+   * turn ends or is stopped, unless that turn asked for one of its own. Apart from `pending`
+   * because a failed turn opens only what it asked for itself: this one opened there would
+   * hide the failure and drop the owner's answer.
+   */
+  readonly carried: GoalGate | undefined
   readonly escalation: Escalation | undefined
   readonly action: ActionRequest | undefined
   /**
@@ -974,6 +985,7 @@ const fresh = (id: GoalId, first: Opening): Goal => ({
   wakes: [],
   read: 0,
   pending: undefined,
+  carried: undefined,
   escalation: undefined,
   action: undefined,
   serverRequests: [],
@@ -1100,11 +1112,14 @@ export const goalAttachments = (goal: Goal): readonly Attachment[] => [
 /**
  * The chat a goal owes itself once a composer turn has ended: the messages that turn never
  * read, joined oldest first. `undefined` where none waits, or where the goal does not take
- * `Chat`. Asked by the driver after each ending it appends and never of a stop, which owes
+ * `Chat`, or where the turn that failed was to hear the owner's answer on a server: the chat
+ * would take the answer's place, so the messages wait for the retry. Asked by the driver after each ending it appends and never of a stop, which owes
  * no turn: what waits through a stop goes with the next chat, or to the next turn's pipe.
  */
 export const heldGoalChat = (goal: Goal): GoalEvent | undefined =>
-  goal.messages.length === 0 || !goalOffers(goal.state).includes("Chat")
+  goal.messages.length === 0 ||
+  !goalOffers(goal.state).includes("Chat") ||
+  (goal.state._tag === "Failed" && goal.owed?._tag === "ServerAnswered")
     ? undefined
     : GoalActed.make({ action: goalChatWith(goal) })
 
@@ -1127,14 +1142,14 @@ const woken = (goal: Goal, wake: Wake): Goal => {
 }
 
 /**
- * Where a turn's ending leaves the goal: the gate it asked for, the file gate while a draft
- * waits, or watching. A stopped turn owes nothing and settles here alone; an ended one
+ * Where a turn's ending leaves the goal: the gate it asked for, else the one carried to it,
+ * the file gate while a draft waits, or watching. A stopped turn owes nothing and settles here alone; an ended one
  * adds the turn its unread wakes are owed — `afterTurn`.
  */
 const settledAfter = (goal: Goal): Goal => {
-  const settled = { ...goal, pending: undefined, owed: undefined }
-  if (goal.pending !== undefined)
-    return { ...settled, state: GoalState.AtGate({ gate: goal.pending }) }
+  const settled = { ...goal, pending: undefined, carried: undefined, owed: undefined }
+  const gate = goal.pending ?? goal.carried
+  if (gate !== undefined) return { ...settled, state: GoalState.AtGate({ gate }) }
   // A draft with no file approved is still waiting on the person: a turn that answered a
   // question about it, or was told something and did not redraft, leaves the same draft.
   if (goal.spec === undefined && goal.draft !== undefined)
@@ -1164,11 +1179,13 @@ export const approvedDraft = (
   return { file, title, line, finished, limits, ...(branch === undefined ? {} : { branch }) }
 }
 
-/** The turn ended on `request_server`, leaving any gate it had already asked for pending. */
+/** The turn ended on `request_server`, carrying any gate it had already asked for. */
 const serverAsked = (goal: Goal, event: typeof ServerRequested.Type): Goal => ({
   ...goal,
   session: event.sessionId,
   read: event.read,
+  pending: undefined,
+  carried: goal.pending ?? goal.carried,
   owed: undefined,
   state: GoalState.AtGate({ gate: "server" }),
   serverRequests: [
@@ -1243,8 +1260,14 @@ const acted = (goal: Goal, action: GoalAction, at: number | undefined): Goal => 
       return { ...goal, state: GoalState.Done(), owed: undefined, endedAt: at }
     case "Chat":
       // The message already holds every waiting one — `goalChatWith` — so they go with it.
+      // A carried `done` gate has yet to open, and opens with its summary.
       return owe(
-        { ...goal, owed: undefined, done: undefined, messages: [] },
+        {
+          ...goal,
+          owed: undefined,
+          done: goal.carried === "done" ? goal.done : undefined,
+          messages: [],
+        },
         GoalTrigger.Said(action),
       )
     case "Retry":
@@ -1340,8 +1363,8 @@ const moved = (goal: Goal, event: GoalEvent): Goal => {
       return settledAfter({ ...goal, session: event.sessionId ?? goal.session })
     case "GoalTurnFailed": {
       const kept = { ...goal, session: event.sessionId ?? goal.session }
-      // A gate the turn asked for before the provider went is still asked: the call was
-      // answered, and what it asked for is on the log.
+      // A gate this turn asked for before the provider went is still asked: the call was
+      // answered, and what it asked for is on the log. A carried one waits for a retry.
       return kept.pending === undefined
         ? { ...kept, read: event.read, state: GoalState.Failed({ reason: event.reason }) }
         : afterTurn(kept, event.read)

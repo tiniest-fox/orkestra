@@ -948,11 +948,14 @@ never sees it.
   under `{{#drafting}}` in `goal/turn.md`, to draft or ask again: a turn that ends with
   neither leaves the goal Watching with no file.
 - **A move that asks for a person is held on `Goal.pending` until the turn ends.** The gate
-  opens from `GoalTurnEnded`, so nobody is asked about a move still being made.
+  opens from the turn's ending, a failed or stopped one included, so nobody is asked about a
+  move still being made.
 - **`request_server` is the one goal tool that ends the turn, and it appends nothing itself.**
   `ServerRequested` is the turn's ending, as a step's is, and opens the `server` gate, which
-  only the goal's owner answers and which takes no `Chat`. It leaves `Goal.pending` standing,
-  so what the turn also asked opens its own gate after the turn the answer starts. A server
+  only the goal's owner answers and which takes no `Chat`. It moves `Goal.pending` to
+  `Goal.carried`, so what the turn also asked opens its own gate once a later turn ends or is
+  stopped. A `GoalTurnFailed` opens `pending` and never `carried`: the goal is `Failed`, the
+  owner's answer is still owed, and `Retry` delivers it. A server
   the owner declined, off `Goal.serverRequests`, is not offered again on that goal.
 - **`goalOffers(state)` is the one list of presses.** The act route refuses by it and the
   client draws `GoalDto.offers` from it; a second predicate is a second answer.

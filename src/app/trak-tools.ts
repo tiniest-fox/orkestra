@@ -6,6 +6,10 @@
 // for the agent `offersEngineTools` names; and `request_server`, for a turn whose owner
 // has an offered server to connect. This file reads the call and words the answer.
 //
+// **A tool that writes in the checkout waits for a new sandbox's seed**, as the CLI's own
+// calls do on their hook, which holds no MCP tool: `run_check` in `runCheckForTurn`, and
+// each of `WRITES_CHECKOUT` here.
+//
 // **Every answer leaves with each secret value the engine holds taken out**, whichever
 // tool made it: a check's output, a process's log and a transcript can each quote one.
 //
@@ -22,7 +26,7 @@
 // request naming a person with 403: `sessionOnly` in `people.ts`.
 
 import { randomUUID } from "node:crypto"
-import { Effect, Schema } from "effect"
+import { Effect, Exit, Fiber, Schema, type Scope } from "effect"
 import * as Router from "@effect/platform/HttpRouter"
 import * as ServerRequest from "@effect/platform/HttpServerRequest"
 import * as ServerResponse from "@effect/platform/HttpServerResponse"
@@ -51,6 +55,7 @@ import {
   offersEngineTools,
   RUN_CHECK,
   runCheckForTurn,
+  seedFailure,
   turnAgent,
   workdir,
 } from "./drive.js"
@@ -84,6 +89,7 @@ const turnNow = (id: TrakId) =>
       agent,
       offered: offeredChecks(lib, trak, agent).map((c) => c.name),
       requestable: turn.requestable,
+      scope: turn.scope,
     }
   })
 
@@ -370,6 +376,26 @@ const processCall = (caller: Trak, name: ProcessTool, args: unknown) => {
   }
 }
 
+/** The tools besides `run_check` that write in the checkout, or run a script that may. */
+const WRITES_CHECKOUT: ReadonlySet<string> = new Set<ProcessTool | ReadTool>([
+  "start_process",
+  "restart_process",
+  "snapshot_logs",
+])
+
+/**
+ * Wait for a seed still running to make this turn's checkout: the refusal the call answers
+ * with where it failed, or `undefined` to go on. **The wait is the turn's, not the
+ * request's**, as a check's run is: a turn that ends first refuses the call, so nothing
+ * starts in the checkout for a turn that is gone.
+ */
+const checkoutRefusal = (now: { readonly trak: Trak; readonly scope: Scope.Scope }) =>
+  Effect.gen(function* () {
+    const exit = yield* Fiber.await(yield* Effect.forkIn(seedFailure(now.trak), now.scope))
+    if (Exit.isFailure(exit)) return refused({ noTurn: true })
+    return exit.value === undefined ? undefined : refused({ checkoutFailed: exit.value })
+  })
+
 /**
  * One call on a trak's tools, answered as `trak/tool-result` words it, or `undefined` for
  * a name that is no tool of the engine's. A check answers once it has run.
@@ -395,6 +421,10 @@ export const trakToolCall = (id: TrakId, name: string, request: McpToolCallDto) 
     }
     const now = yield* turnNow(id)
     if (now === undefined) return answer(refused({ noTurn: true }))
+    if (WRITES_CHECKOUT.has(name)) {
+      const unready = yield* checkoutRefusal(now)
+      if (unready !== undefined) return answer(unready)
+    }
     if (isProcessTool(name)) return answer(yield* processCall(now.trak, name, request.arguments))
     if (isUnitTool(name)) return answer(yield* unitCall(now.trak, name, request.arguments))
     if (isReadTool(name))

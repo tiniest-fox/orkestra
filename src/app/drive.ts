@@ -142,13 +142,15 @@ export { appendObserved } from "../workflow/runtime.js"
 // inside the turn in flight, forked into that turn's scope, and appends no event: the
 // drive that holds the turn is the one custody it needs. `workdir` is where that turn
 // runs, which is where its process tools start what they start. `TRAK_TOOLS` is the name
-// the tools are served under, which `trak-mcp.ts` answers `initialize` with.
+// the tools are served under, which `trak-mcp.ts` answers `initialize` with. `seedFailure`
+// only waits.
 export {
   CheckCall,
   offeredChecks,
   offersEngineTools,
   RUN_CHECK,
   runCheckForTurn,
+  seedFailure,
   TRAK_TOOLS,
   turnAgent,
   workdir,

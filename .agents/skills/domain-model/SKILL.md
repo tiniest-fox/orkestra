@@ -459,10 +459,14 @@ sandbox's `create` does, and `SetupWorktree` writes `SeedStarted` and runs the c
 background under `Seeds`; setup and the checkout's units wait for it. `SeedStarted` and
 `SeedPassed` move nothing, and `SeedFailed` fails the trak as `SetupFailed` does — killing a
 turn beside it — except where the trak is already `Failed` or at rest. A turn on a CLI that
-holds calls gets a `SeedGate` on every shell, read and write call; any other waits for the
-seed. Every command after a turn that touches the checkout waits for it too — `seedBeside`,
+holds calls gets a `SeedGate` on the calls that act in the checkout; any other waits for the
+seed, and so does every turn beside a retry whose status file could not be reset. Every
+command after a turn that touches the checkout waits for it too — `seedBeside`,
 `seedWaited` and `raceSeed` in `runtime.ts` — and runs a failed one again first, except a
-drop's commit, which meets the checkout as the failed seed left it. A resumed sandbox, and one found running, is
+drop's commit, which meets the checkout as the failed seed left it. **A drop with no
+repository or no sandbox reads past a `SeedFailed` that names a turn**, and logs that the
+turn's files may be lost: `droppedAtLastCommit` in `kept-work.ts`. Every other reader of the
+log counts that turn as work that may be lost. A resumed sandbox, and one found running, is
 seeded before `WorktreeReady` as it always was, and writes no seed event.
 
 **A unit's run moves nothing either.** `UnitStarted`, `UnitPassed` and `UnitFailed` — a

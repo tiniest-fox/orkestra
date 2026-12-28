@@ -10,10 +10,11 @@ import { Deferred, Effect, FiberMap, Layer, Ref } from "effect"
 import type { TrakId } from "../domain/trak.js"
 import { type SeedOutcome, Seeds } from "../ports/seeds.js"
 
-/** One run: what it settled on, and how many of its waiters report a failure. */
+/** One run: what it settled on, how many of its waiters report a failure, and its `gated`. */
 interface Run {
   readonly outcome: Deferred.Deferred<SeedOutcome>
   readonly reporting: Ref.Ref<number>
+  readonly gated: boolean
 }
 
 export const MemorySeedsLayer = Layer.scoped(
@@ -22,13 +23,14 @@ export const MemorySeedsLayer = Layer.scoped(
     const runs = yield* Ref.make<ReadonlyMap<TrakId, Run>>(new Map())
     const fibers = yield* FiberMap.make<TrakId>()
 
-    const start = (id: TrakId, run: Effect.Effect<void>) =>
+    const start = (id: TrakId, run: Effect.Effect<void>, gated: boolean) =>
       Effect.gen(function* () {
         const held = (yield* Ref.get(runs)).get(id)
         if (held !== undefined && !(yield* Deferred.isDone(held.outcome))) return
         const next: Run = {
           outcome: yield* Deferred.make<SeedOutcome>(),
           reporting: yield* Ref.make(0),
+          gated,
         }
         yield* Ref.update(runs, (all) => new Map(all).set(id, next))
         yield* FiberMap.run(fibers, id, run)
@@ -74,6 +76,7 @@ export const MemorySeedsLayer = Layer.scoped(
       stop,
       start,
       started: (id: TrakId) => Effect.map(Ref.get(runs), (all) => all.has(id)),
+      gated: (id: TrakId) => Effect.map(Ref.get(runs), (all) => all.get(id)?.gated === true),
       settle,
       outcome,
     }

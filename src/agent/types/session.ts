@@ -182,8 +182,8 @@ export interface SessionRequest {
    */
   readonly setupGate?: SetupGate
   /**
-   * A new sandbox's seed still running in `cwd`, which every shell, read and write call of
-   * the turn waits for — on a CLI that can hold a call, which the registry's
+   * A new sandbox's seed still running in `cwd`, which every call of the turn that the CLI's
+   * hook names as acting in the checkout waits for — on a CLI that can hold a call, which the registry's
    * `gatesCommandsFor` says. Left out by every turn with no seed running beside it.
    */
   readonly seedGate?: SeedGate

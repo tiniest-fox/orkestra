@@ -467,9 +467,19 @@ fails or blocks the call, and what one prints reaches the model.
 **The seed gate's hook in that file is what keeps a new sandbox's first turn out of an
 empty directory.** That turn starts once the sandbox's `create` answers, before the clone,
 and the hook holds `Bash` and every call in `SEED_HELD_TOOLS` in `argv.ts` until the
-checkout is there. **A Claude tool that reads or writes the checkout joins that matcher**,
-or in that turn it finds nothing. A CLI whose adapter does not set `gatesCommands` holds no
-call, so its turn starts only once the seed passes.
+checkout is there, and a skill's shell command through `PreSkillShellCommand`. **A Claude
+tool that acts in the checkout joins that matcher**, or in that turn it finds nothing. **An
+engine tool that writes in the checkout joins `WRITES_CHECKOUT` in `trak-tools.ts`**, because
+the hook holds no MCP tool. A CLI whose adapter does not set `gatesCommands` holds no
+call, so its turn starts only once the seed passes; so does a turn beside a seed whose status
+file could not be reset, which may still say `passed` for an earlier run.
+
+**`onFailure: "block"` on that hook is what refuses a call that outlasts it.** Without the
+key Claude Code runs the call when the hook times out.
+
+**A held turn can still have written.** A configured MCP server, a person's own hook and a
+turn under `disableAllHooks: true` all get past the gate, and the engine leaves that setting
+as the person has it. `droppedAtLastCommit` in `kept-work.ts` says what an archive makes of it.
 
 **A snapshot writes only to the turn's private object directory.** `GIT_OBJECT_DIRECTORY`
 points into the turn's temporary directory, which borrows the repository's store as an

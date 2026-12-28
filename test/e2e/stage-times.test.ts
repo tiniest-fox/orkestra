@@ -474,7 +474,7 @@ const leaseMovedLog = (taken: boolean) =>
               Effect.andThen(Deferred.succeed(entered, undefined), Effect.never),
             ),
           )
-          yield* (yield* Locks).withDrive(id)((yield* Seeds).start(id, seeding))
+          yield* (yield* Locks).withDrive(id)((yield* Seeds).start(id, seeding, true))
           yield* Deferred.await(entered)
         }).pipe(Effect.provide(first))
 

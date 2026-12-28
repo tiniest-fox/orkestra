@@ -1,6 +1,7 @@
 {{! What a call on the engine's tools answers the step with — one outcome per call, named
     by the key the engine sets. A refusal says what to do instead. }}
 {{#noTurn}}Refused: no turn of this step is running, so there is nothing for this call to belong to.{{/noTurn}}
+{{#checkoutFailed}}Refused: nothing ran, because the trak branch could not be cloned into this sandbox. {{checkoutFailed}}{{/checkoutFailed}}
 {{#toolNotOffered}}Refused: `{{toolNotOffered}}` is not one of the tools offered to this step.{{/toolNotOffered}}
 {{#notOffered}}Refused: that is not one of the checks this tool runs for you. It runs {{notOffered}}.{{/notOffered}}
 {{#noneOffered}}Refused: this project has no check this tool can run here.{{/noneOffered}}

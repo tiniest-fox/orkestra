@@ -86,7 +86,13 @@ import { type CheckoutMark, Vcs } from "../vcs/ports/vcs.js"
 import { Forge } from "../vcs/ports/forge.js"
 import { type ConditionAnswer, conditionAnswer } from "./domain/condition.js"
 import { commitMessage, mergeMessage } from "./domain/git-message.js"
-import { atLastCommit, keptWork, lastCommitted } from "./domain/kept-work.js"
+import {
+  atLastCommit,
+  type DroppedWork,
+  droppedAtLastCommit,
+  keptWork,
+  lastCommitted,
+} from "./domain/kept-work.js"
 import {
   type AfterMerge,
   ComposerOutputFor,
@@ -2061,7 +2067,8 @@ const SEED_STATUS = ".orkestra/.seed/status"
 
 /**
  * How long one call may wait for a seed. A depth-1 clone takes seconds; this is for a
- * runner whose disk is slow to load, and a call that waits longer is refused by the CLI.
+ * runner whose disk is slow to load, and a call that waits longer is refused by the CLI,
+ * which the hook's `onFailure` asks of it — see `seedHook` in the Claude provider.
  */
 const SEED_WAIT_SECONDS = 600
 
@@ -2069,9 +2076,10 @@ const SEED_WAIT_SECONDS = 600
 const seedReason = (e: GitFailed): string => `${e.op}: ${e.reason}`
 
 /**
- * What the seed hook reads, replaced whole. The engine writes it only for a failure, and
- * for a retry, which starts it again at `running`: the seed's own exec writes `passed`,
- * the moment the checkout is there. A write that fails is logged, as `statusWritten`'s is.
+ * What the seed hook reads, replaced whole, and whether it was written. The engine writes it
+ * only for a failure, and for a seed started again, which starts it at `running`: the seed's
+ * own exec writes `passed`, the moment the checkout is there. A write that fails is logged,
+ * as `statusWritten`'s is.
  */
 const seedStatusWritten = (worktree: Worktree, status: string) =>
   Effect.flatMap(Workspace, (workspace) =>
@@ -2080,8 +2088,12 @@ const seedStatusWritten = (worktree: Worktree, status: string) =>
       new Map([["status", status]]),
     ),
   ).pipe(
+    Effect.as(true),
     Effect.catchTag("WorkspaceFailed", (e) =>
-      Effect.logWarning(`the seed status in ${worktree.path} was not written: ${e.reason}`),
+      Effect.as(
+        Effect.logWarning(`the seed status in ${worktree.path} was not written: ${e.reason}`),
+        false,
+      ),
     ),
   )
 
@@ -2149,18 +2161,22 @@ const seedRun = (
  * Start the seed in the background for a trak whose checkout is `worktree`. `announce`
  * writes `SeedStarted` first: the first run, and the retry of a failed one. A run started
  * again for a log that already says it is running — an engine went while it ran —
- * announces nothing.
+ * announces nothing. `gated` is `Seeds.start`'s.
  */
 const beginSeed = Effect.fn("beginSeed")(function* (
   id: TrakId,
   worktree: Worktree,
   owed: Effect.Effect<Effect.Effect<void>, GitFailed>,
   logged: UnitsLogged,
-  announce: boolean,
+  { announce, gated }: { readonly announce: boolean; readonly gated: boolean },
 ) {
   if (announce) yield* record(id, Events.seedStarted())
   const context = yield* Effect.context<RuntimeDeps>()
-  yield* (yield* Seeds).start(id, Effect.provide(seedRun(id, worktree, owed, logged), context))
+  yield* (yield* Seeds).start(
+    id,
+    Effect.provide(seedRun(id, worktree, owed, logged), context),
+    gated,
+  )
 })
 
 /**
@@ -2171,7 +2187,8 @@ interface SeedBeside {
   readonly worktree: Worktree
   /** Wait for the outcome; `reports` as `Seeds.outcome` takes it. */
   readonly outcome: (reports: boolean) => Effect.Effect<SeedOutcome | undefined>
-  readonly gate: SeedGate
+  /** `undefined` where the run's status file cannot be trusted — see `Seeds.gated`. */
+  readonly gate: SeedGate | undefined
 }
 
 /**
@@ -2182,8 +2199,10 @@ interface SeedBeside {
  * which is the retry of one, and one the log says is running that this engine never
  * started, which is a restart after the engine went. Either asks the sandbox before it
  * acts. A retry first forgets the setup run that waited on the failed seed, so the setup
- * the log still owes starts again behind this one, and puts the hook's status back at
- * `running`.
+ * the log still owes starts again behind this one. Either puts the hook's status back at
+ * `running` before the run starts, since the run writes `passed` again even over a checkout
+ * that stands. **Where that write fails the file may still say `passed` for an earlier
+ * run**, so no turn is handed the gate beside this one, and each waits for the seed instead.
  */
 const seedBeside = (trak: Trak) =>
   Effect.gen(function* () {
@@ -2194,27 +2213,27 @@ const seedBeside = (trak: Trak) =>
     const seeds = yield* Seeds
     const again = trak.seed === "failed"
     if (again || !(yield* seeds.started(trak.id))) {
-      if (again) {
-        yield* (yield* Setups).stop(trak.id)
-        yield* seedStatusWritten(worktree, "running\n")
-      }
+      if (again) yield* (yield* Setups).stop(trak.id)
+      const gated = yield* seedStatusWritten(worktree, "running\n")
       const vcs = yield* Vcs
       const setupOwed = (yield* Lib).setup !== undefined && trak.setup === "running"
       const owed = Effect.flatMap(
         vcs.startWorktree(trak.id, trak.base, seedMarks(setupOwed)),
         (started) => started.seed ?? Effect.succeed(Effect.void),
       )
-      yield* beginSeed(trak.id, worktree, owed, unitsLogged(trak), again)
+      yield* beginSeed(trak.id, worktree, owed, unitsLogged(trak), { announce: again, gated })
     }
     const waited = render(yield* Prompts, "seed-waited", { seconds: WAITED_SECONDS })
     return {
       worktree,
       outcome: (reports: boolean) => seeds.outcome(trak.id, reports),
-      gate: {
-        statusFile: `${worktree.path}/${SEED_STATUS}`,
-        waitSeconds: SEED_WAIT_SECONDS,
-        waited,
-      },
+      gate: (yield* seeds.gated(trak.id))
+        ? {
+            statusFile: `${worktree.path}/${SEED_STATUS}`,
+            waitSeconds: SEED_WAIT_SECONDS,
+            waited,
+          }
+        : undefined,
     } satisfies SeedBeside
   })
 
@@ -2236,7 +2255,9 @@ const afterSeed = <E, R>(beside: SeedBeside | undefined, work: Effect.Effect<Eve
  *
  * **A drop does not run a failed seed again.** One that keeps failing would leave the trak
  * with no way to be archived, so its commit meets the checkout as the seed left it —
- * unborn, or with no git repository — and `droppedUnreached` judges what could be lost.
+ * unborn, or with no git repository — and `droppedUnreached` judges what could be lost. What
+ * the failed seed's own killed turn may have written there does not stop it — see
+ * `droppedAtLastCommit`.
  */
 const seedWaited = <E, R>(trak: Trak, work: Effect.Effect<Event, E, R>) =>
   trak.seed === "running" || (trak.seed === "failed" && trak.state._tag !== "Abandoning")
@@ -2245,13 +2266,16 @@ const seedWaited = <E, R>(trak: Trak, work: Effect.Effect<Event, E, R>) =>
 
 /**
  * How a turn meets a seed still running — `turnGate`'s rule for setup. On a CLI that holds
- * a call, the turn starts at once with the gate; on any other it waits here for the seed:
- * `Left` of the `SeedFailed` the turn ends on before it starts.
+ * a call, the turn starts at once with the gate; on any other, and beside a seed that has no
+ * gate to hand out, it waits here for the seed: `Left` of the `SeedFailed` the turn ends on
+ * before it starts.
  */
 const seedTurnGate = (beside: SeedBeside | undefined, model: string) =>
   Effect.gen(function* () {
     if (beside === undefined) return Either.right(undefined)
-    if ((yield* Provider).gatesCommandsFor(model)) return Either.right(beside.gate)
+    if (beside.gate !== undefined && (yield* Provider).gatesCommandsFor(model)) {
+      return Either.right(beside.gate)
+    }
     const outcome = yield* beside.outcome(true)
     return outcome === undefined || Either.isRight(outcome)
       ? Either.right(undefined)
@@ -2416,7 +2440,8 @@ const SetupWorktree = Effect.fn("SetupWorktree")(function* (trak: Trak) {
     const uploads = yield* Effect.serviceOption(Uploads)
     if (Option.isSome(uploads)) yield* uploads.value.settle(trak.id, worktree.path)
     if (started.seed !== undefined) {
-      yield* beginSeed(trak.id, worktree, started.seed, logged, true)
+      // A sandbox just made holds no status file, so nothing in it reads as passed.
+      yield* beginSeed(trak.id, worktree, started.seed, logged, { announce: true, gated: true })
     }
     const seeds = yield* Seeds
     const seed = started.seed === undefined ? undefined : (r: boolean) => seeds.outcome(trak.id, r)
@@ -2655,8 +2680,11 @@ const CommitWork = Effect.fn("CommitWork")(function* (
  * the trak's branch to commit, so the drop carries on to the removal at that commit — and
  * the removal releases the sandbox only once this machine's branch is confirmed there. An
  * absent sandbox, or a checkout with no repository, carries on only where nothing can be
- * lost with it — see `droppedAbsent` and `droppedWithoutRepository`. Anything else gives up,
- * as every other commit does, each of these outside a drop included.
+ * lost with it but what a failed seed's killed turn wrote — see `droppedAbsent` and
+ * `droppedWithoutRepository`. An unreached one is not read past that turn: a seed can fail
+ * after its checkout stands, so real edits may be there, and a retry once the sandbox
+ * answers commits them. Anything else gives up, as every other commit does, each of these
+ * outside a drop included.
  */
 const droppedUnreached = Effect.fn("droppedUnreached")(function* (
   trak: Trak,
@@ -2686,10 +2714,11 @@ const droppedUnreached = Effect.fn("droppedUnreached")(function* (
 /**
  * A drop's commit whose trak has no sandbox — a person landed its work by hand, and the
  * sandbox and this machine's branch went with it. The drive is already stopped, so no
- * turn runs; nothing can be lost where nothing ran since the log's last commit and the
- * target branch holds that commit, read off the graph where commits are recorded rather
- * than off this machine's `trak/<id>`, which may be gone or stale. Anything short of
- * that gives up with the commit's own failure, which names what is gone.
+ * turn runs; nothing more can be lost where nothing `droppedAtLastCommit` counts ran since
+ * the log's last commit and the target branch holds that commit, read off the graph where
+ * commits are recorded rather than off this machine's `trak/<id>`, which may be gone or
+ * stale. Anything short of that gives up with the commit's own failure, which names what is
+ * gone.
  */
 const droppedAbsent = Effect.fn("droppedAbsent")(function* (
   trak: Trak,
@@ -2697,7 +2726,7 @@ const droppedAbsent = Effect.fn("droppedAbsent")(function* (
   history: History,
   e: GitFailed,
 ) {
-  const kept = atLastCommit(trak, history)
+  const { kept, mayLose } = droppedAtLastCommit(trak, history)
   if (kept._tag !== "At") return yield* gaveUp(e)
   const into = yield* mergeDestination(trak)
   if (into === undefined) return yield* gaveUp(e)
@@ -2710,16 +2739,17 @@ const droppedAbsent = Effect.fn("droppedAbsent")(function* (
   }
   if (!held.right) return yield* gaveUp(e)
   yield* Effect.logWarning(
-    `${trak.id}: the drop commits nothing, because the trak has no sandbox; nothing ran since ${kept.head}, and its target branch already holds that commit: ${e.reason}`,
+    `${trak.id}: the drop commits nothing, because the trak has no sandbox; ${ranSince(kept.head, mayLose)}, and its target branch already holds that commit: ${e.reason}`,
   )
   return Events.workCommitted(kept.head === worktree.base ? undefined : kept.head)
 })
 
 /**
  * A drop's commit in a checkout with no git repository, where nothing can be committed or
- * fetched. Nothing can be lost where nothing ran since the log's last commit and that commit
- * is held outside the sandbox — see `heldOutside`. Anything short of that gives up, saying
- * what may be lost: the event that ran, or the commit.
+ * fetched. It carries on where nothing `droppedAtLastCommit` counts ran since the log's last
+ * commit and that commit is held outside the sandbox — see `heldOutside` — and logs what a
+ * failed seed's killed turn may have written there, which is lost with the sandbox. Anything
+ * short of that gives up, saying what may be lost: the event that ran, or the commit.
  */
 const droppedWithoutRepository = Effect.fn("droppedWithoutRepository")(function* (
   trak: Trak,
@@ -2735,7 +2765,7 @@ const droppedWithoutRepository = Effect.fn("droppedWithoutRepository")(function*
         noRepository: true,
       }),
     )
-  const kept = atLastCommit(trak, history)
+  const { kept, mayLose } = droppedAtLastCommit(trak, history)
   if (kept._tag !== "At") {
     return yield* stopped(
       `${keptWhy(kept)}, so whatever that wrote may be lost. Rebuild makes the sandbox again without those files`,
@@ -2744,10 +2774,16 @@ const droppedWithoutRepository = Effect.fn("droppedWithoutRepository")(function*
   const held = yield* heldOutside(trak, worktree, kept.head)
   if (Either.isLeft(held)) return yield* stopped(held.left)
   yield* Effect.logWarning(
-    `${trak.id}: the drop commits nothing, because its sandbox's checkout has no git repository; nothing ran since ${kept.head}, and ${held.right}`,
+    `${trak.id}: the drop commits nothing, because its sandbox's checkout has no git repository; ${ranSince(kept.head, mayLose)}, and ${held.right}`,
   )
   return Events.workCommitted(kept.head === worktree.base ? undefined : kept.head)
 })
+
+/** What ran since a drop's last commit, as its log line says it: nothing, or what may be lost. */
+const ranSince = (head: CommitSha, mayLose: DroppedWork["mayLose"]): string =>
+  mayLose === undefined
+    ? `nothing ran since ${head}`
+    : `${mayLose}, so any files the turn it killed wrote since ${head} are lost`
 
 /** Why `atLastCommit` could not answer `At`. */
 const keptWhy = (kept: Exclude<KeptWork, { _tag: "At" }>): string =>
@@ -4198,6 +4234,19 @@ const lineOutcome = (call: CheckCall): CheckLineOutcome =>
   })
 
 /**
+ * A new sandbox's seed waited for by a call on the engine's own tools that writes in the
+ * checkout, which no hook of the CLI's holds: why it failed, or `undefined` once the checkout
+ * stands. A failure is the turn's to report — the turn is killed for it — so the call only
+ * answers with it.
+ */
+export const seedFailure = (trak: Trak) =>
+  Effect.gen(function* () {
+    if (trak.seed !== "running") return undefined
+    const outcome = yield* (yield* Seeds).outcome(trak.id, false)
+    return outcome !== undefined && Either.isLeft(outcome) ? seedReason(outcome.left) : undefined
+  })
+
+/**
  * One check an agent asked for during its turn, through `run_check`: `RunChecks`' loop
  * for one check, so a pass recorded here is the pass `RunChecks` finds after the turn.
  *
@@ -4248,9 +4297,9 @@ export const runCheckForTurn = Effect.fn("runCheckForTurn")(function* (
   const run = Effect.gen(function* () {
     // It waits for the seed and then setup, as every script in the checkout does. A failure
     // is the turn's to report — the turn is killed for it — so the call answers with it.
-    const seed = trak.seed === "running" ? yield* (yield* Seeds).outcome(id, false) : undefined
-    if (seed !== undefined && Either.isLeft(seed)) {
-      return CheckCall.Failed({ output: seedReason(seed.left), exitCode: undefined })
+    const unseeded = yield* seedFailure(trak)
+    if (unseeded !== undefined) {
+      return CheckCall.Failed({ output: unseeded, exitCode: undefined })
     }
     const setup = trak.setup === "running" ? yield* (yield* Setups).outcome(id, false) : undefined
     if (setup !== undefined && !setup.passed)

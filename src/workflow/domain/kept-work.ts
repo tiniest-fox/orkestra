@@ -153,20 +153,22 @@ export interface DroppedWork {
  * past nothing else that ran.
  *
  * **Not because that turn wrote nothing: it can have written.** The seed gate holds the
- * calls `SEED_HELD_TOOLS` in the Claude provider names, and these write past it:
+ * calls `SEED_HELD_TOOLS` in the Claude provider names, and these can write past it:
  *
  * - an MCP server the project or the person configured, as it starts and on each call;
  * - a hook of the person's own, which no other hook can hold;
  * - any call of a turn whose settings hold `disableAllHooks: true`, which has no gate;
- * - an artifact tool asked to save what it reads into a directory;
+ * - perhaps an artifact tool asked to save what it reads into a directory, which the gate
+ *   does not hold and nobody has run beside one;
  * - on an older log or an older CLI, more: a call that outlasted the gate's wait, a skill's
- *   shell command, a language server, a scheduled job, and a process or a log snapshot
- *   started through the engine's own tools.
+ *   shell command, a language server, a scheduled job, a process or a log snapshot
+ *   started through the engine's own tools, and any call of a retry whose status file kept
+ *   an earlier run's `passed`.
  *
  * `SeedFailed` records none of that, so nothing here can tell a turn that wrote from one that
- * did not. The loss is accepted instead: a person asked for the drop, that turn never had
- * the repository's code to work on, and refusing would leave the trak with no way to be
- * archived but a Rebuild that discards the same files. `mayLose` is for the drop to log.
+ * did not. The loss is accepted instead: a person asked for the drop. Where the checkout has
+ * no repository, refusing leaves only a Rebuild, which discards the same files; where the
+ * sandbox is gone, the files went with it. `mayLose` is for the drop to log.
  *
  * **Only for such a drop.** A checkout that cannot be reached may hold a repository with
  * real edits, since a seed can report a failure after its checkout stands, and a remake

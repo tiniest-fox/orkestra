@@ -98,9 +98,10 @@ const RAN_IN_CHECKOUT: Readonly<Record<Event["_tag"], boolean>> = {
 }
 
 /**
- * Whether `event` ran something in the checkout. A restart, a stop or a failed setup that
- * names a step or a session ends a turn that wrote no ending of its own, and that turn may
- * have written.
+ * Whether `event` ran something in the checkout. A restart, a stop, or a failed setup or
+ * seed that names a step or a session ends a turn that wrote no ending of its own, and that
+ * turn may have written — one a gate held included, since no gate holds everything a turn
+ * runs. See `droppedAtLastCommit` for the one reader that goes past a failed seed.
  */
 const ranAfter = (event: Event): boolean =>
   event._tag === "Restarted" ||
@@ -137,6 +138,52 @@ export const atLastCommit = (trak: Trak, history: History): KeptWork => {
     return KeptWork.Unsure({ why: `${nameOf(since)} ran ${after}` })
   }
   return KeptWork.At({ head: lastCommitted(history) ?? worktree.base })
+}
+
+/** What a drop makes of the log: `atLastCommit`'s answer, and what it accepted losing for it. */
+export interface DroppedWork {
+  readonly kept: KeptWork
+  /** The failed seed whose killed turn may have written files, where `kept` reads past one. */
+  readonly mayLose: string | undefined
+}
+
+/**
+ * `atLastCommit` for a drop whose checkout holds nothing to commit, because it has no git
+ * repository or its sandbox is gone. **It reads past a `SeedFailed` that names a turn**, and
+ * past nothing else that ran.
+ *
+ * **Not because that turn wrote nothing: it can have written.** The seed gate holds the
+ * calls `SEED_HELD_TOOLS` in the Claude provider names, and these can write past it:
+ *
+ * - an MCP server the project or the person configured, as it starts and on each call;
+ * - a hook of the person's own, which no other hook can hold;
+ * - any call of a turn whose settings hold `disableAllHooks: true`, which has no gate;
+ * - perhaps an artifact tool asked to save what it reads into a directory, which the gate
+ *   does not hold and nobody has run beside one;
+ * - on an older log or an older CLI, more: a call that outlasted the gate's wait, a skill's
+ *   shell command, a language server, a scheduled job, a process or a log snapshot
+ *   started through the engine's own tools, and any call of a retry whose status file kept
+ *   an earlier run's `passed`.
+ *
+ * `SeedFailed` records none of that, so nothing here can tell a turn that wrote from one that
+ * did not. The loss is accepted instead: a person asked for the drop. Where the checkout has
+ * no repository, refusing leaves only a Rebuild, which discards the same files; where the
+ * sandbox is gone, the files went with it. `mayLose` is for the drop to log.
+ *
+ * **Only for such a drop.** A checkout that cannot be reached may hold a repository with
+ * real edits, since a seed can report a failure after its checkout stands, and a remake
+ * nobody asked for has nobody to accept the loss. Both read `atLastCommit`.
+ */
+export const droppedAtLastCommit = (trak: Trak, history: History): DroppedWork => {
+  const strict = atLastCommit(trak, history)
+  const kept = atLastCommit(
+    trak,
+    history.filter((event) => event._tag !== "SeedFailed"),
+  )
+  return {
+    kept,
+    mayLose: kept._tag === "At" && strict._tag === "Unsure" ? strict.why : undefined,
+  }
 }
 
 /** The head the last `WorkCommitted` recorded, or `undefined` where it recorded none or there is none. */

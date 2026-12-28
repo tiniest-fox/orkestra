@@ -111,11 +111,25 @@ export const claudeSeedHold = (statusFile: string, waited: string): string => {
 const hook = (command: string, timeout: number) => ({ type: "command", command, timeout })
 
 /**
+ * `hook` for a command that carries the seed gate. **Claude Code lets a call through where
+ * its hook times out, unless `onFailure` says `block`** — and a call let through there runs
+ * in a checkout with no repository. A CLI that does not know the key ignores it.
+ */
+const seedHook = (command: string, timeout: number) => ({
+  ...hook(command, timeout),
+  onFailure: "block",
+})
+
+/**
  * The hooks that hold a call while the checkout is not ready: the seed gate on every call
  * that reads or writes the checkout, and on `Bash` the seed gate and then the setup gate in
  * one command — Claude Code runs a call's hooks at once, and setup's status file says
  * nothing until the checkout it is in exists. Each waits as long as the longest gate says,
  * because Claude Code's own default for a hook is a minute and an install runs longer.
+ *
+ * **The gate does not hold everything a turn runs**, so nothing may read a held turn as one
+ * that wrote nothing — `droppedAtLastCommit` in the workflow's `kept-work.ts` lists what
+ * gets past it.
  */
 const gateHooks = (setup: SetupGate | undefined, seed: SeedGate | undefined) => {
   const seedHold = seed === undefined ? undefined : claudeSeedHold(seed.statusFile, seed.waited)
@@ -128,7 +142,7 @@ const gateHooks = (setup: SetupGate | undefined, seed: SeedGate | undefined) => 
           {
             matcher: "Bash",
             hooks: [
-              hook(
+              (seed === undefined ? hook : seedHook)(
                 bash.length === 1 ? bash.join("") : bash.map((hold) => `{ ${hold}; }`).join("; "),
                 (setup?.waitSeconds ?? 0) + (seed?.waitSeconds ?? 0),
               ),
@@ -137,12 +151,29 @@ const gateHooks = (setup: SetupGate | undefined, seed: SeedGate | undefined) => 
         ]),
     ...(seed === undefined || seedHold === undefined
       ? []
-      : [{ matcher: SEED_HELD_TOOLS, hooks: [hook(seedHold, seed.waitSeconds)] }]),
+      : [{ matcher: SEED_HELD_TOOLS, hooks: [seedHook(seedHold, seed.waitSeconds)] }]),
   ]
 }
 
-/** The calls besides `Bash` that read or write the checkout, as a hook matcher. */
-const SEED_HELD_TOOLS = "Read|Write|Edit|MultiEdit|NotebookEdit|Glob|Grep"
+/**
+ * The seed gate on a shell command a skill runs as it loads, which is no tool call and so
+ * reaches no `PreToolUse` hook. It holds the command rather than the `Skill` call, so a skill
+ * that runs none loads at once. The hold's output names `PreToolUse`, which Claude Code takes
+ * on this event too.
+ */
+const skillHooks = (seed: SeedGate) => [
+  {
+    matcher: "Bash|PowerShell",
+    hooks: [seedHook(claudeSeedHold(seed.statusFile, seed.waited), seed.waitSeconds)],
+  },
+]
+
+/**
+ * The calls besides `Bash` that act in the checkout, as a hook matcher. `Monitor` is held by
+ * the `Bash` matcher. `LSP` starts a language server there and `CronCreate` writes a lock
+ * file, so each acts in the checkout though neither edits it.
+ */
+const SEED_HELD_TOOLS = "Read|Write|Edit|MultiEdit|NotebookEdit|Glob|Grep|PowerShell|LSP|CronCreate"
 
 /** The calls that can change the checkout, as a hook matcher. */
 const CHANGING_TOOLS = "Bash|Edit|MultiEdit|Write|NotebookEdit"
@@ -201,6 +232,7 @@ export const claudeSettings = (parts: SettingsParts): string | undefined => {
   return JSON.stringify({
     hooks: {
       PreToolUse: [...gateHooks(gate, seed), ...around("before")],
+      ...(seed === undefined ? {} : { PreSkillShellCommand: skillHooks(seed) }),
       ...(snapshots === undefined ? {} : { PostToolUse: around("after") }),
     },
   })

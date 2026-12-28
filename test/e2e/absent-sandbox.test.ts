@@ -15,10 +15,12 @@ import { GitFailed } from "../../src/vcs/types/errors.js"
 import { MergeInto, type Worktree } from "../../src/vcs/types/worktree.js"
 import { Events } from "../../src/workflow/domain/event.js"
 import type { TrakId } from "../../src/workflow/domain/trak.js"
+import { Store } from "../../src/workflow/ports/store.js"
 import { advance } from "../../src/workflow/runtime.js"
 import { composer, runFlowWithAgentLog, step } from "../support/flow.js"
 import { worktreeOf } from "../support/git.js"
 import { act, create, human, logTags } from "../support/scenario.js"
+import { seedLog } from "../support/seed.js"
 import { reply } from "../support/scripted-agent.js"
 
 /** What the git adapter's commit fails with where the trak has no sandbox. */
@@ -83,6 +85,20 @@ describe("archiving a trak with no sandbox", () => {
           "WorkCommitted",
           "WorktreeRemoved",
         ])
+      }),
+    )
+  })
+
+  it("ends Abandoned past a failed seed that killed a turn, whose files went with the sandbox", async () => {
+    expect.hasAssertions()
+    await runFlowWithAgentLog(turns, (id) =>
+      Effect.gen(function* () {
+        const worktree = yield* failedAtMerge(id)
+        yield* landedByHand(id, worktree)
+        const killed = Events.seedFailed("no space", undefined, { step: 1 })
+        yield* seedLog(yield* Store, id, [killed])
+        const archived = yield* absentCommits(advance(id, Events.abandoned("archived")))
+        expect(archived.state._tag).toBe("Abandoned")
       }),
     )
   })

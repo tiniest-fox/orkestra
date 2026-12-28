@@ -22,6 +22,7 @@ import { advance, renewSandbox } from "../../src/workflow/runtime.js"
 import { composer, runFlowWithAgentLog, step } from "../support/flow.js"
 import { worktreeOf } from "../support/git.js"
 import { act, create, human, logTags } from "../support/scenario.js"
+import { seedLog } from "../support/seed.js"
 import { reply } from "../support/scripted-agent.js"
 
 const failing = (op: string) =>
@@ -336,6 +337,22 @@ describe("making again a sandbox whose checkout has no git repository", () => {
       )
     },
   )
+
+  it("is kept with nobody asking where a failed seed killed a turn, and made again on a Rebuild", async () => {
+    expect.hasAssertions()
+    await runFlowWithAgentLog(turns, (id) =>
+      Effect.gen(function* () {
+        const worktree = yield* committedNothing(id)
+        const killed = Events.seedFailed("no space", undefined, { step: 1 })
+        yield* seedLog(yield* Store, id, [killed])
+        const kept = yield* renew(id, worktree, undefined)
+        expect(kept.did).toEqual([])
+        expect(kept.logged).toContain(KEPT)
+        expect(kept.logged).toContain("SeedFailed at step 1 ran after the last commit")
+        expect((yield* renew(id, worktree, "rebuilding")).did).toEqual(["released", "made"])
+      }),
+    )
+  })
 
   it("is made from the branch with nobody asking where nothing ran", async () => {
     expect.hasAssertions()

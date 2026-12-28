@@ -24,11 +24,18 @@ export interface SeedsShape {
    * settled. Nothing where one here has not: two never run at once. `run` reports its
    * outcome through `settle`. **It appends with the caller's lease fence**, so one started
    * by a drive is refused once another copy takes the trak, and one a press started
-   * appends with none.
+   * appends with none. `gated` is what `gated` answers for this run.
    */
-  readonly start: (id: TrakId, run: Effect.Effect<void>) => Effect.Effect<void>
+  readonly start: (id: TrakId, run: Effect.Effect<void>, gated: boolean) => Effect.Effect<void>
   /** Whether a run was started here for this trak, settled or not. */
   readonly started: (id: TrakId) => Effect.Effect<boolean>
+  /**
+   * Whether a turn may start beside this trak's run here, its calls held on the status file.
+   * `false` where the file could not be cleared before the run started, so a `passed` in it
+   * may be an earlier run's. Kept with the run, because a turn stopped and restarted beside
+   * the same run meets the same file.
+   */
+  readonly gated: (id: TrakId) => Effect.Effect<boolean>
   /**
    * Hand the run's outcome to everything waiting on it, and say whether any waiter
    * `reports` — a waiter that turns a failure into the trak's `SeedFailed`, which the run

@@ -308,7 +308,19 @@ describe("the seed gate in the settings file", () => {
   }
   const seedHold = claudeSeedHold(seed.statusFile, seed.waited)
 
-  it("holds every call that reads or writes the checkout while a seed runs, and Bash on the seed then setup", () => {
+  /** What a call the hook does not answer in time is: refused. */
+  const refuses = { onFailure: "block" }
+  const heldCalls = {
+    matcher: "Read|Write|Edit|MultiEdit|NotebookEdit|Glob|Grep|PowerShell|LSP|CronCreate",
+    hooks: [{ type: "command", command: seedHold, timeout: 600, ...refuses }],
+  }
+  /** A skill's shell command as it loads, held on its own event rather than by the skill. */
+  const skillShell = {
+    matcher: "Bash|PowerShell",
+    hooks: [{ type: "command", command: seedHold, timeout: 600, ...refuses }],
+  }
+
+  it("holds every call that acts in the checkout while a seed runs, and Bash on the seed then setup, each refused at its timeout", () => {
     expect(JSON.parse(claudeSettings({ gate, seed, snapshots: undefined }) ?? "")).toEqual({
       hooks: {
         PreToolUse: [
@@ -319,14 +331,13 @@ describe("the seed gate in the settings file", () => {
                 type: "command",
                 command: `{ ${seedHold}; }; { ${claudeSetupHold(gate.statusFile)}; }`,
                 timeout: 1260,
+                ...refuses,
               },
             ],
           },
-          {
-            matcher: "Read|Write|Edit|MultiEdit|NotebookEdit|Glob|Grep",
-            hooks: [{ type: "command", command: seedHold, timeout: 600 }],
-          },
+          heldCalls,
         ],
+        PreSkillShellCommand: [skillShell],
       },
     })
     const alone: unknown = JSON.parse(
@@ -335,14 +346,21 @@ describe("the seed gate in the settings file", () => {
     expect(alone).toEqual({
       hooks: {
         PreToolUse: [
-          { matcher: "Bash", hooks: [{ type: "command", command: seedHold, timeout: 600 }] },
           {
-            matcher: "Read|Write|Edit|MultiEdit|NotebookEdit|Glob|Grep",
-            hooks: [{ type: "command", command: seedHold, timeout: 600 }],
+            matcher: "Bash",
+            hooks: [{ type: "command", command: seedHold, timeout: 600, ...refuses }],
           },
+          heldCalls,
         ],
+        PreSkillShellCommand: [skillShell],
       },
     })
+  })
+
+  it("holds no configured server's tool, and no skill for being a skill", () => {
+    const matchers = [heldCalls.matcher, skillShell.matcher, "Bash"].flatMap((m) => m.split("|"))
+    expect(claudeSettings({ gate, seed, snapshots: undefined })).not.toContain("mcp__")
+    expect(matchers).not.toContain("Skill")
   })
 
   it("waits until the file says passed, refuses with what follows a failure, and tells a call that waited", () => {

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import { SessionId } from "../../agent/types/session.js"
 import { BranchName, CommitSha, KeptWork, WorktreePath } from "../../vcs/index.js"
 import { type Event, Events } from "./event.js"
-import { keptWork } from "./kept-work.js"
+import { atLastCommit, droppedAtLastCommit, keptWork } from "./kept-work.js"
 import { emptyTrak, type Trak, TrakId, TrakState } from "./trak.js"
 
 const base = CommitSha.make("b".repeat(40))
@@ -12,6 +12,7 @@ const trak: Trak = {
   worktree: { path: WorktreePath.make("/tmp/wt"), branch: BranchName.make("trak/t"), base },
   state: TrakState.Closing({ merged: undefined }),
 }
+const session = SessionId.make("s")
 const turn = Events.checksPassed(1, ["verify"])
 
 describe("what the log says of a trak's work as it is archived", () => {
@@ -56,5 +57,64 @@ describe("what the log says of a trak's work as it is archived", () => {
     const closedMerged = { ...trak, state: TrakState.Closing({ merged: head }) }
     expect(keptWork(closedMerged, history, false)).toEqual(KeptWork.Merged())
     expect(keptWork({ ...trak, landed: { sha: head } }, history, false)).toEqual(KeptWork.Merged())
+  })
+})
+
+/** A failed seed that killed this turn. */
+const seedFailed = (killed: { readonly sessionId?: SessionId; readonly step?: number }) =>
+  Events.seedFailed("start sandbox checkout: no space left on device", undefined, killed)
+
+describe("what a drop with nothing to commit from makes of a failed seed", () => {
+  const kills = [
+    ["a session", { sessionId: session }, "SeedFailed"],
+    ["a step", { step: 1 }, "SeedFailed at step 1"],
+  ] as const
+
+  it.each(kills)("reads past one that names %s, and says what may be lost", (_, killed, name) => {
+    const committed = [Events.workCommitted(head, 0), seedFailed(killed)]
+    expect(droppedAtLastCommit(trak, committed)).toEqual({
+      kept: KeptWork.At({ head }),
+      mayLose: `${name} ran after the last commit`,
+    })
+    expect(droppedAtLastCommit(trak, [seedFailed(killed)])).toEqual({
+      kept: KeptWork.At({ head: base }),
+      mayLose: `${name} ran with nothing committed`,
+    })
+  })
+
+  it.each(kills)("is unsure where work ran before or after one that names %s", (_, killed) => {
+    const unsure = {
+      kept: KeptWork.Unsure({ why: "ChecksPassed at step 1 ran after the last commit" }),
+      mayLose: undefined,
+    }
+    const committed = Events.workCommitted(head, 0)
+    expect(droppedAtLastCommit(trak, [committed, turn, seedFailed(killed)])).toEqual(unsure)
+    expect(droppedAtLastCommit(trak, [committed, seedFailed(killed), turn])).toEqual(unsure)
+  })
+
+  it.each(kills)("leaves every other reader unsure of one that names %s", (_, killed, name) => {
+    const why = `${name} ran with nothing committed`
+    expect(atLastCommit(trak, [seedFailed(killed)])).toEqual(KeptWork.Unsure({ why }))
+    expect(keptWork(trak, [seedFailed(killed)], false)).toEqual(KeptWork.Unsure({ why }))
+  })
+
+  it("loses nothing to one that names no turn", () => {
+    expect(droppedAtLastCommit(trak, [Events.seedFailed("no space")])).toEqual({
+      kept: KeptWork.At({ head: base }),
+      mayLose: undefined,
+    })
+  })
+
+  it("is unsure of a setup's failure, a restart and a stop that name a session", () => {
+    const outcome = { passed: false, output: "no lockfile", command: "setup.sh" }
+    for (const ended of [
+      Events.setupFailed("setup failed", outcome, { sessionId: session }),
+      Events.restarted(session),
+      Events.stopped(session, undefined),
+    ]) {
+      expect(droppedAtLastCommit(trak, [ended]).kept).toEqual(
+        KeptWork.Unsure({ why: `${ended._tag} ran with nothing committed` }),
+      )
+    }
   })
 })

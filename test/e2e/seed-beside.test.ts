@@ -1,6 +1,7 @@
 // A new sandbox's seed beside the trak's first turn: the turn starts once the sandbox's
 // `create` answers, a call that reads or writes the checkout waits for the clone, and a seed
-// that fails stops the trak with the step that failed and git's account.
+// that fails stops the trak with the step that failed and git's account. Then what an archive
+// makes of a checkout that failed seed left, the files of the turn it killed included.
 //
 // The sandbox is a scripted runner on this machine's own disk — `create` makes the directory
 // and `transfer` runs git here — so the seed is real git. Its first exec is held until the
@@ -11,24 +12,31 @@
 
 import { spawn } from "node:child_process"
 import { execFileSync } from "node:child_process"
-import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Deferred, Effect, Fiber, Layer, Ref, Schedule } from "effect"
+import { Deferred, Effect, Fiber, Layer, Logger, Ref, Schedule } from "effect"
 import { describe, expect, it } from "vitest"
 import { NodeProcessLayer } from "../../src/agent/adapters/process-node.js"
 import { Process, type ProcessSpec } from "../../src/agent/ports/process.js"
 import { Provider } from "../../src/agent/ports/provider.js"
 import { claudeSeedHold } from "../../src/agent/providers/claude/argv.js"
+import { SessionId } from "../../src/agent/types/session.js"
+import { trakToolCall } from "../../src/app/trak-tools.js"
 import { GitCliLayer } from "../../src/vcs/adapters/git-cli.js"
 import { Sandboxes, type SandboxesShape, type SandboxState } from "../../src/vcs/ports/sandboxes.js"
 import { GitFailed } from "../../src/vcs/types/errors.js"
 import { replayHistory } from "../../src/workflow/domain/replay.js"
 import { TrakId } from "../../src/workflow/domain/trak.js"
 import { proposal as makeProposal } from "../../src/workflow/domain/outputs/proposal.js"
+import { Runs } from "../../src/workflow/ports/runs.js"
+import { Seeds } from "../../src/workflow/ports/seeds.js"
 import { Store } from "../../src/workflow/ports/store.js"
+import { TurnTools } from "../../src/workflow/ports/turn-tools.js"
+import { Workspace, WorkspaceFailed } from "../../src/workflow/ports/workspace.js"
 import { Vcs } from "../../src/vcs/ports/vcs.js"
 import { composer, composerHangs, composerRuns, onGit } from "../support/flow.js"
-import type { AgentLog } from "../support/scripted-agent.js"
+import { type AgentLog, onPromptAfter, reply } from "../support/scripted-agent.js"
 import { library } from "../support/library.js"
 import { seedLog } from "../support/seed.js"
 import { act, create, expectAwaitingProposal, human, logged, logTags } from "../support/scenario.js"
@@ -106,7 +114,12 @@ const firstSeedExec = (spec: ProcessSpec): boolean =>
  */
 type SeedExec =
   | { readonly _tag: "Runs" }
-  | { readonly _tag: "Held"; readonly release: Deferred.Deferred<void> }
+  | {
+      readonly _tag: "Held"
+      readonly release: Deferred.Deferred<void>
+      /** Completed once the exec is reached. */
+      readonly started?: Deferred.Deferred<void>
+    }
   | { readonly _tag: "Fails" }
   | {
       readonly _tag: "FailsOnceHeld"
@@ -124,7 +137,10 @@ const seedProcess = (exec: SeedExec) =>
       spawn: (spec: ProcessSpec) => {
         if (exec._tag === "Runs" || !firstSeedExec(spec)) return real.spawn(spec)
         if (exec._tag === "Held")
-          return Effect.andThen(Deferred.await(exec.release), real.spawn(spec))
+          return Effect.zipRight(
+            exec.started === undefined ? Effect.void : Deferred.succeed(exec.started, undefined),
+            Effect.andThen(Deferred.await(exec.release), real.spawn(spec)),
+          )
         if (exec._tag === "FailsOnceHeld")
           return Effect.flatMap(Ref.getAndSet(exec.failed, true), (failed) =>
             failed
@@ -485,6 +501,308 @@ describe("a checkout directory left with no repository by its seed", () => {
           expect(archived.state).toMatchObject({ _tag: "Failed", kind: "archive" })
         }).pipe(Effect.provide(sandboxed(repoDir, { _tag: "FailsAfterFirst", ran }))),
       library(),
+    )
+  }, 30_000)
+})
+
+/** The session the killed composer's CLI announced, and so wrote. */
+const announcedSession = SessionId.make("01a1170a-032b-7a91-90b4-d2cab7772db1")
+
+const NO_SPACE = "start sandbox checkout: no space left on device"
+
+/** `effect`, and what the engine logged while it ran. */
+const withLog = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.gen(function* () {
+    const lines: string[] = []
+    const logger = Logger.make(({ logLevel, message }) => {
+      lines.push(`${logLevel.label} ${String(message)}`)
+    })
+    const answer = yield* Effect.provide(effect, Logger.replace(Logger.defaultLogger, logger))
+    return { answer, lines }
+  })
+
+/** A trak whose first seed failed under a composer whose CLI had announced its session. */
+const composerKilled = (
+  id: TrakId,
+  agentLog: Effect.Effect<AgentLog>,
+  release: Deferred.Deferred<void>,
+) =>
+  Effect.gen(function* () {
+    const created = yield* Effect.fork(holdingCalls(create(id, "Add a --json flag")))
+    yield* composerAsked(agentLog, 1)
+    yield* Effect.repeat(
+      Effect.flatMap(Runs, (runs) => runs.inFlight(id)),
+      { until: (t) => t?.sessionId === announcedSession, schedule: Schedule.spaced("1 millis") },
+    ).pipe(Effect.timeout("20 seconds"), Effect.orDie)
+    const checkout = yield* checkoutOf(id)
+    // What nothing holds: a configured server or a person's hook writing beside the gate.
+    writeFileSync(join(checkout, "written-by-the-turn"), "x")
+    yield* Deferred.succeed(release, undefined)
+    yield* Fiber.join(created)
+    expect((yield* (yield* Store).events(id)).at(-1)).toMatchObject({
+      _tag: "SeedFailed",
+      sessionId: announcedSession,
+    })
+    expect(noRepositoryIn(checkout)).toBe(true)
+    return checkout
+  })
+
+describe("archiving a trak whose failed seed killed a turn", () => {
+  it("ends Abandoned, the sandbox released, and logs that the turn's files may be lost", async () => {
+    const release = Effect.runSync(Deferred.make<void>())
+    const failed = Effect.runSync(Ref.make(false))
+    await onGit.runFlowWithAgentLog(
+      [{ ...composerHangs(), announces: announcedSession }],
+      (id, agentLog, _checks, repoDir) =>
+        Effect.gen(function* () {
+          const checkout = yield* composerKilled(id, agentLog, release)
+          const { answer, lines } = yield* withLog(advance(id, Events.abandoned("archived")))
+          expect(answer.state._tag).toBe("Abandoned")
+          expect(existsSync(checkout)).toBe(false)
+          expect(lines).toContainEqual(
+            expect.stringMatching(
+              /^WARN .*SeedFailed ran with nothing committed, so any files the turn it killed wrote since .* are lost/,
+            ),
+          )
+          expect(untimed(yield* logTags(id)).slice(-4)).toEqual([
+            "SeedFailed",
+            "Abandoned",
+            "WorkCommitted",
+            "WorktreeRemoved",
+          ])
+        }).pipe(Effect.provide(sandboxed(repoDir, { _tag: "FailsOnceHeld", release, failed }))),
+      library(),
+    )
+  }, 30_000)
+
+  it("ends Abandoned on the Restart of an archive its log says was refused for that turn", async () => {
+    await onGit.runFlowWithAgentLog(
+      [],
+      (id, _agentLog, _checks, repoDir) =>
+        Effect.gen(function* () {
+          const checkout = yield* cutOffBeforeSeed(id, [
+            Events.seedFailed(NO_SPACE, undefined, { sessionId: announcedSession }),
+            Events.abandoned("archived"),
+            Events.worktreeFailed(
+              "commit: the sandbox's checkout has no git repository, and SeedFailed ran with nothing committed, so whatever that wrote may be lost. Rebuild makes the sandbox again without those files. The sandbox is kept.",
+            ),
+          ])
+          const stood = replayHistory(id, yield* (yield* Store).events(id))
+          expect(stood.state).toMatchObject({ _tag: "Failed", kind: "archive" })
+
+          const retried = yield* advance(id, Events.restarted(undefined))
+          expect(retried.state._tag).toBe("Abandoned")
+          expect(existsSync(checkout)).toBe(false)
+        }).pipe(Effect.provide(sandboxed(repoDir, { _tag: "Fails" }))),
+      library(),
+    )
+  }, 30_000)
+
+  it("still fails where the sandbox cannot be reached, since its checkout may hold real edits", async () => {
+    await onGit.runFlowWithAgentLog(
+      [],
+      (id, _agentLog, _checks, repoDir) =>
+        Effect.gen(function* () {
+          const checkout = yield* cutOffBeforeSeed(id, [
+            Events.seedFailed(NO_SPACE, undefined, { sessionId: announcedSession }),
+          ])
+          const vcs = yield* Vcs
+          const unreached = new GitFailed({
+            op: "commit",
+            reason: "the sandbox provider could not be reached",
+            runner: { kind: "unreachable", said: "", file: "runner.sh", verb: "exec", stderr: "" },
+          })
+          const archived = yield* Effect.provideService(
+            advance(id, Events.abandoned("archived")),
+            Vcs,
+            { ...vcs, commitWork: () => Effect.fail(unreached) },
+          )
+          expect(archived.state).toMatchObject({ _tag: "Failed", kind: "archive" })
+          expect(existsSync(checkout)).toBe(true)
+        }).pipe(Effect.provide(sandboxed(repoDir, { _tag: "Fails" }))),
+      library(),
+    )
+  }, 30_000)
+})
+
+/** `effect` with every write of the seed's status refused, as an unreachable sandbox refuses it. */
+const statusUnwritten = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.provideServiceEffect(
+    effect,
+    Workspace,
+    Effect.map(Workspace, (workspace) => ({
+      ...workspace,
+      project: (dir: string, files: ReadonlyMap<string, string>) =>
+        dir.endsWith(".seed")
+          ? Effect.fail(new WorkspaceFailed({ reason: "unreachable" }))
+          : workspace.project(dir, files),
+    })),
+  )
+
+const countOf = (tag: string, count: number) => (tags: readonly string[]) =>
+  tags.filter((t) => t === tag).length === count
+
+/**
+ * A failed seed's retry whose status file cannot be reset, restarted a second time beside
+ * the same held seed, then let pass.
+ */
+const retriedTwice = (
+  id: TrakId,
+  agentLog: Effect.Effect<AgentLog>,
+  release: Deferred.Deferred<void>,
+  started: Deferred.Deferred<void>,
+) =>
+  Effect.gen(function* () {
+    const restart = holdingCalls(statusUnwritten(advance(id, Events.restarted(undefined))))
+    const first = yield* Effect.fork(restart)
+    yield* logged(id, countOf("SeedStarted", 2))
+    // The seed is held, so whatever starts now would start on the stale file.
+    yield* Deferred.await(started)
+    yield* Fiber.interrupt(first)
+    const again = yield* Effect.fork(restart)
+    yield* logged(id, countOf("Restarted", 2))
+    expect(composerRuns(yield* agentLog)).toHaveLength(0)
+
+    yield* Deferred.succeed(release, undefined)
+    expectAwaitingProposal(yield* Fiber.join(again))
+    // One turn, started with no gate: so it waited for the seed.
+    const runs = composerRuns(yield* agentLog)
+    expect(runs).toHaveLength(1)
+    expect(runs[0]?.seedGate).toBeUndefined()
+  })
+
+describe("a retry beside a status file that still says passed", () => {
+  it("starts no turn until the seed passes where the file cannot be reset, a second Restart included", async () => {
+    expect.hasAssertions()
+    const release = Effect.runSync(Deferred.make<void>())
+    const started = Effect.runSync(Deferred.make<void>())
+    await onGit.runFlowWithAgentLog(
+      [composer("work")],
+      (id, agentLog, _checks, repoDir) =>
+        Effect.gen(function* () {
+          // On a CLI that holds no call, so the failed seed leaves no turn started.
+          yield* create(id, "Add a --json flag").pipe(
+            Effect.provide(sandboxed(repoDir, { _tag: "Fails" })),
+          )
+          const checkout = yield* checkoutOf(id)
+          writeFileSync(join(checkout, ".orkestra", ".seed", "status"), "passed\n")
+          yield* retriedTwice(id, agentLog, release, started).pipe(
+            Effect.provide(sandboxed(repoDir, { _tag: "Held", release, started })),
+          )
+        }),
+      library(),
+    )
+  }, 30_000)
+})
+
+const HELD_STEP = /artifact named `0-work`/
+
+/** A process whose script writes in the checkout and exits. */
+const writer = () => {
+  const path = join(mkdtempSync(join(tmpdir(), "orkestra-seed-tools-")), "writer.sh")
+  writeFileSync(path, "#!/bin/bash\ntouch process-wrote\n", { mode: 0o755 })
+  return {
+    name: "writer",
+    description: "writes in the checkout",
+    page: true,
+    readySeconds: 0.3,
+    needs: [],
+    triggers: [],
+    warm: false,
+    priority: false,
+    path,
+  }
+}
+
+const WRITING_CALLS = [
+  ["start_process", { name: "writer" }],
+  ["restart_process", { name: "writer" }],
+  ["snapshot_logs", {}],
+] as const
+
+/** Each engine tool that writes in the checkout, called by a step's turn beside a held seed. */
+const callsBesideSeed = (id: TrakId) =>
+  Effect.gen(function* () {
+    // Its conditions already met, since asking them waits for the seed ahead of the turn.
+    const checkout = yield* cutOffBeforeSeed(id, [Events.conditionsMet(0, [])])
+    const turn = yield* Effect.fork(holdingCalls(advance(id, Events.restarted(undefined))))
+    yield* Effect.repeat(
+      Effect.flatMap(TurnTools, (tools) => tools.current(id)),
+      { until: (t) => t !== undefined, schedule: Schedule.spaced("1 millis") },
+    ).pipe(Effect.timeout("20 seconds"), Effect.orDie)
+    // Counts the calls waiting on the seed, each of which reports nothing of its own.
+    const waiting = yield* Ref.make(0)
+    const counted = Effect.map(Seeds, (seeds) => ({
+      ...seeds,
+      outcome: (trak: TrakId, reports: boolean) =>
+        Effect.zipRight(
+          Ref.update(waiting, (n) => n + 1),
+          seeds.outcome(trak, reports),
+        ),
+    }))
+    const calls = yield* Effect.forEach(WRITING_CALLS, ([name, args]) =>
+      Effect.fork(
+        trakToolCall(id, name, { call: name, arguments: args }).pipe(
+          Effect.provideServiceEffect(Seeds, counted),
+        ),
+      ),
+    )
+    yield* Effect.repeat(Ref.get(waiting), {
+      until: (n) => n === WRITING_CALLS.length,
+      schedule: Schedule.spaced("1 millis"),
+    }).pipe(Effect.timeout("5 seconds"), Effect.orDie)
+    // A tool that touches nothing in the checkout answers beside the same seed.
+    const status = yield* trakToolCall(id, "process_status", { call: "s", arguments: {} })
+    expect(status?.text).toContain("`writer` — not started")
+    expect(wroteIn(checkout)).toEqual([])
+    return { checkout, turn, calls }
+  })
+
+const wroteIn = (checkout: string): readonly string[] =>
+  ["process-wrote", join(".orkestra", ".snapshots")].filter((at) => existsSync(join(checkout, at)))
+
+describe("the engine's tools that write in the checkout, beside a seed", () => {
+  it("wait for it, and run once it passes", async () => {
+    const release = Effect.runSync(Deferred.make<void>())
+    const answered = Effect.runSync(Deferred.make<void>())
+    await onGit.runFlowWithAgentLog(
+      [onPromptAfter(HELD_STEP, Deferred.await(answered), reply.artifact("done"))],
+      (id, _agentLog, _checks, repoDir) =>
+        Effect.gen(function* () {
+          const { checkout, turn, calls } = yield* callsBesideSeed(id)
+          yield* Deferred.succeed(release, undefined)
+          for (const call of calls) expect((yield* Fiber.join(call))?.isError).toBe(false)
+          expect(wroteIn(checkout)).toHaveLength(2)
+          expect(noRepositoryIn(checkout)).toBe(false)
+          yield* Deferred.succeed(answered, undefined)
+          yield* Fiber.join(turn)
+        }).pipe(Effect.orDie, Effect.provide(sandboxed(repoDir, { _tag: "Held", release }))),
+      library({ processes: new Map([["writer", writer()]]) }),
+    )
+  }, 30_000)
+
+  it("write nothing where it fails, and each call is refused", async () => {
+    const release = Effect.runSync(Deferred.make<void>())
+    const failed = Effect.runSync(Ref.make(false))
+    await onGit.runFlowWithAgentLog(
+      [onPromptAfter(HELD_STEP, Effect.never, reply.artifact("never"))],
+      (id, _agentLog, _checks, repoDir) =>
+        Effect.gen(function* () {
+          const { checkout, turn, calls } = yield* callsBesideSeed(id)
+          yield* Deferred.succeed(release, undefined)
+          // The failure or the turn it killed, whichever the call hears of first.
+          for (const call of calls) {
+            const answer = yield* Fiber.join(call)
+            expect(answer?.isError).toBe(true)
+            expect(answer?.text).toMatch(/no space left on device|no turn of this step/)
+          }
+          expect((yield* Fiber.join(turn)).state).toMatchObject({ _tag: "Failed" })
+          expect(wroteIn(checkout)).toEqual([])
+        }).pipe(
+          Effect.orDie,
+          Effect.provide(sandboxed(repoDir, { _tag: "FailsOnceHeld", release, failed })),
+        ),
+      library({ processes: new Map([["writer", writer()]]) }),
     )
   }, 30_000)
 })

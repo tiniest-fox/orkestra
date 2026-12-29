@@ -1,1 +1,6 @@
+test/contract/diagrams-mermaid.test.ts
+test/e2e/boot-refusal.test.ts
 test/e2e/build.test.ts
+test/e2e/sim.test.ts
+test/e2e/stage-times.test.ts
+test/e2e/worktrees.test.ts

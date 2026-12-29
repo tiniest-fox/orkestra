@@ -108,6 +108,10 @@ export type HostNotifyDto = Schema.Schema.Type<typeof HostNotifyDto>
  *   a pass in this process, so the engine has not yet looked at its work;
  * - `trak`: a turn, check, script or engine action is running on a trak, or a turn detached in
  *   a sandbox waits to be rejoined;
+ * - `action`: the engine is doing something of its own that is not a step of one trak's work:
+ *   merging a pull request on GitHub, ending a goal and removing its checkout, or running git
+ *   in the project's checkout, such as a fetch or the update after a merge. One still waiting
+ *   its turn counts. Asking GitHub what it says does not;
  * - `composer`: a composer turn beside a trak is running or owed;
  * - `goal`: a goal's turn is running;
  * - `goal-owed`: a goal's turn is owed, something its traks or sub-goals came to is not on its
@@ -119,6 +123,7 @@ export type HostNotifyDto = Schema.Schema.Type<typeof HostNotifyDto>
 export const AwakeDto = Schema.Literal(
   "boot",
   "trak",
+  "action",
   "composer",
   "goal",
   "goal-owed",

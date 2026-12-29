@@ -43,6 +43,7 @@ import {
 import type { GitFailed } from "../vcs/types/errors.js"
 import type { GitHubRefused } from "../vcs/types/github-refused.js"
 import { Vcs, type VcsShape } from "../vcs/ports/vcs.js"
+import { type WorkCount, workCount } from "./engine-actions.js"
 
 /** How old the last fetch may be before a status read starts another. */
 export const FETCH_STALE_AFTER = Duration.minutes(5)
@@ -128,6 +129,12 @@ export interface HostGitShape {
    * failure is recorded as a press's is.
    */
   readonly afterMerge: (base: string) => Effect.Effect<void>
+  /**
+   * Whether a fetch, an update or a press is going — from when it is asked for until it has
+   * ended, its wait for a fetch or for its turn to write included. A read: it starts
+   * nothing. An update is counted by the time `afterMerge` returns.
+   */
+  readonly busy: Effect.Effect<boolean>
 }
 
 export class HostGit extends Context.Tag("app/HostGit")<HostGit, HostGitShape>() {}
@@ -263,8 +270,11 @@ const repairIfUnset = (vcs: VcsShape, repair: Effect.Effect<Outcome>): Effect.Ef
  * the press is this layer's fiber and the request only joins it; interrupting the
  * join leaves the press running, and what it came to is still recorded.
  */
-const toTheEnd = (scope: Scope.Scope, press: Effect.Effect<Pressed>): Effect.Effect<Pressed> =>
-  Effect.flatMap(Effect.forkIn(press, scope), Fiber.join)
+const toTheEnd = (
+  work: WorkCount,
+  scope: Scope.Scope,
+  press: Effect.Effect<Pressed>,
+): Effect.Effect<Pressed> => Effect.flatMap(work.forkIn(press, scope), Fiber.join)
 
 /** What a press answers: what it came to, or nothing where git failed it. */
 const answered = (outcome: Outcome): Pressed => (Either.isRight(outcome) ? outcome.right : NOTHING)
@@ -281,6 +291,7 @@ const answered = (outcome: Outcome): Pressed => (Either.isRight(outcome) ? outco
  */
 const beginFetch = (
   held: Ref.Ref<Memory>,
+  work: WorkCount,
   scope: Scope.Scope,
   fetchOnce: Effect.Effect<Outcome>,
 ): Effect.Effect<readonly [Deferred.Deferred<Outcome>, boolean]> =>
@@ -295,7 +306,7 @@ const beginFetch = (
           : [[memory.running, false], memory],
     )
     if (started) {
-      yield* fetchOnce.pipe(
+      const fetching = fetchOnce.pipe(
         Effect.ensuring(
           Ref.update(held, (memory) => {
             const { running: _, ...rest } = memory
@@ -303,10 +314,25 @@ const beginFetch = (
           }),
         ),
         Effect.flatMap((outcome) => Deferred.succeed(deferred, outcome)),
-        Effect.forkIn(scope),
       )
+      yield* work.forkIn(fetching, scope)
     }
     return [deferred, started] as const
+  })
+
+/**
+ * A fetch that began after now. One already in flight began before the merge and may
+ * not carry it, so it is waited out rather than shared; one a poll starts after that
+ * is shared, since it began after the merge too.
+ */
+const freshFetch = (
+  held: Ref.Ref<Memory>,
+  shared: Effect.Effect<Deferred.Deferred<Outcome>>,
+): Effect.Effect<Outcome> =>
+  Effect.gen(function* () {
+    const before = (yield* Ref.get(held)).running
+    if (before !== undefined) yield* Deferred.await(before)
+    return yield* Deferred.await(yield* shared)
   })
 
 export const HostGitLayer = Layer.scoped(
@@ -315,6 +341,7 @@ export const HostGitLayer = Layer.scoped(
     const vcs = yield* Vcs
     const scope = yield* Scope.Scope
     const held = yield* Ref.make<Memory>({})
+    const work = yield* workCount
     /**
      * One write to the checkout at a time: a pull, a reconcile, a push, a stash press, the
      * update after a merge or the one after the automatic fetch. Taken after the fetch
@@ -358,12 +385,9 @@ export const HostGitLayer = Layer.scoped(
       return outcome
     })
 
-    const begin = beginFetch(held, scope, fetchOnce)
+    const begin = beginFetch(held, work, scope, fetchOnce)
 
-    const shared: Effect.Effect<Deferred.Deferred<Outcome>> = Effect.map(
-      begin,
-      ([deferred]) => deferred,
-    )
+    const shared = Effect.map(begin, ([deferred]) => deferred)
 
     const fetch: Effect.Effect<Pressed> = Effect.flatMap(shared, (deferred) =>
       Effect.map(Deferred.await(deferred), answered),
@@ -382,11 +406,15 @@ export const HostGitLayer = Layer.scoped(
       const stale = askedAt === undefined || now - askedAt >= Duration.toMillis(FETCH_STALE_AFTER)
       const started = git.origin && stale
       if (started) {
-        const [deferred, began] = yield* begin
-        if (began) {
-          const fetched = Deferred.await(deferred)
-          yield* Effect.forkIn(updateTo(writer, fetched, defaultBase(vcs), true), scope)
-        }
+        // Counted across both forks, so the fetch never ends before its update is counted.
+        yield* work.during(
+          Effect.gen(function* () {
+            const [deferred, began] = yield* begin
+            if (!began) return
+            const fetched = Deferred.await(deferred)
+            yield* work.forkIn(updateTo(writer, fetched, defaultBase(vcs), true), scope)
+          }),
+        )
       }
       return {
         status: git,
@@ -409,6 +437,7 @@ export const HostGitLayer = Layer.scoped(
       how: How,
     ): Effect.Effect<Pressed> =>
       toTheEnd(
+        work,
         scope,
         Effect.gen(function* () {
           const fetched = yield* Deferred.await(yield* shared)
@@ -421,6 +450,7 @@ export const HostGitLayer = Layer.scoped(
       )
 
     const push: Effect.Effect<Pressed> = toTheEnd(
+      work,
       scope,
       Effect.map(
         writing.withPermits(1)(attempt("push", Effect.map(vcs.push(), refusedOr))),
@@ -428,28 +458,21 @@ export const HostGitLayer = Layer.scoped(
       ),
     )
 
-    /**
-     * A fetch that began after now. One already in flight began before the merge and may
-     * not carry it, so it is waited out rather than shared; one a poll starts after that
-     * is shared, since it began after the merge too.
-     */
-    const freshFetch: Effect.Effect<Outcome> = Effect.gen(function* () {
-      const before = (yield* Ref.get(held)).running
-      if (before !== undefined) yield* Deferred.await(before)
-      return yield* Deferred.await(yield* shared)
-    })
-
     return {
       status,
       fetch,
       pull: (how) => afterFetch("pull", vcs.pull(), how),
       reconcile: (how) => afterFetch("reconcile", vcs.reconcile(), how),
       push,
-      setHead: Effect.map(repair, answered),
+      setHead: work.during(Effect.map(repair, answered)),
       afterMerge: (base) =>
         Effect.asVoid(
-          Effect.forkIn(updateTo(writer, freshFetch, Effect.succeed(base), false), scope),
+          work.forkIn(
+            updateTo(writer, freshFetch(held, shared), Effect.succeed(base), false),
+            scope,
+          ),
         ),
+      busy: work.going,
     } satisfies HostGitShape
   }),
 )

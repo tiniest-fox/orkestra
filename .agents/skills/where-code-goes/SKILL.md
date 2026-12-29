@@ -274,7 +274,9 @@ each copy would act on each append once per copy.
 **Work the engine does or owes by itself is in the rest report**, `src/app/rest-report.ts`,
 or a host reads an engine that is working as one it may stop. New work that outlives a drive
 adds its reading there, through the predicate the actor itself uses, and a new actor that
-finds work on a timer or at boot counts its first pass in `BootPasses`.
+finds work on a timer or at boot counts its first pass in `BootPasses`. A merge, or the end of
+a goal, that no drive carries runs inside `asEngineAction` (`src/app/engine-actions.ts`), and
+starts whatever follows it before that ends; `HostGit` counts its own work in `busy`.
 
 **A route goes in its group's file under `src/app/routes/`**, named for the
 `shared/src/dto/` slice it answers with where one exists, and the group's router is

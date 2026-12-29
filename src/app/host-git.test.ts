@@ -505,3 +505,55 @@ describe("an unset origin/HEAD", () => {
     })
   })
 })
+
+/** Wait until nothing of `HostGit`'s own is going. */
+const quiet = Effect.flatMap(HostGit, (git) => git.busy).pipe(
+  Effect.repeat({ until: (busy) => !busy, schedule: Schedule.spaced("1 millis") }),
+  Effect.timeout("5 seconds"),
+)
+
+describe("whether anything of its own is going", () => {
+  it("says so while a press waits on a fetch, after its caller has gone, until it has ended", async () => {
+    const firstFetch = await Effect.runPromise(Deferred.make<void>())
+    const calls = await onCheckout({ upstream: BEHIND, firstFetch }, (made) =>
+      Effect.gen(function* () {
+        const git = yield* HostGit
+        expect(yield* git.busy).toBe(false)
+        const press = yield* Effect.fork(git.pull({ stash: false }))
+        yield* recorded(made, "fetch")
+        yield* Fiber.interrupt(press)
+        expect(yield* git.busy).toBe(true)
+        yield* Deferred.succeed(firstFetch, undefined)
+        yield* quiet
+        return yield* Ref.get(made)
+      }),
+    )
+    // Quiet only once the press that waited has pulled.
+    expect(calls.at(-1)).toBe("pull")
+  })
+
+  it("says so for the update after a merge from the moment it is asked for, and for a poll's fetch", async () => {
+    const firstFetch = await Effect.runPromise(Deferred.make<void>())
+    const calls = await onCheckout({ upstream: BEHIND, firstFetch, base: "main" }, (made) =>
+      Effect.gen(function* () {
+        const git = yield* HostGit
+        yield* git.status
+        expect(yield* git.busy).toBe(true)
+        yield* git.afterMerge("main")
+        yield* Deferred.succeed(firstFetch, undefined)
+        yield* quiet
+        return yield* Ref.get(made)
+      }),
+    )
+    // The poll's own update and the merge's, after a fetch each.
+    expect(calls.filter((call) => call === "fetch")).toHaveLength(2)
+    expect(calls.filter((call) => call === "pull")).toHaveLength(2)
+  })
+
+  it("says so for an update after a merge before its fiber has run", async () => {
+    const busy = await onCheckout({ upstream: BEHIND }, () =>
+      Effect.flatMap(HostGit, (git) => Effect.zipRight(git.afterMerge("main"), git.busy)),
+    )
+    expect(busy).toBe(true)
+  })
+})

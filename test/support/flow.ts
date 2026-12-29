@@ -43,6 +43,7 @@ import { openPromptLog } from "./prompt-log.js"
 import type { Views } from "../../src/app/views.js"
 import type { ChangesMemory } from "../../src/app/changes-memory.js"
 import type { BootPasses } from "../../src/app/boot-passes.js"
+import type { EngineActions } from "../../src/app/engine-actions.js"
 import type { ComposerDrives } from "../../src/app/composer-drives.js"
 import type { GoalDrives } from "../../src/app/goal-drives.js"
 import type { People } from "../../src/app/people.js"
@@ -79,6 +80,7 @@ export type FlowDeps =
   | GoalDrives
   | ComposerDrives
   | BootPasses
+  | EngineActions
   | EngineLog
   | People
   | Preparation

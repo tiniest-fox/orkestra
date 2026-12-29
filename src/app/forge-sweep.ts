@@ -81,6 +81,7 @@ import { liveTrak } from "./archive.js"
 import { BootPasses } from "./boot-passes.js"
 import { ENGINE_ASKED_EVERY } from "./conditions.js"
 import { Drives } from "./drive.js"
+import { asEngineAction } from "./engine-actions.js"
 import { goalOf } from "./goal-drives.js"
 import { goalBranchOf, hearGoalPull } from "./goal-pull.js"
 import { HostGit } from "./host-git.js"
@@ -297,23 +298,28 @@ const sendBackPull = (trak: Trak, pull: PullRequestSummary, cause: ReentryCause)
  * Merge it by the trak's picked method, and count a refusal: `MERGE_REFUSALS` in a row stop
  * the trak with the forge's last reason. A merge that goes in clears the count, and starts
  * `HostGit.afterMerge` on the pull request's base without holding up the tick.
+ *
+ * **An engine action, the update started inside it**: no drive carries the merge, so this is
+ * what keeps the rest report from reading as at rest between the two.
  */
 const merge = (memory: Ref.Ref<Memory>, trak: Trak, branch: BranchName, base?: string) =>
-  Effect.gen(function* () {
-    const merged = yield* (yield* Forge).merge(branch, trak.mergeMethod)
-    const refusals = yield* Ref.modify(memory, (m): readonly [number, Memory] => {
-      const count = merged._tag === "Refused" ? (m.refusals.get(trak.id) ?? 0) + 1 : 0
-      const remembered = count === 0 || count >= MERGE_REFUSALS ? undefined : count
-      return [count, { ...m, refusals: withEntry(m.refusals, trak.id, remembered) }]
-    })
-    if (merged._tag === "Merged") {
-      if (base !== undefined) yield* (yield* HostGit).afterMerge(base)
-      return undefined
-    }
-    yield* Effect.logWarning(`forge sweep: ${trak.id} was not merged: ${merged.why}`)
-    if (refusals < MERGE_REFUSALS) return undefined
-    return yield* stop(trak, { _tag: "Refused", why: merged.why })
-  })
+  asEngineAction(
+    Effect.gen(function* () {
+      const merged = yield* (yield* Forge).merge(branch, trak.mergeMethod)
+      const refusals = yield* Ref.modify(memory, (m): readonly [number, Memory] => {
+        const count = merged._tag === "Refused" ? (m.refusals.get(trak.id) ?? 0) + 1 : 0
+        const remembered = count === 0 || count >= MERGE_REFUSALS ? undefined : count
+        return [count, { ...m, refusals: withEntry(m.refusals, trak.id, remembered) }]
+      })
+      if (merged._tag === "Merged") {
+        if (base !== undefined) yield* (yield* HostGit).afterMerge(base)
+        return undefined
+      }
+      yield* Effect.logWarning(`forge sweep: ${trak.id} was not merged: ${merged.why}`)
+      if (refusals < MERGE_REFUSALS) return undefined
+      return yield* stop(trak, { _tag: "Refused", why: merged.why })
+    }),
+  )
 
 /** The auto-merge arm, for one trak whose pull request is open. */
 const autoMerge = (

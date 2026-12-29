@@ -36,6 +36,7 @@ import type { GoalId, UserId } from "../workflow/domain/trak.js"
 import { GoalStore } from "../workflow/ports/goal-store.js"
 import { Locks } from "../workflow/ports/locks.js"
 import { readAgainOnConflict } from "../workflow/ports/store-errors.js"
+import { asEngineAction } from "./engine-actions.js"
 import { GoalDrives, goalOf, releaseHolds, told } from "./goal-drives.js"
 import { HostGit } from "./host-git.js"
 import { NO_PULL_REQUEST } from "./merge-destination.js"
@@ -202,25 +203,28 @@ const checkoutHoldsWork = (goal: Goal, branch: BranchName, base: BranchName) =>
  * on as ordinary ones. Called under the goal's permit.
  *
  * **The checkout goes last, and only where nothing would go with it**: a commit it alone holds
- * is kept, and logged for the person to find.
+ * is kept, and logged for the person to find. The goal is at rest from the append on, so this
+ * is an engine action until the update after the merge has been started.
  */
 const pullMerged = (goal: Goal, url: string, base: string, by?: UserId) =>
-  Effect.gen(function* () {
-    yield* (yield* GoalDrives).halt(goal.id)
-    if (goal.paused) yield* releaseHolds(goal)
-    yield* (yield* GoalStore).append(goal.id, [GoalEvents.pullMerged(url, by)], {
-      after: goal.logged,
-    })
-    const branch = goalBranchOf(goal)
-    if (branch !== undefined && (yield* checkoutHoldsWork(goal, branch, BranchName.make(base)))) {
-      yield* Effect.logWarning(
-        `goal ${goal.id}: its goal checkout is kept, since it may hold commits of \`${branch}\` that never reached \`origin\``,
-      )
-    } else {
-      yield* leaveGoalCheckout(goal)
-    }
-    yield* (yield* HostGit).afterMerge(base)
-  })
+  asEngineAction(
+    Effect.gen(function* () {
+      yield* (yield* GoalDrives).halt(goal.id)
+      if (goal.paused) yield* releaseHolds(goal)
+      yield* (yield* GoalStore).append(goal.id, [GoalEvents.pullMerged(url, by)], {
+        after: goal.logged,
+      })
+      const branch = goalBranchOf(goal)
+      if (branch !== undefined && (yield* checkoutHoldsWork(goal, branch, BranchName.make(base)))) {
+        yield* Effect.logWarning(
+          `goal ${goal.id}: its goal checkout is kept, since it may hold commits of \`${branch}\` that never reached \`origin\``,
+        )
+      } else {
+        yield* leaveGoalCheckout(goal)
+      }
+      yield* (yield* HostGit).afterMerge(base)
+    }),
+  )
 
 /** The number a pull request's address ends in, where it ends in one. */
 const numberIn = (url: string): number => Number(/\/(\d+)$/.exec(url)?.[1] ?? 0)
@@ -359,40 +363,42 @@ const endOnMerge = (
  * the merge the press is refused, and after it the goal waits for the sweep.
  */
 export const mergeGoalPull = (goal: Goal, method: MergeMethod | undefined, by?: UserId) =>
-  Effect.gen(function* () {
-    const branch = goalBranchOf(goal)
-    if (goal.pull === undefined || branch === undefined) return NotParkedDto.make({})
-    const { base, url: standing } = goal.pull
-    const forge = yield* Forge
-    const found = yield* forge.pullRequest(branch)
-    if (found._tag !== "Found") return notMerged(NO_PULL_REQUEST[found._tag])
-    const { number, state, base: into } = found.pullRequest
-    if (number < numberIn(standing)) {
-      return notMerged(
-        `GitHub has not named the goal's pull request #${String(numberIn(standing))} yet, only the older #${String(number)}`,
-      )
-    }
-    if (into !== base)
-      return notMerged(`the newest pull request of \`${branch}\` is not into \`${base}\``)
-    if (state === "closed") return notMerged("the pull request was closed without merging")
-    if (state === "merged") {
-      yield* endOnMerge(goal.id, found.pullRequest, by)
+  asEngineAction(
+    Effect.gen(function* () {
+      const branch = goalBranchOf(goal)
+      if (goal.pull === undefined || branch === undefined) return NotParkedDto.make({})
+      const { base, url: standing } = goal.pull
+      const forge = yield* Forge
+      const found = yield* forge.pullRequest(branch)
+      if (found._tag !== "Found") return notMerged(NO_PULL_REQUEST[found._tag])
+      const { number, state, base: into } = found.pullRequest
+      if (number < numberIn(standing)) {
+        return notMerged(
+          `GitHub has not named the goal's pull request #${String(numberIn(standing))} yet, only the older #${String(number)}`,
+        )
+      }
+      if (into !== base)
+        return notMerged(`the newest pull request of \`${branch}\` is not into \`${base}\``)
+      if (state === "closed") return notMerged("the pull request was closed without merging")
+      if (state === "merged") {
+        yield* endOnMerge(goal.id, found.pullRequest, by)
+        return undefined
+      }
+      const sent = yield* Effect.either((yield* Vcs).pushGoal(goal.id, branch))
+      if (Either.isLeft(sent)) {
+        return refusedBranch(
+          `\`${branch}\` could not be pushed: ${sent.left.reason}`,
+          sent.left.github,
+        )
+      }
+      const merged = yield* forge.merge(branch, method)
+      if (merged._tag === "Refused") {
+        return notMerged(merged.why, githubRefused("merge", `#${String(number)}`, merged.why))
+      }
+      const after = yield* forge.pullRequest(branch)
+      if (after._tag === "Found" && after.pullRequest.state === "merged") {
+        yield* endOnMerge(goal.id, after.pullRequest, by)
+      }
       return undefined
-    }
-    const sent = yield* Effect.either((yield* Vcs).pushGoal(goal.id, branch))
-    if (Either.isLeft(sent)) {
-      return refusedBranch(
-        `\`${branch}\` could not be pushed: ${sent.left.reason}`,
-        sent.left.github,
-      )
-    }
-    const merged = yield* forge.merge(branch, method)
-    if (merged._tag === "Refused") {
-      return notMerged(merged.why, githubRefused("merge", `#${String(number)}`, merged.why))
-    }
-    const after = yield* forge.pullRequest(branch)
-    if (after._tag === "Found" && after.pullRequest.state === "merged") {
-      yield* endOnMerge(goal.id, after.pullRequest, by)
-    }
-    return undefined
-  })
+    }),
+  )

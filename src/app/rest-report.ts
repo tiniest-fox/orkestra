@@ -52,7 +52,9 @@ import { ComposerDrives } from "./composer-drives.js"
 import { foundWait } from "./conditions.js"
 import { Deploys } from "./deploys.js"
 import { Drives } from "./drive.js"
+import { EngineActions } from "./engine-actions.js"
 import { GoalDrives } from "./goal-drives.js"
+import { HostGit } from "./host-git.js"
 
 /** What one trak or goal adds to the report. */
 interface Part {
@@ -218,12 +220,24 @@ const goalParts = (owedBy: ReadonlyMap<TrakId, Owed>) =>
     )
   })
 
+/**
+ * Whether the engine is doing something no drive carries. **`EngineActions` is asked first**:
+ * a merge counts the update it starts in `HostGit` before it lets go of its own count, so the
+ * other order could ask each in the moment it does not hold.
+ */
+const actingOutsideDrives = Effect.gen(function* () {
+  return yield* anyOf([(yield* EngineActions).going, (yield* HostGit).busy])
+})
+
 /** The report, now. */
 export const restReport = Effect.gen(function* () {
   const now = yield* Clock.currentTimeMillis
   const lib = yield* yield* libraryNow
   // Before the logs: a pass that finishes during the read has acted on what the read saw.
   const passes = yield* (yield* BootPasses).counts
+  // Asked again after the logs. An action can stop a goal's turn the logs were about to be read
+  // with, or end and start a drive on a trak already read, so either ask alone could miss it.
+  const actingBefore = yield* actingOutsideDrives
   const owedBy = new Map<TrakId, Owed>()
   const parts: Part[] = []
   for (const id of yield* (yield* Store).list()) {
@@ -235,6 +249,7 @@ export const restReport = Effect.gen(function* () {
   const settled = Object.values(passes).every((count) => count > 0)
   const awake = new Set<AwakeDto>([
     ...(settled ? [] : (["boot"] as const)),
+    ...(actingBefore || (yield* actingOutsideDrives) ? (["action"] as const) : []),
     ...((yield* (yield* HostedProcesses).anyUp) ? (["process"] as const) : []),
     ...parts.flatMap((part) => part.awake),
   ])

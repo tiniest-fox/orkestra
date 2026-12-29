@@ -11,7 +11,7 @@
 import * as HttpApp from "@effect/platform/HttpApp"
 import type { HttpServerRequest } from "@effect/platform/HttpServerRequest"
 import { toWeb } from "@effect/platform/HttpServerResponse"
-import { Effect, Fiber, Layer, Schedule, Schema, Scope } from "effect"
+import { Deferred, Effect, Fiber, Layer, Schedule, Schema, Scope } from "effect"
 import { describe, expect, it } from "vitest"
 import { RestDto } from "@orkestra/shared/dto/host-engine"
 import { SessionId } from "../../src/agent/types/session.js"
@@ -20,14 +20,25 @@ import { type BootActor, BootPasses } from "../../src/app/boot-passes.js"
 import { ComposerDrives, holdComposerMessage } from "../../src/app/composer-drives.js"
 import { Conditions, startConditionSweep } from "../../src/app/conditions.js"
 import { Drives } from "../../src/app/drive.js"
-import { startForgeSweep } from "../../src/app/forge-sweep.js"
+import { forgeSweep, startForgeSweep, sweepMemory } from "../../src/app/forge-sweep.js"
 import { GoalDrives } from "../../src/app/goal-drives.js"
 import { reconcileGoals, startGoalWatching } from "../../src/app/goals.js"
+import { HostGitLayer } from "../../src/app/host-git.js"
 import { restRoutes } from "../../src/app/routes/rest.js"
 import type { Check } from "../../src/library/types/check.js"
 import type { HostedProcess } from "../../src/library/types/process.js"
 import { Lib } from "../../src/library/ports/library.js"
-import { BranchName, CommitSha, ForgeAnswer, WorktreePath } from "../../src/vcs/index.js"
+import {
+  BranchName,
+  CommitSha,
+  ForgeAnswer,
+  ForgeListing,
+  ForgeMerge,
+  WorktreePath,
+} from "../../src/vcs/index.js"
+import { Forge, type ForgeShape } from "../../src/vcs/ports/forge.js"
+import { Vcs, type VcsShape } from "../../src/vcs/ports/vcs.js"
+import type { PullRequestSummary } from "../../src/vcs/types/pull-request.js"
 import { ShellHostedProcessesLayer } from "../../src/workflow/adapters/processes-shell.js"
 import { IDLE_AFTER_MS } from "../../src/workflow/domain/activity.js"
 import { type Event, Events } from "../../src/workflow/domain/event.js"
@@ -52,7 +63,7 @@ import {
   step,
   stepHangs,
 } from "../support/flow.js"
-import { forgeSaying } from "../support/forge.js"
+import { forgeSaying, noneMerged, refusesOpen } from "../support/forge.js"
 import { mount } from "../support/http.js"
 import { library } from "../support/library.js"
 import {
@@ -570,6 +581,160 @@ describe("a wait on GitHub", () => {
         ])
         expect(yield* report).toStrictEqual(ON_GITHUB)
       }),
+    )
+  })
+})
+
+const FINISHING = TrakId.make("merging-itself")
+
+/** A pull request GitHub would merge: open, clean, its checks passed on one head. */
+const MERGEABLE = {
+  number: 7,
+  title: "Work",
+  url: "https://forge/pr/7",
+  state: "open",
+  isDraft: false,
+  merging: "clean",
+  checks: "passed",
+  head: "aaa111",
+  base: "main",
+} as const
+
+/** An effect a test holds open: whether it was reached, and what lets it go on. */
+const gate = () => {
+  const reached = Effect.runSync(Deferred.make<void>())
+  const open = Effect.runSync(Deferred.make<void>())
+  return {
+    hold: Effect.zipRight(Deferred.succeed(reached, undefined), Deferred.await(open)),
+    reached: Deferred.await(reached).pipe(Effect.timeout("20 seconds"), Effect.orDie),
+    open: Deferred.succeed(open, undefined),
+  }
+}
+
+/** A forge listing `pull` for every branch, its listing and its merge each run after `before`. */
+const forgeRunning = (
+  pull: PullRequestSummary,
+  before: { readonly listing?: Effect.Effect<void>; readonly merge?: Effect.Effect<void> },
+) =>
+  Layer.succeed(Forge, {
+    listing: (branches) =>
+      Effect.as(
+        before.listing ?? Effect.void,
+        ForgeListing.Listed({ entries: branches.map((branch) => ({ branch, pull })) }),
+      ),
+    merge: () => Effect.as(before.merge ?? Effect.void, ForgeMerge.Merged()),
+    pullRequest: () => Effect.succeed(ForgeAnswer.None()),
+    openPullRequest: refusesOpen,
+    mergedHeads: noneMerged,
+  } satisfies ForgeShape)
+
+/** The flow's `Vcs` with `over` laid on it, and a `HostGit` of its own over that. */
+const gitWith = (over: Partial<VcsShape>) =>
+  HostGitLayer.pipe(
+    Layer.provideMerge(
+      Layer.effect(
+        Vcs,
+        Effect.map(Vcs, (vcs) => ({ ...vcs, ...over })),
+      ),
+    ),
+  )
+
+const atRestNow = Effect.map(Effect.orDie(report), (now) => now.awake.length === 0)
+
+describe("an engine action no drive carries", () => {
+  it("holds the engine while a trak's pull request is merged, and not while GitHub is only asked", async () => {
+    const listing = gate()
+    const merging = gate()
+    await runFlow(
+      WORK,
+      () =>
+        Effect.gen(function* () {
+          yield* settled
+          yield* finishing(FINISHING, Events.trakCreated("Add a flag", undefined, "manual", true))
+          const memory = yield* sweepMemory
+          const first = yield* Effect.fork(forgeSweep(memory))
+          yield* listing.reached
+          expect(yield* report).toStrictEqual(ON_GITHUB)
+          yield* listing.open
+          yield* Fiber.join(first)
+
+          const second = yield* Effect.fork(forgeSweep(memory))
+          yield* merging.reached
+          expect(yield* report).toStrictEqual({ ...ON_GITHUB, awake: ["action"] })
+          yield* merging.open
+          yield* Fiber.join(second)
+          yield* until(atRestNow)
+        }),
+      undefined,
+      undefined,
+      forgeRunning(MERGEABLE, { listing: listing.hold, merge: merging.hold }),
+    )
+  })
+
+  it("holds the engine for the update after a merge, past the end of the second forge pass", async () => {
+    const fetching = gate()
+    await runFlow(
+      WORK,
+      () =>
+        Effect.gen(function* () {
+          yield* settled
+          yield* finishing(FINISHING, Events.trakCreated("Add a flag", undefined, "manual", true))
+          const memory = yield* sweepMemory
+          yield* forgeSweep(memory)
+          yield* forgeSweep(memory)
+          yield* (yield* BootPasses).finished("forge")
+          // Read before anything waits for the fetch: the update is counted as the merge ends.
+          const after = { waits: true, passes: 2 }
+          expect(yield* report).toStrictEqual({ awake: ["action"], github: after })
+          yield* fetching.reached
+          expect(yield* report).toStrictEqual({ awake: ["action"], github: after })
+
+          yield* fetching.open
+          yield* until(atRestNow)
+        }).pipe(Effect.provide(gitWith({ fetch: () => Effect.as(fetching.hold, undefined) }))),
+      undefined,
+      undefined,
+      forgeRunning(MERGEABLE, {}),
+    )
+  })
+
+  it("holds the engine while a goal ends on its merged pull request, its checkout's removal included", async () => {
+    const removing = gate()
+    const fetching = gate()
+    const over: Partial<VcsShape> = {
+      goalStanding: () =>
+        Effect.succeed({ base: BranchName.make("main"), onOrigin: true, unlanded: [] }),
+      removeGoalCheckout: () => removing.hold,
+      fetch: () => Effect.as(fetching.hold, undefined),
+    }
+    await runFlow(
+      [],
+      () =>
+        Effect.gen(function* () {
+          yield* settled
+          const goals = yield* GoalStore
+          yield* seedLog(goals, GOAL, [
+            GoalEvents.started({ ...SPEC, branch: "goal/ship" }),
+            GoalEvents.doneProposed("c1", "All of it landed."),
+            GoalEvents.turnEnded(SESSION, 0, undefined),
+            GoalEvents.pullOpened("https://forge/pr/7", "main"),
+          ])
+          const sweeping = yield* Effect.fork(Effect.flatMap(sweepMemory, forgeSweep))
+          yield* removing.reached
+          // The goal is at rest on its own log, and waits on GitHub for nothing more.
+          expect((yield* goals.events(GOAL)).at(-1)?._tag).toBe("GoalPullMerged")
+          expect(yield* report).toStrictEqual(heldBy("action"))
+
+          yield* removing.open
+          yield* Fiber.join(sweeping)
+          expect(yield* report).toStrictEqual(heldBy("action"))
+          yield* fetching.open
+          yield* until(atRestNow)
+          expect(yield* report).toStrictEqual(AT_REST)
+        }).pipe(Effect.provide(gitWith(over))),
+      undefined,
+      undefined,
+      forgeRunning({ ...MERGEABLE, state: "merged", mergeCommit: "9f31c07aa11" }, {}),
     )
   })
 })

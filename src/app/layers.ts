@@ -70,6 +70,7 @@ import { Preparation } from "../vcs/ports/preparation.js"
 import { Vcs } from "../vcs/ports/vcs.js"
 import { MemoryLocksLayer } from "../workflow/adapters/locks-memory.js"
 import { BootPassesLayer } from "./boot-passes.js"
+import { EngineActionsLayer } from "./engine-actions.js"
 import { ConditionsLayer } from "./conditions.js"
 import { HostProject } from "./handoff.js"
 import { type People, PublicPeopleLayer } from "./people.js"
@@ -160,6 +161,7 @@ const engineMemory = Layer.mergeAll(
   MemorySetupsLayer,
   MemorySeedsLayer,
   BootPassesLayer,
+  EngineActionsLayer,
   preparation,
   seamStatuses,
 )

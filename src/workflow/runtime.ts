@@ -92,6 +92,7 @@ import {
   droppedAtLastCommit,
   keptWork,
   lastCommitted,
+  recordedCommit,
 } from "./domain/kept-work.js"
 import {
   type AfterMerge,
@@ -2717,8 +2718,9 @@ const droppedUnreached = Effect.fn("droppedUnreached")(function* (
  * turn runs; nothing more can be lost where nothing `droppedAtLastCommit` counts ran since
  * the log's last commit and the target branch holds that commit, read off the graph where
  * commits are recorded rather than off this machine's `trak/<id>`, which may be gone or
- * stale. Anything short of that gives up with the commit's own failure, which names what is
- * gone.
+ * stale. **Where the log records no commit no branch is asked**: a removal that released the
+ * sandbox and then failed is retried here, and the target branch may be gone by then.
+ * Anything short of that gives up with the commit's own failure, which names what is gone.
  */
 const droppedAbsent = Effect.fn("droppedAbsent")(function* (
   trak: Trak,
@@ -2728,28 +2730,36 @@ const droppedAbsent = Effect.fn("droppedAbsent")(function* (
 ) {
   const { kept, mayLose } = droppedAtLastCommit(trak, history)
   if (kept._tag !== "At") return yield* gaveUp(e)
+  const recorded = recordedCommit(history)
+  if (recorded === undefined) {
+    yield* Effect.logWarning(
+      `${trak.id}: the drop commits nothing, because the trak has no sandbox; ${ranSince(kept.head, mayLose)}, and ${NOTHING_COMMITTED}: ${e.reason}`,
+    )
+    return Events.workCommitted(undefined)
+  }
   const into = yield* mergeDestination(trak)
   if (into === undefined) return yield* gaveUp(e)
-  const held = yield* Effect.either((yield* Vcs).holdsCommit(into, kept.head))
+  const held = yield* Effect.either((yield* Vcs).holdsCommit(into, recorded))
   if (held._tag === "Left") {
     yield* Effect.logWarning(
-      `${trak.id}: could not tell whether its target branch holds ${kept.head}, so the drop gives up: ${held.left.op}: ${held.left.reason}`,
+      `${trak.id}: could not tell whether its target branch holds ${recorded}, so the drop gives up: ${held.left.op}: ${held.left.reason}`,
     )
     return yield* gaveUp(e)
   }
   if (!held.right) return yield* gaveUp(e)
   yield* Effect.logWarning(
-    `${trak.id}: the drop commits nothing, because the trak has no sandbox; ${ranSince(kept.head, mayLose)}, and its target branch already holds that commit: ${e.reason}`,
+    `${trak.id}: the drop commits nothing, because the trak has no sandbox; ${ranSince(recorded, mayLose)}, and its target branch already holds that commit: ${e.reason}`,
   )
-  return Events.workCommitted(kept.head === worktree.base ? undefined : kept.head)
+  return Events.workCommitted(recorded === worktree.base ? undefined : recorded)
 })
 
 /**
  * A drop's commit in a checkout with no git repository, where nothing can be committed or
  * fetched. It carries on where nothing `droppedAtLastCommit` counts ran since the log's last
- * commit and that commit is held outside the sandbox — see `heldOutside` — and logs what a
- * failed seed's killed turn may have written there, which is lost with the sandbox. Anything
- * short of that gives up, saying what may be lost: the event that ran, or the commit.
+ * commit, and either the log records no commit or that commit is held outside the sandbox —
+ * see `heldOutside` — and logs what a failed seed's killed turn may have written there, which
+ * is lost with the sandbox. Anything short of that gives up, saying what may be lost: the
+ * event that ran, or the commit.
  */
 const droppedWithoutRepository = Effect.fn("droppedWithoutRepository")(function* (
   trak: Trak,
@@ -2771,12 +2781,13 @@ const droppedWithoutRepository = Effect.fn("droppedWithoutRepository")(function*
       `${keptWhy(kept)}, so whatever that wrote may be lost. Rebuild makes the sandbox again without those files`,
     )
   }
-  const held = yield* heldOutside(trak, worktree, kept.head)
+  const recorded = recordedCommit(history)
+  const held = yield* heldOutside(trak, worktree, recorded)
   if (Either.isLeft(held)) return yield* stopped(held.left)
   yield* Effect.logWarning(
-    `${trak.id}: the drop commits nothing, because its sandbox's checkout has no git repository; ${ranSince(kept.head, mayLose)}, and ${held.right}`,
+    `${trak.id}: the drop commits nothing, because its sandbox's checkout has no git repository; ${ranSince(recorded ?? kept.head, mayLose)}, and ${held.right}`,
   )
-  return Events.workCommitted(kept.head === worktree.base ? undefined : kept.head)
+  return Events.workCommitted(recorded === worktree.base ? undefined : recorded)
 })
 
 /** What ran since a drop's last commit, as its log line says it: nothing, or what may be lost. */
@@ -2789,24 +2800,32 @@ const ranSince = (head: CommitSha, mayLose: DroppedWork["mayLose"]): string =>
 const keptWhy = (kept: Exclude<KeptWork, { _tag: "At" }>): string =>
   kept._tag === "Unsure" ? kept.why : "its branch is merged"
 
+/** What a drop says of a log that records no commit, in place of the branch holding one. */
+const NOTHING_COMMITTED = "nothing was committed, so no commit can be lost"
+
 /**
- * Where `head` is held outside the trak's sandbox: its branch, or its target branch.
- * `Left` where neither holds it, naming it — and saying which could not be read, since
- * that is not the same as not holding it.
+ * Where `recorded`, the log's `recordedCommit`, is held outside the trak's sandbox: its
+ * branch, or its target branch. `Left` where neither holds it, naming it — and saying which
+ * could not be read, since that is not the same as not holding it.
+ *
+ * **With no recorded commit neither branch is asked.** The trak's base is not its work, and
+ * both branches can be gone from `origin`, where asking after the base would refuse the drop
+ * for good.
  */
 const heldOutside = Effect.fn("heldOutside")(function* (
   trak: Trak,
   worktree: Worktree,
-  head: CommitSha,
+  recorded: CommitSha | undefined,
 ) {
+  if (recorded === undefined) return Either.right(NOTHING_COMMITTED)
   const vcs = yield* Vcs
-  const onBranch = yield* Effect.either(vcs.branchHolds(trak.id, head))
+  const onBranch = yield* Effect.either(vcs.branchHolds(trak.id, recorded))
   if (Either.isRight(onBranch) && onBranch.right) {
     return Either.right(`${worktree.branch} holds that commit`)
   }
   const into = yield* mergeDestination(trak)
   const onTarget =
-    into === undefined ? Either.right(false) : yield* Effect.either(vcs.holdsCommit(into, head))
+    into === undefined ? Either.right(false) : yield* Effect.either(vcs.holdsCommit(into, recorded))
   if (Either.isRight(onTarget) && onTarget.right) {
     return Either.right("its target branch holds that commit")
   }
@@ -2815,7 +2834,7 @@ const heldOutside = Effect.fn("heldOutside")(function* (
   )
   const could = unread.length === 0 ? "" : ` (could not be read: ${unread.join("; ")})`
   return Either.left(
-    `neither ${worktree.branch} nor its target branch is known to hold ${head}, its last recorded commit, so that commit may be lost${could}`,
+    `neither ${worktree.branch} nor its target branch is known to hold ${recorded}, its last recorded commit, so that commit may be lost${could}`,
   )
 })
 
@@ -2823,18 +2842,20 @@ const heldOutside = Effect.fn("heldOutside")(function* (
  * A drop's removal that failed on its last fetch, `e`. Where the fetch failed because the
  * checkout has no git repository, `removeWorktree` has compared only this machine's branch
  * tip, so the commit is looked for where the drop's commit looks — `heldOutside` — and the
- * sandbox is released where it is held. Every other failure stands.
+ * sandbox is released where it is held, or where `history` records no commit. Every other
+ * failure stands.
  */
 const releasedWithoutRepository = Effect.fn("releasedWithoutRepository")(function* (
   trak: Trak,
   worktree: Worktree,
+  history: History,
   kept: KeptWork,
   e: GitFailed,
 ) {
   if (trak.state._tag !== "Abandoning" || e.noRepository !== true || kept._tag !== "At") {
     return yield* e
   }
-  const held = yield* heldOutside(trak, worktree, kept.head)
+  const held = yield* heldOutside(trak, worktree, recordedCommit(history))
   if (Either.isLeft(held)) return yield* e
   const why = `its checkout has no git repository, nothing ran since ${kept.head}, and ${held.right}`
   yield* (yield* Vcs).removeWorktree(worktree, Removal.Held({ why }))
@@ -3020,7 +3041,11 @@ export const RemoveWorktree = Effect.fn("RemoveWorktree")(function* (trak: Trak)
     if (torn.blocked !== undefined) return torn.blocked
     yield* vcs
       .removeWorktree(worktree, removal)
-      .pipe(Effect.catchTag("GitFailed", (e) => releasedWithoutRepository(trak, worktree, kept, e)))
+      .pipe(
+        Effect.catchTag("GitFailed", (e) =>
+          releasedWithoutRepository(trak, worktree, history, kept, e),
+        ),
+      )
     yield* vcs.deleteBranch(worktree)
     return Events.worktreeRemoved(sha, torn.place)
   }).pipe(Effect.catchTag("GitFailed", gaveUp))

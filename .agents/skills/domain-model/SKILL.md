@@ -465,7 +465,9 @@ command after a turn that touches the checkout waits for it too — `seedBeside`
 `seedWaited` and `raceSeed` in `runtime.ts` — and runs a failed one again first, except a
 drop's commit, which meets the checkout as the failed seed left it. **A drop with no
 repository or no sandbox reads past a `SeedFailed` that names a turn**, and logs that the
-turn's files may be lost: `droppedAtLastCommit` in `kept-work.ts`. Every other reader of the
+turn's files may be lost: `droppedAtLastCommit` in `kept-work.ts`. It asks whether a branch
+outside the sandbox holds the log's last commit only where some `WorkCommitted` carries a sha
+— `recordedCommit` — since the trak's base is not its work. Every other reader of the
 log counts that turn as work that may be lost. A resumed sandbox, and one found running, is
 seeded before `WorktreeReady` as it always was, and writes no seed event.
 

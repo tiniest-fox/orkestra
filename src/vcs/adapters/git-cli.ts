@@ -4236,8 +4236,8 @@ const commitSandboxed = (
  * machine's copy**: whatever the sandbox held past that copy is gone, and a stale copy
  * reads lost work as nothing to commit. `lost` first, so the next `awake` asks the runner
  * again — and the work that meets the absent sandbox there is told what it starts from.
- * Marked `absent`, so an archive can carry on where the log's last commit is already in
- * the trak's target branch — see `droppedUnreached`; every other commit gives up on it.
+ * Marked `absent`, so an archive can carry on where the log records no commit, or its last
+ * one is already in the trak's target branch — see `droppedUnreached`; every other commit gives up on it.
  */
 const absentAtCommit = (
   proc: ProcessShape,
@@ -4746,8 +4746,8 @@ const heldHere = (
  * it one — an `external` teardown had to run in the checkout first.
  *
  * The failure is marked `noRepository` where the sandbox answers that its checkout has
- * none, so a drop can ask whether the target branch holds the work — see
- * `releasedWithoutRepository`.
+ * none, so a drop can ask whether the log records a commit and the target branch holds it —
+ * see `releasedWithoutRepository`.
  */
 const releaseUnfetched = (
   proc: ProcessShape,

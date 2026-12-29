@@ -1,26 +1,41 @@
 // A sandbox that answers and whose checkout has no git repository. A drop finishes, and
-// releases the sandbox, where nothing ran since the log's last commit and that commit is held
-// outside the sandbox; anywhere else it fails with what may be lost. A Rebuild makes the
-// sandbox again from the trak's branch, without its files.
+// releases the sandbox, where nothing ran since the log's last commit, and either the log
+// records no commit or that commit is held outside the sandbox; anywhere else it fails with
+// what may be lost. A Rebuild makes the sandbox again from the trak's branch, without its files.
 //
 // The `Vcs` is the flow's fake, answering as the git adapter does on such a sandbox — that
-// the adapter answers so is `vcs-git.test.ts`.
+// the adapter answers so is `vcs-git.test.ts` — except where `origin` is the record of
+// branches. Those cases run the git adapter over a cache checkout and a bare `origin` that
+// has lost both the trak's branch and the goal branch it targets.
 
-import { writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Effect, Logger, Ref } from "effect"
+import { Effect, Layer, Logger, Ref } from "effect"
 import { describe, expect, it } from "vitest"
-import { Sandboxes, type Rebuild } from "../../src/vcs/ports/sandboxes.js"
+import { NodeProcessLayer } from "../../src/agent/adapters/process-node.js"
+import { SessionId } from "../../src/agent/types/session.js"
+import { GitCliLayer } from "../../src/vcs/adapters/git-cli.js"
+import { branchFor, worktreePathFor } from "../../src/vcs/logic/paths.js"
+import { Sandboxes, type Rebuild, type SandboxState } from "../../src/vcs/ports/sandboxes.js"
 import { Vcs } from "../../src/vcs/ports/vcs.js"
 import { GitFailed } from "../../src/vcs/types/errors.js"
-import { MergeInto, Removal, type Worktree } from "../../src/vcs/types/worktree.js"
+import {
+  BranchName,
+  CommitSha,
+  MergeInto,
+  Removal,
+  type Worktree,
+  WorktreePath,
+} from "../../src/vcs/types/worktree.js"
 import { NoSandboxesLayer } from "../../src/workflow/adapters/sandboxes-none.js"
-import { Events } from "../../src/workflow/domain/event.js"
-import type { Trak, TrakId } from "../../src/workflow/domain/trak.js"
+import { type Event, Events } from "../../src/workflow/domain/event.js"
+import { GoalId, type Trak, type TrakId } from "../../src/workflow/domain/trak.js"
+import { replayHistory } from "../../src/workflow/domain/replay.js"
 import { Store } from "../../src/workflow/ports/store.js"
 import { advance, renewSandbox } from "../../src/workflow/runtime.js"
-import { composer, runFlowWithAgentLog, step } from "../support/flow.js"
-import { worktreeOf } from "../support/git.js"
+import { composer, type FlowDeps, onGit, runFlowWithAgentLog, step } from "../support/flow.js"
+import { addOrigin, git, worktreeOf } from "../support/git.js"
 import { act, create, human, logTags } from "../support/scenario.js"
 import { seedLog } from "../support/seed.js"
 import { reply } from "../support/scripted-agent.js"
@@ -234,6 +249,190 @@ describe("an archive that could lose work in a checkout with no git repository",
       }),
     )
   })
+})
+
+const GOAL_BRANCH = BranchName.make("goal/ship")
+
+/** The sandbox runs until it is released. */
+const stateAfter = (released: Ref.Ref<number>) =>
+  Effect.map(Ref.get(released), (times): SandboxState => (times === 0 ? "running" : "absent"))
+
+/** What a case over a lost `origin` is handed: the trak, its checkout, and what was done. */
+interface Lost {
+  readonly id: TrakId
+  readonly worktree: Worktree
+  readonly released: Ref.Ref<number>
+  /** What the engine logged. */
+  readonly lines: readonly string[]
+}
+
+/**
+ * `body` over the git adapter with `origin` as the record, on a trak of a goal whose failed
+ * seed killed a turn. Its base is the goal branch's own commit, on no other branch. `origin`
+ * has lost `trak/<id>` and the goal branch, the cache has no `trak/<id>`, and the sandbox's
+ * checkout is a directory with one file and no repository. `then` ends the log.
+ */
+const onLostOrigin = (
+  then: (worktree: Worktree) => readonly Event[],
+  body: (at: Lost) => Effect.Effect<void, unknown, FlowDeps>,
+): Promise<void> =>
+  onGit.runFlowWithAgentLog([], (id, _agentLog, _checks, repoDir) => {
+    const { origin, elsewhere } = addOrigin(repoDir)
+    const branch = branchFor(id)
+    git(elsewhere, "commit", "--quiet", "--allow-empty", "-m", "the goal's own")
+    git(elsewhere, "push", "--quiet", "origin", `HEAD:${GOAL_BRANCH}`, `HEAD:${branch}`)
+    const base = CommitSha.make(git(elsewhere, "rev-parse", "HEAD"))
+    const cache = join(mkdtempSync(join(tmpdir(), "orkestra-cache-")), "cache")
+    const path = worktreePathFor(cache, id)
+    const worktree = { path: WorktreePath.make(path), branch, base }
+    const lines: string[] = []
+    const logger = Logger.make(({ message }) => {
+      lines.push(String(message))
+    })
+    return Effect.gen(function* () {
+      const released = yield* Ref.make(0)
+      const none = yield* Effect.provide(Sandboxes, NoSandboxesLayer)
+      const sandboxes = Layer.succeed(Sandboxes, {
+        ...none,
+        inUse: Effect.succeed(true),
+        holds: () => Effect.succeed(true),
+        status: () => stateAfter(released),
+        release: () => Ref.update(released, (times) => times + 1),
+      })
+      const vcs = GitCliLayer(repoDir, cache).pipe(
+        Layer.provide(Layer.merge(NodeProcessLayer, sandboxes)),
+      )
+      yield* Effect.gen(function* () {
+        git(origin, "branch", "-D", branch, GOAL_BRANCH)
+        expect(git(cache, "for-each-ref", `refs/heads/${branch}`)).toBe("")
+        mkdirSync(path, { recursive: true })
+        writeFileSync(join(path, "notes.md"), "left by the killed turn\n")
+        yield* seedLog(yield* Store, id, [
+          Events.trakForGoal("x", "manual", GoalId.make("ship-1"), undefined, false, {
+            on: GOAL_BRANCH,
+          }),
+          Events.seedStarted(),
+          Events.worktreeReady(worktree),
+          ...then(worktree),
+        ])
+        yield* body({ id, worktree, released, lines })
+      }).pipe(
+        Effect.provide(Layer.merge(vcs, sandboxes)),
+        Effect.provide(Logger.replace(Logger.defaultLogger, logger)),
+      )
+    }).pipe(Effect.orDie)
+  })
+
+/** The failed seed that killed a turn, named by the session its CLI had announced. */
+const killedTurn = Events.seedFailed("no space left on device", undefined, {
+  sessionId: SessionId.make("01a1170a-032b-7a91-90b4-d2cab7772db1"),
+})
+
+/** The refusal a trak in this state was left at, naming its base as its last commit. */
+const refusedForBase = ({ path, branch, base }: Worktree): Event =>
+  Events.worktreeFailed(
+    `commit: the sandbox's checkout at ${path} has no git repository, and neither ${branch} nor its target branch is known to hold ${base}, its last recorded commit, so that commit may be lost (could not be read: fetch trak branch from origin: git fetch --quiet --no-tags --no-write-fetch-head origin +refs/heads/${branch}:refs/heads/${branch} exited 128: fatal: couldn't find remote ref refs/heads/${branch}; fetch target branch: git fetch --quiet origin ${GOAL_BRANCH} exited 128: fatal: couldn't find remote ref ${GOAL_BRANCH}). The sandbox is kept.`,
+  )
+
+/** The engine log's account of a drop that carried on. */
+const dropLine = (lines: readonly string[]): string =>
+  lines.find((line) => line.includes("the drop commits nothing")) ?? ""
+
+describe("archiving where origin has lost the trak's branch and its goal branch", () => {
+  it("ends Abandoned, the sandbox released once, where nothing was committed", async () => {
+    expect.hasAssertions()
+    await onLostOrigin(
+      () => [killedTurn],
+      ({ id, released, lines }) =>
+        Effect.gen(function* () {
+          const archived = yield* advance(id, Events.abandoned("archived"))
+          expect(archiveError(archived)).toBe("")
+          expect(archived.state._tag).toBe("Abandoned")
+          expect(yield* Ref.get(released)).toBe(1)
+          expect((yield* logTags(id)).slice(-4)).toEqual([
+            "SeedFailed",
+            "Abandoned",
+            "WorkCommitted",
+            "WorktreeRemoved",
+          ])
+          expect(yield* lastCommit(id)).toBeUndefined()
+          const drop = dropLine(lines)
+          expect(drop).toMatch(/SeedFailed ran with nothing committed, so any files .* are lost/)
+          expect(drop).toContain("nothing was committed, so no commit can be lost")
+          expect(drop).not.toContain("holds that commit")
+        }),
+    )
+  }, 20_000)
+
+  it("ends Abandoned on the Restart of an archive refused for the trak's base", async () => {
+    expect.hasAssertions()
+    await onLostOrigin(
+      (worktree) => [killedTurn, Events.abandoned("archived"), refusedForBase(worktree)],
+      ({ id, worktree, released }) =>
+        Effect.gen(function* () {
+          const stood = replayHistory(id, yield* (yield* Store).events(id))
+          expect(archiveError(stood)).toContain(`known to hold ${worktree.base}`)
+          const retried = yield* advance(id, Events.restarted(undefined))
+          expect(archiveError(retried)).toBe("")
+          expect(retried.state._tag).toBe("Abandoned")
+          expect(yield* Ref.get(released)).toBe(1)
+          expect((yield* logTags(id)).slice(-3)).toEqual([
+            "Restarted",
+            "WorkCommitted",
+            "WorktreeRemoved",
+          ])
+        }),
+    )
+  }, 20_000)
+
+  it("ends Abandoned on the Restart of an archive that failed after the release", async () => {
+    expect.hasAssertions()
+    await onLostOrigin(
+      () => [killedTurn],
+      ({ id, released }) =>
+        Effect.gen(function* () {
+          const vcs = yield* Vcs
+          const failed = yield* Effect.provideService(
+            advance(id, Events.abandoned("archived")),
+            Vcs,
+            { ...vcs, deleteBranch: unread },
+          )
+          expect(archiveError(failed)).toBe("read: disk is gone")
+          expect(yield* Ref.get(released)).toBe(1)
+          const retried = yield* advance(id, Events.restarted(undefined))
+          expect(archiveError(retried)).toBe("")
+          expect(retried.state._tag).toBe("Abandoned")
+          expect(yield* Ref.get(released)).toBe(1)
+        }),
+    )
+  }, 20_000)
+
+  const recorded = CommitSha.make("c".repeat(40))
+  it.each([
+    ["the last commit recorded", [Events.workCommitted(recorded, 0)]],
+    [
+      "one before a commit of nothing",
+      [recorded, undefined].map((sha) => Events.workCommitted(sha)),
+    ],
+  ])(
+    "fails naming a commit held nowhere, the sandbox kept: %s",
+    async (_, commits) => {
+      expect.hasAssertions()
+      await onLostOrigin(
+        () => [...commits, killedTurn],
+        ({ id, released }) =>
+          Effect.gen(function* () {
+            const archived = yield* advance(id, Events.abandoned("archived"))
+            const error = archiveError(archived)
+            expect(error).toContain(`is known to hold ${recorded}, its last recorded commit`)
+            expect(error).toContain("could not be read: fetch trak branch from origin")
+            expect(error).toContain("The sandbox is kept.")
+            expect(yield* Ref.get(released)).toBe(0)
+          }),
+      )
+    },
+    20_000,
+  )
 })
 
 describe("a step's commit in a checkout with no git repository", () => {

@@ -192,6 +192,16 @@ export const lastCommitted = (history: History): CommitSha | undefined => {
   return committed?._tag === "WorkCommitted" ? committed.sha : undefined
 }
 
+/**
+ * The newest commit any `WorkCommitted` recorded, or `undefined` where the log records no
+ * commit of the trak's. **Not `lastCommitted`**: a later `WorkCommitted` with no sha does not
+ * undo an earlier commit, and a drop that read it as nothing committed would lose that one.
+ */
+export const recordedCommit = (history: History): CommitSha | undefined =>
+  history
+    .flatMap((event) => (event._tag === "WorkCommitted" ? [event.sha] : []))
+    .findLast((sha) => sha !== undefined)
+
 /** An event that ran something, as a person reads it in a refusal. */
 const nameOf = (event: Event): string => {
   const step = "step" in event && typeof event.step === "number" ? ` at step ${event.step}` : ""

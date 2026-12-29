@@ -15,6 +15,9 @@
  * **A call from the view is sent whether or not a person pressed anything.** A view may
  * call a tool as it loads, and with no turn running that starts a CLI — which spends
  * nothing, and is ended by the engine once it has been idle.
+ * **Except while nobody can see the page** (`api/seen.ts`), where a view's own timer would
+ * be the one thing still sending. Refused rather than held, or a timer's calls would pile up
+ * and all be sent on return.
  *
  * `starting` is the first call after a turn, while the CLI it needs comes up; `failed`
  * is that CLI not coming up, in a sentence, until the next call is sent.
@@ -23,6 +26,7 @@
 import type { RefObject } from "react"
 import { useEffect, useRef, useState } from "react"
 import { RefusedError } from "../../../../api/http"
+import { pageSeen } from "../../../../api/seen"
 import type { ViewDto, ViewResultDto } from "../../../../api/types"
 import { refusalSaid } from "../../../../format/refusal"
 import { type HostAct, hostActs, rpcError, rpcResult, toolResult } from "./viewHost"
@@ -86,6 +90,10 @@ export const useViewHost = (
     const call = async (act: Extract<HostAct, { kind: "call" }>): Promise<void> => {
       if (!view.answers) {
         post(rpcError(act.id, "this trak's checkout is removed"))
+        return
+      }
+      if (!pageSeen()) {
+        post(rpcError(act.id, "the page is not on screen"))
         return
       }
       setFailed(undefined)

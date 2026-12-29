@@ -7,8 +7,8 @@
  * subscription per screen is a subscription that ends when you navigate.
  *
  * **Being a component is also what puts it inside `SessionGate`'s children**, which is
- * what unmounts it on a refusal: an `EventSource` answered 401 closes for good, so the
- * stream must not outlive the session or open before one.
+ * what unmounts it on a refusal: the stream must not outlive the session or open before
+ * one, and mounting it again is what opens it after a login.
  *
  * A new row for `client-style`'s admission table: kind `mount` — a component whose
  * whole body is one hook and whose render is nothing.

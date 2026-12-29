@@ -56,7 +56,7 @@ const scripted = (): {
   let deliver: ((frame: EngineFrameDto) => void) | undefined
   let closed = false
   return {
-    subscribe: (onFrame) => {
+    subscribe: ({ onFrame }) => {
       deliver = onFrame
       return () => {
         closed = true
@@ -90,16 +90,41 @@ describe("useEngineStream", () => {
   it("asks which client the engine serves each time the stream connects", () => {
     const client = new QueryClient()
     client.setQueryData(queryKeys.build, "old")
-    let connect: (() => void) | undefined
+    let connect: ((missed: boolean) => void) | undefined
     render(
-      wrap(client, (_frame, _error, onOpen) => {
+      wrap(client, ({ onOpen }) => {
         connect = onOpen
         return () => {}
       }),
     )
     expect(client.getQueryState(queryKeys.build)?.isInvalidated).toBe(false)
-    act(() => connect?.())
+    act(() => connect?.(false))
     expect(client.getQueryState(queryKeys.build)?.isInvalidated).toBe(true)
+  })
+
+  it("re-reads everything held where a new connection may have missed frames", () => {
+    const client = cached()
+    client.setQueryData(queryKeys.changes(ID, "2"), "a slice that is never stale by itself")
+    render(
+      wrap(client, ({ onOpen }) => {
+        onOpen(true)
+        return () => {}
+      }),
+    )
+    expect(client.getQueryState(queryKeys.trak(ID))?.isInvalidated).toBe(true)
+    expect(client.getQueryState(queryKeys.changes(ID, "2"))?.isInvalidated).toBe(true)
+  })
+
+  it("asks for the session again when the stream is refused by it, for the gate to read", () => {
+    const client = new QueryClient()
+    client.setQueryData(queryKeys.session, true)
+    render(
+      wrap(client, ({ onRefused }) => {
+        onRefused()
+        return () => {}
+      }),
+    )
+    expect(client.getQueryState(queryKeys.session)?.isInvalidated).toBe(true)
   })
 })
 

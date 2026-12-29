@@ -197,3 +197,10 @@ export const formOfPixels = (pixels: Uint8ClampedArray, side: number): IconForm 
       if (alphaAt(x, y) < 255 && !cutAway(x, y, side)) return "glyph"
   return { ground: groundOf(pixels, side) }
 }
+
+/**
+ * The address a project's frame loads, or `undefined` where it can have no frame: its engine
+ * is not started, or the desktop shell draws it in a view of its own and sends no `href`.
+ */
+export const frameHref = (project: RailProjectDto | undefined): string | undefined =>
+  project?.engine === "started" ? project.href : undefined

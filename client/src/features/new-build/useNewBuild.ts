@@ -2,9 +2,9 @@
  * Whether to offer a reload into a newer client, and the two answers a person can give.
  *
  * The engine reports which build `client/dist` holds now on `/api/health`; the page asks
- * on a slow poll while the tab is visible, when the tab becomes visible again, and each
- * time the stream connects (`useEngineStream` invalidates the key). A hidden tab does not
- * poll, which TanStack gives for nothing.
+ * on a slow poll while the page is seen, when it is seen again, and each time the stream
+ * connects (`useEngineStream` invalidates the key). A page nobody can see asks nothing —
+ * `quietQueries`.
  *
  * **The page never reloads by itself.** Nothing saves a half-typed message, so the
  * reload happens only when somebody presses it. *Later* sets the offered id aside for the
@@ -32,8 +32,8 @@ export const buildQueryOptions = (
     queryFn: read,
     enabled: own !== undefined,
     refetchInterval: BUILD_POLL_MS,
-    // The tab-return check. TanStack's focus is `visibilitychange`, and the answer is
-    // always stale, so every return asks.
+    // The check on return. TanStack's focus is the page being seen (`quietQueries`), and the
+    // answer is always stale, so every return asks.
     refetchOnWindowFocus: true,
     // A failed read is *could not tell*, and the next poll is the retry.
     retry: false,

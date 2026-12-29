@@ -1,11 +1,20 @@
 /**
- * Tier 2: where a project's frame first mounts, kept for as long as the page is open — a
- * frame whose address changed after it mounted would load again.
+ * Tier 2: where a project's frame mounts, kept for as long as the frame is — a frame whose
+ * address changed after it mounted would load again.
  */
 
 import { describe, expect, it } from "vitest"
 import { renderHook } from "@testing-library/react"
+import type { RailProjectDto } from "../../api/types"
 import { useVisited } from "./useVisited"
+
+const PROJECTS: readonly RailProjectDto[] = ["/a", "/b", "/c"].map((path) => ({
+  path,
+  name: path,
+  short: path,
+  engine: "started",
+  href: `/p${path}/`,
+}))
 
 interface Shown {
   readonly path?: string
@@ -14,7 +23,7 @@ interface Shown {
 }
 
 const visits = (first: Shown) =>
-  renderHook(({ path, trak, goal }: Shown) => useVisited(path, trak, goal), {
+  renderHook(({ path, trak, goal }: Shown) => useVisited(PROJECTS, path, trak, goal), {
     initialProps: first,
   })
 

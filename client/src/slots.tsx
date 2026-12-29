@@ -109,10 +109,12 @@ export interface HostRailArgs {
  * page that lists traks and goals across projects and opens one where the person already is.
  * It holds a trak or a goal, one at a time, so a host names one of the two.
  * The project's frame is placed in the drawer's box, the pane stays drawn and pressable
- * beside it on a desk, and `strip` is drawn above the box at its width.
+ * beside it on a desk, and `strip` is drawn above the box at its width. A project starting or
+ * asleep draws the waiting screen in the box until its frame has drawn, and one whose start
+ * failed draws the failure there.
  */
 export interface HostDrawer {
-  /** The project whose frame is placed — a rail project's `path`. */
+  /** The project whose drawer is shown — a rail project's `path`. */
   readonly path: string
   /** The trak the frame opens. */
   readonly trak?: string | undefined

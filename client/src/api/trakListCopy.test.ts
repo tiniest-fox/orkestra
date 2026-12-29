@@ -24,6 +24,7 @@ import {
   readTrakListCopy,
   saveTrakListCopy,
   sweepTrakListCopies,
+  watchTrakListCopy,
   type TrakListCopy,
 } from "./trakListCopy"
 import type { TrakStateDto, TrakSummaryDto } from "./types"
@@ -337,5 +338,43 @@ describe("deleting copies", () => {
     saveTrakListCopy("/p/sam/", "sam", NOW, copyOf())
     sweepTrakListCopies("kit", NOW, new Set([A, "/p/old/", "/p/sam/"]))
     expect(Object.keys(window.localStorage)).toEqual([KEY_A])
+  })
+})
+
+/** What a browser raises here when another document writes or deletes a key. */
+const deleted = (key: string | null, newValue: string | null = null): void => {
+  window.dispatchEvent(new StorageEvent("storage", { key, newValue }))
+}
+
+describe("watching a copy that is on screen", () => {
+  it("says the copy is gone when it is deleted or cleared, here or by another document", () => {
+    const gone = vi.fn<() => void>()
+    const stop = watchTrakListCopy(A, gone)
+    deleted("/p/b/orkestra_trak_list")
+    deleted(KEY_A, "a newer copy")
+    expect(gone).not.toHaveBeenCalled()
+    deleted(KEY_A)
+    deleted(null)
+    clearTrakListCopies()
+    expect(gone).toHaveBeenCalledTimes(3)
+    stop()
+    deleted(KEY_A)
+    clearTrakListCopies()
+    expect(gone).toHaveBeenCalledTimes(3)
+  })
+
+  it("says so once the copy passes a day old, and not before", () => {
+    vi.useFakeTimers({ now: NOW })
+    saveTrakListCopy(A, "kit", NOW - COPY_MS + 1000, copyOf())
+    const gone = vi.fn<() => void>()
+    const stop = watchTrakListCopy(A, gone)
+    vi.advanceTimersByTime(1000)
+    expect(titleAt(A, "kit", Date.now())).toBe("Ship the rail")
+    expect(gone).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    expect(gone).toHaveBeenCalledOnce()
+    expect(titleAt(A, "kit", Date.now())).toBeUndefined()
+    stop()
+    vi.useRealTimers()
   })
 })

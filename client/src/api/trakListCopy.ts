@@ -339,6 +339,34 @@ export const sweepTrakListCopies = (
 export const clearingMarker = (): string | undefined =>
   quietly(() => window.localStorage.getItem(CLEARED)) ?? undefined
 
+/** Told when this document clears every copy: `storage` events reach only the others. */
+const clearings = new Set<() => void>()
+
+/**
+ * Call `onGone` once the copy under `base` may no longer be drawn: it was deleted, here or by
+ * another document, or it reached a day old. For a page that draws one for as long as an
+ * engine takes. Returns the unsubscribe.
+ */
+export const watchTrakListCopy = (base: string, onGone: () => void): (() => void) => {
+  const key = keyOf(base)
+  const onStorage = (event: StorageEvent): void => {
+    // A null key is the whole storage cleared. A new copy is no reason to redraw.
+    if (event.key === null || (event.key === key && event.newValue === null)) onGone()
+  }
+  const stamp = decodeStamp(quietly(() => window.localStorage.getItem(key)))
+  const lapse =
+    stamp._tag === "Right"
+      ? window.setTimeout(onGone, stamp.right.at + COPY_MS - Date.now() + 1)
+      : undefined
+  window.addEventListener("storage", onStorage)
+  clearings.add(onGone)
+  return () => {
+    window.clearTimeout(lapse)
+    window.removeEventListener("storage", onStorage)
+    clearings.delete(onGone)
+  }
+}
+
 /** `getRandomValues`, because `randomUUID` is missing on a page served over plain http. */
 const markCleared = (): void => {
   quietly(() => {
@@ -360,4 +388,5 @@ export const forgetTrakListCopy = (base: string): void => {
 export const clearTrakListCopies = (): void => {
   for (const { key } of copies()) drop(key)
   markCleared()
+  for (const gone of clearings) gone()
 }

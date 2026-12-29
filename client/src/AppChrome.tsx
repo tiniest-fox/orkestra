@@ -43,19 +43,16 @@
 
 import type { ReactNode } from "react"
 import { Outlet } from "@tanstack/react-router"
-import { Plus, Search } from "lucide-react"
 import type { OpenerKindDto } from "./api/types"
-import BlockedDoor, { MUTED } from "./components/BlockedDoor"
-import Button from "./components/Button"
+import BarDoors from "./components/BarDoors"
 import OpenerControl from "./components/OpenerControl"
-import PhoneSearch from "./components/PhoneSearch"
 import EngineStream from "./EngineStream"
 import SessionGate from "./features/login/SessionGate"
 import NewBuildBand from "./features/new-build/NewBuildBand"
 import { type OpenerChoosing, useChooseOpener } from "./hooks/useChooseOpener"
 import { type OpenersListing, useOpenerListing } from "./hooks/useOpenerListing"
 import { type CheckoutOpening, useOpenProjectCheckout } from "./hooks/useOpenProjectCheckout"
-import { paletteChord, setPaletteOpen } from "./hooks/usePalette"
+import { setPaletteOpen } from "./hooks/usePalette"
 import { useEngineName } from "./hooks/useEngineName"
 import { useHostFrame } from "./hooks/useHostFrame"
 import { useNotificationOpens } from "./hooks/useNotificationOpens"
@@ -110,50 +107,23 @@ const ProjectOpeners = (): ReactNode => {
   )
 }
 
-/**
- * New Trak. **A door whose every choice a host has blocked stays in place, muted**, and its
- * press opens the host's answer under it (`BlockedDoor`) rather than a page that would send
- * the person back. In the slot for `ProjectOpeners`' reason: the door asks the agents and
- * the models, which must not be asked before the login.
- */
-const StartDoorButtons = (): ReactNode => {
-  const { trak } = useStartDoors()
-  return trak.off === undefined ? (
-    <Button to="/traks/new" size="sm" icon={Plus}>
-      New Trak
-    </Button>
-  ) : (
-    <BlockedDoor block={trak.off} at="below-end">
-      {(press) => (
-        <span className={MUTED}>
-          <Button size="sm" icon={Plus} {...press}>
-            New Trak
-          </Button>
-        </span>
-      )}
-    </BlockedDoor>
-  )
-}
-
 const openPalette = (): void => {
   setPaletteOpen(true)
 }
 
-/** The ⌘K press on a desk; on a phone a 44px search glyph at the header's right edge. */
-const SearchDoor = (): ReactNode => {
-  const phone = usePhone()
-  if (phone) return <PhoneSearch onSearch={openPalette} />
-  return (
-    <Button
-      size="sm"
-      variant="quiet"
-      icon={Search}
-      kbd={paletteChord.hint}
-      onClick={openPalette}
-      aria-label="Search traks and files"
-    />
-  )
-}
+/**
+ * The bar's slot — `BarDoors`, given what this project and its host say. A component of its
+ * own for `ProjectOpeners`' reason: the door to a new trak asks the agents and the models,
+ * which must not be asked before the login.
+ */
+const ChromeDoors = (): ReactNode => (
+  <BarDoors
+    phone={usePhone()}
+    onSearch={openPalette}
+    openers={<ProjectOpeners />}
+    off={useStartDoors().trak.off}
+  />
+)
 
 const AppChrome = (): ReactNode => {
   const phone = usePhone()
@@ -164,23 +134,8 @@ const AppChrome = (): ReactNode => {
   return (
     <SessionGate
       layout={covered || only ? "covered" : phone ? { name } : undefined}
-      action={
-        /* The actions slot the round drew and turned off, because nothing in this
-         client could start a trak. It can now — and the gate empties the slot again
-         while locked, because the door is a link to a route the guard refuses.
-
-         Hidden below the phone breakpoint, where the top bar keeps the mark, the word
-         and the search glyph: the list's dock carries the door there, under the
-         thumb, as one pill. CSS rather than the hook because the chrome holds
-         no state and the dock is the list page's own. */
-        <span className="flex items-center gap-2">
-          <SearchDoor />
-          <span className="flex items-center gap-2 max-sm:hidden">
-            <ProjectOpeners />
-            <StartDoorButtons />
-          </span>
-        </span>
-      }
+      // The gate empties the slot while locked: its door is a link to a route the guard refuses.
+      action={<ChromeDoors />}
     >
       <EngineStream />
       {!only && <NewBuildBand />}

@@ -24,7 +24,11 @@ the standing check on the phone layout. Its cases _measure_: touch targets again
 happy-dom can see none of that, which is why those claims live here and not in a
 `*.phone.test.tsx`.
 
-**What only a host's build draws is not measured here.** A host's rail comes from slots
+**`rail.phone.spec.ts` stands in for a host**, under the same project, to measure the rail
+page while a project's engine starts: a fake bridge brings the rail, and the module that
+names the signed-in person is rewritten as Vite serves it.
+
+**Nothing else that only a host's build draws is measured here.** A host's rail comes from slots
 whose public defaults draw nothing, so a case about it fails here;
 a host's own build measures them. The helpers a phone spec shares are in `phone.ts`.
 

@@ -35,8 +35,8 @@ import { defineConfig } from "@playwright/test"
  * test another checkout's build and pass.
  *
  * **Two projects, split by file.** `chromium` runs `app.spec.ts` at Playwright's default
- * desktop viewport; `phone` runs `phone.spec.ts` at 375×667 — the narrowest device in
- * scope — with `hasTouch` and `isMobile`, which is what makes Chromium answer
+ * desktop viewport; `phone` runs `phone.spec.ts` and `rail.phone.spec.ts` at
+ * 375×667 — the narrowest device in scope — with `hasTouch` and `isMobile`, which is what makes Chromium answer
  * `(pointer: coarse)` and so selects every touch branch the app has. The phone specs are
  * the only standing check that can *measure* the phone layout: happy-dom loads no stylesheet
  * and reports every box as 0, so the 640px seam, the 44px touch floor and the safe-area
@@ -45,7 +45,8 @@ import { defineConfig } from "@playwright/test"
  * double the wall clock to assert half-truths.
  *
  * **What only a host's build draws is not here.** This config serves the public client,
- * whose slots draw nothing.
+ * whose slots draw nothing. The one exception is the rail page while a project starts, which
+ * `rail.phone.spec.ts` reaches by standing in for the host.
  */
 const FIRST_E2E_PORT = 20_000
 const E2E_PAIRS = 1_000

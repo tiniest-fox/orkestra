@@ -20,7 +20,8 @@ import { tileLabel } from "./tile"
  * press that opens the sheet.
  *
  * Search asks the open project's frame to open its palette, so it is disabled wherever
- * no frame is there to ask — `PhoneSearch` says why it stays drawn.
+ * no frame is there to ask, and while the waiting screen covers it — `PhoneSearch` says
+ * why it stays drawn.
  *
  * **It is the same header over every screen of the frame** — the list, a trak, a goal, a
  * new trak — so it takes no word from the frame about which one is open. A header that

@@ -2,6 +2,8 @@ import type { ReactNode } from "react"
 import type { RailProjectDto } from "../../api/types"
 import { frameHref } from "./tile"
 import type { Visit } from "./useVisited"
+import type { Wait } from "./useWaits"
+import WaitingScreen from "./WaitingScreen"
 
 /** Where one frame's box is: hidden, over the whole pane, or in the drawer's box. */
 const boxClass = (placed: { readonly wide: boolean; readonly phone: boolean } | undefined) => {
@@ -30,9 +32,15 @@ const source = (href: string, { trak, goal }: Visit): string => {
  *
  * **Only a project whose engine is started has a frame.** The host answers a project it
  * cannot forward to with a JSON body, and a frame would show it as text; the pane draws
- * the loading frame or the failure instead, and the frame mounts once the engine answers.
+ * the failure or the box draws the waiting screen instead, and the frame mounts once the
+ * engine answers.
  * One whose engine stops is dropped, and mounts again only when it is next shown —
  * `useVisited`.
+ *
+ * **The waiting screen is drawn in the box its project's frame will have**, which exists
+ * before the frame does, and over the frame until that has drawn — `useWaits`. The covered
+ * frame is `inert`, since nobody can see what a press or a focus would reach. Only a frame
+ * that opens at its list may be stood in for by the greyed one.
  *
  * **A frame placed in the drawer's box keeps its element**, and only its box's classes
  * move: on a desk to the right edge at the drawer's width, the pane pressable beside it
@@ -46,6 +54,8 @@ const ProjectFrames = ({
   visited,
   selected,
   placed,
+  waits,
+  onLoad,
 }: {
   readonly projects: readonly RailProjectDto[]
   readonly visited: readonly Visit[]
@@ -57,32 +67,63 @@ const ProjectFrames = ({
         readonly wide: boolean
         readonly phone: boolean
         readonly strip: ReactNode
+        /** What the box holds in the frame's place, where the project's start failed. */
+        readonly failed: ReactNode
       }
     | undefined
-}): ReactNode =>
-  visited.map((visit) => {
-    const { path } = visit
+  readonly waits: ReadonlyMap<string, Wait>
+  /** A project's frame has loaded its document. */
+  readonly onLoad: (path: string) => void
+}): ReactNode => {
+  const visitOf = (path: string): Visit | undefined => visited.find((visit) => visit.path === path)
+  // A box with no frame yet comes last, where its frame is mounted: a box that moved among
+  // the others would load its frame again.
+  const paths = new Set([
+    ...visited.map((visit) => visit.path),
+    ...waits.keys(),
+    ...(placed === undefined ? [] : [placed.path]),
+  ])
+  return [...paths].map((path) => {
+    const visit = visitOf(path)
     const project = projects.find((p) => p.path === path)
-    const href = frameHref(project)
-    if (project === undefined || href === undefined) return null
+    if (project === undefined) return null
+    const href = visit === undefined ? undefined : frameHref(project)
+    const wait = waits.get(path)
     const here = placed?.path === path ? placed : undefined
     const shown = path === selected || here !== undefined
     return (
       // The box is what is positioned, because a frame is a replaced element: placed by its
       // four edges alone it keeps its intrinsic 300×150. It stops short of the home
-      // indicator, which a document inside a frame cannot see to pay for itself.
+      // indicator, which a document inside a frame cannot see to pay for itself, and which
+      // the greyed list inside it must therefore not pay for a second time.
       <div key={path} hidden={!shown} inert={!shown} className={boxClass(here)}>
         {here === undefined ? null : <div className="shrink-0">{here.strip}</div>}
-        {/* No sandbox, unlike a view's frame: this is the app itself, on this origin, and it
-            needs its scripts and its origin both — a sandbox granting the two is none. */}
-        {/* oxlint-disable-next-line react/iframe-missing-sandbox -- the frame is this origin's own app */}
-        <iframe
-          src={source(href, visit)}
-          title={project.name}
-          className="min-h-0 w-full flex-1 border-0 bg-canvas"
-        />
+        <div className="relative flex min-h-0 flex-1 flex-col [--spacing-safe-b:0px]">
+          {href !== undefined && visit !== undefined && (
+            // No sandbox, unlike a view's frame: this is the app itself, on this origin, and it
+            // needs its scripts and its origin both — a sandbox granting the two is none.
+            // oxlint-disable-next-line react/iframe-missing-sandbox -- the frame is this origin's own app
+            <iframe
+              src={source(href, visit)}
+              title={project.name}
+              inert={wait === "waiting"}
+              onLoad={() => onLoad(path)}
+              className="min-h-0 w-full flex-1 border-0 bg-canvas"
+            />
+          )}
+          {wait !== undefined && (
+            <WaitingScreen
+              name={project.name}
+              href={project.href}
+              list={here === undefined && visit?.trak === undefined && visit?.goal === undefined}
+              leaving={wait === "leaving"}
+            />
+          )}
+          {here?.failed}
+        </div>
       </div>
     )
   })
+}
 
 export default ProjectFrames

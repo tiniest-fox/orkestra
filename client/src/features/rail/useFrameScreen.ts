@@ -47,6 +47,8 @@ export interface FrameScreens {
   readonly search: (() => void) | undefined
   /** The placed frame's drawer is wide. */
   readonly wide: boolean
+  /** What a project's mounted frame last reported; `undefined` before it has spoken. */
+  readonly reportOf: (project: RailProjectDto) => FrameScreen | undefined
 }
 
 const baseOf = (project: RailProjectDto | undefined): string | undefined => {
@@ -135,10 +137,14 @@ export const useFrameScreen = (
         tellDrawer(screen.frame, true, trak, goal)
       } else if (told.current.delete(screen.base)) tellDrawer(screen.frame, false)
   }, [screens, drawerBase, trak, goal])
-  const selectedBase = baseOf(selected)
-  const screen = selectedBase === undefined ? undefined : screens.get(selectedBase)
+  const reportOf = (project: RailProjectDto | undefined): FrameScreen | undefined => {
+    const at = baseOf(project)
+    return at === undefined ? undefined : screens.get(at)
+  }
+  const screen = reportOf(selected)
   return {
     search: screen === undefined ? undefined : () => askSearch(screen.frame),
     wide: drawerBase !== undefined && wide.get(drawerBase) === true,
+    reportOf,
   }
 }

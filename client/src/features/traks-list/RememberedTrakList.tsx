@@ -1,13 +1,14 @@
 /**
  * The trak list page drawn from a saved copy (`api/trakListCopy.ts`), for a host's page to
- * show while the project's engine starts. The same view the live page draws, handed what
- * the copy holds and presses that do nothing, so drawing it sends no request.
+ * show while the project's engine starts. The same bar and view the live page draws, handed
+ * what the copy holds and presses that do nothing, so drawing it sends no request. On a phone
+ * there is no bar, since the host's page draws its own header there.
  *
- * **It only draws.** The caller makes it `inert`, greys it and stops its animations, and
- * mounts it under a `QueryClientProvider`, which a row's Archive press reads.
+ * **It only draws.** The caller makes it `inert`, greys it and stops its animations.
  *
- * **It brings a router of its own**, because a row's title is a `Link` and the page this is
- * drawn on has none. Its history is in memory, so nothing here can move the page's address.
+ * **It brings a router and a query client of its own**, because a row's title is a `Link`, a
+ * row's Archive press reads a client, and a page this is drawn on may have neither. The
+ * history is in memory, so nothing here can move the page's address.
  */
 
 import { useState, type ReactNode } from "react"
@@ -17,7 +18,10 @@ import {
   createRootRoute,
   createRouter,
 } from "@tanstack/react-router"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import type { TrakListCopy } from "../../api/trakListCopy"
+import AppBar from "../../components/AppBar"
+import BarDoors from "../../components/BarDoors"
 import { gitView } from "./git/gitView"
 import type { GitBar } from "./git/useGitBar"
 import type { ProjectProcesses } from "./processes/useProjectProcesses"
@@ -54,31 +58,35 @@ const RememberedTrakList = ({
   readonly phone: boolean
 }): ReactNode => {
   const [router] = useState(memoryRouter)
+  const [client] = useState(() => new QueryClient())
   const { traks } = copy.list
   const memory = new Map(copy.pulls.map(({ branch, pull, at }) => [branch, { pull, at }]))
   return (
-    <RouterContextProvider router={router}>
-      <TraksListView
-        phone={phone}
-        list={copy.list}
-        error={null}
-        onRetry={still}
-        goals={copy.goals}
-        dismissal={{ dismiss: still, dismissing: undefined }}
-        agents={copy.agents}
-        rungs={rungsOf(traks, copy.forge, askedBranches(forgeBranches(traks)), memory)}
-        files={new Map(copy.files)}
-        git={gitOf(copy.git)}
-        processes={processesOf(copy.processes)}
-        usage={copy.usage}
-        browser={{ open: false, toggle: still }}
-        off={{ trak: undefined }}
-        stacked={false}
-        rail={false}
-        openTrak={undefined}
-        openGoal={undefined}
-      />
-    </RouterContextProvider>
+    <QueryClientProvider client={client}>
+      <RouterContextProvider router={router}>
+        {!phone && <AppBar action={<BarDoors phone={false} onSearch={still} off={undefined} />} />}
+        <TraksListView
+          phone={phone}
+          list={copy.list}
+          error={null}
+          onRetry={still}
+          goals={copy.goals}
+          dismissal={{ dismiss: still, dismissing: undefined }}
+          agents={copy.agents}
+          rungs={rungsOf(traks, copy.forge, askedBranches(forgeBranches(traks)), memory)}
+          files={new Map(copy.files)}
+          git={gitOf(copy.git)}
+          processes={processesOf(copy.processes)}
+          usage={copy.usage}
+          browser={{ open: false, toggle: still }}
+          off={{ trak: undefined }}
+          stacked={false}
+          rail={false}
+          openTrak={undefined}
+          openGoal={undefined}
+        />
+      </RouterContextProvider>
+    </QueryClientProvider>
   )
 }
 

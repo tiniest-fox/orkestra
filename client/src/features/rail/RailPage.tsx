@@ -23,6 +23,7 @@ import { usePane } from "./usePane"
 import { useRail } from "./useRail"
 import { useRailPresses } from "./useRailPresses"
 import type { RailPresses } from "./useRail"
+import { useSweepTrakLists } from "./useSweepTrakLists"
 import { useVisited } from "./useVisited"
 
 /**
@@ -183,6 +184,7 @@ const RailPage = (): ReactNode => {
   const phone = usePhone()
   const [sheet, setSheet] = useState(false)
   const rail = state.data
+  useSweepTrakLists(rail)
   const host = rail?.host === true
   const compact = phone && (rail === undefined || host)
   const projects = rail?.projects ?? []

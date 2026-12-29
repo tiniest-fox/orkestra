@@ -65,6 +65,15 @@ export const hostTransport: HostTransport | undefined = undefined
  */
 export const personPicture: ((login: string) => string | undefined) | undefined = undefined
 
+/**
+ * The host's id for the person signed in now, or `undefined` while it is not known. Read by
+ * a project's own client and by the rail page, which must answer alike: the remembered trak
+ * list is saved under this id and drawn only for it (`api/trakListCopy.ts`). A hook, because
+ * a host may have to ask who it is. The public build has no host to name anybody, so no list
+ * is ever remembered.
+ */
+export const useSignedInPerson = (): string | undefined => undefined
+
 /** The host's presses on its own list that the public rail and pane make. */
 export interface HostPresses {
   /** Open the repo search for the host's own list. */

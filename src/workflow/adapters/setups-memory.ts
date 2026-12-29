@@ -75,6 +75,7 @@ export const MemorySetupsLayer = Layer.scoped(
       stop,
       start,
       started: (id: TrakId) => Effect.map(Ref.get(runs), (all) => all.has(id)),
+      running: (id: TrakId) => FiberMap.has(fibers, id),
       settle,
       outcome,
     }

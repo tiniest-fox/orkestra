@@ -18,6 +18,7 @@ import { Store } from "../../workflow/ports/store.js"
 import { Forge } from "../../vcs/ports/forge.js"
 import { Vcs } from "../../vcs/ports/vcs.js"
 import { toMergePreviewDto } from "../dto.js"
+import { asEngineAction } from "../engine-actions.js"
 import { HostGit } from "../host-git.js"
 import {
   destinationDirty,
@@ -140,20 +141,27 @@ const mergePullRequestRoute = Router.post(
       return yield* refuse(409, PullNotMergedDto.make({ why }))
     }
     const base = answer.pullRequest.base
-    return yield* ForgeMerge.$match(yield* forge.merge(branch, trak.mergeMethod), {
-      Merged: () =>
-        Effect.as(
-          base === undefined ? Effect.void : Effect.flatMap(HostGit, (git) => git.afterMerge(base)),
-          ServerResponse.empty({ status: 204 }),
-        ),
-      Refused: ({ why }) => {
-        const github = githubRefused("merge", `#${String(answer.pullRequest.number)}`, why)
-        return refuse(
-          409,
-          PullNotMergedDto.make({ why, ...(github === undefined ? {} : { github }) }),
-        )
-      },
-    })
+    return yield* asEngineAction(
+      Effect.flatMap(
+        forge.merge(branch, trak.mergeMethod),
+        ForgeMerge.$match({
+          Merged: () =>
+            Effect.as(
+              base === undefined
+                ? Effect.void
+                : Effect.flatMap(HostGit, (git) => git.afterMerge(base)),
+              ServerResponse.empty({ status: 204 }),
+            ),
+          Refused: ({ why }) => {
+            const github = githubRefused("merge", `#${String(answer.pullRequest.number)}`, why)
+            return refuse(
+              409,
+              PullNotMergedDto.make({ why, ...(github === undefined ? {} : { github }) }),
+            )
+          },
+        }),
+      ),
+    )
   }),
 )
 

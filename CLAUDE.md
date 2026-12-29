@@ -103,7 +103,7 @@ reads, is a committed symlink to that directory, and `AGENTS.md` is one to this 
 
 | Skill | Read it before |
 |---|---|
-| `where-code-goes` | creating a file, moving code, adding a route to the engine, calling a macOS-only tool, or a `no-restricted-imports` error |
+| `where-code-goes` | creating a file, moving code, adding a route to the engine, starting engine work that outlives its request or turn, calling a macOS-only tool, or a `no-restricted-imports` error |
 | `new-module` | creating a *directory*, a workspace package, or an entry point |
 | `house-style` | writing any `.ts` — the rules that block a change, naming, `_tag` vs `type` |
 | `effect-idiom` | writing Effect, and before any `catchAll`, `catchTag` or `try` |

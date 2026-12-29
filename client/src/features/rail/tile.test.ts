@@ -188,6 +188,7 @@ describe("what a tile is called", () => {
   it("says what the picture and the marks say", () => {
     expect(tileLabel(project({ engine: "off" }))).toBe("harbor-web, not started")
     expect(tileLabel(project({ engine: "failed" }))).toBe("harbor-web, did not start")
+    expect(tileLabel(project({ engine: "asleep" }))).toBe("harbor-web")
     expect(tileLabel(project({ engine: "starting" }))).toBe("harbor-web, starting")
     expect(tileLabel(project({ engine: "starting", phase: "engine" }))).toBe(
       "harbor-web, waiting for its engine",

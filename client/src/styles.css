@@ -420,6 +420,20 @@
    * Not under `motion-safe`: the bar is the only thing that says the notice will close,
    * and it moves its full width over eight seconds rather than travelling. -- */
   --animate-deplete: deplete 8s linear forwards;
+
+  /* -- The rail page's waiting screen going, once the project under it has drawn. The time is
+   * `FADE_MS` in `features/rail/useWaits.ts`, which unmounts what faded. Under
+   * `motion-reduce` the call site hides it at once instead. -- */
+  --animate-leave: leave 0.2s ease-out forwards;
+}
+
+@keyframes leave {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
 }
 
 @keyframes circuit {

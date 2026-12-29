@@ -118,7 +118,10 @@ export const earnedFailure = (
 export const useGitBar = (
   /** Open the New Trak page on this description. */
   resolve: (description: string) => void,
-): GitBar => {
+): GitBar & {
+  /** The status as the engine last answered it, which `view` is read off. */
+  readonly status: HostGitDto | undefined
+} => {
   const cache = useQueryClient()
   const status = useQuery(hostGitQueryOptions())
   const mutation = useMutation(gitPressMutationOptions(cache))
@@ -161,6 +164,7 @@ export const useGitBar = (
   }
 
   return {
+    status: status.data,
     view,
     unread: status.data === undefined && status.isError,
     press,

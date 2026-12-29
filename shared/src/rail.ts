@@ -6,7 +6,7 @@
 //
 // A window's page is the rail and the pane right of it. Each started project is the
 // engine's own client in a native view the shell lays over the pane, so the page draws the
-// pane only for a project with no client to show — one starting, one that failed, a folder
+// pane only for a project with no client to show — one starting or asleep, one that failed, a folder
 // the shell refuses, or a window holding none. What crosses is `unknown` on the reading
 // side and decoded with the Schema below, `launcher.ts`'s rule.
 //
@@ -25,6 +25,9 @@ import type { PageBounds } from "./page.js"
  *
  * `engine` is where the project's engine stands for this app: `off` until its tile is
  * first selected, `starting` from that press until the engine answers, then `started`.
+ * `asleep` is a host project whose engine is stopped on purpose, which only a host sends: its
+ * tile reads as a started one's, it has no frame, and selecting it draws the waiting screen.
+ * The page starts nothing — the host does, once it is told of the selection.
  * `failed` is an engine that exited or never answered; `refused` is a folder the shell
  * will not start one in. `failure` is present on those two, and its `output` — the last
  * lines the engine printed — only on `failed`.
@@ -46,7 +49,9 @@ import type { PageBounds } from "./page.js"
  *
  * `href` is where the page itself frames the project's client, relative to the page. The
  * shell never sends it, since it lays a native view over the pane instead; a host's page
- * sets it on every started project.
+ * sets it on every project, whatever its `engine`. Only a started one is framed, but the
+ * page finds a project's remembered trak list by it, and while any project has none the
+ * lists of projects taken off the rail are not deleted.
  *
  * `team` is the id of the host team the project belongs to — `host` for the original team.
  * A host's page sets it on every project; the shell never does.
@@ -58,7 +63,7 @@ export const RailProjectDto = Schema.Struct({
   /** The path as a person reads it: `~` for the home directory, the rest whole. */
   short: Schema.String,
   icon: Schema.optional(Schema.String),
-  engine: Schema.Literal("off", "starting", "started", "failed", "refused"),
+  engine: Schema.Literal("off", "starting", "started", "asleep", "failed", "refused"),
   failure: Schema.optional(
     Schema.Struct({ reason: Schema.String, output: Schema.optional(Schema.String) }),
   ),

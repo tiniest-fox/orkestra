@@ -25,6 +25,7 @@
 import type { ReactNode } from "react"
 import AppBar from "../../components/AppBar"
 import type { BarLayout } from "../../components/AppBar"
+import { useForgetTrakList } from "../../hooks/useForgetTrakList"
 import LoginView from "./LoginView"
 import { useLogin } from "./useLogin"
 import { useSession } from "./useSession"
@@ -44,6 +45,7 @@ const SessionGate = ({
   const login = useLogin()
   const unknown = session.data === undefined && !session.isError
   const refused = session.data === false
+  useForgetTrakList(refused)
 
   let under: ReactNode
   if (refused)

@@ -2195,6 +2195,54 @@ export const goalOwed = (t: Trak): readonly OwedGoal[] => {
     )
 }
 
+/** The outcome a trak stands at, and the line it reached it at — `undefined` where nobody read which. */
+export interface TrakOutcome {
+  readonly outcome: WakeKind | "ended" | undefined
+  readonly since: number | undefined
+}
+
+/**
+ * Whether the goal has still to file the outcome its trak stands at: a going goal, a trak it
+ * counts as live, and an outcome reached at another line than the one it last filed.
+ */
+export const outcomeUnfiled = (goal: Goal, trak: TrakId, at: TrakOutcome): boolean => {
+  if (at.outcome === undefined || goalAtRest(goal.state)) return false
+  const known = liveTraks(goal).find((t) => t.id === trak)
+  if (known === undefined) return false
+  return at.outcome === "ended" || at.since === undefined || known.filed !== at.since
+}
+
+/**
+ * The hand-offs of its trak the goal has still to file. Over every trak the goal opened
+ * rather than its live ones, since a trak that hands off as it finishes can land first.
+ */
+export const handOffsUnfiled = (
+  goal: Goal,
+  trak: TrakId,
+  handed: readonly GoalHandOff[],
+): readonly GoalHandOff[] => {
+  const known = goalAtRest(goal.state) ? undefined : goal.traks.find((t) => t.id === trak)
+  return known === undefined ? [] : handed.filter((h) => !known.handedOff.includes(h.step))
+}
+
+/**
+ * Whether the goal has still to file what its sub-goal came to. One the goal's composer
+ * dropped itself is already settled on the goal's log.
+ */
+export const subgoalUnfiled = (
+  parent: Goal,
+  id: GoalId,
+  at: Pick<ReturnType<typeof subgoalOutcome>, "kind" | "since">,
+): boolean => {
+  if (at.kind === undefined || goalAtRest(parent.state)) return false
+  const known = liveSubgoals(parent).find((s) => s.id === id)
+  return known !== undefined && known.filed !== at.since
+}
+
+/** Whether the forge sweep asks about the goal's own pull request: it stands, and the goal is going. */
+export const awaitsPull = (goal: Goal): boolean =>
+  goal.pull !== undefined && !goalAtRest(goal.state)
+
 /**
  * Where a trak's log leaves it, to its goal: the outcome it stands at, and the line of its
  * log at which it reached that outcome — 1-based, as a feed frame's `seq` counts. A
@@ -2204,7 +2252,7 @@ export const goalOwed = (t: Trak): readonly OwedGoal[] => {
 export const outcomeSince = (
   id: TrakId,
   history: readonly Event[],
-): { readonly outcome: WakeKind | "ended" | undefined; readonly since: number } => {
+): TrakOutcome & { readonly since: number } => {
   let trak = emptyTrak(id)
   let outcome: WakeKind | "ended" | undefined
   let since = 0

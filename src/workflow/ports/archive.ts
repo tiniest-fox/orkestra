@@ -1,4 +1,5 @@
 import { Context, type Effect } from "effect"
+import type { Owed } from "../domain/owed.js"
 import type { Trak, TrakId } from "../domain/trak.js"
 
 /**
@@ -23,6 +24,11 @@ import type { Trak, TrakId } from "../domain/trak.js"
 export interface ArchiveShape {
   /** Whether this trak is put away. `false` for one nothing has classified yet. */
   readonly holds: (id: TrakId) => Effect.Effect<boolean>
+  /**
+   * What a put-away trak's log still leaves for the engine, as of its last append —
+   * `undefined` for one that is not put away, or that nothing has classified yet.
+   */
+  readonly owed: (id: TrakId) => Effect.Effect<Owed | undefined>
   /**
    * The put-away traks that have no parent — what a list's archived header counts, once
    * the viewer's level has filtered them, because every header there counts groups, and

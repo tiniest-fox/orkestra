@@ -1,6 +1,6 @@
 ---
 name: where-code-goes
-description: Decide where a new file belongs in orkestra and what it may import. Read before creating any file under src/, before moving code between modules, before adding a provider, before adding a route to the engine, before calling a macOS-only tool or writing state about the machine, and whenever a lint error mentions no-restricted-imports.
+description: Decide where a new file belongs in orkestra and what it may import. Read before creating any file under src/, before moving code between modules, before adding a provider, before adding a route to the engine, before starting engine work that outlives its request or turn, before calling a macOS-only tool or writing state about the machine, and whenever a lint error mentions no-restricted-imports.
 ---
 
 # Where code goes
@@ -271,6 +271,17 @@ that never ends, `locks.withJob(name)` for one pass. With no leases the loop sim
 So do the push sender and the goal watcher, under the `push` and `goal-watch` jobs:
 where copies share a store, every copy's `Feed` carries every copy's appends, so a drain on
 each copy would act on each append once per copy.
+
+**Work the engine does or owes by itself is in the rest report**, `src/app/rest-report.ts`,
+or a host reads an engine that is working as one it may stop. New work that outlives a drive
+adds its reading there, through the predicate the actor itself uses, and a new actor that
+finds work on a timer or at boot counts its first pass in `BootPasses`. A merge, or the end of
+a goal, that no drive carries runs inside `asEngineAction` (`src/app/engine-actions.ts`), and
+starts whatever follows it before that ends; `HostGit` counts its own work in `busy`. A
+notification the engine sends by itself runs inside `asEngineAction` too, since no later boot
+sends it again: one that is forked goes through `EngineActions.forkIn`, which counts before it forks. So does
+the wait between passes where a timer keeps a count in memory alone, such as the forge sweep's
+refused merges: a restart starts the count again, and a person is told only at its end.
 
 **A route goes in its group's file under `src/app/routes/`**, named for the
 `shared/src/dto/` slice it answers with where one exists, and the group's router is

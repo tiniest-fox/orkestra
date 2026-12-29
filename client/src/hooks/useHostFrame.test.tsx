@@ -8,6 +8,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { act, cleanup, render, waitFor } from "@testing-library/react"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import {
   Outlet,
   RouterProvider,
@@ -20,6 +21,7 @@ import type { ReactNode } from "react"
 import type * as Frame from "../api/frame"
 import { frameShown } from "../api/frame"
 import { withBackStack } from "../backStack"
+import { queryKeys } from "../queryCache"
 import { useHostFrame } from "./useHostFrame"
 
 vi.mock("../api/frame", async (real) => ({
@@ -33,7 +35,7 @@ const Probe = (): ReactNode => {
 }
 
 /** The app's two screens that matter here — the list, a trak and a goal — under the frame hook. */
-const mountAt = (path: string) => {
+const mountAt = (path: string, client = new QueryClient()) => {
   const root = createRootRoute({ component: Probe })
   const shell = createRoute({ getParentRoute: () => root, id: "shell" })
   const router = createRouter({
@@ -46,7 +48,11 @@ const mountAt = (path: string) => {
     ]),
     history: withBackStack(createMemoryHistory({ initialEntries: [path] }), "/", frameShown),
   })
-  render(<RouterProvider router={router} />)
+  render(
+    <QueryClientProvider client={client}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  )
   return router
 }
 
@@ -228,5 +234,70 @@ describe("a goal in a drawer a host's page shows alone", () => {
     document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "j", bubbles: true }))
 
     expect(posted).toContainEqual({ type: "orkestra:step", base: "/", step: "next" })
+  })
+})
+
+/** What each report of the screen said of having drawn it. */
+const drawnReports = (): readonly unknown[] =>
+  posted
+    .filter((message) => field(message, "type") === "orkestra:screen")
+    .map((message) => field(message, "drawn"))
+
+const refused = (): Promise<never> => Promise.reject(new Error("no"))
+
+/** An answer landing in the cache, as a screen's own query would put it there. */
+const answer = (client: QueryClient, key: readonly unknown[], data: unknown): Promise<void> =>
+  act(async () => {
+    client.setQueryData(key, data)
+    await new Promise((done) => setTimeout(done, 0))
+  })
+
+describe("a frame's word that it has drawn", () => {
+  it("waits for the list and the goals over it, and says it once", async () => {
+    const client = new QueryClient()
+    mountAt("/", client)
+    await waitFor(() => expect(drawnReports()).toEqual([false]))
+    await answer(client, queryKeys.session, true)
+    await answer(client, queryKeys.traks, { traks: [], archived: 0 })
+    expect(drawnReports()).toEqual([false])
+    await answer(client, queryKeys.goals, { goals: [] })
+    expect(drawnReports()).toEqual([false, true])
+    await answer(client, queryKeys.traks, { traks: [], archived: 1 })
+    expect(drawnReports()).toEqual([false, true])
+  })
+
+  it.each([
+    ["trak", "/traks/t-1", queryKeys.trak("t-1")],
+    ["goal", "/goals/g-1", queryKeys.goal("g-1")],
+  ])("waits for the %s it was opened at, not for the list", async (_, path, key) => {
+    const client = new QueryClient()
+    mountAt(path, client)
+    await answer(client, queryKeys.session, true)
+    await answer(client, queryKeys.traks, { traks: [], archived: 0 })
+    await answer(client, queryKeys.goals, { goals: [] })
+    await waitFor(() => expect(drawnReports()).toEqual([false]))
+    await answer(client, key, {})
+    expect(drawnReports()).toEqual([false, true])
+  })
+
+  it("counts a login, and a list that could not be read", async () => {
+    const locked = new QueryClient()
+    mountAt("/", locked)
+    await answer(locked, queryKeys.session, false)
+    await waitFor(() => expect(drawnReports().at(-1)).toBe(true))
+    cleanup()
+    posted.length = 0
+
+    const failing = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    mountAt("/", failing)
+    await answer(failing, queryKeys.session, true)
+    await act(() =>
+      Promise.all(
+        [queryKeys.traks, queryKeys.goals].map((queryKey) =>
+          failing.prefetchQuery({ queryKey, queryFn: refused }),
+        ),
+      ),
+    )
+    await waitFor(() => expect(drawnReports().at(-1)).toBe(true))
   })
 })

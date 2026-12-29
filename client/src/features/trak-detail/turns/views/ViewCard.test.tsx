@@ -188,3 +188,16 @@ describe("ViewCard", () => {
     expect(frameOf().style.height).toBe("880px")
   })
 })
+
+describe("ViewCard on a page nobody can see", () => {
+  it("refuses a call while nobody can see the page, and sends nothing", () => {
+    const press = vi.fn<Press>(() => Promise.resolve(EMPTY))
+    render(drawn(views({ press })))
+    const post = vi.spyOn(frameOf().contentWindow ?? window, "postMessage")
+    const seen = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden")
+    fromFrame(call)
+    seen.mockRestore()
+    expect(press).not.toHaveBeenCalled()
+    expect(post).toHaveBeenCalledWith(expect.objectContaining({ id: 9 }), "*")
+  })
+})

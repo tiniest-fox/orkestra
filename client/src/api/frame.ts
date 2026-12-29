@@ -31,6 +31,12 @@
  * In that mode the frame also hands `j` and `k` to the page (`tellStep`, `orkestra:step`),
  * which owns the order a person steps in. Each is inert on a page that never asks.
  *
+ * **The page may be covering the frame until it has something to show.** While a project
+ * starts, the page draws a waiting screen over the frame, and lifts it when the frame's
+ * report says it has `drawn` the screen it was opened at. A client from before that field is
+ * read as drawn on its first report, so the cover never stays for a frame that cannot say.
+ * A covered frame is still told it is shown, or it would send nothing and never draw.
+ *
  * Both ends are this origin's own client, so every message is sent to and accepted from
  * this origin alone, and decoded before it is believed. A field a newer end sends is
  * optional on the other, because each project's engine serves its own client, which can
@@ -46,6 +52,8 @@ const ScreenMessage = Schema.Struct({
   // Optional: each project's engine serves its own client, which can be older than the
   // host's page, and a frame that never says it holds an entry is read as holding none.
   held: Schema.optional(Schema.Boolean),
+  // Optional for the same reason: a frame that never says it has drawn is read as drawn.
+  drawn: Schema.optional(Schema.Boolean),
 })
 const SearchMessage = Schema.Struct({
   type: Schema.Literal("orkestra:search"),
@@ -101,13 +109,23 @@ export const framed = (): boolean => window.parent !== window
 
 /**
  * Whether the host's page shows this frame. `true` until the page says otherwise, which is
- * also the answer for a page that is not framed: a frame is mounted only once its project
- * is selected, so it opens shown.
+ * also the answer for a page that is not framed: a frame is mounted only as its
+ * project is selected or placed in the drawer, so it opens shown.
  */
 let shown = true
 
-/** Whether this page is on screen, as the back stack reads it — `backStack.ts`. */
+const shownWatchers = new Set<() => void>()
+
+/** Whether the host's page shows this frame — read by `backStack.ts` and `api/seen.ts`. */
 export const frameShown = (): boolean => shown
+
+/** Call `onChange` each time `frameShown` changes its answer. Returns the unsubscribe. */
+export const watchFrameShown = (onChange: () => void): (() => void) => {
+  shownWatchers.add(onChange)
+  return () => {
+    shownWatchers.delete(onChange)
+  }
+}
 
 /** Whether the host's page shows this frame's drawer alone — `false` until it says so. */
 let drawerOnly = false
@@ -127,14 +145,16 @@ const stepOf = (event: KeyboardEvent): Step | undefined => {
 }
 
 /**
- * Tell the host's page this frame is there, and whether it holds an entry over the list on
- * the shared back stack. An older frame also sends `list`, which decoding ignores.
+ * Tell the host's page this frame is there, whether it holds an entry over the list on
+ * the shared back stack, and whether it has drawn the screen it was opened at. An older
+ * frame also sends `list`, which decoding ignores.
  */
-export const tellScreen = (held: boolean): void => {
+export const tellScreen = (held: boolean, drawn: boolean): void => {
   const message: typeof ScreenMessage.Type = {
     type: "orkestra:screen",
     base: basePath(document.baseURI),
     held,
+    drawn,
   }
   window.parent.postMessage(message, window.location.origin)
 }
@@ -200,6 +220,7 @@ export const watchHost = ({ onSearch, onHeader, onShown, onDrawer }: HostAsks): 
     if (isShown(event.data) && event.data.shown !== shown) {
       shown = event.data.shown
       onShown(shown)
+      for (const changed of shownWatchers) changed()
     }
   }
   window.addEventListener("message", listener)
@@ -215,6 +236,8 @@ export interface FrameScreen {
   readonly base: string
   /** Whether it holds an entry over its list on the back stack the frames share. */
   readonly held: boolean
+  /** Whether it has drawn the screen it was opened at — `true` for one too old to say. */
+  readonly drawn: boolean
   /** The frame's window, which a search request is sent to. */
   readonly frame: Window
 }
@@ -244,7 +267,13 @@ export const watchScreens = ({ onScreen, onOpen, onStep }: FrameReports): (() =>
     if (event.origin !== window.location.origin || source === null || !("location" in source))
       return
     const data = event.data
-    if (isScreen(data)) onScreen({ base: data.base, held: data.held ?? false, frame: source })
+    if (isScreen(data))
+      onScreen({
+        base: data.base,
+        held: data.held ?? false,
+        drawn: data.drawn ?? true,
+        frame: source,
+      })
     if (isOpen(data))
       onOpen?.({ base: data.base, trak: data.trak, goal: data.goal, wide: data.wide ?? false })
     if (isStep(data)) onStep?.(data.base, data.step)
@@ -273,7 +302,10 @@ export const tellHeader = (frame: Window, drawn: boolean): void => {
   frame.postMessage(message, window.location.origin)
 }
 
-/** Tell one frame whether this page shows it, which decides whether it may hold a back step. */
+/**
+ * Tell one frame whether this page shows it, which decides whether it may hold a back step
+ * and whether it may send its engine anything — `api/seen.ts`.
+ */
 export const tellShown = (frame: Window, visible: boolean): void => {
   const message: typeof ShownMessage.Type = { type: "orkestra:shown", shown: visible }
   frame.postMessage(message, window.location.origin)

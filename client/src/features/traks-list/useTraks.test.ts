@@ -70,7 +70,7 @@ describe("useTraks", () => {
     await vi.advanceTimersByTimeAsync(POLL_MS * 5)
     expect(calls).toBe(4)
 
-    // The whole of `useTraks` is `useQuery(traksQueryOptions())`. What it does inside a
+    // The whole of `useTraks` is `useQuery` on these options, recorded by `useAskedAs`. What it does inside a
     // React tree is asserted where it is used, by `TraksListPage.test.tsx`.
     expect(useTraks).toBeInstanceOf(Function)
 

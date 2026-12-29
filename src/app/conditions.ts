@@ -51,6 +51,7 @@ import { libraryNow } from "../workflow/ports/project-files.js"
 import { Store } from "../workflow/ports/store.js"
 import type { StoreFailed } from "../workflow/ports/store-errors.js"
 import { liveTrak } from "./archive.js"
+import { BootPasses } from "./boot-passes.js"
 import { Drives } from "./drive.js"
 
 /**
@@ -131,7 +132,7 @@ export const due = (now: number, asked: number | undefined, interval: number): b
  * memory and no interval, which is what keeps the two from being one shape with a
  * field that means nothing on half of it.
  */
-type Found =
+export type Found =
   | {
       readonly _tag: "Polled"
       readonly wait: Wait
@@ -145,9 +146,10 @@ type Found =
  * for a polled wait, so a restart counts from the log. Nothing for a trak not
  * resting on a wait, one whose wait has given up, or one whose agent file changed
  * under it and no longer says how often to ask: left alone rather than asked at some
- * rate the engine made up.
+ * rate the engine made up. Exported for the report of whether the engine is at rest,
+ * which reads which kind of wait it is and hands in no memory.
  */
-const foundWait = (
+export const foundWait = (
   lib: Library,
   trak: Trak,
   events: readonly Event[],
@@ -251,20 +253,25 @@ export const ConditionsLayer = Layer.effect(
  * fiber must outlive one bad read, or every wait stops being asked with nothing on
  * screen to say so.
  */
-export const startConditionSweep: Effect.Effect<void, never, Conditions | Locks | Scope.Scope> =
-  Effect.gen(function* () {
-    const conditions = yield* Conditions
-    yield* Effect.forkScoped(
-      heldJob(
-        "conditions",
-        Effect.asVoid(
-          Effect.repeat(
-            conditions.sweep.pipe(
-              Effect.catchAll((e) => Effect.logWarning(`conditions: a sweep failed: ${e.reason}`)),
-            ),
-            Schedule.spaced(SWEEP_EVERY),
+export const startConditionSweep: Effect.Effect<
+  void,
+  never,
+  Conditions | BootPasses | Locks | Scope.Scope
+> = Effect.gen(function* () {
+  const conditions = yield* Conditions
+  const passes = yield* BootPasses
+  yield* Effect.forkScoped(
+    heldJob(
+      "conditions",
+      Effect.asVoid(
+        Effect.repeat(
+          conditions.sweep.pipe(
+            Effect.zipRight(passes.finished("conditions")),
+            Effect.catchAll((e) => Effect.logWarning(`conditions: a sweep failed: ${e.reason}`)),
           ),
+          Schedule.spaced(SWEEP_EVERY),
         ),
       ),
-    )
-  })
+    ),
+  )
+})

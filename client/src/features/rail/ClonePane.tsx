@@ -5,8 +5,7 @@ import EmptyState from "../../components/EmptyState"
 /**
  * The pane for a project the host is still cloning: the band the app draws while the
  * engine works, naming the clone, with how far it has come under it. Once the clone lands the
- * project is starting like any other, and the pane draws `StartPane` or the list's loading
- * frame.
+ * project is starting like any other, and `WaitingScreen` takes the pane.
  */
 const ClonePane = ({
   name,

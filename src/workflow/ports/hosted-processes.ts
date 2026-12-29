@@ -146,6 +146,11 @@ export interface HostedProcessesShape {
   ) => Effect.Effect<HostedRun, UnknownProcess>
   /** Stop every process at this trak — the checkout is about to go. */
   readonly stopAll: (trak: TrakId) => Effect.Effect<void>
+  /**
+   * Whether any process this engine holds is up or coming up, in a trak's checkout or the
+   * project's. Read from memory, so it reaches no checkout and wakes no sandbox.
+   */
+  readonly anyUp: Effect.Effect<boolean>
   /** What a turn at this trak is given over its own environment: each running process's URL. */
   readonly turnEnv: (trak: TrakId) => Effect.Effect<Readonly<Record<string, string>>>
   /**

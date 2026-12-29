@@ -164,6 +164,8 @@ A region with nothing in it, saying why.
   site's decision rather than this shell's.
 - **`under` is a second slot, below the presses, at the band's full width** — what a
   failed start printed, in the desktop rail's pane. The sentence keeps its own measure.
+- **The band by itself is `StateBand`**, which this lays between its ghosts. The rail page's
+  waiting screen (`features/rail/WaitingScreen`) lays the same band over a list instead.
 - **A region is this; a section inside a populated view is `EmptySection`.** Below.
 
 ## EmptySection
@@ -765,6 +767,7 @@ rest is not written; each reads tokens that now exist, so they can be taken in a
 | ✅ `Row`                                                          | the row shell in `TrakRow` — padding, hover, the three slots and the band below                                                            |
 | ✅ `Skeleton`                                                     | the shape of missing content — three shapes, for `EmptyState` and the trak tab                                                             |
 | ✅ `EmptyState`                                                   | the loading, empty and unreachable branches of both pages                                                                                  |
+| ✅ `StateBand`                                                    | the band inside `EmptyState`, for a screen that lays it over a list — the rail page while a project starts                                 |
 | ✅ `EmptySection`                                                 | an empty section among full ones — the decisions on the trak tab                                                                           |
 | ✅ `Field`                                                        | the one control you type into — the empty trak and the chat bar                                                                            |
 | ✅ `Drawer`                                                       | the region over the list, lifted out of `TrakDetailPage` when a second opened                                                              |
@@ -777,6 +780,7 @@ rest is not written; each reads tokens that now exist, so they can be taken in a
 | ✅ `Rail`                                                         | the strip of position marks down the pane's left edge, one copy for all three drawers                                                      |
 | ✅ `Plate`                                                        | the tone-tinted leading square — `TrakMark`, `StepMark`, the navigator's position                                                          |
 | ✅ `AppBar`                                                       | the bar — the mark, the word, one slot; the gate fills it once you are in, never before                                                    |
+| ✅ `BarDoors`                                                     | what the bar's slot holds — search, the openers, New Trak — one copy for the live page and the remembered one                              |
 | ✅ `Mark`                                                         | the favicon redrawn — the bar, and the desktop shell's two pages                                                                           |
 | ✅ `PhoneHeader`                                                  | the phone's one header over the list — picture, eyebrow, name, then `waiting` and `end`                                                    |
 | ✅ `PhoneSearch`                                                  | search on a phone, a 44px press — the bar's door, and a host's header over a frame                                                         |

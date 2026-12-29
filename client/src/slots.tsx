@@ -65,6 +65,15 @@ export const hostTransport: HostTransport | undefined = undefined
  */
 export const personPicture: ((login: string) => string | undefined) | undefined = undefined
 
+/**
+ * The host's id for the person signed in now, or `undefined` while it is not known. Read by
+ * a project's own client and by the rail page, which must answer alike: the remembered trak
+ * list is saved under this id and drawn only for it (`api/trakListCopy.ts`). A hook, because
+ * a host may have to ask who it is. The public build has no host to name anybody, so no list
+ * is ever remembered.
+ */
+export const useSignedInPerson = (): string | undefined => undefined
+
 /** The host's presses on its own list that the public rail and pane make. */
 export interface HostPresses {
   /** Open the repo search for the host's own list. */
@@ -100,10 +109,12 @@ export interface HostRailArgs {
  * page that lists traks and goals across projects and opens one where the person already is.
  * It holds a trak or a goal, one at a time, so a host names one of the two.
  * The project's frame is placed in the drawer's box, the pane stays drawn and pressable
- * beside it on a desk, and `strip` is drawn above the box at its width.
+ * beside it on a desk, and `strip` is drawn above the box at its width. A project starting or
+ * asleep draws the waiting screen in the box until its frame has drawn, and one whose start
+ * failed draws the failure there.
  */
 export interface HostDrawer {
-  /** The project whose frame is placed — a rail project's `path`. */
+  /** The project whose drawer is shown — a rail project's `path`. */
   readonly path: string
   /** The trak the frame opens. */
   readonly trak?: string | undefined

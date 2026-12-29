@@ -4,7 +4,8 @@
  * you — see `TrakRow`, which owns the whole of how one is drawn. The archived ones
  * arrive as a count and draw as one, under a header that does not open.
  *
- * The four states a polled screen has (`client-style`) are all here, and they are
+ * The four states a polled screen has (`client-style`) are drawn by `TraksListView`,
+ * which this hands every answer to, and they are
  * branched **on `data === undefined` first, never on `isError` first**: TanStack keeps
  * the last data while a background refetch is failing, so leading with the error would
  * blank a working list every time a laptop sleeps.
@@ -47,137 +48,30 @@
  */
 
 import type { ReactNode } from "react"
-import type { AgentDto, CliUsageDto, TrakListDto } from "../../api/types"
 import { Outlet, useNavigate, useRouterState } from "@tanstack/react-router"
-import { Unplug } from "lucide-react"
-import GitDock from "./git/GitDock"
-import GitStrip from "./git/GitStrip"
 import { useUsage } from "./git/useUsage"
 import { useGitBar } from "./git/useGitBar"
-import type { GitBar } from "./git/useGitBar"
 import { useProjectProcesses } from "./processes/useProjectProcesses"
 import ProjectTools from "./ProjectTools"
-import { type ProjectTools as Tools, useProjectTools } from "./useProjectTools"
-import type { ProjectProcesses } from "./processes/useProjectProcesses"
+import { useProjectTools } from "./useProjectTools"
 import { forgeBranches, rungsOf } from "./pullRung"
 import PushOffer from "./PushOffer"
-import TrakSections from "./TrakSections"
-import { askedBranches, useForgeListing } from "./useForgeListing"
+import TraksListView from "./TraksListView"
+import { askedBranches, listingOf, useForgeListing } from "./useForgeListing"
+import { useSaveTrakList } from "./useSaveTrakList"
 import { useStepFiles } from "./useStepFiles"
 import { useTraks } from "./useTraks"
 import { useGoals } from "./useGoals"
-import GoalStack from "./GoalStack"
-import NoTraks from "./NoTraks"
 import { useDismissGoal } from "./useDismissGoal"
 import { useAgents } from "../../hooks/useAgents"
 import { useForgeMemory } from "../../hooks/useForgeMemory"
-import type { DoorsOff } from "../../hooks/useStartDoors"
 import { useStartDoors } from "../../hooks/useStartDoors"
 import { useDrawerOnly, useOpenTrak } from "../../hooks/useHostFrame"
 import { usePhone } from "../../hooks/usePhone"
 import { useWideDrawer } from "../../hooks/useWideDrawer"
-import Button from "../../components/Button"
-import EmptyState from "../../components/EmptyState"
-
-/**
- * The list, and whatever is open over it.
- *
- * The `<Outlet />` is the trak drawer's mount point — `routes.ts` makes the trak route a
- * child of this one, so the list stays rendered and clickable beside the drawer rather
- * than being replaced by it. There is no scrim: triaging one trak against the next
- * should not cost a close.
- *
- * **Below the breakpoint the dock is the list's other piece of chrome**, in every state
- * of the page — starting a trak is the act that fixes an empty list, so the door may
- * not vanish with the rows. The `pb` is the scroller paying the dock back — the band,
- * the door raised 16px above it, and clearance, or the last row sits under both —
- * plus `safe-b`, because the dock itself rides the home-indicator inset higher
- * (`pb-safe-b` on `Dock`) and the reservation must move with it. On desktop the inset
- * is 0 and the whole class is inert above the breakpoint anyway. The drawer's `z-30`
- * covers the dock's `z-20`, so a trak opened over the list takes the whole screen.
- *
- * **The git bar is drawn here, in every state of the page, because every screen is.** The
- * shell route is this page, so the list and every drawer over it are under this tree; the
- * chrome above it may hold no data hook. On a desktop it is the strip along the foot, after
- * the outlet so its card opens over a drawer, and the list pays its 32px back with `pb-8`.
- * On a phone it is the dock's tabs, two either side of the door. The project checkout's
- * processes and the door to its files ride on it, at the strip's left edge and in the
- * dock's two left tabs.
- *
- * **The file browser and the ⌘K palette are drawn here for the same reason** — `tools`,
- * after the strip so the palette draws over everything. The Files panel never shares the
- * screen with a drawer from the outlet: `useProjectTools` keeps one of the two.
- */
-const Page = ({
-  phone,
-  git,
-  processes,
-  usage,
-  tools,
-  list,
-  agents,
-  goals,
-  off,
-  children,
-}: {
-  readonly phone: boolean
-  readonly git: GitBar
-  readonly processes: ProjectProcesses
-  /** Each CLI's plan usage, `undefined` until the first answer. */
-  readonly usage: readonly CliUsageDto[] | undefined
-  /** The file browser and the palette — `useProjectTools`. */
-  readonly tools: Tools
-  /** The list as last read, which the palette searches; `undefined` before the first. */
-  readonly list: TrakListDto | undefined
-  readonly agents: readonly AgentDto[]
-  /** The goal stack, or nothing while the goals have not answered. */
-  readonly goals: ReactNode
-  /** Whether a host has turned the door to a new trak off — the dock's and Resolve in a Trak. */
-  readonly off: DoorsOff
-  readonly children: ReactNode
-}): ReactNode => (
-  <>
-    <main className="flex flex-col pb-8 max-sm:pb-[calc(--spacing(24)+var(--spacing-safe-b))]">
-      {/* The ask-once notification band, over the list in every one of its states —
-          it decides for itself whether there is anything to ask. */}
-      <PushOffer />
-      {/* In every state too: a goal at its plan gate has opened nothing, so the list it
-          sits over may well be empty. */}
-      {goals}
-      {children}
-    </main>
-    {phone && (
-      <GitDock
-        bar={git}
-        processes={processes}
-        usage={usage}
-        onFiles={tools.browser.toggle}
-        off={off}
-      />
-    )}
-    <Outlet />
-    {!phone && (
-      <GitStrip
-        bar={git}
-        processes={processes}
-        usage={usage}
-        files={tools.browser}
-        trakOff={off.trak}
-      />
-    )}
-    <ProjectTools
-      tools={tools}
-      phone={phone}
-      traks={list?.traks ?? []}
-      archived={list?.archived ?? 0}
-      agents={agents}
-      branch={git.view?.head}
-    />
-  </>
-)
 
 const TraksList = ({ opened }: { readonly opened: string | undefined }): ReactNode => {
-  const { data, isError, error, refetch } = useTraks()
+  const { data, dataUpdatedAt, error, refetch } = useTraks()
   // The breakpoint, read once here and passed down as a prop: the views stay views, and
   // the tier-2 tests — where `matchMedia` does not exist — get the desktop layout they
   // are written against.
@@ -227,93 +121,70 @@ const TraksList = ({ opened }: { readonly opened: string | undefined }): ReactNo
   const open = pathname.startsWith("/goals/")
     ? decodeURIComponent(pathname.slice("/goals/".length))
     : undefined
-  const stack =
-    goals.data === undefined ? undefined : (
-      <GoalStack
-        goals={goals.data.goals.filter((g) => !g.dismissed)}
-        open={open}
-        phone={phone}
-        people={goals.data.people}
-        onDismiss={dismissal.dismiss}
-        dismissing={dismissal.dismissing}
-      />
-    )
-
   // Whether a host has turned the door to a new trak off. The dock, the git bar's Resolve in
   // a Trak, `NothingOpen` and the empty list below all read the one answer the app bar does.
   const off = { trak: useStartDoors().trak.off }
 
   const library = agents.data ?? []
-  const chrome = { phone, git, processes, usage, tools, list: data, agents: library, off }
 
-  if (data === undefined) {
-    if (!isError)
-      return (
-        <Page {...chrome} goals={stack}>
-          <EmptyState loading />
-        </Page>
-      )
-    return (
-      <Page {...chrome} goals={stack}>
-        <EmptyState
-          tone="bad"
-          icon={Unplug}
-          title="Could not reach the engine"
-          action={<Button onClick={() => void refetch()}>Try again</Button>}
-        >
-          {error.message}. The engine serves this list, so nothing here is current until it answers
-          — is `pnpm serve` running?
-        </EmptyState>
-      </Page>
-    )
-  }
-
-  // Nothing live and nothing put away. A project whose every trak is archived is not
-  // this page: it draws the archived header, with `NothingOpen` where the rows would be.
-  if (data.traks.length === 0 && data.archived === 0) {
-    return (
-      <Page {...chrome} goals={stack}>
-        <NoTraks off={off.trak} />
-      </Page>
-    )
-  }
+  // What a host's page draws while this project's engine starts: the answers above, as they
+  // stand. An answer the list gains is added here, or the remembered list draws without it.
+  // One that differs by who asks is asked through `useAskedAs`, and checked in the save.
+  useSaveTrakList(
+    dataUpdatedAt,
+    error,
+    data === undefined
+      ? undefined
+      : {
+          list: data,
+          goals: goals.data,
+          agents: library,
+          forge: listingOf(forge.data, asked),
+          pulls: asked.flatMap((branch) => {
+            const said = memory.get(branch)
+            return said === undefined ? [] : [{ branch, ...said }]
+          }),
+          files: [...files],
+          git: git.status,
+          usage,
+          processes: processes.processes,
+        },
+  )
 
   return (
-    <Page {...chrome} goals={stack}>
-      {/* Stale data stays on screen; the failure is a strip beside it, never the shell
-          above — the rows are still true, so nothing may cover them or push them down.
-          `role="status"` and not `alert`, because nothing is broken for the reader and
-          the next poll may well fix it. */}
-      {isError && (
-        <div
-          role="status"
-          className="flex items-center gap-3 border-b border-border px-gutter py-2"
-        >
-          <Unplug size={12} aria-hidden className="shrink-0 text-tone-waiting" />
-          <span className="text-sm text-fg-muted">
-            Last refresh failed — showing what was here.
-          </span>
-          <span className="ml-auto">
-            <Button variant="ghost" size="sm" onClick={() => void refetch()}>
-              Retry
-            </Button>
-          </span>
-        </div>
-      )}
-      <TrakSections
-        traks={data.traks}
-        archived={data.archived}
-        rungs={rungsOf(data.traks, forge.data, asked, memory)}
-        agents={library}
-        phone={phone}
-        stacked={stacked}
-        rail={rail}
-        trakOff={off.trak}
-        people={data.people}
-        files={files}
-        open={opened}
-      />
-    </Page>
+    <TraksListView
+      phone={phone}
+      list={data}
+      error={error}
+      onRetry={() => void refetch()}
+      goals={goals.data}
+      dismissal={dismissal}
+      agents={library}
+      rungs={rungsOf(data?.traks ?? [], forge.data, asked, memory)}
+      files={files}
+      git={git}
+      processes={processes}
+      usage={usage}
+      browser={tools.browser}
+      off={off}
+      stacked={stacked}
+      rail={rail}
+      openTrak={opened}
+      openGoal={open}
+      // It decides for itself whether there is anything to ask.
+      offer={<PushOffer />}
+      drawer={<Outlet />}
+      tools={
+        <ProjectTools
+          tools={tools}
+          phone={phone}
+          traks={data?.traks ?? []}
+          archived={data?.archived ?? 0}
+          agents={library}
+          branch={git.view?.head}
+        />
+      }
+    />
   )
 }
 

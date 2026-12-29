@@ -1646,6 +1646,10 @@ export const ShellHostedProcessesLayer = (
         restart: restart(sv),
         stop: stop(sv),
         stopAll,
+        anyUp: Effect.map(
+          Ref.get(sv.held),
+          HashMap.some((h) => live(h.state)),
+        ),
         turnEnv: turnEnv(sv),
         reap: reap(sv),
       }

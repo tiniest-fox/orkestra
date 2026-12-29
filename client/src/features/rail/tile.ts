@@ -104,7 +104,7 @@ const PHASE: Record<NonNullable<RailProjectDto["phase"]> | "unsaid", string> = {
 
 /**
  * What the picture and marks say about a project, in words — `undefined` for a started
- * project with nothing waiting and nothing running, which is the tile with no marks.
+ * or sleeping project with nothing waiting and nothing running, which is the tile with no marks.
  */
 export const statusOf = (project: RailProjectDto): string | undefined => {
   const owed = owedOf(project) ?? 0
@@ -115,6 +115,8 @@ export const statusOf = (project: RailProjectDto): string | undefined => {
         ? PHASE[project.phase ?? "unsaid"]
         : `cloning, ${String(Math.round(project.progress))}%`,
     started: undefined,
+    // Stopped on purpose, which is nothing to say: it reads as a started one.
+    asleep: undefined,
     failed: "did not start",
     refused: "cannot be opened",
   }
@@ -197,3 +199,10 @@ export const formOfPixels = (pixels: Uint8ClampedArray, side: number): IconForm 
       if (alphaAt(x, y) < 255 && !cutAway(x, y, side)) return "glyph"
   return { ground: groundOf(pixels, side) }
 }
+
+/**
+ * The address a project's frame loads, or `undefined` where it can have no frame: its engine
+ * is not started, or the desktop shell draws it in a view of its own and sends no `href`.
+ */
+export const frameHref = (project: RailProjectDto | undefined): string | undefined =>
+  project?.engine === "started" ? project.href : undefined

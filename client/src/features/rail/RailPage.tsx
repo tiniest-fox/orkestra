@@ -5,7 +5,7 @@ import EmptyState from "../../components/EmptyState"
 import type { RailProjectDto } from "../../api/types"
 import { usePhone } from "../../hooks/usePhone"
 import { useHostRail } from "../../slots"
-import type { HostPresses, HostRail } from "../../slots"
+import type { HostRail } from "../../slots"
 import { useOpenProject } from "../launcher/useOpenProject"
 import type { OpenProject } from "../launcher/useOpenProject"
 import ClonePane from "./ClonePane"
@@ -16,25 +16,28 @@ import ProjectFrames from "./ProjectFrames"
 import ProjectHeader from "./ProjectHeader"
 import ProjectRail from "./ProjectRail"
 import ProjectSheet from "./ProjectSheet"
-import StartPane from "./StartPane"
-import { useFrameScreen } from "./useFrameScreen"
 import type { Placed } from "./useFrameScreen"
 import { usePane } from "./usePane"
+import { useProjectFrames } from "./useProjectFrames"
 import { useRail } from "./useRail"
 import { useRailPresses } from "./useRailPresses"
 import type { RailPresses } from "./useRail"
-import { useVisited } from "./useVisited"
+import { useSweepTrakLists } from "./useSweepTrakLists"
+
+/** The engine did not start, or the shell will not start one. */
+const failed = ({ engine }: RailProjectDto): boolean => engine === "failed" || engine === "refused"
 
 /**
  * What the pane draws for the project the rail has selected.
  *
- * **A started project draws the same frame as one that is starting**, and that is the
- * point: the frame
+ * **In the shell a started project draws the same frame as one that is starting**, and that
+ * is the point: the frame
  * is the trak list's own first load, the shell lays the project's client over it the
  * moment its engine answers, and the client's first paint is this frame again — so the
  * app arrives in place. The shell never says an engine is starting, which was accepted. A
- * clone does say so, since nothing of the project exists yet for the frame to stand for,
- * and so does a host project whose boot says how far it has got.
+ * clone does say so, since nothing of the project exists yet for the frame to stand for.
+ * **On a host's page a project starting or asleep draws nothing here**: `ProjectFrames`
+ * draws its waiting screen over the pane, and its frame there after.
  *
  * On a host's page the start page's button opens the repo search, a failed project's
  * remove asks first, and a project with no `.orkestra/` asks whether to start it.
@@ -43,31 +46,28 @@ const Pane = ({
   project,
   presses,
   open,
-  host,
-  admin,
-  add,
-  empty,
+  cloud,
+  covered,
 }: {
   readonly project: RailProjectDto | undefined
   readonly presses: RailPresses
   readonly open: OpenProject
-  /** A host's own presses; absent in the shell. */
-  readonly host: HostPresses | undefined
-  /** Whether the device acts as an admin of the project; a member adds, starts and removes nothing. */
-  readonly admin: boolean
-  /** Whether the empty window offers the host's Add, which a host with teams leaves to each team's menu. */
-  readonly add: boolean
-  /** The host's words for its empty window, in place of public's own. */
-  readonly empty: HostRail["empty"]
+  /** The host's parts: its presses, absent in the shell, its words, and who may do what. */
+  readonly cloud: HostRail
+  /** The page draws the project's frame or its waiting screen over this box. */
+  readonly covered: boolean
 }): ReactNode => {
+  const host = cloud.presses
   const onAsk = host?.ask
+  // A member adds, starts and removes nothing.
+  const admin = cloud.adminFor(project?.path)
   if (project === undefined)
     return (
       <EmptyWindow
         press={open}
         host={host !== undefined}
-        onSearch={add ? host?.search : undefined}
-        empty={empty}
+        onSearch={cloud.add ? host?.search : undefined}
+        empty={cloud.empty}
       />
     )
   if (project.progress !== undefined)
@@ -84,7 +84,7 @@ const Pane = ({
         admin={admin}
       />
     )
-  if (project.engine === "failed" || project.engine === "refused")
+  if (failed(project))
     return (
       <FailedPane
         project={project}
@@ -93,16 +93,14 @@ const Pane = ({
         removeLabel={onAsk === undefined ? "Remove from window" : "Remove project…"}
       />
     )
-  // A project the page frames itself draws its frame over this box, and nothing under it.
-  if (project.engine === "started" && project.href !== undefined) return null
-  if (project.engine === "starting" && project.phase !== undefined)
-    return <StartPane name={project.name} phase={project.phase} />
+  if (covered) return null
   return <EmptyState loading />
 }
 
 /**
- * The host's drawer, placed only while no project is selected and only over a project whose
- * frame can be drawn — a started engine with an `href`.
+ * The host's drawer, placed only while no project is selected, over a project with something
+ * to draw in its box: a frame, the waiting screen before it, or why the start failed. A
+ * project still being cloned, one with no `.orkestra/` and one nobody has started have none.
  */
 const placedOf = (
   drawer: HostRail["drawer"],
@@ -111,9 +109,10 @@ const placedOf = (
 ): Placed | undefined => {
   if (drawer === undefined || selected !== undefined) return undefined
   const project = projects.find((p) => p.path === drawer.path)
-  return project?.engine === "started" && project.href !== undefined
-    ? { project, drawer }
-    : undefined
+  if (project === undefined || project.href === undefined || project.engine === "off")
+    return undefined
+  if (project.progress !== undefined || project.noOrkestra !== undefined) return undefined
+  return { project, drawer }
 }
 
 /** The pane before the rail's first read: loading, or why it could not be read. */
@@ -139,7 +138,9 @@ const Unread = ({ error }: { readonly error: Error | null }): ReactNode =>
  *
  * **On a host's page the page is the shell.** A started project carries an `href`, and
  * `ProjectFrames` keeps a frame per project shown over the pane, hidden rather than
- * unmounted when another is picked. Its list is `host`: the add tile opens a search of
+ * unmounted when another is picked, until its engine stops. While a project starts, its
+ * waiting screen covers the pane until the frame has drawn (`WaitingScreen`), with the rail
+ * and the phone's header live and its search off. Its list is `host`: the add tile opens a search of
  * the person's GitHub repos, the tile's menu and the remove it confirms are the page's own
  * (the host's presses and overlays), and the rail ends in a gear that opens the host's settings
  * in the pane. **Every part only a host draws is the host's to provide**, reached through one slot,
@@ -183,6 +184,7 @@ const RailPage = (): ReactNode => {
   const phone = usePhone()
   const [sheet, setSheet] = useState(false)
   const rail = state.data
+  useSweepTrakLists(rail)
   const host = rail?.host === true
   const compact = phone && (rail === undefined || host)
   const projects = rail?.projects ?? []
@@ -198,12 +200,10 @@ const RailPage = (): ReactNode => {
   const open = hostOpen ? undefined : rail?.selected
   const selected = projects.find((project) => project.path === open)
   const placed = placedOf(cloud.drawer, selected, projects)
-  const visited = useVisited(
-    selected?.path ?? placed?.project.path,
-    selected === undefined ? placed?.drawer.trak : undefined,
-    selected === undefined ? placed?.drawer.goal : undefined,
+  const frames = useProjectFrames({ host, projects, selected, placed, header: compact })
+  const paneOf = (project: RailProjectDto | undefined, covered: boolean): ReactNode => (
+    <Pane project={project} presses={presses} open={folder} cloud={cloud} covered={covered} />
   )
-  const { search, wide } = useFrameScreen(selected, compact, placed)
   return (
     <div className={`flex h-full bg-canvas text-fg ${compact ? "flex-col" : ""}`}>
       {compact ? (
@@ -212,7 +212,7 @@ const RailPage = (): ReactNode => {
           title={cloud.title}
           icon={cloud.icon}
           projects={projects}
-          search={search}
+          search={frames.search}
           onOpen={() => setSheet(true)}
         />
       ) : (
@@ -233,28 +233,28 @@ const RailPage = (): ReactNode => {
           {hostOpen ? (
             cloud.pane
           ) : rail !== undefined ? (
-            <Pane
-              project={selected}
-              presses={presses}
-              open={folder}
-              host={edits}
-              admin={cloud.adminFor(selected?.path)}
-              add={cloud.add}
-              empty={cloud.empty}
-            />
+            paneOf(selected, frames.covered)
           ) : (
             <Unread error={state.error} />
           )}
         </main>
         <ProjectFrames
           projects={projects}
-          visited={visited}
+          visited={frames.visited}
           selected={selected?.path}
           placed={
             placed === undefined
               ? undefined
-              : { path: placed.project.path, wide, phone: compact, strip: placed.drawer.strip }
+              : {
+                  path: placed.project.path,
+                  wide: frames.wide,
+                  phone: compact,
+                  strip: placed.drawer.strip,
+                  failed: failed(placed.project) && paneOf(placed.project, false),
+                }
           }
+          waits={frames.waits}
+          onLoad={frames.onLoad}
         />
       </div>
       {compact && sheet && (

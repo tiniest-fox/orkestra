@@ -11,8 +11,8 @@
  * change and ask; make the *answer* cheap when it needs to be, not the question rare.
  *
  * What is left of the "poll forever" guard is TanStack's, and it is the half that
- * matters: no mounted observer means no polling, and a hidden tab does not poll either
- * (`refetchIntervalInBackground` defaults false). A hand-rolled `setInterval` has
+ * matters: no mounted observer means no polling, and a page nobody can see does not poll
+ * either (`quietQueries`). A hand-rolled `setInterval` has
  * neither property, which is why there is none anywhere in this package.
  *
  * **The interval is a backstop, not the transport.** `useEngineStream` invalidates this
@@ -27,6 +27,7 @@ import { useQuery } from "@tanstack/react-query"
 import type { UseQueryResult } from "@tanstack/react-query"
 import { listTraks } from "../../api/trak"
 import type { TrakListDto } from "../../api/types"
+import { useAskedAs } from "../../hooks/useAskedAs"
 import { POLL_MS, queryKeys } from "../../queryCache"
 
 type Traks = TrakListDto
@@ -43,4 +44,4 @@ export const traksQueryOptions = (queryFn: () => Promise<Traks> = listTraks) => 
   refetchInterval: POLL_MS,
 })
 
-export const useTraks = (): UseQueryResult<Traks> => useQuery(traksQueryOptions())
+export const useTraks = (): UseQueryResult<Traks> => useQuery(useAskedAs(traksQueryOptions()))

@@ -3,7 +3,7 @@
  * says why the header spans two documents, and why the bar stands down on the page's word.
  *
  * Inside a host's frame it tells the page it is there, again whenever it takes or gives up
- * an entry over the list, and opens the palette when
+ * an entry over the list and once it has drawn its first screen, and opens the palette when
  * the page's search press asks. Answers whether the page has said it draws the header over
  * this one, which is what the app bar reads to stand down — `false` until it says so, so
  * a page that never speaks leaves the bar drawn.
@@ -26,6 +26,7 @@ import { useMatch, useRouter, useRouterState } from "@tanstack/react-router"
 import { framed, tellOpen, tellScreen, watchHost } from "../api/frame"
 import { reclaim, release } from "../backStack"
 import { setPaletteOpen } from "./usePalette"
+import { useScreenDrawn } from "./useScreenDrawn"
 import { useWideDrawer } from "./useWideDrawer"
 
 /** Read once: a page does not move between being framed and not. */
@@ -72,13 +73,14 @@ export const useHostFrame = (): HostFrame => {
   const trak = useOpenTrak()
   const goal = useOpenGoal()
   const wide = useWideDrawer()
+  const drawn = useScreenDrawn(trak, goal)
   const [covered, setCovered] = useState(false)
   // What the page last named, so a page repeating itself never reopens a closed drawer. Its
   // kind is kept with its id, so a goal named after a trak always reads as another one.
   const named = useRef<string | undefined>(undefined)
   useEffect(() => {
-    if (inFrame) tellScreen(held)
-  }, [held])
+    if (inFrame) tellScreen(held, drawn)
+  }, [held, drawn])
   // One effect for both, so a move between a trak and a goal is one report of the new one:
   // a report of neither says the drawer closed, and the host closes its own on it.
   useEffect(() => {

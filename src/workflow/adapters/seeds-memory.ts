@@ -76,6 +76,7 @@ export const MemorySeedsLayer = Layer.scoped(
       stop,
       start,
       started: (id: TrakId) => Effect.map(Ref.get(runs), (all) => all.has(id)),
+      running: (id: TrakId) => FiberMap.has(fibers, id),
       gated: (id: TrakId) => Effect.map(Ref.get(runs), (all) => all.get(id)?.gated === true),
       settle,
       outcome,

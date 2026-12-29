@@ -119,8 +119,8 @@ const findFrame = (): Promise<HTMLElement> =>
 
 /** The box a project's frame sits in — the element `ProjectFrames` positions. */
 const boxOf = (frame: HTMLElement): HTMLElement => {
-  const box = frame.parentElement
-  if (box === null) throw new Error("the frame has no box")
+  const box = frame.parentElement?.parentElement
+  if (box === null || box === undefined) throw new Error("the frame has no box")
   return box
 }
 
@@ -149,7 +149,7 @@ describe("RailPage, with a host's drawer and no project selected", () => {
     // The strip is drawn in the box, above the frame.
     const strip = screen.getByRole("navigation", { name: "Inbox steps" })
     expect(box.firstElementChild?.contains(strip)).toBe(true)
-    expect(box.lastElementChild).toBe(frame)
+    expect(box.lastElementChild?.contains(frame)).toBe(true)
     // The pane is still drawn beside it.
     expect(screen.getByRole("main")).toBeInTheDocument()
   })

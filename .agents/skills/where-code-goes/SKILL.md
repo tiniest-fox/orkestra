@@ -271,6 +271,11 @@ So do the push sender and the goal watcher, under the `push` and `goal-watch` jo
 where copies share a store, every copy's `Feed` carries every copy's appends, so a drain on
 each copy would act on each append once per copy.
 
+**Work the engine does or owes by itself is in the rest report**, `src/app/rest-report.ts`,
+or a host reads an engine that is working as one it may stop. New work that outlives a drive
+adds its reading there, through the predicate the actor itself uses, and a new actor that
+finds work on a timer or at boot counts its first pass in `BootPasses`.
+
 **A route goes in its group's file under `src/app/routes/`**, named for the
 `shared/src/dto/` slice it answers with where one exists, and the group's router is
 concatenated in `src/app/server.ts`, which holds nothing else but the boot-time reap.

@@ -67,6 +67,8 @@ import {
   goalHandOffs,
   goalName,
   goalOwed,
+  handOffsUnfiled,
+  outcomeUnfiled,
   goalOffers,
   type GoalLimits,
   type GoalSpec,
@@ -107,6 +109,7 @@ import {
   type StoreFailed,
   type StoreUndecodable,
 } from "../workflow/ports/store-errors.js"
+import { BootPasses } from "./boot-passes.js"
 import {
   abandonChildren,
   appendSetting,
@@ -992,9 +995,7 @@ const settleTrak = (goalId: GoalId, trak: TrakId) =>
       readAgainOnConflict(
         Effect.gen(function* () {
           const goal = yield* goalOf(goals, goalId)
-          if (goal === undefined || goalAtRest(goal.state)) return false
-          const known = liveTraks(goal).find((t) => t.id === trak)
-          if (known === undefined) return false
+          if (goal === undefined || !outcomeUnfiled(goal, trak, { outcome, since })) return false
           if (outcome === "ended") {
             yield* goals.append(
               goalId,
@@ -1003,7 +1004,6 @@ const settleTrak = (goalId: GoalId, trak: TrakId) =>
             )
             return false
           }
-          if (known.filed === since) return false
           yield* goals.append(goalId, [GoalEvents.trakWoke(trak, outcome, since)], {
             after: goal.logged,
           })
@@ -1019,9 +1019,7 @@ const settleTrak = (goalId: GoalId, trak: TrakId) =>
  * and wake the composer with the descriptions.
  *
  * `settleTrak`'s rule — the trak's log is the authority, compared under the goal's permit
- * — with its own memory: `GoalTrak.handedOff`, the compose entries already filed. Over
- * every trak the goal opened rather than its live ones, since a trak that hands off as it
- * finishes can land before a reconcile reads it.
+ * — with its own memory: `GoalTrak.handedOff`, the compose entries already filed.
  */
 const settleHandOffs = (goalId: GoalId, trak: TrakId) =>
   Effect.gen(function* () {
@@ -1032,10 +1030,8 @@ const settleHandOffs = (goalId: GoalId, trak: TrakId) =>
       readAgainOnConflict(
         Effect.gen(function* () {
           const goal = yield* goalOf(goals, goalId)
-          if (goal === undefined || goalAtRest(goal.state)) return false
-          const known = goal.traks.find((t) => t.id === trak)
-          if (known === undefined) return false
-          const unfiled = handed.filter((h) => !known.handedOff.includes(h.step))
+          if (goal === undefined) return false
+          const unfiled = handOffsUnfiled(goal, trak, handed)
           if (unfiled.length === 0) return false
           yield* goals.append(
             goalId,
@@ -1181,11 +1177,13 @@ export const watchGoalTraks = (frames: Stream.Stream<Framed>) =>
  */
 export const startGoalWatching = Effect.gen(function* () {
   const feed = yield* Feed
+  const passes = yield* BootPasses
   if ((yield* Locks).expiresAfter !== undefined) {
     const watching = Effect.scoped(
       Effect.gen(function* () {
         const replay = yield* feed.since(0)
         yield* reconcileGoals
+        yield* passes.finished("goals")
         yield* watchGoalTraks(replay.frames)
       }),
     ).pipe(Effect.catchAllCause((cause) => Effect.logError("goal watch ended", cause)))
@@ -1194,6 +1192,7 @@ export const startGoalWatching = Effect.gen(function* () {
   }
   const replay = yield* feed.since(0)
   yield* reconcileGoals
+  yield* passes.finished("goals")
   yield* Effect.forkScoped(watchGoalTraks(replay.frames))
 })
 

@@ -59,6 +59,7 @@ import { PublicPeopleLayer } from "../../src/app/people.js"
 import { Drives, DrivesLayer } from "../../src/app/drive.js"
 import { MemoryLocksLayer } from "../../src/workflow/adapters/locks-memory.js"
 import { MemoryGoalStoreLayer } from "../../src/workflow/adapters/goal-store-memory.js"
+import { BootPassesLayer } from "../../src/app/boot-passes.js"
 import { composerDrivesLayer } from "../../src/app/composer-drives.js"
 import { goalDrivesLayer } from "../../src/app/goal-drives.js"
 import { memoryPush } from "./push-memory.js"
@@ -230,6 +231,7 @@ export const scenario = (
       MemoryTurnToolsLayer(trakToolsServer),
       MemorySetupsLayer,
       MemorySeedsLayer,
+      BootPassesLayer,
       // As `src/app/layers.ts` provides it: a new trak's files, held until its checkout.
       UploadsLayer(repoDir),
       MemoryPreparationLayer,

@@ -21,6 +21,7 @@ export const NoHostedProcessesLayer = Layer.succeed(HostedProcesses, {
   restart: (_trak, _cwd, name) => unknown(name),
   stop: (_trak, name) => unknown(name),
   stopAll: () => Effect.void,
+  anyUp: Effect.succeed(false),
   turnEnv: () => Effect.succeed({}),
   reap: Effect.succeed([]),
 } satisfies HostedProcessesShape)

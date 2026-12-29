@@ -29,6 +29,8 @@ export interface SeedsShape {
   readonly start: (id: TrakId, run: Effect.Effect<void>, gated: boolean) => Effect.Effect<void>
   /** Whether a run was started here for this trak, settled or not. */
   readonly started: (id: TrakId) => Effect.Effect<boolean>
+  /** Whether a run is going here for this trak, until everything it does has ended. */
+  readonly running: (id: TrakId) => Effect.Effect<boolean>
   /**
    * Whether a turn may start beside this trak's run here, its calls held on the status file.
    * `false` where the file could not be cleared before the run started, so a `passed` in it

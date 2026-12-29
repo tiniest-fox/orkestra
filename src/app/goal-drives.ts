@@ -12,7 +12,6 @@ import type { GoalServers } from "../workflow/ports/turn-tools.js"
 import { Provider } from "../agent/ports/provider.js"
 import {
   type Goal,
-  goalAtRest,
   type GoalEvent,
   GoalEvents,
   goalName,
@@ -21,6 +20,7 @@ import {
   owesTurn,
   replayGoal,
   subgoalOutcome,
+  subgoalUnfiled,
 } from "../workflow/domain/goal.js"
 import { Events } from "../workflow/domain/event.js"
 import { replayHistory } from "../workflow/domain/replay.js"
@@ -186,12 +186,7 @@ const settleSubgoalWith =
         readAgainOnConflict(
           Effect.gen(function* () {
             const parent = yield* goalOf(goals, parentId)
-            if (parent === undefined || goalAtRest(parent.state)) return false
-            const known = parent.subgoals.find((s) => s.id === id)
-            // One the parent's composer dropped itself is already settled on its log.
-            if (known === undefined || known.status !== "live" || known.filed === since) {
-              return false
-            }
+            if (parent === undefined || !subgoalUnfiled(parent, id, { kind, since })) return false
             const woken = GoalEvents.subgoalWoke(id, kind, since, said)
             yield* goals.append(parentId, [woken], { after: parent.logged })
             return true

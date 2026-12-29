@@ -100,3 +100,53 @@ export const HostNotifyDto = Schema.Struct({
   to: Schema.optional(Schema.Array(Schema.String)),
 })
 export type HostNotifyDto = Schema.Schema.Type<typeof HostNotifyDto>
+
+/**
+ * One kind of thing that holds an engine awake:
+ *
+ * - `boot`: the condition sweep, the forge sweep and the goal reconcile have not each finished
+ *   a pass in this process, so the engine has not yet looked at its work;
+ * - `trak`: a turn, check, script or engine action is running on a trak, or a turn detached in
+ *   a sandbox waits to be rejoined;
+ * - `composer`: a composer turn beside a trak is running or owed;
+ * - `goal`: a goal's turn is running;
+ * - `goal-owed`: a goal's turn is owed, something its traks or sub-goals came to is not on its
+ *   log yet, or a goal a trak proposed has not started;
+ * - `process`: a hosted process is up or coming up;
+ * - `condition`: a trak waits on one of the project's own condition scripts;
+ * - `time`: a timed wait's instant has passed and it has not been answered.
+ */
+export const AwakeDto = Schema.Literal(
+  "boot",
+  "trak",
+  "composer",
+  "goal",
+  "goal-owed",
+  "process",
+  "condition",
+  "time",
+)
+export type AwakeDto = Schema.Schema.Type<typeof AwakeDto>
+
+/**
+ * `GET /api/rest`, asked by the host with the engine's bearer: whether the engine could be
+ * stopped now, and when it would have to be started again. It names no trak, goal or person.
+ * An engine refuses a request that names a user, and fails one it cannot answer: a failed
+ * request is never *at rest*.
+ *
+ * - `awake` is each kind of thing running or owed, once. **Empty is the whole of *at rest***,
+ *   and a reader that meets a kind it does not know must read the engine as awake.
+ * - `github.waits` is whether a trak or a goal waits on what GitHub says next. It does not hold
+ *   the engine awake: a stopped engine has to be started now and then to look.
+ *   `github.passes` is how many forge sweep passes have finished since boot. Auto-merge needs
+ *   the same green commit on two passes of one process, so an engine started to look has to
+ *   finish two before it is stopped.
+ * - `due` is the earliest instant a timed wait is on that is still to come, epoch
+ *   milliseconds. Absent where there is none.
+ */
+export const RestDto = Schema.Struct({
+  awake: Schema.Array(AwakeDto),
+  github: Schema.Struct({ waits: Schema.Boolean, passes: Schema.Number }),
+  due: Schema.optional(Schema.Number),
+})
+export type RestDto = Schema.Schema.Type<typeof RestDto>

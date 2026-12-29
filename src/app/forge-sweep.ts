@@ -61,9 +61,10 @@ import { Forge } from "../vcs/ports/forge.js"
 import { Vcs } from "../vcs/ports/vcs.js"
 import type { PullRequestSummary } from "../vcs/types/pull-request.js"
 import type { BranchName } from "../vcs/types/worktree.js"
-import { autoMerging, sendsSpent } from "../workflow/domain/attention.js"
+import { sendsSpent } from "../workflow/domain/attention.js"
 import { type Event, Events } from "../workflow/domain/event.js"
-import { type Goal, goalAtRest } from "../workflow/domain/goal.js"
+import { awaitsPull, type Goal } from "../workflow/domain/goal.js"
+import { archivable, stillMerging, watched } from "../workflow/domain/owed.js"
 import {
   type ReentryCause,
   type StopCause,
@@ -71,13 +72,13 @@ import {
   type GoalId,
   type TrakId,
   engineWait,
-  mergesPastWait,
   waitingAt,
 } from "../workflow/domain/trak.js"
 import { GoalStore } from "../workflow/ports/goal-store.js"
 import { heldJob } from "../workflow/ports/locks.js"
 import { Store } from "../workflow/ports/store.js"
 import { liveTrak } from "./archive.js"
+import { BootPasses } from "./boot-passes.js"
 import { ENGINE_ASKED_EVERY } from "./conditions.js"
 import { Drives } from "./drive.js"
 import { goalOf } from "./goal-drives.js"
@@ -86,40 +87,12 @@ import { HostGit } from "./host-git.js"
 import { destinationDirty, wouldConflict } from "./merge-destination.js"
 
 /**
- * Whether the sweep may archive this trak: a goal's, or one merging itself, at
- * `Finished`, resting on no wait. Asked again under the permit before anything is
- * appended, since a person may have pressed anything while the forge answered.
- * **Never a child**: it lands only by merging into its parent, so a pull request of its
- * own that merged on the forge is not its landing and archiving it would drop its work.
- */
-const archivable = (trak: Trak): boolean =>
-  trak.parent === undefined &&
-  (trak.goal !== undefined || autoMerging(trak)) &&
-  trak.state._tag === "Finished" &&
-  waitingAt(trak) === undefined
-
-/**
- * Whether the engine may still merge this trak on its own: at `Finished`, merging itself,
- * and resting on nothing the merge does not answer. What a merge, a send or a stop is
- * re-read against. **Never a child**: it has no pull request, and its auto-merge runs in
- * its own drive — see `childMerging`.
- */
-const stillMerging = (trak: Trak): boolean =>
-  trak.parent === undefined &&
-  autoMerging(trak) &&
-  trak.state._tag === "Finished" &&
-  mergesPastWait(trak)
-
-/**
  * `stillMerging`, for the local arm: a time wait is never merged past here, even on an
  * entry that also waits for the merge. `Merged` made here closes a trak resting on one,
  * dropping the step, where on GitHub the condition sweep asks the time and then `merged`.
  */
 const stillMergingLocally = (trak: Trak): boolean =>
   stillMerging(trak) && (waitingAt(trak) === undefined || engineWait(trak) !== undefined)
-
-/** Whether the sweep watches this trak: one it may archive, or one it may still merge. */
-const watched = (trak: Trak): boolean => archivable(trak) || stillMerging(trak)
 
 /**
  * How many merges in a row the forge may turn down, on a pull request the listing read as
@@ -434,7 +407,7 @@ const awaitingGoals = Effect.gen(function* () {
         Effect.as(Effect.logWarning(`forge sweep: left out: ${e.reason}`), undefined),
       ),
     )
-    if (goal?.pull !== undefined && !goalAtRest(goal.state)) found.push(goal)
+    if (goal !== undefined && awaitsPull(goal)) found.push(goal)
   }
   return found
 })
@@ -555,6 +528,7 @@ export const startForgeSweep = Effect.flatMap(sweepMemory, (memory) =>
       Effect.asVoid(
         Effect.repeat(
           forgeSweep(memory).pipe(
+            Effect.zipRight(Effect.flatMap(BootPasses, (passes) => passes.finished("forge"))),
             Effect.catchAll((e) => Effect.logWarning(`forge sweep: a sweep failed: ${e.reason}`)),
           ),
           Schedule.spaced(ENGINE_ASKED_EVERY),

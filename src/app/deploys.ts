@@ -61,6 +61,8 @@ export interface DeploysShape {
   readonly status: (trak: Trak) => Effect.Effect<DeployStatus | undefined>
   /** The newest answer held for this trak, from either asker, or nothing. */
   readonly last: (id: TrakId) => Effect.Effect<DeployStatus | undefined>
+  /** Whether a run a page asked for is going now — a sweep's ask is `Drives.engaged`'s. */
+  readonly running: (id: TrakId) => Effect.Effect<boolean>
   /** The sweep's answer, put here by the drive that asked — see `asking` in `drive.ts`. */
   readonly remember: (id: TrakId, status: DeployStatus) => Effect.Effect<void>
 }
@@ -186,6 +188,11 @@ export const DeploysLayer = Layer.scoped(
         return yield* Deferred.await(yield* share(trak.id, sha))
       })
 
-    return { status, last, remember } satisfies DeploysShape
+    return {
+      status,
+      last,
+      running: (id) => Effect.map(Ref.get(running), HashMap.has(id)),
+      remember,
+    } satisfies DeploysShape
   }),
 )

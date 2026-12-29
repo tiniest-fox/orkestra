@@ -14,8 +14,9 @@ import { Provider } from "../agent/ports/provider.js"
 import { Prompts } from "../prompts/ports/prompts.js"
 import type { Attachment } from "../workflow/domain/attachment.js"
 import { type Event, Events } from "../workflow/domain/event.js"
+import { conversationOwed } from "../workflow/domain/owed.js"
 import { replayHistory } from "../workflow/domain/replay.js"
-import { atRest, owesConversation, type TrakId, type UserId } from "../workflow/domain/trak.js"
+import { owesConversation, type TrakId, type UserId } from "../workflow/domain/trak.js"
 import { Ids } from "../workflow/ports/ids.js"
 import { Locks } from "../workflow/ports/locks.js"
 import { withProjectFiles } from "../workflow/ports/project-files.js"
@@ -161,7 +162,7 @@ export const composerDrivesLayer = Layer.scoped(
             const events = yield* store.events(id)
             if (events.length === 0) continue
             const trak = replayHistory(id, events)
-            if (!atRest(trak.state) && owesConversation(trak)) yield* kick(id)
+            if (conversationOwed(trak)) yield* kick(id)
           }
         }).pipe(
           Effect.catchAllCause((cause) =>

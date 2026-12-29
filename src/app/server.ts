@@ -129,6 +129,9 @@
 //                                   neither reads a trak
 //   POST /api/push/notify            HostNotifyDto → 204; one notification the host has to
 //                                   say, to the users it names; refused from the proxy
+//   GET  /api/rest                   RestDto — what holds the engine awake, whether it waits
+//                                   on GitHub, and when a timed wait is next due; refused
+//                                   from the proxy, 500 where the store cannot be read
 //   GET  /api/git                    the project checkout's branch, upstream and counts,
 //                                   and this engine's last fetch — starting a fetch first,
 //                                   unawaited, when that one began over five minutes ago
@@ -243,6 +246,7 @@ import { openerRoutes } from "./routes/openers.js"
 import { processRoutes } from "./routes/processes.js"
 import { unitRoutes } from "./routes/units.js"
 import { reportRoutes } from "./routes/report.js"
+import { restRoutes } from "./routes/rest.js"
 import { settingRoutes } from "./routes/settings.js"
 import { stopRoutes } from "./routes/stop.js"
 import { streamRoutes } from "./routes/stream.js"
@@ -309,6 +313,7 @@ export const apiRouter = <E = never, R = never>(options: ApiOptions<E, R> = {}) 
         Router.concat(trakToolRoutes),
         Router.concat(trakMcpRoutes),
         Router.concat(reportRoutes),
+        Router.concat(restRoutes),
         Router.concat(extra),
         Router.concat(Router.empty.pipe(clientRoute(options.client))),
       )

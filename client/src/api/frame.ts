@@ -106,8 +106,18 @@ export const framed = (): boolean => window.parent !== window
  */
 let shown = true
 
-/** Whether this page is on screen, as the back stack reads it — `backStack.ts`. */
+const shownWatchers = new Set<() => void>()
+
+/** Whether the host's page shows this frame — read by `backStack.ts` and `api/seen.ts`. */
 export const frameShown = (): boolean => shown
+
+/** Call `onChange` each time `frameShown` changes its answer. Returns the unsubscribe. */
+export const watchFrameShown = (onChange: () => void): (() => void) => {
+  shownWatchers.add(onChange)
+  return () => {
+    shownWatchers.delete(onChange)
+  }
+}
 
 /** Whether the host's page shows this frame's drawer alone — `false` until it says so. */
 let drawerOnly = false
@@ -200,6 +210,7 @@ export const watchHost = ({ onSearch, onHeader, onShown, onDrawer }: HostAsks): 
     if (isShown(event.data) && event.data.shown !== shown) {
       shown = event.data.shown
       onShown(shown)
+      for (const changed of shownWatchers) changed()
     }
   }
   window.addEventListener("message", listener)
@@ -273,7 +284,10 @@ export const tellHeader = (frame: Window, drawn: boolean): void => {
   frame.postMessage(message, window.location.origin)
 }
 
-/** Tell one frame whether this page shows it, which decides whether it may hold a back step. */
+/**
+ * Tell one frame whether this page shows it, which decides whether it may hold a back step
+ * and whether it may send its engine anything — `api/seen.ts`.
+ */
 export const tellShown = (frame: Window, visible: boolean): void => {
   const message: typeof ShownMessage.Type = { type: "orkestra:shown", shown: visible }
   frame.postMessage(message, window.location.origin)

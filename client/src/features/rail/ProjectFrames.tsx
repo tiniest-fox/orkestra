@@ -23,8 +23,9 @@ const source = (href: string, { trak, goal }: Visit): string => {
  * **A frame is hidden, never unmounted, when another project is selected.** Each project
  * is its own document under its own engine, so one unmounted is a reload and loses its
  * place — the shell keeps its native views alive off screen for the same reason. `hidden`
- * takes it off screen and `inert` out of the focus order and the accessibility tree, and
- * each kept frame holds its own stream open, which is the price of keeping its place.
+ * takes it off screen and `inert` out of the focus order and the accessibility tree. A
+ * hidden frame closes its stream and sends its engine nothing until it is shown again —
+ * `api/seen.ts` — so keeping its place costs the page's memory and no request.
  *
  * **Only a project whose engine is started has a frame.** The host answers a project it
  * cannot forward to with a JSON body, and a frame would show it as text; the pane draws

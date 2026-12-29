@@ -30,17 +30,13 @@
 import { useEffect } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import type { QueryClient } from "@tanstack/react-query"
-import { openEngineStream } from "../api/stream"
+import { followEngineStream, type StreamHears } from "../api/stream"
 import type { CliUsagesDto, EngineFrameDto, HostedProcessDto, TrakDetailDto } from "../api/types"
 import { applyFrame, applyProcessFrame, applyUsageFrame } from "../applyFrame"
 import { queryKeys } from "../queryCache"
 
-/** What the hook needs of a stream: hand me frames, say when you connect, and let me stop. */
-export type Subscribe = (
-  onFrame: (frame: EngineFrameDto) => void,
-  onError: (error: Error) => void,
-  onOpen: () => void,
-) => () => void
+/** What the hook needs of a stream: tell me what you hear, and let me stop. */
+export type Subscribe = (hears: StreamHears) => () => void
 
 /**
  * How long a burst of frames is allowed to collect before the list is re-read.
@@ -127,7 +123,7 @@ export const receiveFrame = (cache: QueryClient, frame: EngineFrameDto): boolean
   return true
 }
 
-export const useEngineStream = (subscribe: Subscribe = openEngineStream): void => {
+export const useEngineStream = (subscribe: Subscribe = followEngineStream): void => {
   const cache = useQueryClient()
   useEffect(() => {
     let settling: ReturnType<typeof setTimeout> | undefined
@@ -138,24 +134,34 @@ export const useEngineStream = (subscribe: Subscribe = openEngineStream): void =
       }, LIST_SETTLE_MS)
     }
 
-    const stop = subscribe(
-      (frame) => {
+    const stop = subscribe({
+      onFrame: (frame) => {
         if (receiveFrame(cache, frame)) refreshList()
       },
-      () => {
-        // A dropped connection is news, not an ending: `EventSource` reconnects and
-        // quotes `Last-Event-ID`, and whatever it missed arrives as a replay or a
-        // `Resync`. What must not happen is the screen going stale in the meantime,
-        // which is what the poll left behind is for.
+      onError: () => {
+        // A dropped connection is news, not an ending: the seam connects again, and
+        // whatever was missed arrives as a replay or a `Resync`, or is re-read in `onOpen`.
+        // What must not happen is the screen going stale in the meantime, which is what
+        // the poll left behind is for.
         refreshList()
       },
-      () => {
+      onOpen: (missed) => {
+        // Read again even where the page's return has just read it: a frame sent between
+        // that read and this connection reached nobody.
+        if (missed) {
+          void cache.invalidateQueries()
+          return
+        }
         // A connection made again may be to an engine that was rebuilt or restarted
         // while it was down, so the page asks which client it serves now. A query with
         // no observer — the dev page never checks — fetches nothing for this.
         void cache.invalidateQueries({ queryKey: queryKeys.build })
       },
-    )
+      onRefused: () => {
+        // `SessionGate` reads this answer, and unmounts the stream on a refusal.
+        void cache.invalidateQueries({ queryKey: queryKeys.session })
+      },
+    })
 
     return () => {
       if (settling !== undefined) clearTimeout(settling)

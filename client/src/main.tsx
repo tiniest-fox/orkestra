@@ -2,14 +2,19 @@ import { createRoot } from "react-dom/client"
 import { defaultShouldDehydrateQuery, QueryClient } from "@tanstack/react-query"
 import { createSyncStoragePersister } from "@tanstack/query-sync-storage-persister"
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client"
+import { pageSeen, watchPageSeen } from "./api/seen"
 import App from "./App"
 import { storageKey } from "./base"
 import { forgeAnswerKey, MEMORY_MS, worthRemembering } from "./forgeMemory"
+import { holdQueriesUnseen } from "./quietQueries"
 
 // The entry mounts; `App` holds the router. Splitting them is what lets a test render
 // the shell without a real DOM root, and it keeps the one `QueryClient` the whole app
 // shares at the outermost layer — every hook's cache, including the polling.
 const queryClient = new QueryClient()
+
+// Before the first mount, so a page opened in a background tab asks nothing either.
+holdQueriesUnseen(pageSeen, watchPageSeen)
 
 // **`localStorage` and not `sessionStorage`**: what this is for is the tab being closed and
 // opened again, which is exactly what a session store forgets. It is synchronous and it is
@@ -50,10 +55,10 @@ createRoot(container).render(
   // **`shouldDehydrateMutation` is turned off outright, and it is not covered by the key
   // allow-list above** — a mutation has no query key for one to read. The library's default
   // persists any *paused* mutation, and `networkMode: "online"` pauses one whenever
-  // `navigator.onLine` goes false — which says nothing about the engine, since it is on
-  // localhost. So wifi dropping while somebody presses Approve or Send would write that
-  // press into `localStorage` with its variables, under the same store the hour is measured
-  // over. Every press in this client either spends real money or moves a trak, and neither
+  // the browser goes offline — which says nothing about the engine, since it is on
+  // localhost — or nobody can see the page (`quietQueries`). So wifi dropping while somebody
+  // presses Approve or Send would write that press into `localStorage` with its variables,
+  // under the same store the hour is measured over. Every press in this client either spends real money or moves a trak, and neither
   // is a thing to replay out of storage with nobody at the keyboard.
   <PersistQueryClientProvider
     client={queryClient}

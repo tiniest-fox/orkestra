@@ -7,16 +7,19 @@
  * storage is synchronous, so the newest drawing is written once a second; a debounce would
  * write nothing until the turn went quiet.
  *
- * **Nothing the engine answered for one person is saved for another.** The query cache
- * outlives a change of person in an open page, so after one only a newer answer counts:
- * an older list holds the save, and older goals are left out of it. No other answer in the
- * copy differs by who asks.
+ * **Nothing asked for one person is saved for another, nor from before a clearing.** The
+ * list and the goals are the two answers the engine gives differently by who asks. A list
+ * asked for somebody else holds the save, and such goals are left out of it — `askedAs.ts`.
+ * The forge listing, the pull requests and the file counts depend on the person only through
+ * the list they were asked about, so the page hands over those of this list's own traks. The
+ * agents, the git status, the usage and the processes are the project's, alike for everybody.
  */
 
 import { useEffect, useRef } from "react"
 import { ApiError } from "../../api/http"
 import { saveTrakListCopy, sweepTrakListCopies } from "../../api/trakListCopy"
-import type { AnsweredAt, TrakListCopy } from "../../api/trakListCopy"
+import type { TrakListCopy } from "../../api/trakListCopy"
+import { isAskedFor } from "../../askedAs"
 import { basePath } from "../../base"
 import { useForgetTrakList } from "../../hooks/useForgetTrakList"
 import { useSignedInPerson } from "../../slots"
@@ -24,8 +27,8 @@ import { useSignedInPerson } from "../../slots"
 const SAVE_MS = 1000
 
 export const useSaveTrakList = (
-  /** When the engine last answered with the list, and with the goals. */
-  at: AnsweredAt,
+  /** When the engine last answered with the list, which is what the copy's age counts from. */
+  at: number,
   /** Why the list's last read failed, if it did. */
   error: Error | null,
   /** What the list is drawn from; `undefined` before its first answer. */
@@ -35,12 +38,8 @@ export const useSaveTrakList = (
   const refused = error instanceof ApiError && error.status === 401
   useForgetTrakList(refused)
 
-  const owner = useRef<{ readonly person: string; readonly since: number } | undefined>(undefined)
   useEffect(() => {
-    if (person === undefined) return
-    if (owner.current?.person !== person)
-      owner.current = { person, since: owner.current === undefined ? 0 : Date.now() }
-    sweepTrakListCopies(person, Date.now())
+    if (person !== undefined) sweepTrakListCopies(person, Date.now())
   }, [person])
 
   const latest = useRef({ at, person, refused, copy })
@@ -53,10 +52,12 @@ export const useSaveTrakList = (
       timer.current = undefined
       const now = latest.current
       if (now.person === undefined || now.copy === undefined || now.refused) return
-      const since = owner.current?.since ?? 0
-      if (now.at.list <= since) return
-      const goals = now.at.goals <= since ? undefined : now.copy.goals
-      saveTrakListCopy(basePath(document.baseURI), now.person, now.at, { ...now.copy, goals })
+      if (!isAskedFor(now.copy.list, now.person)) return
+      const { goals } = now.copy
+      saveTrakListCopy(basePath(document.baseURI), now.person, now.at, {
+        ...now.copy,
+        goals: goals !== undefined && isAskedFor(goals, now.person) ? goals : undefined,
+      })
     }, SAVE_MS)
   })
   useEffect(

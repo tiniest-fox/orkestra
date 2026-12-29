@@ -475,8 +475,10 @@ With no host nobody is named, and nothing is saved. Three rules follow:
 - **A copy holds no free text the list does not draw.** `withoutUndrawnText` empties it, so a
   free-text field is added there when it joins one of the copied answers. It stays present where a
   label is chosen by its presence.
-- **An answer that differs by who asks carries its own time to the save**, `AnsweredAt`, and is kept
-  only if it is newer than the last change of person and the last clearing.
+- **An answer that differs by who asks takes its query options through `useAskedAs`**, in every hook
+  that reads its key, and the save checks it with `isAskedFor`: the person named and the clearing
+  marker when its request was sent both have to be the current ones. When it arrived says neither.
+  An answer that depends on the list instead is cut to the traks of the list being saved.
 
 **A preference this browser holds is its own `localStorage` key, outside all of that.**
 Which run mode the new-trak form offers (`new-trak/runMode.ts`) is a fact about one

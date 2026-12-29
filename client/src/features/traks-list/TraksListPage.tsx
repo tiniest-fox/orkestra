@@ -57,7 +57,7 @@ import { useProjectTools } from "./useProjectTools"
 import { forgeBranches, rungsOf } from "./pullRung"
 import PushOffer from "./PushOffer"
 import TraksListView from "./TraksListView"
-import { askedBranches, useForgeListing } from "./useForgeListing"
+import { askedBranches, listingOf, useForgeListing } from "./useForgeListing"
 import { useSaveTrakList } from "./useSaveTrakList"
 import { useStepFiles } from "./useStepFiles"
 import { useTraks } from "./useTraks"
@@ -128,10 +128,10 @@ const TraksList = ({ opened }: { readonly opened: string | undefined }): ReactNo
   const library = agents.data ?? []
 
   // What a host's page draws while this project's engine starts: the answers above, as they
-  // stand. An answer the list gains is added here, or the remembered list draws without it —
-  // with its own time in the first argument where it differs by who asks.
+  // stand. An answer the list gains is added here, or the remembered list draws without it.
+  // One that differs by who asks is asked through `useAskedAs`, and checked in the save.
   useSaveTrakList(
-    { list: dataUpdatedAt, goals: goals.dataUpdatedAt },
+    dataUpdatedAt,
     error,
     data === undefined
       ? undefined
@@ -139,7 +139,7 @@ const TraksList = ({ opened }: { readonly opened: string | undefined }): ReactNo
           list: data,
           goals: goals.data,
           agents: library,
-          forge: forge.data,
+          forge: listingOf(forge.data, asked),
           pulls: asked.flatMap((branch) => {
             const said = memory.get(branch)
             return said === undefined ? [] : [{ branch, ...said }]

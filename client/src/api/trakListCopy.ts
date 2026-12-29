@@ -13,8 +13,9 @@
  * signed in. The two are decoded apart from the rest, so a page can delete another person's
  * copy, or an old one, that a newer build wrote and it cannot otherwise read.
  *
- * **Clearing leaves a stamp, and no answer from before it is saved again.** A frame still
- * open holds the list in memory, and would write it straight back.
+ * **Clearing leaves a new marker, and no answer asked for before it is saved again.** A frame
+ * still open holds the list in memory, or has asked for it, and would write it straight back.
+ * `askedAs.ts` records the marker with each answer and compares it.
  *
  * Kept out of the persisted query cache, whose one-hour limit is over its whole store —
  * `forgeMemory.ts`. Every read, write and delete ignores a storage that throws: a full
@@ -52,7 +53,7 @@ import type {
 export const COPY_MS = 24 * 60 * 60 * 1000
 
 const NAME = "orkestra_trak_list"
-/** When the copies were last cleared, on the whole origin. It names no project and no person. */
+/** The last clearing's marker, on the whole origin. It names no project and no person. */
 const CLEARED = "orkestra_trak_list_cleared"
 
 /** Raised when a copy keeps its shape and changes its meaning, which decoding cannot see. */
@@ -259,7 +260,8 @@ const withoutUndrawnText = (copy: TrakListCopy): TrakListCopy => ({
   },
   goals: copy.goals && {
     ...copy.goals,
-    goals: copy.goals.goals.map(quietGoal),
+    // The page draws no dismissed goal.
+    goals: copy.goals.goals.filter((goal) => !goal.dismissed).map(quietGoal),
     people: quietPeople(copy.goals.people),
   },
   agents: copy.agents.map((agent) => ({ ...agent, description: "" })),
@@ -269,30 +271,21 @@ const withoutUndrawnText = (copy: TrakListCopy): TrakListCopy => ({
   processes: copy.processes?.map(quietProcess),
 })
 
-/** When the engine gave each answer that differs from one person to the next. */
-export interface AnsweredAt {
-  readonly list: number
-  readonly goals: number
-}
-
 /**
- * Keep what the project under `base` drew its list from, for `person`. A list from before the
- * last clearing is not kept, and goals from before it are left out of the copy.
+ * Keep what the project under `base` drew its list from, for `person`. `at` is when the engine
+ * answered with the list. **The caller has checked that the answers are `person`'s and from
+ * after the last clearing** — `isAskedFor`.
  */
 export const saveTrakListCopy = (
   base: string,
   person: string,
-  at: AnsweredAt,
+  at: number,
   copy: TrakListCopy,
 ): void => {
   quietly(() => {
-    const cleared = Number(window.localStorage.getItem(CLEARED) ?? 0)
-    if (at.list <= cleared) return
-    const goals = at.goals <= cleared ? undefined : copy.goals
-    const kept = withoutUndrawnText({ ...copy, goals })
     window.localStorage.setItem(
       keyOf(base),
-      encodeStored({ person, at: at.list, version: VERSION, copy: kept }),
+      encodeStored({ person, at, version: VERSION, copy: withoutUndrawnText(copy) }),
     )
   })
 }
@@ -339,22 +332,32 @@ export const sweepTrakListCopies = (
   }
 }
 
-const stampCleared = (): void => {
-  quietly(() => window.localStorage.setItem(CLEARED, String(Date.now())))
+/**
+ * What the last clearing left, and `undefined` before any. A new value each time, compared
+ * by equality alone: a time would let a clock set back pass an answer from before it.
+ */
+export const clearingMarker = (): string | undefined =>
+  quietly(() => window.localStorage.getItem(CLEARED)) ?? undefined
+
+/** `getRandomValues`, because `randomUUID` is missing on a page served over plain http. */
+const markCleared = (): void => {
+  quietly(() => {
+    window.localStorage.setItem(CLEARED, crypto.getRandomValues(new Uint32Array(4)).join("-"))
+  })
 }
 
 /** Delete this page's own copy: its session was refused. */
 export const forgetTrakListCopy = (base: string): void => {
   drop(keyOf(base))
-  stampCleared()
+  markCleared()
 }
 
 /**
  * Delete every remembered trak list, for every project on this origin. **A host's client
  * calls it when a person signs out, once the sign-out has been answered**: a project's frame
- * may save again whatever its engine answers after this.
+ * may save again whatever it asks its engine for after this.
  */
 export const clearTrakListCopies = (): void => {
   for (const { key } of copies()) drop(key)
-  stampCleared()
+  markCleared()
 }

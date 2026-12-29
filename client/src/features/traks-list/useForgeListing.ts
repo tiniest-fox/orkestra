@@ -79,6 +79,22 @@ export const askedBranches = (branches: readonly string[]): readonly string[] =>
   branches.slice(0, branchLimit)
 
 /**
+ * The listing as the remembered trak list saves it: only the entries `asked` names, and none
+ * where nothing is asked. The query keeps its last answer while a new question is out and
+ * once there is none, so what it holds can name the branches of an earlier list — of the
+ * person signed in before this one, too.
+ */
+export const listingOf = (
+  listing: ForgeListingDto | undefined,
+  asked: readonly string[],
+): ForgeListingDto | undefined => {
+  if (listing === undefined || asked.length === 0) return undefined
+  if (listing._tag !== "PullRequests") return listing
+  const named = new Set(asked)
+  return { ...listing, entries: listing.entries.filter(({ branch }) => named.has(branch)) }
+}
+
+/**
  * `queryFn` is injectable for the reason `traksQueryOptions` gives: the key and the
  * interval are then reachable from a tier-1 test with no React and no network, and the
  * hook below has nothing left to test.

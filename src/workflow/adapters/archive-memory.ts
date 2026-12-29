@@ -3,8 +3,8 @@
 //
 // Nothing durable, on purpose — the log is the only durable thing, and this is a fact
 // derived from it that a restart derives again. What is held per trak is a boolean, a
-// title and what its log still owes, so a repository of thousands of archived traks costs a map of thousands of small
-// entries rather than a projection of each.
+// title and what its log still owes, so a repository of thousands of archived traks costs
+// a map of thousands of small entries rather than a projection of each.
 
 import { Effect, HashMap, Layer, Option, Ref } from "effect"
 import { type Owed, owedPutAway } from "../domain/owed.js"

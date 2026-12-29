@@ -138,9 +138,9 @@ export type AwakeDto = Schema.Schema.Type<typeof AwakeDto>
  *   and a reader that meets a kind it does not know must read the engine as awake.
  * - `github.waits` is whether a trak or a goal waits on what GitHub says next. It does not hold
  *   the engine awake: a stopped engine has to be started now and then to look.
- *   `github.passes` is how many forge sweep passes have finished since boot. Auto-merge needs
- *   the same green commit on two passes of one process, so an engine started to look has to
- *   finish two before it is stopped.
+ *   `github.passes` is how many forge sweep passes have finished since boot, one that GitHub
+ *   did not answer included. Auto-merge needs the same green commit on two passes of one
+ *   process, so an engine started to look has to finish two before it is stopped.
  * - `due` is the earliest instant a timed wait is on that is still to come, epoch
  *   milliseconds. Absent where there is none.
  */

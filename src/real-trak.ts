@@ -6,7 +6,7 @@
 //   pnpm real:trak
 
 import { BuiltinPromptsLayer } from "./prompts/adapters/builtin.js"
-import { SHIPPED_AGENTS, TEMPLATES, version } from "./app/packaged.js"
+import { DIAGRAM_PARSER, SHIPPED_AGENTS, TEMPLATES, version } from "./app/packaged.js"
 import { randomUUID } from "node:crypto"
 import { eventLine } from "./agent/logic/event-line.js"
 import { NodeProcessLayer } from "./agent/adapters/process-node.js"
@@ -263,7 +263,7 @@ await Effect.runPromise(
       Layer.mergeAll(
         BuiltinPromptsLayer(TEMPLATES),
         Layer.succeed(EngineVersion, version()),
-        MermaidDiagramsLayer,
+        MermaidDiagramsLayer(DIAGRAM_PARSER),
         MemoryStoreLayer,
         MemoryRunsLayer,
         MemoryGoalStoreLayer,

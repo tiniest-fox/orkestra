@@ -1,11 +1,17 @@
-// `pnpm build` — the engine as one file that runs without this checkout.
+// `pnpm build` — the engine as a directory that runs without this checkout.
 //
-// `esbuild` bundles `src/serve.ts` and `src/ork.ts` to `dist/`, dependencies included,
-// and the assets `app/packaged.ts` names are copied beside them **at the path each has
+// `esbuild` bundles `src/serve.ts`, `src/ork.ts` and `src/diagram-parser.ts` to `dist/`,
+// dependencies included, and the assets `app/packaged.ts` names are copied beside them **at the path each has
 // in the checkout** — that file's walk-up finds `dist/package.json` and reads every
 // asset under it by the same relative path it uses from `src/`. So `dist/` is a
 // package: `node dist/serve.js --dir <repo>` is `pnpm serve --dir <repo>` with nothing
 // installed.
+//
+// **Code is split, so a dynamic import stays a file that loads on demand.** What several
+// entry points share, and what one imports dynamically, lands in `dist/chunks/`. Unsplit,
+// esbuild folds a dynamic import into the entry file, and every engine pays at boot for a
+// module it may never use. A module may therefore run from a chunk rather than from the
+// entry file, so `import.meta.url` is no test of which entry point is running.
 //
 // `@effect/platform-node` is imported by submodule everywhere for `serve.ts`'s reason —
 // its root index reaches `@effect/cluster`, a peer this project declined — and a bundler
@@ -62,7 +68,7 @@ const engineEntry = (name: string): BuildEntry => ({
   out: name,
 })
 
-const ENTRY_POINTS = ["serve", "ork"].map(engineEntry)
+const ENTRY_POINTS = ["serve", "ork", "diagram-parser"].map(engineEntry)
 
 const engineAsset = (source: string): BuildAsset => ({
   source,
@@ -90,12 +96,14 @@ export const buildEngine = async (options: BuildOptions = {}): Promise<void> => 
     entryPoints: [...ENTRY_POINTS, ...(options.entryPoints ?? [])],
     outdir: dist,
     bundle: true,
+    splitting: true,
+    chunkNames: "chunks/[name]-[hash]",
     platform: "node",
     format: "esm",
     target: "node22",
     // Dependencies written as CommonJS `require("node:…")` are rewritten by esbuild into a
     // shim that throws at runtime under ESM output. A real `require` in scope is what the
-    // shim reaches for first.
+    // shim reaches for first. It goes on every file written, chunks included.
     banner: {
       js: 'import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);',
     },

@@ -40,7 +40,12 @@ import { FsLibraryLayer } from "./library/adapters/library-fs.js"
 import { Lib } from "./library/ports/library.js"
 import type { Library } from "./library/types/library.js"
 import { BuiltinPromptsLayer } from "./prompts/adapters/builtin.js"
-import { SHIPPED_AGENTS, TEMPLATES, version as engineVersion } from "./app/packaged.js"
+import {
+  DIAGRAM_PARSER,
+  SHIPPED_AGENTS,
+  TEMPLATES,
+  version as engineVersion,
+} from "./app/packaged.js"
 import { GhForgeLayer } from "./vcs/adapters/forge-gh.js"
 import { GitCliLayer } from "./vcs/adapters/git-cli.js"
 import { ShellChecksLayer } from "./workflow/adapters/checks-shell.js"
@@ -716,7 +721,7 @@ await Effect.runPromise(
       Layer.mergeAll(
         BuiltinPromptsLayer(TEMPLATES),
         Layer.succeed(EngineVersion, engineVersion()),
-        MermaidDiagramsLayer,
+        MermaidDiagramsLayer(DIAGRAM_PARSER),
         LabStore,
         MemoryRunsLayer,
         MemoryGoalStoreLayer,

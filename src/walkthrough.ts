@@ -6,7 +6,7 @@
 // Run with: pnpm walkthrough
 
 import { BuiltinPromptsLayer } from "./prompts/adapters/builtin.js"
-import { TEMPLATES, version } from "./app/packaged.js"
+import { DIAGRAM_PARSER, TEMPLATES, version } from "./app/packaged.js"
 import { Console, Effect, Either, Layer } from "effect"
 import { ScriptedProviderLayer } from "./agent/adapters/scripted.js"
 import { SessionId } from "./agent/types/session.js"
@@ -226,7 +226,7 @@ await Effect.runPromise(
       Layer.mergeAll(
         BuiltinPromptsLayer(TEMPLATES),
         Layer.succeed(EngineVersion, version()),
-        MermaidDiagramsLayer,
+        MermaidDiagramsLayer(DIAGRAM_PARSER),
         MemoryStoreLayer,
         MemoryRunsLayer,
         MemoryGoalStoreLayer,

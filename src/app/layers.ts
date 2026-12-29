@@ -90,7 +90,7 @@ import { leaseCopies } from "./other-copies.js"
 import { Events } from "../workflow/domain/event.js"
 import { replayHistory } from "../workflow/domain/replay.js"
 import { holdsCheckout, TrakId, waitsOnPerson } from "../workflow/domain/trak.js"
-import { SHIPPED_AGENTS, TEMPLATES, version } from "./packaged.js"
+import { DIAGRAM_PARSER, SHIPPED_AGENTS, TEMPLATES, version } from "./packaged.js"
 import { type Push, StoredPushLayer } from "./push.js"
 import { NoReportsLayer, type Reports } from "./reports.js"
 import { composerDrivesLayer } from "./composer-drives.js"
@@ -485,7 +485,7 @@ export const engineLayers = (cwd: string, options: EngineOptions = {}) => {
   const engineVersion = Layer.succeed(EngineVersion, version())
   const engine = Layer.mergeAll(
     engineVersion,
-    MermaidDiagramsLayer,
+    MermaidDiagramsLayer(DIAGRAM_PARSER),
     hostTraks,
     store,
     // A goal's log and transcript, beside the traks' and never among them — and wrapped

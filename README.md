@@ -116,8 +116,8 @@ pnpm app                                 # build and install: /Applications/Orke
 pnpm --filter @orkestra/desktop start    # run it from this checkout, once everything but the packaging is built
 ```
 
-`pnpm app` runs five steps in order — the client bundle, the engine as one file
-(`dist/serve.js`), the shell around it, packaging, then the install — and stops at the
+`pnpm app` runs five steps in order — the client bundle, the engine
+(`dist/`), the shell around it, packaging, then the install — and stops at the
 first failure, which pnpm names. The install replaces `/Applications/Orkestra.app`, and
 quits a running Orkestra first, which stops every engine that app started; if the app
 is asking about a turn in flight and has not gone within thirty seconds, the install

@@ -101,8 +101,8 @@ export const framed = (): boolean => window.parent !== window
 
 /**
  * Whether the host's page shows this frame. `true` until the page says otherwise, which is
- * also the answer for a page that is not framed: a frame is mounted only once its project
- * is selected, so it opens shown.
+ * also the answer for a page that is not framed: a frame is mounted only as its
+ * project is selected or placed in the drawer, so it opens shown.
  */
 let shown = true
 

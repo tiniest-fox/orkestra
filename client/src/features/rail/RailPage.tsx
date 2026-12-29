@@ -17,6 +17,7 @@ import ProjectHeader from "./ProjectHeader"
 import ProjectRail from "./ProjectRail"
 import ProjectSheet from "./ProjectSheet"
 import StartPane from "./StartPane"
+import { frameHref } from "./tile"
 import { useFrameScreen } from "./useFrameScreen"
 import type { Placed } from "./useFrameScreen"
 import { usePane } from "./usePane"
@@ -111,9 +112,7 @@ const placedOf = (
 ): Placed | undefined => {
   if (drawer === undefined || selected !== undefined) return undefined
   const project = projects.find((p) => p.path === drawer.path)
-  return project?.engine === "started" && project.href !== undefined
-    ? { project, drawer }
-    : undefined
+  return project !== undefined && frameHref(project) !== undefined ? { project, drawer } : undefined
 }
 
 /** The pane before the rail's first read: loading, or why it could not be read. */
@@ -139,7 +138,7 @@ const Unread = ({ error }: { readonly error: Error | null }): ReactNode =>
  *
  * **On a host's page the page is the shell.** A started project carries an `href`, and
  * `ProjectFrames` keeps a frame per project shown over the pane, hidden rather than
- * unmounted when another is picked. Its list is `host`: the add tile opens a search of
+ * unmounted when another is picked, until its engine stops. Its list is `host`: the add tile opens a search of
  * the person's GitHub repos, the tile's menu and the remove it confirms are the page's own
  * (the host's presses and overlays), and the rail ends in a gear that opens the host's settings
  * in the pane. **Every part only a host draws is the host's to provide**, reached through one slot,
@@ -199,11 +198,13 @@ const RailPage = (): ReactNode => {
   const selected = projects.find((project) => project.path === open)
   const placed = placedOf(cloud.drawer, selected, projects)
   const visited = useVisited(
+    projects,
     selected?.path ?? placed?.project.path,
     selected === undefined ? placed?.drawer.trak : undefined,
     selected === undefined ? placed?.drawer.goal : undefined,
   )
-  const { search, wide } = useFrameScreen(selected, compact, placed)
+  const mounted = projects.filter(({ path }) => visited.some((visit) => visit.path === path))
+  const { search, wide } = useFrameScreen(mounted, selected, compact, placed)
   return (
     <div className={`flex h-full bg-canvas text-fg ${compact ? "flex-col" : ""}`}>
       {compact ? (

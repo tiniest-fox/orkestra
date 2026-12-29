@@ -1117,7 +1117,7 @@ only for a project that is starting, failed or refused, or for a window holding 
 HTTP API through the `hostTransport` slot. The state says what differs, so no hook or view
 asks which transport answered: a host's started project carries an `href`, which the page
 frames itself — one frame per project shown, hidden and `inert` rather than unmounted so
-each keeps its place — and a host's list is `host`. The open project is `?project=<id>` in
+each keeps its place, and dropped when its engine stops until it is next shown — and a host's list is `host`. The open project is `?project=<id>` in
 the page's address.
 
 **A project's count is `owedOf` in `features/rail/tile.ts`, wherever it is drawn or

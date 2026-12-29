@@ -1,1 +1,6 @@
+test/e2e/engine-tools.test.ts
+test/e2e/http-api.test.ts
 test/e2e/rest-report.test.ts
+test/e2e/sim.test.ts
+test/e2e/spawn-landing.test.ts
+test/e2e/worktrees.test.ts

@@ -1,3 +1,6 @@
+client/src/features/trak-detail/TrakDetailPage.endings.test.tsx
+client/src/features/trak-detail/TrakDetailPage.pieces.test.tsx
+client/src/features/trak-detail/TrakDetailPage.test.tsx
 src/app/guard.test.ts
 src/app/host-git.test.ts
 src/app/push.test.ts

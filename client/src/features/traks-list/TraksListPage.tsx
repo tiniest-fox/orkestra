@@ -4,7 +4,8 @@
  * you — see `TrakRow`, which owns the whole of how one is drawn. The archived ones
  * arrive as a count and draw as one, under a header that does not open.
  *
- * The four states a polled screen has (`client-style`) are all here, and they are
+ * The four states a polled screen has (`client-style`) are drawn by `TraksListView`,
+ * which this hands every answer to, and they are
  * branched **on `data === undefined` first, never on `isError` first**: TanStack keeps
  * the last data while a background refetch is failing, so leading with the error would
  * blank a working list every time a laptop sleeps.

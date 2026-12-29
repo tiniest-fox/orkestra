@@ -137,8 +137,8 @@ const Rows = ({
 /**
  * The list, and whatever is open over it.
  *
- * The `drawer` is the router's `<Outlet />`, the trak drawer's mount point — `routes.ts` makes the trak route a
- * child of this one, so the list stays rendered and clickable beside the drawer rather
+ * The `drawer` is the router's `<Outlet />`, the trak drawer's mount point — `routes.ts`
+ * makes the trak route a child of `TraksListPage`'s, so the list stays rendered and clickable beside the drawer rather
  * than being replaced by it. There is no scrim: triaging one trak against the next
  * should not cost a close.
  *

@@ -6,7 +6,9 @@ client/src/features/files/FilesSheet.phone.test.tsx
 client/src/features/goal/GoalPage.phone.test.tsx
 client/src/features/goal/GoalPage.pull.test.tsx
 client/src/features/goal/GoalPage.test.tsx
+client/src/features/new-build/useNewBuild.test.tsx
 client/src/features/new-trak/NewTrakPage.blocked.test.tsx
+client/src/features/new-trak/NewTrakPage.phone.test.tsx
 client/src/features/new-trak/NewTrakPage.test.tsx
 client/src/features/palette/Palette.test.tsx
 client/src/features/trak-detail/TrakDetailPage.controls.test.tsx
@@ -18,6 +20,7 @@ client/src/features/trak-detail/TrakDetailPage.report.test.tsx
 client/src/features/trak-detail/TrakDetailPage.roles.test.tsx
 client/src/features/trak-detail/TrakDetailPage.test.tsx
 client/src/features/trak-detail/processes/SidePanel.test.tsx
+client/src/features/traks-list/PushOffer.test.tsx
 client/src/features/traks-list/TraksListPage.doors.test.tsx
 client/src/features/traks-list/TraksListPage.phone.test.tsx
 client/src/features/traks-list/TraksListPage.test.tsx

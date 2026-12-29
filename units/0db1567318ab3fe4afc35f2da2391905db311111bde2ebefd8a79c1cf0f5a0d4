@@ -1,0 +1,2 @@
+client/src/features/trak-detail/turns/TurnsView.test.tsx
+client/src/features/traks-list/TraksListPage.test.tsx

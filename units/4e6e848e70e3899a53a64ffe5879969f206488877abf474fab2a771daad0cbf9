@@ -1,9 +1,12 @@
 src/app/changes.test.ts
+src/app/conditions.test.ts
 src/app/dto.test.ts
 src/app/host-git.test.ts
+src/app/push.test.ts
 src/app/report.test.ts
 src/vcs/logic/host-status.test.ts
 src/vcs/logic/paths.test.ts
+src/workflow/domain/activity.test.ts
 src/workflow/domain/dialogue.test.ts
 src/workflow/domain/event.test.ts
 src/workflow/domain/goal.test.ts
@@ -21,6 +24,7 @@ test/contract/store-memory.test.ts
 test/contract/store-publishing.test.ts
 test/contract/vcs-git-land.test.ts
 test/contract/vcs-git-only.test.ts
+test/contract/vcs-git-push.test.ts
 test/contract/vcs-git-remote.test.ts
 test/contract/vcs-git-sha256.test.ts
 test/contract/vcs-git-submodule.test.ts

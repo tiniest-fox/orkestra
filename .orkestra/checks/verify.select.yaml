@@ -46,7 +46,11 @@ reads:
   "run:src/main.ts": [test/e2e/sim.test.ts]
   "run:src/serve.ts": [test/e2e/boot-refusal.test.ts]
   "run:src/build.ts": [test/e2e/build.test.ts]
+  "run:src/diagram-parser.ts": [
+    test/contract/diagrams-mermaid.test.ts, test/e2e/build.test.ts
+  ]
   "run:src/docs-check.ts": [test/docs-check.test.ts]
+  "run:test/fixtures/host-entry/check-diagrams.ts": [test/e2e/build.test.ts]
   "run:test/support/fake-engine.ts": [test/support/host.ts]
   "run:test/support/run-tmpdir.ts": [test/run-tmpdir.test.ts]
   "run:test/fixtures/fake-engine/extra-route.ts": [test/package-exports.test.ts]

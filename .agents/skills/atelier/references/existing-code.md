@@ -67,7 +67,7 @@ Two cautions, and they are not the same size:
 - **`css` applies to every round in the repo, including finished ones.** Adding a
   stylesheet here silently changes how months-old mockups render, which is the one thing
   a round is supposed to be safe from. Add it when the host's tokens genuinely are the
-  subject's context, and know that you are re-styling the archive when you do.
+  subject's context, and know that you are re-styling every one of them when you do.
 
 **However the host styles itself, it comes through.** Worth knowing which route each
 takes, because only one of them needs anything from you:
@@ -154,7 +154,7 @@ and one that says nothing keeps drawing what it always drew. The catalogue is de
 covers everything the repo declares, so it has nobody to ask — see `catalogue.md`, "The
 wrapper".
 
-**A round built this way is alive, not archived.** It renders until the app moves far
+**A round built this way is alive, not frozen.** It renders until the app moves far
 enough and then it stops, and that is the trade for it having been accurate when it was
 made. Nothing detects it — the old screenshot stays on disk, so the gallery keeps
 showing a healthy picture of a design that no longer runs. Write the note while it is

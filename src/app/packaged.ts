@@ -2,15 +2,16 @@
 // agent file, the built client and its own version.
 //
 // Two layouts, one root. From the checkout, every entry point runs `src/` under `tsx`;
-// from `pnpm build`, one `dist/serve.js` runs with every asset copied beside it at the
-// path it has in the checkout. A module cannot find an asset by its distance from
-// itself — the bundle collapses every module into one file, so `import.meta.url` names
-// `dist/serve.js` for all of them — and `process.cwd()` is the repository being driven,
-// which never holds these. So the root is found the way Node finds a package: walk up
-// from this module to the nearest `package.json`. That is the checkout from `src/app/`,
-// and `dist/` from the bundle, where `build.ts` writes one for exactly this purpose.
+// from `pnpm build`, `dist/serve.js` runs with every asset copied beside it at the path
+// it has in the checkout. A module cannot find an asset by its distance from itself — the
+// bundle folds it into an entry file or into a chunk under `dist/chunks/`, whichever the
+// bundler picks, and `import.meta.url` names that file — and `process.cwd()` is the
+// repository being driven, which never holds these. So the root is found the way Node
+// finds a package: walk up from this module to the nearest `package.json`. That is the
+// checkout from `src/app/`, and `dist/` from any file of the bundle, where `build.ts`
+// writes one for exactly this purpose.
 //
-// **Every path here is the same relative path in both layouts**, because `build.ts`
+// **Every asset here is at the same relative path in both layouts**, because `build.ts`
 // copies each asset to where it sits in the checkout. It copies the list its own
 // `ASSETS` names, though — so a path added here must be added there as well. Miss it
 // and `pnpm build` still succeeds; the bundle is simply short an asset, which an
@@ -51,15 +52,21 @@ export const SHIPPED_AGENTS = join(PACKAGE_ROOT, "src", "library", "shipped")
 export const CLIENT_DIST = join(PACKAGE_ROOT, "client", "dist")
 
 /**
- * The `ork` entry point, which a session's tool server runs as `orkestra trak-tools` or
- * `orkestra goal-tools`: `src/ork.ts` in the checkout and `ork.js` in the bundle. Not an
- * asset `build.ts` copies — the bundle is where `ork.js` is built — so it is the one path
- * here that differs between the two layouts, and the source file being present is what
- * says which one this is.
+ * An entry point this build runs as a process of its own: `src/<name>.ts` in the checkout
+ * and `<name>.js` in the bundle. Not an asset `build.ts` copies — it is one of its
+ * `ENTRY_POINTS` — so these are the paths here that differ between the two layouts, and the
+ * source file being present is what says which one this is.
  */
-export const ORK_ENTRY = existsSync(join(PACKAGE_ROOT, "src", "ork.ts"))
-  ? join(PACKAGE_ROOT, "src", "ork.ts")
-  : join(PACKAGE_ROOT, "ork.js")
+const entryPoint = (name: string): string => {
+  const source = join(PACKAGE_ROOT, "src", `${name}.ts`)
+  return existsSync(source) ? source : join(PACKAGE_ROOT, `${name}.js`)
+}
+
+/** `ork`, which a session's tool server runs as `orkestra trak-tools` or `orkestra goal-tools`. */
+export const ORK_ENTRY = entryPoint("ork")
+
+/** The process `MermaidDiagramsLayer` checks diagrams in. */
+export const DIAGRAM_PARSER = entryPoint("diagram-parser")
 
 /**
  * The version in the package's own `package.json` — what `/api/health` reports and

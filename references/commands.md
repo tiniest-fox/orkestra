@@ -45,9 +45,10 @@ checkout against two repositories is fine; two against one is what is refused.
 
 ## Building
 
-`pnpm build` is free: it bundles the engine to `dist/serve.js` and `dist/ork.js`, with the templates, the shipped fleet and scripts and
-`client/dist` copied beside them, so `node dist/serve.js --dir <repo>` runs without this
-checkout. `src/app/packaged.ts` is where the two layouts meet — an asset the engine reads is
+`pnpm build` is free: it bundles the engine to `dist/serve.js` and `dist/ork.js`, with the
+diagram parser's own process in `dist/diagram-parser.js`, what they share or load on demand in
+`dist/chunks/`, and the templates, the shipped fleet and scripts and `client/dist` copied
+beside them, so `node dist/serve.js --dir <repo>` runs without this checkout. `src/app/packaged.ts` is where the two layouts meet — an asset the engine reads is
 named there or the bundle loses it.
 
 `pnpm app` builds `Orkestra.app` and installs it over `/Applications/Orkestra.app`; the

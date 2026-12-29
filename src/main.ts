@@ -3,7 +3,7 @@
 // an artifact like any other. No subprocess, no network, no clock.
 
 import { BuiltinPromptsLayer } from "./prompts/adapters/builtin.js"
-import { TEMPLATES, version } from "./app/packaged.js"
+import { DIAGRAM_PARSER, TEMPLATES, version } from "./app/packaged.js"
 import { Console, Effect, Either, Layer } from "effect"
 import { ScriptedProviderLayer } from "./agent/adapters/scripted.js"
 import { MermaidDiagramsLayer } from "./agent/adapters/diagrams-mermaid.js"
@@ -244,7 +244,7 @@ const PrintingObserver = Layer.succeed(Observer, {
 const layers = Layer.mergeAll(
   BuiltinPromptsLayer(TEMPLATES),
   Layer.succeed(EngineVersion, version()),
-  MermaidDiagramsLayer,
+  MermaidDiagramsLayer(DIAGRAM_PARSER),
   PrintingObserver,
   MemoryStoreLayer,
   MemoryRunsLayer,

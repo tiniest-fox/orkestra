@@ -23,7 +23,8 @@ supervisor/ start, attach to, stop and follow engines from outside, and restore 
 Entry points are loose `.ts` files at `src/` root (`ork.ts`, `serve.ts`,
 `main.ts`, `smoke.ts`, `docs-check.ts`, the `real*.ts` scripts), each named in the
 `no-console` override, as is `app/serve-engine.ts`, the boot `serve.ts`
-runs. There is no `cli/` directory.
+runs. `diagram-parser.ts` is the exception: the engine starts it, and it prints nothing.
+There is no `cli/` directory.
 
 **A behavior a host adds reaches the engine as an `EngineSeams` field, never as a `process.env`
 read** — or, for what the boot settles before any layer is built, the store's cache checkout
@@ -325,13 +326,15 @@ while a trak sits untouched needs `Idle.forget` called where it changes.
 
 Every path to something this build ships — the prompt templates, the shipped fleet and scripts,
 the built client, its own version — is named in `src/app/packaged.ts`, and a module may
-not resolve one from its own location. `pnpm build` collapses every module into one
-bundle, such as `dist/serve.js`, so `import.meta.url` names that file for all of them, and `process.cwd()`
-is the repository being driven, which never holds these. A reader imports the constant or
-takes the path as an argument, the way `FsLibraryLayer(startDir, shipped)` does.
+not resolve one from its own location. `pnpm build` folds every module into an
+entry file, such as `dist/serve.js`, or a chunk under `dist/chunks/`, so `import.meta.url`
+names whichever the bundler picked, and `process.cwd()` is the repository being driven, which
+never holds these. A reader imports the constant or takes the path as an argument, the way `FsLibraryLayer(startDir, shipped)` does.
 
 - **A path added there is added to `src/build.ts`'s `ASSETS` in the same change.** The
   build still succeeds; the bundle is simply short an asset.
+- **A file the engine runs as a process of its own is an entry point there, not an asset**:
+  `ORK_ENTRY` and `DIAGRAM_PARSER`, each also named in `src/build.ts`'s `ENTRY_POINTS`.
 - **Read a shipped asset eagerly, at layer construction.** That is what turns a missing
   one into a boot that fails rather than a request mid-trak that does.
 

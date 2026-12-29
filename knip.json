@@ -10,6 +10,7 @@
         "@tiniestfox/skore"
       ],
       "entry": [
+        "src/diagram-parser.ts",
         "test/support/durations-reporter.ts"
       ]
     },

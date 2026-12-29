@@ -1,6 +1,6 @@
 // port: whether a diagram an agent wrote will draw. A port rather than a direct
-// import because the parser behind it is the whole of `mermaid`, and loading it
-// mutates `globalThis` — every test takes a fake instead of paying for either.
+// import because the parser behind it is the whole of `mermaid`, in a process of its
+// own — every test takes a fake instead of paying for either.
 
 import { Context, type Effect } from "effect"
 

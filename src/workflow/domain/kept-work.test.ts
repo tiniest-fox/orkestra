@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import { SessionId } from "../../agent/types/session.js"
 import { BranchName, CommitSha, KeptWork, WorktreePath } from "../../vcs/index.js"
 import { type Event, Events } from "./event.js"
-import { atLastCommit, droppedAtLastCommit, keptWork } from "./kept-work.js"
+import { atLastCommit, droppedAtLastCommit, keptWork, recordedCommit } from "./kept-work.js"
 import { emptyTrak, type Trak, TrakId, TrakState } from "./trak.js"
 
 const base = CommitSha.make("b".repeat(40))
@@ -57,6 +57,18 @@ describe("what the log says of a trak's work as it is archived", () => {
     const closedMerged = { ...trak, state: TrakState.Closing({ merged: head }) }
     expect(keptWork(closedMerged, history, false)).toEqual(KeptWork.Merged())
     expect(keptWork({ ...trak, landed: { sha: head } }, history, false)).toEqual(KeptWork.Merged())
+  })
+})
+
+describe("the commit a drop must not lose", () => {
+  it("is the newest one recorded, a later commit of nothing read past", () => {
+    const later = CommitSha.make("d".repeat(40))
+    const commits = [head, later, undefined].map((sha) => Events.workCommitted(sha))
+    expect(recordedCommit(commits)).toBe(later)
+  })
+
+  it("is absent where no `WorkCommitted` carries a sha", () => {
+    expect(recordedCommit([turn, Events.workCommitted(undefined)])).toBeUndefined()
   })
 })
 

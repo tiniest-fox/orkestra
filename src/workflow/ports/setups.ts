@@ -24,6 +24,8 @@ export interface SetupsShape {
   readonly start: (id: TrakId, run: Effect.Effect<void>) => Effect.Effect<void>
   /** Whether a run was started here for this trak, settled or not. */
   readonly started: (id: TrakId) => Effect.Effect<boolean>
+  /** Whether a run is going here for this trak, until everything it does has ended. */
+  readonly running: (id: TrakId) => Effect.Effect<boolean>
   /**
    * Hand the run's outcome to everything waiting on it, and say whether any waiter
    * `reports` — a waiter that turns a failure into the trak's `SetupFailed`, which the run

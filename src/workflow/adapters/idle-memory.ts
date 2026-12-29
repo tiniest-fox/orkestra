@@ -1,5 +1,5 @@
 // The idle memory: per live trak, when something last happened to it, whether its log lets
-// it go idle, and the list row last built from that log.
+// it go idle, what that log still owes, and the list row last built from that log.
 //
 // Nothing durable, for `archive-memory.ts`'s reason — every fact here is derived from the
 // log, and a restart derives it again. A put-away trak holds no entry: `Archive` already
@@ -8,6 +8,7 @@
 import type { TrakSummaryDto } from "@orkestra/shared/dto/trak"
 import { Effect, HashMap, Layer, Option, Ref } from "effect"
 import { activeAt, leftSince, mayIdle } from "../domain/activity.js"
+import { type Owed, owedOf } from "../domain/owed.js"
 import { archived, type TrakId } from "../domain/trak.js"
 import { Idle } from "../ports/idle.js"
 
@@ -16,6 +17,7 @@ interface Known {
   readonly length: number
   readonly active: number | undefined
   readonly mayIdle: boolean
+  readonly owed: Owed
   readonly row: TrakSummaryDto | undefined
 }
 
@@ -36,6 +38,7 @@ export const MemoryIdleLayer = Layer.effect(
         Effect.map(entry(id), (k) =>
           k?.row !== undefined && idleNow(k, now) ? { ...k.row, idle: true } : undefined,
         ),
+      owed: (id) => Effect.map(entry(id), (k) => k?.owed),
       classify: (trak, history) =>
         Ref.update(known, (all) =>
           archived(trak.state)
@@ -44,6 +47,7 @@ export const MemoryIdleLayer = Layer.effect(
                 length: history.length,
                 active: activeAt(history),
                 mayIdle: mayIdle(trak),
+                owed: owedOf(trak, history),
                 row: undefined,
               }),
         ),

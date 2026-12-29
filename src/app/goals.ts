@@ -67,6 +67,8 @@ import {
   goalHandOffs,
   goalName,
   goalOwed,
+  handOffsUnfiled,
+  outcomeUnfiled,
   goalOffers,
   type GoalLimits,
   type GoalSpec,
@@ -107,6 +109,8 @@ import {
   type StoreFailed,
   type StoreUndecodable,
 } from "../workflow/ports/store-errors.js"
+import { BootPasses } from "./boot-passes.js"
+import { asEngineAction } from "./engine-actions.js"
 import {
   abandonChildren,
   appendSetting,
@@ -946,15 +950,20 @@ const resumeOne = (goal: Goal, subgoals: readonly GoalId[]) =>
     })
   })
 
-/** Drop a goal, and each of its live sub-goals with it, for the same reason. */
+/**
+ * Drop a goal, and each of its live sub-goals with it, for the same reason. An engine action:
+ * each is at rest before its checkout is removed.
+ */
 const dropGoal = (goal: Goal, reason: string) =>
-  Effect.gen(function* () {
-    yield* eachSubgoal(
-      liveSubgoals(goal).map((s) => s.id),
-      (sub) => Effect.as(dropOne(sub, reason), true),
-    )
-    yield* dropOne(goal, reason)
-  })
+  asEngineAction(
+    Effect.gen(function* () {
+      yield* eachSubgoal(
+        liveSubgoals(goal).map((s) => s.id),
+        (sub) => Effect.as(dropOne(sub, reason), true),
+      )
+      yield* dropOne(goal, reason)
+    }),
+  )
 
 /**
  * Drop one goal: its turn killed, the holds its pause put on taken off, and nothing more
@@ -992,9 +1001,7 @@ const settleTrak = (goalId: GoalId, trak: TrakId) =>
       readAgainOnConflict(
         Effect.gen(function* () {
           const goal = yield* goalOf(goals, goalId)
-          if (goal === undefined || goalAtRest(goal.state)) return false
-          const known = liveTraks(goal).find((t) => t.id === trak)
-          if (known === undefined) return false
+          if (goal === undefined || !outcomeUnfiled(goal, trak, { outcome, since })) return false
           if (outcome === "ended") {
             yield* goals.append(
               goalId,
@@ -1003,7 +1010,6 @@ const settleTrak = (goalId: GoalId, trak: TrakId) =>
             )
             return false
           }
-          if (known.filed === since) return false
           yield* goals.append(goalId, [GoalEvents.trakWoke(trak, outcome, since)], {
             after: goal.logged,
           })
@@ -1019,9 +1025,7 @@ const settleTrak = (goalId: GoalId, trak: TrakId) =>
  * and wake the composer with the descriptions.
  *
  * `settleTrak`'s rule — the trak's log is the authority, compared under the goal's permit
- * — with its own memory: `GoalTrak.handedOff`, the compose entries already filed. Over
- * every trak the goal opened rather than its live ones, since a trak that hands off as it
- * finishes can land before a reconcile reads it.
+ * — with its own memory: `GoalTrak.handedOff`, the compose entries already filed.
  */
 const settleHandOffs = (goalId: GoalId, trak: TrakId) =>
   Effect.gen(function* () {
@@ -1032,10 +1036,8 @@ const settleHandOffs = (goalId: GoalId, trak: TrakId) =>
       readAgainOnConflict(
         Effect.gen(function* () {
           const goal = yield* goalOf(goals, goalId)
-          if (goal === undefined || goalAtRest(goal.state)) return false
-          const known = goal.traks.find((t) => t.id === trak)
-          if (known === undefined) return false
-          const unfiled = handed.filter((h) => !known.handedOff.includes(h.step))
+          if (goal === undefined) return false
+          const unfiled = handOffsUnfiled(goal, trak, handed)
           if (unfiled.length === 0) return false
           yield* goals.append(
             goalId,
@@ -1181,11 +1183,13 @@ export const watchGoalTraks = (frames: Stream.Stream<Framed>) =>
  */
 export const startGoalWatching = Effect.gen(function* () {
   const feed = yield* Feed
+  const passes = yield* BootPasses
   if ((yield* Locks).expiresAfter !== undefined) {
     const watching = Effect.scoped(
       Effect.gen(function* () {
         const replay = yield* feed.since(0)
         yield* reconcileGoals
+        yield* passes.finished("goals")
         yield* watchGoalTraks(replay.frames)
       }),
     ).pipe(Effect.catchAllCause((cause) => Effect.logError("goal watch ended", cause)))
@@ -1194,6 +1198,7 @@ export const startGoalWatching = Effect.gen(function* () {
   }
   const replay = yield* feed.since(0)
   yield* reconcileGoals
+  yield* passes.finished("goals")
   yield* Effect.forkScoped(watchGoalTraks(replay.frames))
 })
 
@@ -1572,35 +1577,38 @@ const composerCheckout = Effect.gen(function* () {
  * start its wait. A top goal with work the default branch lacks opens its pull request and
  * awaits the merge, its checkout still there; one with nothing to land, and every sub-goal,
  * whose branch lands on its parent's here, is over at once. The refusal where any of it
- * fails, with nothing appended.
+ * fails, with nothing appended. No drive carries the push,
+ * the merge or the checkout's removal, so the whole press is an engine action.
  */
 const confirmed = (
   goal: Goal,
   action: Extract<GoalActionDto, { readonly _tag: "Confirm" | "Reopen" }>,
   by: UserId | undefined,
 ) =>
-  Effect.gen(function* () {
-    // A sub-goal opened after done was proposed is live still: refused as the proposal would
-    // have been.
-    const live = subgoalsLive(goal)
-    if (live !== undefined) return SubgoalsLiveDto.make({ subgoals: live })
-    const goals = yield* GoalStore
-    if (goal.parent === undefined) {
-      const opening = yield* openGoalPull(goal)
-      if (opening._tag === "Refused") return opening.refusal
-      if (opening._tag === "Opened") {
-        const opened = GoalEvents.pullOpened(opening.url, opening.base, by)
-        yield* goals.append(goal.id, [opened], { after: goal.logged })
-        return "acted" as const
+  asEngineAction(
+    Effect.gen(function* () {
+      // A sub-goal opened after done was proposed is live still: refused as the proposal would
+      // have been.
+      const live = subgoalsLive(goal)
+      if (live !== undefined) return SubgoalsLiveDto.make({ subgoals: live })
+      const goals = yield* GoalStore
+      if (goal.parent === undefined) {
+        const opening = yield* openGoalPull(goal)
+        if (opening._tag === "Refused") return opening.refusal
+        if (opening._tag === "Opened") {
+          const opened = GoalEvents.pullOpened(opening.url, opening.base, by)
+          yield* goals.append(goal.id, [opened], { after: goal.logged })
+          return "acted" as const
+        }
+      } else {
+        const landing = yield* subgoalMerged(goal)
+        if (landing !== undefined) return landing
       }
-    } else {
-      const landing = yield* subgoalMerged(goal)
-      if (landing !== undefined) return landing
-    }
-    yield* goals.append(goal.id, [GoalEvents.acted(action, by)], { after: goal.logged })
-    yield* leaveGoalCheckout(goal)
-    return "acted" as const
-  })
+      yield* goals.append(goal.id, [GoalEvents.acted(action, by)], { after: goal.logged })
+      yield* leaveGoalCheckout(goal)
+      return "acted" as const
+    }),
+  )
 
 /**
  * A person's press on a goal: approve the draft, answer an escalation, report on work asked

@@ -501,6 +501,12 @@ export interface DrivesShape {
    */
   readonly running: (id: TrakId) => Effect.Effect<boolean>
   /**
+   * Whether anything of this trak is on a fiber here: `running`, a condition being asked, or
+   * a take-over still ending the drive it replaces. Wider than `running`, which decides what
+   * a surface draws and must not read an ask as a turn.
+   */
+  readonly engaged: (id: TrakId) => Effect.Effect<boolean>
+  /**
    * Send what a parked trak's person already said, as the chat at its gate — a drive,
    * forked only where `heldChat` finds one to send and nothing is driving. Where
    * something is, that drive asks the same question at its own park.
@@ -1186,7 +1192,10 @@ export const DrivesLayer = Layer.scoped(
     const setups = yield* Setups
     const seeds = yield* Seeds
     const besideStop = (id: TrakId) => Effect.andThen(seeds.stop(id), setups.stop(id))
-    const takingOverWith = takingOver({ map, store, copies, besideStop, one, forkDrive })
+    // Between the interrupted drive and the one replacing it, no fiber has the trak's key.
+    const replacing = yield* carrying
+    const takingOverWith = (id: TrakId, then: Turn) =>
+      replacing.carry(id)(takingOver({ map, store, copies, besideStop, one, forkDrive })(id, then))
     const takeOver = (id: TrakId, event: ChooseEvent) =>
       takingOverWith(id, (resuming) => advance(id, event(resuming)))
     const stopping = stoppingIn(takingOverWith, yield* Effect.scope)
@@ -1222,6 +1231,8 @@ export const DrivesLayer = Layer.scoped(
       startIfStill,
       driving,
       running,
+      engaged: (id: TrakId) =>
+        Effect.exists([FiberMap.has(asks, id), replacing.carried(id), running(id)], (busy) => busy),
       sayWaiting,
       ...answeredDrives(store, begin, one),
       letGo: (id: TrakId) => Effect.andThen(FiberMap.remove(map, id), besideStop(id)),

@@ -12,7 +12,6 @@ import type { GoalServers } from "../workflow/ports/turn-tools.js"
 import { Provider } from "../agent/ports/provider.js"
 import {
   type Goal,
-  goalAtRest,
   type GoalEvent,
   GoalEvents,
   goalName,
@@ -21,6 +20,7 @@ import {
   owesTurn,
   replayGoal,
   subgoalOutcome,
+  subgoalUnfiled,
 } from "../workflow/domain/goal.js"
 import { Events } from "../workflow/domain/event.js"
 import { replayHistory } from "../workflow/domain/replay.js"
@@ -32,6 +32,7 @@ import { withProjectFiles } from "../workflow/ports/project-files.js"
 import { Store } from "../workflow/ports/store.js"
 import { readAgainOnConflict } from "../workflow/ports/store-errors.js"
 import { appendSetting, ComposeGoal, driveEnded } from "./drive.js"
+import { asEngineAction } from "./engine-actions.js"
 import { goalNotificationFor, sendToSeers } from "./push.js"
 
 /** The goal off its own log, or `undefined` where it has none. */
@@ -186,12 +187,7 @@ const settleSubgoalWith =
         readAgainOnConflict(
           Effect.gen(function* () {
             const parent = yield* goalOf(goals, parentId)
-            if (parent === undefined || goalAtRest(parent.state)) return false
-            const known = parent.subgoals.find((s) => s.id === id)
-            // One the parent's composer dropped itself is already settled on its log.
-            if (known === undefined || known.status !== "live" || known.filed === since) {
-              return false
-            }
+            if (parent === undefined || !subgoalUnfiled(parent, id, { kind, since })) return false
             const woken = GoalEvents.subgoalWoke(id, kind, since, said)
             yield* goals.append(parentId, [woken], { after: parent.logged })
             return true
@@ -203,10 +199,15 @@ const settleSubgoalWith =
       Effect.catchAllCause((cause) => Effect.logError(`goal ${id}: its parent not woken`, cause)),
     )
 
-/** A goal's buzz where what it needs is worth one, to the users who see the goal. */
+/**
+ * A goal's buzz where what it needs is worth one, to the users who see the goal. An engine
+ * action until the last subscription has answered: a boot does not send a lost one again.
+ */
 export const told = (goal: Goal) => {
   const payload = goalNotificationFor(goal.id, goalNeed(goal), goalName(goal))
-  return payload === undefined ? Effect.void : sendToSeers(payload, { goal: goal.id })
+  return payload === undefined
+    ? Effect.void
+    : asEngineAction(sendToSeers(payload, { goal: goal.id }))
 }
 
 /**
@@ -288,8 +289,13 @@ export const goalDrivesLayer = (tools: ((goal: GoalId) => GoalServers) | undefin
             // as running until it has settled, and a stop that lands in between finds a
             // fiber that is already done — which `halt` answers as nothing to stop.
             const ended = yield* turnEnded(goals, locks, id, exit.value)
-            yield* set(id, (d) => (d.turn?.fiber === fiber ? { ...d, turn: undefined } : d))
-            if (ended !== undefined) yield* told(ended)
+            // One engine action, so the goal is never neither running nor telling its person.
+            yield* asEngineAction(
+              Effect.zipRight(
+                set(id, (d) => (d.turn?.fiber === fiber ? { ...d, turn: undefined } : d)),
+                ended === undefined ? Effect.void : told(ended),
+              ),
+            )
             // A sub-goal whose turn failed is stuck, which its parent is woken about.
             if (ended?.state._tag === "Failed") yield* settleSubgoal(id)
           }

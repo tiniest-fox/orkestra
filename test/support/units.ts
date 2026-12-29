@@ -174,6 +174,7 @@ const noProcesses = Layer.succeed(HostedProcesses, {
   restart: () => Effect.die("not reached"),
   stop: () => Effect.die("not reached"),
   stopAll: () => Effect.void,
+  anyUp: Effect.succeed(false),
   turnEnv: () => Effect.succeed({}),
   reap: Effect.succeed([]),
 })

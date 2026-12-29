@@ -11,7 +11,7 @@
 import * as HttpApp from "@effect/platform/HttpApp"
 import type { HttpServerRequest } from "@effect/platform/HttpServerRequest"
 import { toWeb } from "@effect/platform/HttpServerResponse"
-import { Deferred, Effect, Fiber, Layer, Schedule, Schema, Scope } from "effect"
+import { Deferred, Effect, Fiber, Layer, Schedule, Schema, Scope, Stream } from "effect"
 import { describe, expect, it } from "vitest"
 import { RestDto } from "@orkestra/shared/dto/host-engine"
 import { SessionId } from "../../src/agent/types/session.js"
@@ -24,6 +24,7 @@ import { forgeSweep, startForgeSweep, sweepMemory } from "../../src/app/forge-sw
 import { GoalDrives } from "../../src/app/goal-drives.js"
 import { reconcileGoals, startGoalWatching } from "../../src/app/goals.js"
 import { HostGitLayer } from "../../src/app/host-git.js"
+import { forwardToPush, Push, type PushPayload } from "../../src/app/push.js"
 import { restRoutes } from "../../src/app/routes/rest.js"
 import type { Check } from "../../src/library/types/check.js"
 import type { HostedProcess } from "../../src/library/types/process.js"
@@ -43,7 +44,9 @@ import { ShellHostedProcessesLayer } from "../../src/workflow/adapters/processes
 import { IDLE_AFTER_MS } from "../../src/workflow/domain/activity.js"
 import { type Event, Events } from "../../src/workflow/domain/event.js"
 import { GoalEvents, type GoalSpec } from "../../src/workflow/domain/goal.js"
+import { replayHistory } from "../../src/workflow/domain/replay.js"
 import { GoalId, TrakId } from "../../src/workflow/domain/trak.js"
+import { Feed, Frame, type Framed } from "../../src/workflow/ports/feed.js"
 import { GoalStore } from "../../src/workflow/ports/goal-store.js"
 import { HostedProcesses } from "../../src/workflow/ports/hosted-processes.js"
 import { Runs } from "../../src/workflow/ports/runs.js"
@@ -639,6 +642,14 @@ const gitWith = (over: Partial<VcsShape>) =>
     ),
   )
 
+/** A goal with a branch whose pull request is open, waiting for it to merge. */
+const AWAITING_MERGE = [
+  GoalEvents.started({ ...SPEC, branch: "goal/ship" }),
+  GoalEvents.doneProposed("c1", "All of it landed."),
+  GoalEvents.turnEnded(SESSION, 0, undefined),
+  GoalEvents.pullOpened("https://forge/pr/7", "main"),
+]
+
 const atRestNow = Effect.map(Effect.orDie(report), (now) => now.awake.length === 0)
 
 describe("an engine action no drive carries", () => {
@@ -713,12 +724,7 @@ describe("an engine action no drive carries", () => {
         Effect.gen(function* () {
           yield* settled
           const goals = yield* GoalStore
-          yield* seedLog(goals, GOAL, [
-            GoalEvents.started({ ...SPEC, branch: "goal/ship" }),
-            GoalEvents.doneProposed("c1", "All of it landed."),
-            GoalEvents.turnEnded(SESSION, 0, undefined),
-            GoalEvents.pullOpened("https://forge/pr/7", "main"),
-          ])
+          yield* seedLog(goals, GOAL, AWAITING_MERGE)
           const sweeping = yield* Effect.fork(Effect.flatMap(sweepMemory, forgeSweep))
           yield* removing.reached
           // The goal is at rest on its own log, and waits on GitHub for nothing more.
@@ -735,6 +741,114 @@ describe("an engine action no drive carries", () => {
       undefined,
       undefined,
       forgeRunning({ ...MERGEABLE, state: "merged", mergeCommit: "9f31c07aa11" }, {}),
+    )
+  })
+})
+
+/** `Push`, with `before` run ahead of each send, over the flow's own. */
+const pushAfter = (before: Effect.Effect<void>) =>
+  Layer.effect(
+    Push,
+    Effect.map(Push, (inner) => ({
+      ...inner,
+      sendTo: (payload: PushPayload, whose: (user: string | undefined) => boolean) =>
+        Effect.zipRight(before, inner.sendTo(payload, whose)),
+    })),
+  )
+
+/** The drain over every frame from now on, as the boot starts it. */
+const draining = Effect.flatMap(Feed, (feed) =>
+  Effect.flatMap(feed.since(0), (replay) => Effect.forkScoped(forwardToPush(replay.frames))),
+)
+
+/** `id`'s newest append as the feed carries it, under a frame id of the test's choosing. */
+const frameOf = (id: TrakId, frameId: number) =>
+  Effect.gen(function* () {
+    const log = yield* (yield* Store).events(id)
+    const framed: Framed = {
+      id: frameId,
+      frame: Frame.Appended({
+        id,
+        seq: log.length,
+        event: log.at(-1) ?? Events.closed(),
+        trak: replayHistory(id, log),
+        was: replayHistory(id, log.slice(0, -1)).state,
+      }),
+    }
+    return framed
+  }).pipe(Effect.orDie)
+
+/** A feed that shows `id` being planned, drops the frame of its failure, and jumps past it. */
+const missedFailure = (id: TrakId) =>
+  Effect.gen(function* () {
+    yield* composing(id)
+    const seen = yield* frameOf(id, 1)
+    yield* seedLog(yield* Store, id, [Events.worktreeFailed("setup failed")])
+    const jumped: Framed = { id: 5, frame: Frame.InFlight({ id, turn: undefined }) }
+    return Stream.concat(Stream.make(seen, jumped), Stream.never)
+  }).pipe(Effect.orDie, Stream.unwrap)
+
+describe("a notification the engine sends by itself", () => {
+  it.each([
+    ["is answered", Effect.void],
+    ["dies", Effect.die("the push service went")],
+  ])("holds the engine once a trak is at its gate, until the send %s", async (_how, ending) => {
+    const sending = gate()
+    await runFlow([composer("work")], (id) =>
+      Effect.gen(function* () {
+        yield* settled
+        yield* draining
+        // A trak that needs nobody sends nothing, and holds nothing.
+        yield* composing(TrakId.make("being-planned"))
+        yield* until(atRestNow)
+
+        yield* create(id, "Add a --json flag")
+        yield* sending.reached
+        yield* idle(id)
+        expect(yield* report).toStrictEqual(heldBy("action"))
+        yield* sending.open
+        yield* until(atRestNow)
+      }).pipe(Effect.scoped, Effect.provide(pushAfter(Effect.zipRight(sending.hold, ending)))),
+    )
+  })
+
+  it("holds the engine for one found by re-reading the logs after missed frames", async () => {
+    const sending = gate()
+    await runFlow([], (id) =>
+      Effect.gen(function* () {
+        yield* settled
+        const frames = Stream.provideService(missedFailure(id), Store, yield* Store)
+        yield* Effect.forkScoped(forwardToPush(frames))
+        yield* sending.reached
+        expect(yield* report).toStrictEqual(heldBy("action"))
+        yield* sending.open
+        yield* until(atRestNow)
+      }).pipe(Effect.scoped, Effect.provide(pushAfter(sending.hold))),
+    )
+  })
+
+  it("holds the engine while a goal's person is told its pull request can merge", async () => {
+    const sending = gate()
+    await runFlow(
+      [],
+      () =>
+        Effect.gen(function* () {
+          yield* settled
+          yield* seedLog(yield* GoalStore, GOAL, AWAITING_MERGE)
+          const memory = yield* sweepMemory
+          // Green on one head for two passes is what makes it mergeable.
+          yield* forgeSweep(memory)
+          expect(yield* report).toStrictEqual(ON_GITHUB)
+          const second = yield* Effect.fork(forgeSweep(memory))
+          yield* sending.reached
+          expect(yield* report).toStrictEqual({ ...ON_GITHUB, awake: ["action"] })
+          yield* sending.open
+          yield* Fiber.join(second)
+          expect(yield* report).toStrictEqual(ON_GITHUB)
+        }).pipe(Effect.provide(pushAfter(sending.hold))),
+      undefined,
+      undefined,
+      forgeRunning(MERGEABLE, {}),
     )
   })
 })

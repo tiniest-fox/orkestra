@@ -1,10 +1,11 @@
 // Whether the engine is doing something that no trak's drive carries: a merge on GitHub, a
-// goal ending with its checkout removed, git in the project's own checkout.
+// goal ending with its checkout removed, a notification on its way to a phone, git in the
+// project's own checkout.
 //
 // `Drives` answers for everything that goes through a drive. These do not, so nothing else in
 // memory says they are going, and the rest report would read an engine halfway through one as
-// at rest. `EngineActions` is for the actors that merge or end a goal; `HostGit` counts its
-// own work the same way.
+// at rest. `EngineActions` is for the actors that merge, end a goal or notify; `HostGit` counts
+// its own work the same way.
 //
 // **A hand-over leaves no gap only where the next is counted before the last is let go**: an
 // actor starts `HostGit.afterMerge` inside its `during`, and `forkIn` counts before it forks.
@@ -43,10 +44,7 @@ export const workCount: Effect.Effect<WorkCount> = Effect.map(Ref.make(0), (coun
   }
 })
 
-export class EngineActions extends Context.Tag("app/EngineActions")<
-  EngineActions,
-  Pick<WorkCount, "during" | "going">
->() {}
+export class EngineActions extends Context.Tag("app/EngineActions")<EngineActions, WorkCount>() {}
 
 export const EngineActionsLayer = Layer.effect(EngineActions, workCount)
 

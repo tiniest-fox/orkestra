@@ -320,9 +320,12 @@ export const hearGoalPull = (
               : [GoalEvents.pullBlocked(problem, problem.kind === "checks" ? yield* failed : [])]
           const events = [...read, ...filed]
           if (events.length === 0) return false
-          yield* goals.append(goal.id, events, { after: goal.logged })
           const heard = events.reduce(applyGoalEvent, goal)
-          if (goalNeed(heard) !== goalNeed(goal)) yield* told(heard)
+          const append = goals.append(goal.id, events, { after: goal.logged })
+          // Counted from before the append: once it is on the log, no later tick tells of it.
+          yield* goalNeed(heard) === goalNeed(goal)
+            ? append
+            : asEngineAction(Effect.zipRight(append, told(heard)))
           return filed.length > 0
         }),
       ),

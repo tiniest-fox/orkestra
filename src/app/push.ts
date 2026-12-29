@@ -24,13 +24,12 @@ import {
   Duration,
   Effect,
   Exit,
-  FiberSet,
   Layer,
   Option,
   Schema,
   Stream,
   SynchronizedRef,
-  type Scope,
+  Scope,
 } from "effect"
 // Named imports: `web-push` 4 is an ES module with no default export.
 import { generateVAPIDKeys, sendNotification } from "web-push"
@@ -56,6 +55,7 @@ import {
 import { Feed, type Framed } from "../workflow/ports/feed.js"
 import { heldJob, Locks } from "../workflow/ports/locks.js"
 import { Store, type StoreShape } from "../workflow/ports/store.js"
+import { asEngineAction, EngineActions } from "./engine-actions.js"
 import { type Item, People, reaches } from "./people.js"
 
 /**
@@ -642,28 +642,34 @@ interface Drained {
 /**
  * One trak reaching `state`: remember the phase, and fork its buzz where the phase is new
  * and notifiable. Forked so nothing here waits on a send; see `forwardToPush`.
+ *
+ * **An engine action from before the fork until the last subscription has answered**, however
+ * the send ends. The drive that reached the state is over by then, and a drain begun at the
+ * next boot does not send it again. A phase that says nothing forks nothing and holds nothing.
  */
 const reached = (
   drained: Drained,
-  sends: FiberSet.FiberSet,
+  sends: Scope.Scope,
   arrival: { readonly id: TrakId; readonly state: TrakState; readonly wait: Wait | undefined },
   name: Effect.Effect<string>,
-): Effect.Effect<void, never, Push | People> =>
+): Effect.Effect<void, never, Push | People | EngineActions> =>
   Effect.gen(function* () {
     const { id, state, wait } = arrival
     const phase = phaseOf(state, wait)
     const previous = drained.last.get(id)
     drained.last.set(id, phase)
     if (previous === phase) return
+    // Whether a state is worth a buzz does not turn on the name, which costs a read.
+    if (notificationFor(id, state, "", wait) === undefined) return
     const told = Effect.flatMap(name, (called) => {
       const payload = notificationFor(id, state, called, wait)
       return payload === undefined ? Effect.void : sendToDrivers(payload, id)
     })
-    yield* FiberSet.run(
-      sends,
+    yield* (yield* EngineActions).forkIn(
       Effect.catchAllCause(told, (cause) =>
         Effect.logError(`push: the send for ${id} died`, cause),
       ),
+      sends,
     )
   })
 
@@ -675,8 +681,8 @@ const reached = (
  */
 const caughtUp = (
   drained: Drained,
-  sends: FiberSet.FiberSet,
-): Effect.Effect<void, never, Push | Store | People> =>
+  sends: Scope.Scope,
+): Effect.Effect<void, never, Push | Store | People | EngineActions> =>
   Effect.gen(function* () {
     const store = yield* Store
     const ids = yield* store
@@ -729,11 +735,12 @@ const caughtUp = (
  */
 export const forwardToPush = (
   frames: Stream.Stream<Framed>,
-): Effect.Effect<void, never, Push | Store | People> =>
+): Effect.Effect<void, never, Push | Store | People | EngineActions> =>
   Effect.scoped(
     Effect.gen(function* () {
       const store = yield* Store
-      const sends = yield* FiberSet.make()
+      // The drain's own scope: a drain that ends takes its sends with it.
+      const sends = yield* Scope.Scope
       const before = yield* store.list().pipe(Effect.orElseSucceed(() => []))
       const drained: Drained = {
         last: new Map(),
@@ -749,7 +756,7 @@ export const forwardToPush = (
             yield* Effect.logWarning(
               `push: the drain missed ${id - highest - 1} feed frames before ${id}, and is re-reading every trak`,
             )
-            yield* caughtUp(drained, sends)
+            yield* asEngineAction(caughtUp(drained, sends))
           }
           if (frame._tag === "Removed") {
             drained.last.delete(frame.id)
@@ -759,8 +766,8 @@ export const forwardToPush = (
           if (frame._tag !== "Appended") return
           if (frame.seq <= (drained.seq.get(frame.id) ?? 0)) return
           drained.seq.set(frame.id, frame.seq)
-          // The store read runs on every phase transition, notifiable or not — a handful
-          // per step, each after an agent turn, so a cache would save nothing worth its
+          // The name is read from the store on every notifiable transition — a handful per
+          // step, each after an agent turn, so a cache would save nothing worth its
           // staleness rules.
           const arrival = { id: frame.id, state: frame.trak.state, wait: waitingAt(frame.trak) }
           yield* reached(drained, sends, arrival, trakName(store, frame.id))
@@ -805,7 +812,7 @@ export const keepDraining = <R>(
 export const startPushForwarding: Effect.Effect<
   void,
   never,
-  Feed | Push | Store | Locks | People | Scope.Scope
+  Feed | Push | Store | Locks | People | EngineActions | Scope.Scope
 > = Effect.gen(function* () {
   const feed = yield* Feed
   const again = Effect.scoped(Effect.flatMap(feed.since(0), (r) => forwardToPush(r.frames)))

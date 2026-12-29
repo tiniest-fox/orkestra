@@ -447,8 +447,8 @@ nothing else: each hook spells its own invalidation, and it sits at the top of `
 because both features key data — a `traks-list/` importing a `trak-detail/` constant would
 be a feature reaching into another for something neither owns.
 
-**The two forge keys are the only _query_ data written to `localStorage`, and only for an
-hour.** `main.tsx` mounts `PersistQueryClientProvider` over an allow-list — `forgeMemory`
+**The two forge keys are the only _query_ data the persister writes to `localStorage`, and only
+for an hour.** `main.tsx` mounts `PersistQueryClientProvider` over an allow-list — `forgeMemory`
 holds it, reads the two roots off `queryKeys` so they cannot drift, and drops a _we could
 not ask_ answer because an hour later it is evidence of nothing. It is what keeps a
 reloaded page saying what it was saying, since both forge reads cost the engine a `gh`
@@ -469,6 +469,23 @@ process and neither can answer on the frame the page paints. Two rules follow:
   trak's own `["pull-request", id]`, newest winning per branch — and that store is the one
   source `rungsOf` draws rungs from. Anything keyed by a question rather than a subject
   wants the same treatment.
+
+**The remembered trak list is the one other copy of the engine's answers in `localStorage`, under
+a key of its own per project** — `api/trakListCopy.ts`. A project's client saves what its list was
+drawn from, a host's page draws it with `traks-list/RememberedTrakList` while that project's engine
+starts, and it lasts 24 hours from the engine's answer, for the person `useSignedInPerson` names.
+With no host nobody is named, and nothing is saved. Three rules follow:
+
+- **`TraksListView` and everything under it asks for nothing.** A read added to a row or the git
+  bar is made in `TraksListPage`, passed down as a prop, and added to the copy; made lower down, it
+  is a request to an engine that is stopped.
+- **A copy holds no free text the list does not draw.** `withoutUndrawnText` empties it, so a
+  free-text field is added there when it joins one of the copied answers. It stays present where a
+  label is chosen by its presence.
+- **An answer that differs by who asks takes its query options through `useAskedAs`**, in every hook
+  that reads its key, and the save checks it with `isAskedFor`: the person named and the clearing
+  marker when its request was sent both have to be the current ones. When it arrived says neither.
+  An answer that depends on the list instead is cut to the traks of the list being saved.
 
 **A preference this browser holds is its own `localStorage` key, outside all of that.**
 Which run mode the new-trak form offers (`new-trak/runMode.ts`) is a fact about one
@@ -1115,7 +1132,7 @@ only for a project that is starting, failed or refused, or for a window holding 
 
 **A host may serve `rail.html` with no bridge on it**, and both seams then read the host's
 HTTP API through the `hostTransport` slot. The state says what differs, so no hook or view
-asks which transport answered: a host's started project carries an `href`, which the page
+asks which transport answered: a host's project carries an `href`, which the page, once it is started,
 frames itself — one frame per project shown, hidden and `inert` rather than unmounted so
 each keeps its place, and dropped when its engine stops until it is next shown — and a host's list is `host`. The open project is `?project=<id>` in
 the page's address.
@@ -1164,6 +1181,9 @@ with the same props. No registry and no lookup at runtime.
 - **`undefined` from `useStartBlock` is a verdict, never "still asking".** A host has to
   answer before the page's agents and models do; a later answer leaves a fully blocked page
   reached by its URL open, with the message in the field's place, instead of turning back.
+- **`useSignedInPerson` answers the same id in a project's client and on the rail page**, and
+  `undefined` while it is not known, when no trak list is saved or drawn. A host's sign-out calls
+  `clearTrakListCopies` once it has been answered.
 - **A new door to a new trak reads `useStartDoors`, never the slot.** Which CLI a choice
   runs on is decided there, from the model's `<provider>/` prefix, so a door that asks the
   slot itself disagrees with the page it opens — on while the page offers nothing, or off

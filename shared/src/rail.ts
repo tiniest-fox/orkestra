@@ -46,7 +46,9 @@ import type { PageBounds } from "./page.js"
  *
  * `href` is where the page itself frames the project's client, relative to the page. The
  * shell never sends it, since it lays a native view over the pane instead; a host's page
- * sets it on every started project.
+ * sets it on every project, whatever its `engine`. Only a started one is framed, but the
+ * page finds a project's remembered trak list by it, and while any project has none the
+ * lists of projects taken off the rail are not deleted.
  *
  * `team` is the id of the host team the project belongs to — `host` for the original team.
  * A host's page sets it on every project; the shell never does.

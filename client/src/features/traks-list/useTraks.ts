@@ -27,6 +27,7 @@ import { useQuery } from "@tanstack/react-query"
 import type { UseQueryResult } from "@tanstack/react-query"
 import { listTraks } from "../../api/trak"
 import type { TrakListDto } from "../../api/types"
+import { useAskedAs } from "../../hooks/useAskedAs"
 import { POLL_MS, queryKeys } from "../../queryCache"
 
 type Traks = TrakListDto
@@ -43,4 +44,4 @@ export const traksQueryOptions = (queryFn: () => Promise<Traks> = listTraks) => 
   refetchInterval: POLL_MS,
 })
 
-export const useTraks = (): UseQueryResult<Traks> => useQuery(traksQueryOptions())
+export const useTraks = (): UseQueryResult<Traks> => useQuery(useAskedAs(traksQueryOptions()))

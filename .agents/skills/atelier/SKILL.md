@@ -575,8 +575,9 @@ so read it before writing one and again before opening the next.
 
    **Every screen has an address, so link to the one you mean.** A bare URL is the
    library; `?p=<round>` is that round's grid, `?d=<design>` a design in focus, `?s=` a
-   specific set of knob values. Both refs are loose the way the CLI's are —
-   `?p=checkout` is that study's newest round, `?d=ledger` a design by name — and both
+   specific set of knob values, and `?r=<record>` an archived record, named as
+   `atelier history` names one. The refs are loose the way the CLI's are —
+   `?p=checkout` is that study's newest round, `?d=ledger` a design by name — and all
    are rewritten to full ids once the page loads, so what you copy back out of the bar
    is unambiguous. "Start with Split Rail" is better said as a link to Split Rail.
 
@@ -612,6 +613,7 @@ so read it before writing one and again before opening the next.
    **A gallery is one checkout, and every command follows the one you are in.** A round
    living in another git worktree is not in this gallery and not in `atelier list` — a
    design there imports that branch's code, and only a server booted there resolves it.
+   What the library does show from elsewhere is this repository's archived studies.
    The checkout at the foot of the chrome's spine is the user's way across: it opens that
    checkout's gallery, starting one if it has none. You have no equivalent, so to *work* on a round in
    another worktree, run the CLI with that worktree as the working directory.
@@ -672,8 +674,8 @@ so read it before writing one and again before opening the next.
    **If they change their mind about a study, update the pick or remove it.**
    `atelier pick` again to update, `atelier prune <study>/final` to remove.
    Neither is optional. A settled round says *this is what was chosen* and it is
-   committed like the rest of the study, so one left behind after the decision
-   moved is a file asserting something untrue to everyone who reads the repo.
+   kept with the rest of the study, so one left behind after the decision moved
+   is a file asserting something untrue to everyone who reads it.
 
    Then **implement the real thing in the actual source tree**. `.atelier/` is
    scratch space — production code never lives there, and a settled round is still
@@ -696,6 +698,28 @@ so read it before writing one and again before opening the next.
    set that declares none owns nothing, so nothing is dropped, and the handoff
    carries the losers' knobs with no way to tell.
 
+   **When `.atelier/atelier.config.json` names an `archive`, the pick also stores the
+   whole study** — every round, its notes and saved values, and a picture of each design —
+   in the team's private R2 bucket, as a dated record that is never changed. Picking again
+   adds a record. If it prints `not archived`, the pick itself is still good: fix what it
+   names and run the `atelier archive <study>` it prints.
+
+   **In such a repository, archive before you leave.** Run `atelier archive <study>` for a
+   study worth keeping that has no pick, or that changed since its last record, when you
+   finish or before you remove the worktree it is in. Without being asked: a removed
+   worktree takes its studies with it. If the config names no archive, do not add one; which
+   bucket holds a team's designs is theirs to choose. Studies are usually ignored by git, so
+   there the copy on this disk may be the only one: say so before the worktree goes, and
+   never `git add -f` a study to get around it.
+
+   **Before starting a study, look for an old one.** `atelier history` lists what this
+   repository has archived and `atelier history <study>` reads one as text: what was tried,
+   what was said, what was chosen. `atelier restore <study>` brings it back to continue. It
+   stops if that study is already here, and moving that one aside is the person's call. The
+   user has the same studies in the gallery's library, filed by date among the local ones,
+   and can open and restore them there. What opens is stored pictures, with no knobs until
+   the study is restored.
+
    **If the round has to reach someone who is not at this checkout**, export it:
 
    ```
@@ -705,8 +729,8 @@ so read it before writing one and again before opening the next.
    One HTML file holding the round — the real gallery, with the designs live and
    opened on the values that were saved. It needs no Node, no checkout and no
    server, so it can go in a pull request or a message to someone who has never run
-   atelier. The round itself is committed, so a colleague with the repo can already
-   open it; this is for everyone else — a reviewer on the web, someone without a
+   atelier. A colleague can `atelier restore` an archived study, or already has one
+   the repository commits; this is for everyone else — a reviewer on the web, someone without a
    checkout, anyone you would otherwise be sending screenshots to.
 
    It lands in `.atelier/.exports/`, which is ignored like every other derived
@@ -774,7 +798,9 @@ so read it before writing one and again before opening the next.
    key instead; expiry still works per repository, since lifecycle rules are scoped by
    key prefix. `--bucket <name>` overrides it, which is the answer when a name is
    already taken, when there is no remote to name one after, or when a team keeps its
-   exports somewhere already decided.
+   exports somewhere already decided. It is never the archive's bucket: publishing makes a
+   bucket readable by anyone, so `--r2` refuses that one, and any other bucket that exists
+   and is private.
 
    **`atelier shot <ref> --r2` publishes a picture** to the same bucket, at
    `<repo>/<study>-<round>-<design>.png`, so it sits beside the round's own export and
@@ -1223,12 +1249,17 @@ atelier export [ref] --password            the same, sealed behind a password
 atelier note [ref] "<text>"                write down what was decided
 atelier catalogue list                     every component the repo declares, and the knobs
                                            its props types imply — see references/catalogue.md
+atelier archive <study>                    store the whole study in the private archive
+atelier history [study[/round][@date]]     what is archived, or one record as text
+atelier history <study>[/round] --open     fetch a record's page and open it
+atelier restore <study>[@date]             bring an archived study back — never over one here
 atelier list                               what exists
 atelier prune                              what .atelier/ costs, split by what regenerates
 atelier prune --derived                    the shots, exports and cache — all of it comes back
 atelier prune <study>                      the record itself: the study, every round in it
 atelier prune <study>/<round>              one round, the rest of the study kept
 atelier prune <study>/<round>/<design>     one design, its saved values and its shots
+                                           refuses the only copy; --force deletes it anyway
 atelier init                               set up .atelier/ without starting a study
 ```
 
@@ -1257,6 +1288,10 @@ the newest round and leaving the rest is a thing almost nobody means. So say
 alone, along with the saved values and shots that would otherwise outlive it. Removing
 one is for a mistake or a duplicate: a round is the record of what was tried, and a
 design deleted for having lost leaves `notes.md` discussing something that is not there.
+
+**It refuses work that is in neither git nor the archive**, and names the files. An archive
+it cannot reach counts as not having them. Archive the study, or leave it where it is:
+`--force` loses the only copy for good, so pass it only when the user has said to.
 
 Use `--set` to check the extremes of your own controls — if a range goes to 32px and
 the layout breaks at 30, tighten the `max` before the user finds it.

@@ -179,9 +179,8 @@ database. *Realistic* is what makes a proof true; *real* is what makes it a leak
 
 ## Rules
 
-- **Never commit a proof.** The rest of `.atelier/` is committed — the studies are the
-  argument for why a screen ended up the way it did. `proof/` is ignored because it makes
-  no argument: it is a look at code the source tree already has.
+- **Never commit a proof.** Not even where the studies beside it are committed: they are the
+  argument for why a screen ended up the way it did, and a proof makes no argument: it is a look at code the source tree already has.
 - **Delete it when you have looked.** The gallery keeps a count of them on the Proofs entry
   in its spine, and `atelier proof` and `atelier list` will name them, so a stale one is
   visible rather than lost. Nothing removes it on your behalf — `atelier prune proof` is

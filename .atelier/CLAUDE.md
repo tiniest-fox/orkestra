@@ -75,16 +75,15 @@ round leaves behind once it stops rendering, along with whatever `atelier note`
 recorded — which is the reason to write the note while the picture is still on
 screen rather than after.
 
-**`.atelier/` is committed by default**, because the mockups are the argument for
-how something ended up the way it did, and an argument kept on one person's disk
-is an argument nobody can read. What stays out is everything in here that is not
-that argument: `.shots/`, `.exports/` and `.cache/` are derived and come back on
-demand, `proof/` is a look at existing code and makes no argument, and the
-`example-` studies are shipped by the package rather than written here. A repo
-that would rather keep the whole directory out of git can put `.atelier/` back in
-its `.gitignore`; nothing here will put it back.
+**Whether studies are in git is this repository's `.gitignore` to say.** atelier keeps
+them out by default, all but `atelier.config.json`; a repository set up before that was
+the default may commit them. Where they are ignored, never `git add -f` one: a study
+worth keeping is stored with `atelier archive <study>`, when the config file names an
+archive. Where it names none, the copy on this disk is the only one, and removing the
+worktree removes it. `.shots/`, `.exports/`, `.cache/`, `proof/` and the `example-`
+studies are never committed either way: none of them is an argument.
 
 `atelier prune` says what is taking up room and is the only thing that removes
-any of it. Nothing runs on a timer and nothing goes by age — a round's value does
+any of it. It refuses work that is in neither git nor the archive. Nothing runs on a timer and nothing goes by age — a round's value does
 not decay on a schedule, and the ones worth keeping longest are the ones some
 shipped comment points at.

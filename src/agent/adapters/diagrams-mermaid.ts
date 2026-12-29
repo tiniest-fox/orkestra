@@ -36,7 +36,7 @@ interface Parser {
 }
 
 /** One parser at a time, and which checks wait on it. */
-const parserAt = (entry: string, idleFor: Duration.Duration) => {
+const parserAt = (entry: string, idleFor: Duration.Duration, checkLimit: Duration.Duration) => {
   let current: Parser | undefined
   let idle: NodeJS.Timeout | undefined
   let lastId = 0
@@ -98,13 +98,22 @@ const parserAt = (entry: string, idleFor: Duration.Duration) => {
       clearTimeout(idle)
       const parser = (current ??= start())
       const id = (lastId += 1)
-      parser.waiting.set(id, resume)
+      // A hung parser is a dead one: it goes at once, whatever else waits on it, or every
+      // check that overlaps this one is sent to it too.
+      const limit = setTimeout(() => {
+        died(parser, "did not answer in time")
+      }, Duration.toMillis(checkLimit))
+      parser.waiting.set(id, (answered) => {
+        clearTimeout(limit)
+        resume(answered)
+      })
       parser.child.ref()
       parser.child.channel?.ref()
       parser.child.send({ id, source })
       // Interrupted: a parse cannot be called off, so the parser goes with the last check
       // waiting on it.
       return Effect.sync(() => {
+        clearTimeout(limit)
         parser.waiting.delete(id)
         if (parser.waiting.size === 0) end(parser)
       })
@@ -121,22 +130,15 @@ const parserAt = (entry: string, idleFor: Duration.Duration) => {
  * A function of the parser's own file rather than a value, because where that is differs
  * between the checkout and the build, which is `app/packaged.ts`'s to say.
  */
-export const MermaidDiagramsLayer = (entry: string, idleFor: Duration.Duration = IDLE_FOR) =>
+export const MermaidDiagramsLayer = (
+  entry: string,
+  idleFor: Duration.Duration = IDLE_FOR,
+  checkLimit: Duration.Duration = CHECK_LIMIT,
+) =>
   Layer.scoped(
     Diagrams,
     Effect.acquireRelease(
-      Effect.sync(() => parserAt(entry, idleFor)),
+      Effect.sync(() => parserAt(entry, idleFor, checkLimit)),
       (parser) => parser.close,
-    ).pipe(
-      Effect.map((parser) => ({
-        refusal: (source: string) =>
-          parser.check(source).pipe(
-            Effect.timeoutFail({
-              duration: CHECK_LIMIT,
-              onTimeout: () => new Error("the diagram parser did not answer in time"),
-            }),
-            Effect.orDie,
-          ),
-      })),
-    ),
+    ).pipe(Effect.map((parser) => ({ refusal: parser.check }))),
   )

@@ -95,6 +95,10 @@ describe("MermaidDiagramsLayer", () => {
     expect(await answered(INVALID)).toMatch(REFUSED)
   })
 
+  it("refuses a diagram type mermaid does not have", async () => {
+    expect(await answered("notADiagram\n  A --> B")).toContain("No diagram type detected")
+  })
+
   it("leaves no window in the engine's process", async () => {
     await answered('pie\n  "a": 1')
     expect("window" in globalThis).toBe(false)
@@ -195,5 +199,30 @@ describe("the parser's process", () => {
     )
     expect(process.env["PATH"]).toBeDefined()
     expect(names ?? "").not.toContain("PATH")
+  })
+})
+
+describe("a parser that never answers", () => {
+  it("ends at one check's limit with every other check waiting on it, and the next starts another", async () => {
+    const parser = recorded(SILENT)
+    await Effect.gen(function* () {
+      const first = yield* Effect.fork(Effect.exit(refusal(VALID)))
+      yield* startedCount(parser, 1)
+      const second = yield* Effect.fork(Effect.exit(refusal(VALID)))
+      const firstExit = yield* Fiber.join(first)
+
+      // Asked while the second is short of its own limit, so a parser kept for it would be
+      // sent this one too.
+      expect(yield* refusal(INVALID)).toMatch(REFUSED)
+      expect(parser.started()).toHaveLength(2)
+      for (const exit of [firstExit, yield* Fiber.join(second)]) {
+        const cause = Exit.isFailure(exit) ? Cause.pretty(exit.cause) : "answered"
+        expect(cause).toContain("the diagram parser did not answer in time")
+      }
+      expect(parser.started().filter(running)).toHaveLength(1)
+    }).pipe(
+      Effect.provide(MermaidDiagramsLayer(parser.entry, undefined, Duration.seconds(3))),
+      Effect.runPromise,
+    )
   })
 })

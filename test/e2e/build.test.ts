@@ -10,13 +10,24 @@
 // a source only the bundle holds.
 
 import { execFile } from "node:child_process"
-import { existsSync, readFileSync } from "node:fs"
+import {
+  cpSync,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join, relative, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import { promisify } from "node:util"
+import { Cause, Effect, Exit } from "effect"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { MermaidDiagramsLayer } from "../../src/agent/adapters/diagrams-mermaid.js"
+import { Diagrams } from "../../src/agent/ports/diagrams.js"
 
 const CHECK_DIAGRAMS = new URL("../fixtures/host-entry/check-diagrams.ts", import.meta.url).pathname
 const TSX = join(process.cwd(), "node_modules", ".bin", "tsx")
@@ -190,5 +201,41 @@ describe("pnpm build", () => {
       "accepted",
       expect.stringMatching(/^Parse error on line \d+:/u),
     ])
+  })
+
+  const SEQUENCE = ["sequenceDiagram-", "sequenceDiagram\n  A->>B: hi"] as const
+  const PIE = ["pie-", 'pie\n  "a": 1'] as const
+
+  it.each([
+    ["is missing", ...SEQUENCE, () => undefined],
+    ["is cut short", ...SEQUENCE, (code: string) => code.slice(0, code.length / 2)],
+    ["is cut before its exports", ...SEQUENCE, () => "var diagram = {};\n"],
+    ["throws as it loads", ...SEQUENCE, (code: string) => `throw new Error("broken");\n${code}`],
+    ["is missing from a type's own library", ...PIE, () => undefined],
+  ])("fails a check whose code %s, and answers the next", async (_, chunk, source, damaged) => {
+    const chunks = join(mkdtempSync(join(tmpdir(), "orkestra-damaged-")), "chunks")
+    const dist = dirname(chunks)
+    cpSync(join(host, "dist"), dist, { recursive: true })
+    const [name, ...others] = readdirSync(chunks).filter((file) => file.startsWith(chunk))
+    expect(others).toEqual([])
+    const file = join(chunks, String(name))
+    const code = readFileSync(file, "utf8")
+    const damage = damaged(code)
+    if (damage === undefined) rmSync(file)
+    else writeFileSync(file, damage)
+
+    await Effect.gen(function* () {
+      const { refusal } = yield* Diagrams
+      expect(yield* refusal("flowchart TD\n  A --> B")).toBeUndefined()
+      const exit = yield* Effect.exit(refusal(source))
+      const cause = Exit.isFailure(exit) ? Cause.pretty(exit.cause) : "answered"
+      expect(cause).toContain("the diagram parser ended before it answered")
+
+      writeFileSync(file, code)
+      expect(yield* refusal(source)).toBeUndefined()
+    }).pipe(
+      Effect.provide(MermaidDiagramsLayer(join(dist, "diagram-parser.js"))),
+      Effect.runPromise,
+    )
   })
 })

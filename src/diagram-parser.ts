@@ -14,13 +14,64 @@
 // **Only `parse` is ever called.** `initialize` and `render` write mermaid's module-level
 // config, which `parse` reads.
 
+import { registerHooks } from "node:module"
 import type { Mermaid } from "mermaid"
+
+/** What `parse` has imported and `codeLoaded` has not yet vouched for, each importer before its imports. */
+const imported = new Set<string>()
+/** Imports that found no file, or none that could be read. */
+const lost: unknown[] = []
+
+/** Only `import`s are noted: what one `require`s fails inside it, and so fails it. */
+const watchImports = (): void => {
+  registerHooks({
+    resolve: (specifier, context, next) => {
+      try {
+        return next(specifier, context)
+      } catch (error) {
+        if (context.conditions.includes("import")) lost.push(error)
+        throw error
+      }
+    },
+    load: (url, context, next) => {
+      if (!context.conditions.includes("import")) return next(url, context)
+      try {
+        const loaded = next(url, context)
+        imported.add(url)
+        return loaded
+      } catch (error) {
+        lost.push(error)
+        throw error
+      }
+    },
+  })
+}
+
+/**
+ * Throws where code `parse` imported did not load. Mermaid imports each diagram type, and
+ * the libraries of some, inside `parse`, and a failure there rejects as a syntax error does,
+ * so the rejection cannot say which it was. Importing the same modules again can: one that
+ * did not compile or threw fails again, and one that ran is answered from memory. A module
+ * with nothing exported is a file cut short between two statements.
+ */
+const codeLoaded = async (): Promise<void> => {
+  if (lost.length > 0) throw lost[0]
+  for (const url of imported) {
+    // oxlint-disable-next-line no-await-in-loop -- in the order they were imported, or a module could run before one that has to run first
+    const module: unknown = await import(url)
+    if (typeof module !== "object" || module === null || Object.keys(module).length === 0) {
+      throw new Error(`${url} exports nothing`)
+    }
+    imported.delete(url)
+  }
+}
 
 const load = async (): Promise<Mermaid> => {
   const { Window } = await import("happy-dom")
   Reflect.set(globalThis, "window", new Window())
   try {
     const { default: mermaid } = await import("mermaid")
+    watchImports()
     return mermaid
   } finally {
     Reflect.deleteProperty(globalThis, "window")
@@ -29,7 +80,10 @@ const load = async (): Promise<Mermaid> => {
 
 const loading = load()
 
-/** Every rejection from `parse` is its account of the source, so each is a refusal. */
+/**
+ * Why `source` does not parse. A rejection from `parse` is mermaid's account of the source
+ * only where the code it needed loaded, which `codeLoaded` settles before this is sent.
+ */
 const refusalOf = async (mermaid: Mermaid, source: string): Promise<string | undefined> => {
   try {
     await mermaid.parse(source)
@@ -40,10 +94,12 @@ const refusalOf = async (mermaid: Mermaid, source: string): Promise<string | und
 }
 
 const answer = async (id: unknown, source: unknown): Promise<void> => {
-  // Outside the catch: a failed import is not a verdict on the diagram, so it is left to
-  // end this process, which the engine reports as the parser's failure.
+  // Neither await is caught: a failed import is not a verdict on the diagram, so it is left
+  // to end this process, which the engine reports as the parser's failure.
   const mermaid = await loading
-  process.send?.({ id, reason: await refusalOf(mermaid, String(source)) })
+  const reason = await refusalOf(mermaid, String(source))
+  await codeLoaded()
+  process.send?.({ id, reason })
 }
 
 process.on("message", (asked: unknown) => {

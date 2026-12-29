@@ -1,6 +1,14 @@
+src/app/conditions.test.ts
+src/app/discovery.test.ts
+src/app/outside-tools.test.ts
+src/app/push.test.ts
+src/app/report.test.ts
+src/supervisor/engine.test.ts
+src/supervisor/watch.test.ts
 test/contract/diagrams-mermaid.test.ts
 test/contract/provider-claude-fixtures.test.ts
 test/contract/provider-codex-fixtures.test.ts
+test/contract/provider-scripted.test.ts
 test/e2e/absent-sandbox.test.ts
 test/e2e/agent-failures.test.ts
 test/e2e/attachments.test.ts
@@ -90,5 +98,8 @@ test/e2e/user-credential.test.ts
 test/e2e/views.test.ts
 test/e2e/worktrees.test.ts
 test/package-exports.test.ts
+test/verify-light-engine.test.ts
 test/verify-light-names.test.ts
+test/verify-light-reads.test.ts
+test/verify-light-static.test.ts
 test/verify-light.test.ts

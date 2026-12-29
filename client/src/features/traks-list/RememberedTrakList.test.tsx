@@ -22,7 +22,7 @@ import {
   makePullRequestSummary,
   makeTrak,
 } from "../../fixtures"
-import { readTrakListCopy } from "../../api/trakListCopy"
+import { clearTrakListCopies, readTrakListCopy } from "../../api/trakListCopy"
 import type { TrakListCopy } from "../../api/trakListCopy"
 import { queryKeys } from "../../queryCache"
 import { routeTree } from "../../routes"
@@ -45,6 +45,16 @@ const LIST: TrakListDto = {
       branchMoved: true,
     }),
     makeTrak({ title: "Write the docs", state: { _tag: "Finished" }, branchMoved: false }),
+    makeTrak({
+      title: "Try the runner",
+      description: "Try the runner on a fresh machine",
+      state: {
+        _tag: "Failed",
+        kind: "worktree",
+        error: "no",
+        runner: { kind: "limited", said: "no", file: "runner.sh", verb: "create", stderr: "no" },
+      },
+    }),
   ],
   archived: 4,
 }
@@ -74,6 +84,9 @@ const server = setupServer(
 server.events.on("request:start", ({ request }) => {
   asked.push(request.url)
 })
+
+/** Past the save's one-second throttle, twice. */
+const SLOW = { timeout: 3000 }
 
 const HERE = "/"
 const saved = (): TrakListCopy | undefined => readTrakListCopy(HERE, slot.person, Date.now())
@@ -115,16 +128,24 @@ afterAll(() => {
 
 /** The live page once every answer is in, and the copy that holds them all. */
 const settled = async (): Promise<TrakListCopy> => {
-  mountLive()
+  await settledClient()
+  const copy = saved()
+  if (copy === undefined) throw new Error("nothing saved")
+  return copy
+}
+
+/** The live page once every answer is in and saved. */
+const settledClient = async (): Promise<QueryClient> => {
+  const client = mountLive()
   await screen.findByText("Merged")
-  return waitFor(() => {
+  await waitFor(() => {
     const copy = saved()
     if (copy?.goals === undefined || copy.git === undefined || copy.pulls.length === 0)
       throw new Error("not all saved yet")
     if (copy.usage === undefined || copy.processes === undefined || copy.agents.length === 0)
       throw new Error("not all saved yet")
-    return copy
   })
+  return client
 }
 
 describe("the remembered trak list", () => {
@@ -167,6 +188,32 @@ describe("what the live page keeps", () => {
     await screen.findByText("Merged")
     await new Promise((done) => setTimeout(done, 1100))
     expect(Object.keys(window.localStorage)).toEqual([])
+  })
+
+  it.each([
+    [
+      "a change of person",
+      () => {
+        slot.person = "sam"
+      },
+    ],
+    ["a clearing", clearTrakListCopies],
+  ])("leaves the goals from before %s out until the engine gives them again", async (_, happen) => {
+    const client = await settledClient()
+    server.use(http.get("*/api/goals", () => new HttpResponse(null, { status: 503 })))
+    await client.invalidateQueries({ queryKey: queryKeys.goals })
+    happen()
+    // The first answer draws the page for the new person, and only a later one is theirs.
+    await client.invalidateQueries({ queryKey: queryKeys.traks })
+    await new Promise((done) => setTimeout(done, 50))
+    await client.invalidateQueries({ queryKey: queryKeys.traks })
+    await waitFor(() => expect(saved()?.list.traks).toHaveLength(LIST.traks.length), SLOW)
+    expect(screen.getByText("Reach the beta")).toBeInTheDocument()
+    expect(saved()?.goals).toBeUndefined()
+
+    server.resetHandlers()
+    await client.invalidateQueries({ queryKey: queryKeys.goals })
+    await waitFor(() => expect(saved()?.goals?.goals).toHaveLength(1), SLOW)
   })
 
   it("deletes its copy when the list is refused, and does not save the list it still holds", async () => {

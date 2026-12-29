@@ -467,13 +467,16 @@ process and neither can answer on the frame the page paints. Two rules follow:
 a key of its own per project** — `api/trakListCopy.ts`. A project's client saves what its list was
 drawn from, a host's page draws it with `traks-list/RememberedTrakList` while that project's engine
 starts, and it lasts 24 hours from the engine's answer, for the person `useSignedInPerson` names.
-With no host nobody is named, and nothing is saved. Two rules follow:
+With no host nobody is named, and nothing is saved. Three rules follow:
 
 - **`TraksListView` and everything under it asks for nothing.** A read added to a row or the git
   bar is made in `TraksListPage`, passed down as a prop, and added to the copy; made lower down, it
   is a request to an engine that is stopped.
-- **A copy holds no transcript, script output or chat.** `withoutOutput` takes them off, so a field
-  that can carry one is added there when it joins a list's answer.
+- **A copy holds no free text the list does not draw.** `withoutUndrawnText` empties it, so a
+  free-text field is added there when it joins one of the copied answers. It stays present where a
+  label is chosen by its presence.
+- **An answer that differs by who asks carries its own time to the save**, `AnsweredAt`, and is kept
+  only if it is newer than the last change of person and the last clearing.
 
 **A preference this browser holds is its own `localStorage` key, outside all of that.**
 Which run mode the new-trak form offers (`new-trak/runMode.ts`) is a fact about one

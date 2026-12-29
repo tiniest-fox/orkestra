@@ -55,12 +55,18 @@ const mount = (first: RailStateDto): ((next: RailStateDto) => void) => {
 }
 
 const save = (name: string, person: string): void => {
-  saveTrakListCopy(`/p/${name}/`, person, Date.now(), {
-    list: { traks: [], archived: 1 },
-    agents: [],
-    pulls: [],
-    files: [],
-  })
+  const at = Date.now()
+  saveTrakListCopy(
+    `/p/${name}/`,
+    person,
+    { list: at, goals: at },
+    {
+      list: { traks: [], archived: 1 },
+      agents: [],
+      pulls: [],
+      files: [],
+    },
+  )
 }
 
 const kept = (name: string, person: string): boolean =>

@@ -128,9 +128,10 @@ const TraksList = ({ opened }: { readonly opened: string | undefined }): ReactNo
   const library = agents.data ?? []
 
   // What a host's page draws while this project's engine starts: the answers above, as they
-  // stand. An answer the list gains is added here, or the remembered list draws without it.
+  // stand. An answer the list gains is added here, or the remembered list draws without it —
+  // with its own time in the first argument where it differs by who asks.
   useSaveTrakList(
-    dataUpdatedAt,
+    { list: dataUpdatedAt, goals: goals.dataUpdatedAt },
     error,
     data === undefined
       ? undefined

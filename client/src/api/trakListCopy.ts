@@ -35,7 +35,18 @@ import {
 } from "@orkestra/shared/dto/trak"
 import { CliUsageDto as CliUsageSchema } from "@orkestra/shared/dto/usage"
 import { storageKey } from "../base"
-import type { TrakSummaryDto } from "./types"
+import type {
+  DeployDto,
+  ForgeListingDto,
+  GoalDto,
+  HostedProcessDto,
+  HostGitDto,
+  PersonDto,
+  PullRequestSummaryDto,
+  StopCauseDto,
+  TrakStateDto,
+  TrakSummaryDto,
+} from "./types"
 
 /** How old the engine's answer may be before its copy is deleted rather than drawn. */
 export const COPY_MS = 24 * 60 * 60 * 1000
@@ -110,49 +121,178 @@ const copies = (): readonly { readonly key: string; readonly base: string }[] =>
     return base === undefined ? [] : [{ key, base }]
   })
 
-/** Either way, because a clock set back would otherwise keep a copy past its day. */
-const fresh = (at: number, now: number): boolean => Math.abs(now - at) <= COPY_MS
-
-/** The row without what its running turn or its setup script printed. */
-const quietRow = (trak: TrakSummaryDto): TrakSummaryDto => ({
-  ...trak,
-  activity: undefined,
-  envelope: undefined,
-  state:
-    trak.state._tag === "Failed"
-      ? { ...trak.state, setup: undefined, runner: undefined }
-      : trak.state,
-})
+/** An answer from later than now was stamped by a clock since set back, so its age is unknown. */
+const fresh = (at: number, now: number): boolean => at <= now && now - at <= COPY_MS
 
 /**
- * What may be written down: the copy with no transcript, no output and no chat in it. The
- * list draws none of these once nothing runs, and each can hold a file's text.
+ * A state without what a command, a provider or a person said in it. **A field is emptied
+ * rather than dropped where `failureWords` reads that it is there**: the row's label is
+ * chosen by it.
  */
-const withoutOutput = (copy: TrakListCopy): TrakListCopy => ({
-  ...copy,
-  list: { ...copy.list, traks: copy.list.traks.map(quietRow) },
-  goals:
-    copy.goals === undefined
-      ? undefined
-      : { ...copy.goals, goals: copy.goals.goals.map((goal) => ({ ...goal, messages: [] })) },
-  processes: copy.processes?.map((process) => ({ ...process, log: "" })),
+const quietState = (state: TrakStateDto): TrakStateDto => {
+  if (state._tag === "Abandoning" || state._tag === "Abandoned") return { ...state, reason: "" }
+  if (state._tag !== "Failed") return state
+  const { runner, runnersOnly, carried, setup, github } = state
+  return {
+    ...state,
+    error: "",
+    runner: runner && { ...runner, said: "", file: "", verb: "", stderr: "" },
+    runnersOnly: runnersOnly === undefined ? undefined : "",
+    carried: carried === undefined ? undefined : "",
+    setup: setup === undefined ? undefined : "",
+    github: github && { ...github, ref: "", lines: [] },
+  }
+}
+
+const quietStop = (stopped: StopCauseDto): StopCauseDto => {
+  switch (stopped._tag) {
+    case "Refused":
+      return { _tag: "Refused", why: "" }
+    case "Checks":
+      return { ...stopped, failed: [] }
+    case "Conflict":
+    case "Blocked":
+      return stopped
+  }
+}
+
+const quietDeploy = (deploy: DeployDto): DeployDto =>
+  deploy.answer === "none" ? deploy : { answer: deploy.answer, text: "", at: deploy.at }
+
+const quietRow = (trak: TrakSummaryDto): TrakSummaryDto => {
+  const { autoMerge, deploy, preparing, seam } = trak
+  return {
+    ...trak,
+    // Drawn where there is no title, and a piece's card takes its word from it.
+    description: trak.title === undefined || trak.parent !== undefined ? trak.description : "",
+    activity: undefined,
+    envelope: undefined,
+    worktreePath: undefined,
+    state: quietState(trak.state),
+    autoMerge: autoMerge && {
+      ...autoMerge,
+      stopped: autoMerge.stopped && quietStop(autoMerge.stopped),
+    },
+    deploy: deploy && quietDeploy(deploy),
+    preparing:
+      preparing !== undefined && "runner" in preparing
+        ? { ...preparing, runner: undefined }
+        : preparing,
+    seam: seam && { ...seam, lastError: seam.lastError && { ...seam.lastError, said: "" } },
+  }
+}
+
+const quietGoal = (goal: GoalDto): GoalDto => ({
+  ...goal,
+  // Whether there is a file is what tells *Drafting* from *Composing*.
+  file: goal.file === undefined ? undefined : "",
+  asked: goal.line === undefined ? goal.asked : undefined,
+  finished: undefined,
+  from: undefined,
+  done: undefined,
+  draft: undefined,
+  escalation: undefined,
+  action: undefined,
+  parent: goal.parent && { ...goal.parent, title: "" },
+  state:
+    goal.state._tag === "Failed" || goal.state._tag === "Dropped"
+      ? { ...goal.state, reason: "" }
+      : goal.state,
+  plan: [],
+  subgoalPlan: goal.subgoalPlan.map(({ title }) => ({ title, line: "", finished: "" })),
+  traks: goal.traks.map((trak) => ({ ...trak, title: "" })),
+  pull: goal.pull && { ...goal.pull, url: "" },
+  messages: [],
 })
 
+const quietPull = (pull: PullRequestSummaryDto): PullRequestSummaryDto => ({
+  ...pull,
+  title: "",
+  url: "",
+})
+
+const quietForge = (forge: ForgeListingDto): ForgeListingDto => {
+  switch (forge._tag) {
+    case "ForgeUnavailable":
+      return { ...forge, why: "" }
+    case "NoOrigin":
+      return forge
+    case "PullRequests":
+      return {
+        ...forge,
+        entries: forge.entries.map((e) => ({ ...e, pull: e.pull && quietPull(e.pull) })),
+      }
+  }
+}
+
+/** GitHub's `ref` stays: the bar's mark is titled by it. */
+const quietGit = (git: HostGitDto): HostGitDto => ({
+  ...git,
+  failure: git.failure && {
+    ...git.failure,
+    message: "",
+    github: git.failure.github && { ...git.failure.github, lines: [] },
+  },
+})
+
+const quietProcess = (process: HostedProcessDto): HostedProcessDto => ({
+  ...process,
+  description: "",
+  log: "",
+  state: process.state._tag === "DidNotComeUp" ? { ...process.state, reason: "" } : process.state,
+})
+
+const quietPeople = (people: readonly PersonDto[] | undefined): readonly PersonDto[] | undefined =>
+  people?.map((person) => ({ ...person, name: "" }))
+
 /**
- * Keep what the project under `base` drew its list from, for `person`. `at` is when the
- * engine answered with the list; an answer from before the last clearing is not kept.
+ * What may be written down: the copy with every free text the trak list does not draw taken
+ * out. Any of it can hold a file's text, a script's output or a person's words. **A free-text
+ * field that joins one of these answers is emptied here, unless the list draws it.**
+ */
+const withoutUndrawnText = (copy: TrakListCopy): TrakListCopy => ({
+  ...copy,
+  list: {
+    ...copy.list,
+    traks: copy.list.traks.map(quietRow),
+    people: quietPeople(copy.list.people),
+  },
+  goals: copy.goals && {
+    ...copy.goals,
+    goals: copy.goals.goals.map(quietGoal),
+    people: quietPeople(copy.goals.people),
+  },
+  agents: copy.agents.map((agent) => ({ ...agent, description: "" })),
+  forge: copy.forge && quietForge(copy.forge),
+  pulls: copy.pulls.map((said) => ({ ...said, pull: said.pull && quietPull(said.pull) })),
+  git: copy.git && quietGit(copy.git),
+  processes: copy.processes?.map(quietProcess),
+})
+
+/** When the engine gave each answer that differs from one person to the next. */
+export interface AnsweredAt {
+  readonly list: number
+  readonly goals: number
+}
+
+/**
+ * Keep what the project under `base` drew its list from, for `person`. A list from before the
+ * last clearing is not kept, and goals from before it are left out of the copy.
  */
 export const saveTrakListCopy = (
   base: string,
   person: string,
-  at: number,
+  at: AnsweredAt,
   copy: TrakListCopy,
 ): void => {
   quietly(() => {
-    if (at <= Number(window.localStorage.getItem(CLEARED) ?? 0)) return
+    const cleared = Number(window.localStorage.getItem(CLEARED) ?? 0)
+    if (at.list <= cleared) return
+    const goals = at.goals <= cleared ? undefined : copy.goals
+    const kept = withoutUndrawnText({ ...copy, goals })
     window.localStorage.setItem(
       keyOf(base),
-      encodeStored({ person, at, version: VERSION, copy: withoutOutput(copy) }),
+      encodeStored({ person, at: at.list, version: VERSION, copy: kept }),
     )
   })
 }

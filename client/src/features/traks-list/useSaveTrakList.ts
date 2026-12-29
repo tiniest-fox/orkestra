@@ -8,13 +8,15 @@
  * write nothing until the turn went quiet.
  *
  * **Nothing the engine answered for one person is saved for another.** The query cache
- * outlives a change of person in an open page, so after one only a newer answer counts.
+ * outlives a change of person in an open page, so after one only a newer answer counts:
+ * an older list holds the save, and older goals are left out of it. No other answer in the
+ * copy differs by who asks.
  */
 
 import { useEffect, useRef } from "react"
 import { ApiError } from "../../api/http"
 import { saveTrakListCopy, sweepTrakListCopies } from "../../api/trakListCopy"
-import type { TrakListCopy } from "../../api/trakListCopy"
+import type { AnsweredAt, TrakListCopy } from "../../api/trakListCopy"
 import { basePath } from "../../base"
 import { useForgetTrakList } from "../../hooks/useForgetTrakList"
 import { useSignedInPerson } from "../../slots"
@@ -22,8 +24,8 @@ import { useSignedInPerson } from "../../slots"
 const SAVE_MS = 1000
 
 export const useSaveTrakList = (
-  /** When the engine last answered with the list. */
-  at: number,
+  /** When the engine last answered with the list, and with the goals. */
+  at: AnsweredAt,
   /** Why the list's last read failed, if it did. */
   error: Error | null,
   /** What the list is drawn from; `undefined` before its first answer. */
@@ -51,8 +53,10 @@ export const useSaveTrakList = (
       timer.current = undefined
       const now = latest.current
       if (now.person === undefined || now.copy === undefined || now.refused) return
-      if (now.at <= (owner.current?.since ?? 0)) return
-      saveTrakListCopy(basePath(document.baseURI), now.person, now.at, now.copy)
+      const since = owner.current?.since ?? 0
+      if (now.at.list <= since) return
+      const goals = now.at.goals <= since ? undefined : now.copy.goals
+      saveTrakListCopy(basePath(document.baseURI), now.person, now.at, { ...now.copy, goals })
     }, SAVE_MS)
   })
   useEffect(

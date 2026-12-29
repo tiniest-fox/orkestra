@@ -1,1 +1,14 @@
 test/e2e/attachments.test.ts
+test/e2e/committed-config.test.ts
+test/e2e/compose-in-project.test.ts
+test/e2e/http-api.test.ts
+test/e2e/project-files.test.ts
+test/e2e/seed-beside.test.ts
+test/e2e/sim.test.ts
+test/e2e/stage-times.test.ts
+test/e2e/unit-tools.test.ts
+test/e2e/units-flow.test.ts
+test/e2e/units-place.test.ts
+test/e2e/units-reentry.test.ts
+test/e2e/units-turns.test.ts
+test/e2e/units.test.ts

@@ -109,10 +109,11 @@ export type HostNotifyDto = Schema.Schema.Type<typeof HostNotifyDto>
  * - `trak`: a turn, check, script or engine action is running on a trak, or a turn detached in
  *   a sandbox waits to be rejoined;
  * - `action`: the engine is doing something of its own that is not a step of one trak's work:
- *   merging a pull request on GitHub, ending a goal and removing its checkout, sending the
- *   notification that a trak or a goal needs its person, or running git in the project's
- *   checkout, such as a fetch or the update after a merge. One still waiting its turn counts.
- *   Asking GitHub what it says does not;
+ *   merging a pull request on GitHub, or waiting to try again a merge GitHub refused; ending a
+ *   goal and removing its checkout; sending the notification that a trak or a goal needs its
+ *   person; starting a composer turn or writing down what it said; or running git in the
+ *   project's checkout, such as a fetch or the update after a merge. One still waiting its turn
+ *   counts. Asking GitHub what it says does not;
  * - `composer`: a composer turn beside a trak is running or owed;
  * - `goal`: a goal's turn is running;
  * - `goal-owed`: a goal's turn is owed, something its traks or sub-goals came to is not on its

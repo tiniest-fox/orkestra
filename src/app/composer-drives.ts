@@ -22,6 +22,7 @@ import { Locks } from "../workflow/ports/locks.js"
 import { withProjectFiles } from "../workflow/ports/project-files.js"
 import { Store } from "../workflow/ports/store.js"
 import { TurnTools } from "../workflow/ports/turn-tools.js"
+import { asEngineAction } from "./engine-actions.js"
 import { ConverseComposer, driveEnded, noteComposer, steeredMessage, writerLogin } from "./drive.js"
 
 export interface ComposerDrivesShape {
@@ -66,6 +67,12 @@ const without = (all: DrivingMap, id: TrakId): DrivingMap => {
   return rest
 }
 
+/** Leave in one step with the check, unless a kick came since the driver's last read. */
+const leaving = (driving: Ref.Ref<DrivingMap>, id: TrakId) =>
+  Ref.modify(driving, (all): readonly [boolean, DrivingMap] =>
+    all.get(id)?.again === true ? [false, all] : [true, without(all, id)],
+  )
+
 /**
  * The daemon's conversation turns: a driver per trak, running the turns its composer owes
  * until it owes none — `goalDrivesLayer`'s shape, and its rule that a kick is never lost.
@@ -92,42 +99,54 @@ export const composerDrivesLayer = Layer.scoped(
         return d === undefined ? all : new Map(all).set(id, change(d))
       })
 
-    /** One owed turn, read and run under the composer permit; `false` where none is owed. */
+    /** Read the trak and start the turn its composer owes; `undefined` where none is owed. */
+    const begin = (id: TrakId) =>
+      Effect.gen(function* () {
+        yield* set(id, (d) => ({ ...d, again: false }))
+        const events = yield* store.events(id)
+        if (events.length === 0) return undefined
+        const trak = replayHistory(id, events)
+        if (!owesConversation(trak)) return undefined
+        const session = trak.composerSession ?? (yield* (yield* Ids).newSessionId)
+        const announced = yield* Ref.make<SessionId | undefined>(undefined)
+        const heard = yield* Ref.make<readonly string[]>([])
+        const tools = (yield* TurnTools).server?.(id)
+        const fiber = yield* Effect.fork(
+          withProjectFiles(ConverseComposer(trak, tools, session, announced, heard)),
+        )
+        yield* set(id, (d) => ({ ...d, turn: { fiber, session } }))
+        return fiber
+      })
+
+    /**
+     * One owed turn, read and run under the composer permit; `false` where none is owed.
+     *
+     * **Its start and its ending are engine actions.** `running` answers for the turn between
+     * them, and a trak that has come to rest is owed no turn at the next boot, so nothing else
+     * says that its last one is starting, or that what it said is not on the log yet.
+     */
     const once = (id: TrakId) =>
       locks.withComposer(id)(
         Effect.gen(function* () {
-          yield* set(id, (d) => ({ ...d, again: false }))
-          const events = yield* store.events(id)
-          if (events.length === 0) return false
-          const trak = replayHistory(id, events)
-          if (!owesConversation(trak)) return false
-          const session = trak.composerSession ?? (yield* (yield* Ids).newSessionId)
-          const announced = yield* Ref.make<SessionId | undefined>(undefined)
-          const heard = yield* Ref.make<readonly string[]>([])
-          const tools = (yield* TurnTools).server?.(id)
-          const fiber = yield* Effect.fork(
-            withProjectFiles(ConverseComposer(trak, tools, session, announced, heard)),
-          )
-          yield* set(id, (d) => ({ ...d, turn: { fiber, session } }))
+          const fiber = yield* asEngineAction(begin(id))
+          if (fiber === undefined) return false
           const exit = yield* Fiber.await(fiber)
-          yield* set(id, (d) => (d.turn?.fiber === fiber ? { ...d, turn: undefined } : d))
-          if (Exit.isFailure(exit)) return yield* Effect.failCause(exit.cause)
-          yield* noteComposer(id, exit.value)
+          yield* asEngineAction(
+            Effect.gen(function* () {
+              yield* set(id, (d) => (d.turn?.fiber === fiber ? { ...d, turn: undefined } : d))
+              if (Exit.isFailure(exit)) return yield* Effect.failCause(exit.cause)
+              return yield* noteComposer(id, exit.value)
+            }),
+          )
           return true
         }),
-      )
-
-    /** Leave in one step with the check, unless a kick came since the read. */
-    const leaves = (id: TrakId) =>
-      Ref.modify(driving, (all): readonly [boolean, DrivingMap] =>
-        all.get(id)?.again === true ? [false, all] : [true, without(all, id)],
       )
 
     const drive = (id: TrakId) =>
       Effect.gen(function* () {
         for (;;) {
           const ran = yield* once(id)
-          if (!ran && (yield* leaves(id))) return
+          if (!ran && (yield* leaving(driving, id))) return
         }
       }).pipe(
         Effect.catchAllCause((cause) =>

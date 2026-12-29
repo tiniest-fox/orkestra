@@ -17,10 +17,15 @@ import { RestDto } from "@orkestra/shared/dto/host-engine"
 import { SessionId } from "../../src/agent/types/session.js"
 import { USER_HEADER } from "../../src/app/access.js"
 import { type BootActor, BootPasses } from "../../src/app/boot-passes.js"
-import { ComposerDrives, holdComposerMessage } from "../../src/app/composer-drives.js"
+import {
+  ComposerDrives,
+  composerDrivesLayer,
+  holdComposerMessage,
+} from "../../src/app/composer-drives.js"
 import { Conditions, startConditionSweep } from "../../src/app/conditions.js"
 import { Drives } from "../../src/app/drive.js"
-import { forgeSweep, startForgeSweep, sweepMemory } from "../../src/app/forge-sweep.js"
+import { EngineActions } from "../../src/app/engine-actions.js"
+import { forgePass, forgeSweep, startForgeSweep, sweepMemory } from "../../src/app/forge-sweep.js"
 import { GoalDrives } from "../../src/app/goal-drives.js"
 import { reconcileGoals, startGoalWatching } from "../../src/app/goals.js"
 import { HostGitLayer } from "../../src/app/host-git.js"
@@ -232,6 +237,52 @@ describe("a composer turn beside a trak", () => {
           yield* until(conversing(id))
           expect(yield* report).toStrictEqual(heldBy("composer", "trak"))
         }),
+    )
+  })
+})
+
+/** The composer's turns over the flow's store, its log's read and its append each run after a gate. */
+const composersRunning = (reading: Effect.Effect<void>, appending: Effect.Effect<void>) =>
+  composerDrivesLayer.pipe(
+    Layer.provide(
+      Layer.effect(
+        Store,
+        Effect.map(Store, (store): StoreShape => ({
+          ...store,
+          list: () => Effect.succeed([]),
+          events: (id) => Effect.zipRight(reading, store.events(id)),
+          append: (id, events, options) =>
+            Effect.zipRight(appending, store.append(id, events, options)),
+        })),
+      ),
+    ),
+  )
+
+describe("a composer turn a trak came to rest beside", () => {
+  it("holds the engine as it starts, and until what it said is on the log", async () => {
+    const reading = gate()
+    const appending = gate()
+    await runFlow([...WORK, onPrompt(/## What the person said/, "It reads the file.")], (id) =>
+      Effect.gen(function* () {
+        yield* settled
+        yield* finishing(id, Events.trakCreated("Add a flag"))
+        yield* seedLog(yield* Store, id, [Events.composerAsked("m1", "And the config file?")])
+        // No boot starts this turn, so its message alone holds nothing.
+        expect(yield* report).toStrictEqual(AT_REST)
+
+        yield* (yield* ComposerDrives).kick(id)
+        yield* reading.reached
+        expect(yield* report).toStrictEqual(heldBy("action"))
+        yield* reading.open
+        yield* appending.reached
+        expect(yield* conversing(id)).toBe(false)
+        // Asked of the count itself: a report waits for the log permit this append holds.
+        expect(yield* (yield* EngineActions).going).toBe(true)
+        yield* appending.open
+        yield* until(atRestNow)
+        const log = yield* (yield* Store).events(id)
+        expect(log.at(-1)?._tag).toBe("ComposerConversed")
+      }).pipe(Effect.provide(composersRunning(reading.hold, appending.hold))),
     )
   })
 })
@@ -741,6 +792,81 @@ describe("an engine action no drive carries", () => {
       undefined,
       undefined,
       forgeRunning({ ...MERGEABLE, state: "merged", mergeCommit: "9f31c07aa11" }, {}),
+    )
+  })
+})
+
+/** A forge that refuses every merge of the pull request it lists, which `say` changes. */
+const refusingForge = () => {
+  let pull: PullRequestSummary = MERGEABLE
+  const layer = Layer.succeed(Forge, {
+    listing: (branches) =>
+      Effect.sync(() =>
+        ForgeListing.Listed({ entries: branches.map((branch) => ({ branch, pull })) }),
+      ),
+    merge: () => Effect.succeed(ForgeMerge.Refused({ why: "Not mergeable" })),
+    pullRequest: () => Effect.succeed(ForgeAnswer.None()),
+    openPullRequest: refusesOpen,
+    mergedHeads: noneMerged,
+  } satisfies ForgeShape)
+  const say = (next: PullRequestSummary) => Effect.sync(() => (pull = next))
+  return { layer, say }
+}
+
+/** The sweep's memory once GitHub has refused the trak's first merge, on the second pass. */
+const refusedOnce = Effect.gen(function* () {
+  yield* settled
+  yield* finishing(FINISHING, Events.trakCreated("Add a flag", undefined, "manual", true))
+  const memory = yield* sweepMemory
+  yield* forgeSweep(memory)
+  const waiting = yield* Effect.fork(forgePass(memory, "1 hour"))
+  yield* until(
+    Effect.flatMap(BootPasses, (passes) => Effect.map(passes.counts, (all) => all.forge === 2)),
+  )
+  return { memory, waiting }
+})
+
+const RETRYING = { awake: ["action"], github: { waits: true, passes: 2 } }
+
+describe("a merge GitHub refused", () => {
+  it("holds the engine between passes, until the sweep has stopped and said why", async () => {
+    await runFlow(
+      WORK,
+      () =>
+        Effect.gen(function* () {
+          const { memory, waiting } = yield* refusedOnce
+          expect(yield* report).toStrictEqual(RETRYING)
+          yield* Fiber.interrupt(waiting)
+
+          yield* forgePass(memory, "1 millis")
+          yield* idle(FINISHING)
+          const log = yield* (yield* Store).events(FINISHING)
+          expect(log.at(-1)?._tag).toBe("AutoMergeStopped")
+          expect(yield* report).toStrictEqual({ awake: [], github: { waits: false, passes: 4 } })
+        }),
+      undefined,
+      undefined,
+      refusingForge().layer,
+    )
+  })
+
+  it("holds nothing once the pull request is waiting again", async () => {
+    const forge = refusingForge()
+    await runFlow(
+      WORK,
+      () =>
+        Effect.gen(function* () {
+          const { memory, waiting } = yield* refusedOnce
+          expect(yield* report).toStrictEqual(RETRYING)
+          yield* Fiber.interrupt(waiting)
+
+          yield* forge.say({ ...MERGEABLE, checks: "running" })
+          yield* forgePass(memory, "1 hour")
+          expect(yield* report).toStrictEqual({ awake: [], github: { waits: true, passes: 3 } })
+        }),
+      undefined,
+      undefined,
+      forge.layer,
     )
   })
 })

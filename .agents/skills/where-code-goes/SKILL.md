@@ -88,15 +88,15 @@ A spawn that must run there anyway is declared, as `provider-hazards` says.
 
 The kind is decided by **what the file exports**, not by what it is about.
 
-| Kind | Exports | Signature | May do I/O |
-|---|---|---|---|
-| `types/` | data — brands, schemas, constructors | no behaviour | no |
-| `logic/` | pure functions | `(A) => B`, **no `Effect`** | no |
-| `ports/` | one interface + `Context.Tag` + its errors | — | declares only |
-| `interactions/` | business logic over ports | `(A) => Effect<B, E, R>` | via ports |
-| `adapters/` | exactly one `Layer` | — | **the only place** |
-| `runtime.ts` | the loop (`workflow` only) | — | yes |
-| `index.ts` | the module's public surface, where it has one | re-exports only | — |
+| Kind            | Exports                                       | Signature                   | May do I/O         |
+| --------------- | --------------------------------------------- | --------------------------- | ------------------ |
+| `types/`        | data — brands, schemas, constructors          | no behaviour                | no                 |
+| `logic/`        | pure functions                                | `(A) => B`, **no `Effect`** | no                 |
+| `ports/`        | one interface + `Context.Tag` + its errors    | —                           | declares only      |
+| `interactions/` | business logic over ports                     | `(A) => Effect<B, E, R>`    | via ports          |
+| `adapters/`     | exactly one `Layer`                           | —                           | **the only place** |
+| `runtime.ts`    | the loop (`workflow` only)                    | —                           | yes                |
+| `index.ts`      | the module's public surface, where it has one | re-exports only             | —                  |
 
 A port is a file of its own under its module's `ports/`, with only the operations its
 callers need. Nothing re-exports the files there: an importer names the port it uses, so an
@@ -122,7 +122,7 @@ A module keeps only the kinds it needs, and adding one is normal. A tag moves in
 
 **The reading and the rules are separate files.** `adapters/library-fs.ts` decides which
 files to read; `logic/assemble.ts` decides what they mean. Every validation rule is
-therefore a pure function of file *text*, testable with no temp directory — which is
+therefore a pure function of file _text_, testable with no temp directory — which is
 what lets `library/{types,logic}` and `vcs/{types,logic}` ban `node:fs` and `node:path`
 outright.
 
@@ -233,7 +233,7 @@ the chat at the gate. `provider-hazards` has what each CLI's report looks like.
 ## One file per concept, not per operation
 
 `decide.ts` holds every transition in one file, deliberately: a state machine has to be
-read whole to be verified. If it outgrows a few hundred lines, split by *phase*, never by
+read whole to be verified. If it outgrows a few hundred lines, split by _phase_, never by
 transition. A feature is a new event, a new command and a case — not a new directory.
 
 > **Creating a directory rather than a file? Read `new-module` instead.** Every rule here
@@ -278,7 +278,9 @@ finds work on a timer or at boot counts its first pass in `BootPasses`. A merge,
 a goal, that no drive carries runs inside `asEngineAction` (`src/app/engine-actions.ts`), and
 starts whatever follows it before that ends; `HostGit` counts its own work in `busy`. So does a
 notification the engine sends by itself, since no later boot sends it again: one that is
-forked goes through `EngineActions.forkIn`, which counts before it forks.
+forked goes through `EngineActions.forkIn`, which counts before it forks. And so does what a
+timer counts across passes in memory alone, such as the forge sweep's refused merges, where a
+restart starts the count again and a person is told only at its end.
 
 **A route goes in its group's file under `src/app/routes/`**, named for the
 `shared/src/dto/` slice it answers with where one exists, and the group's router is
@@ -386,7 +388,7 @@ and nothing that draws. `client-style` has what such a page is held to.
 
 ## The `overrides` gotcha
 
-**oxlint applies the last matching override and *replaces* a rule's config rather than
+**oxlint applies the last matching override and _replaces_ a rule's config rather than
 merging it.** Two overrides configuring `no-restricted-imports` for overlapping globs
 means the later silently wins, and the earlier enforces nothing. Each glob repeats
 everything that applies to it, general → specific.

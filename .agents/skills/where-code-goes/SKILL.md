@@ -1,6 +1,6 @@
 ---
 name: where-code-goes
-description: Decide where a new file belongs in orkestra and what it may import. Read before creating any file under src/, before moving code between modules, before adding a provider, before adding a route to the engine, before calling a macOS-only tool or writing state about the machine, and whenever a lint error mentions no-restricted-imports.
+description: Decide where a new file belongs in orkestra and what it may import. Read before creating any file under src/, before moving code between modules, before adding a provider, before adding a route to the engine, before starting engine work that outlives its request or turn, before calling a macOS-only tool or writing state about the machine, and whenever a lint error mentions no-restricted-imports.
 ---
 
 # Where code goes

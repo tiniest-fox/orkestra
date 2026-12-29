@@ -312,6 +312,12 @@ idle and sunk on the list. A new kind of wait is read through `waitingAt`, which
 asks: a wait it does not return lets the trak go idle, the sweep stops opening its log,
 and the wait is never asked again with nothing on screen saying so.
 
+**New work a log leaves for the engine is a field of `Owed`**, in `domain/owed.ts`, or for a
+goal an arm of `goalActedOn` in `src/app/rest-report.ts`. The rest report never opens an idle
+or archived trak's log, so work missing from `Owed` reads as none, and a host stops the engine
+over it. `waitPart` there reads every engine condition as a wait on GitHub, which does not hold
+the engine awake, so a condition that waits on anything else is told apart there.
+
 **A person's `SkipChecksChanged` is honoured in the `RunChecks` handler, for the same
 reason** — it is the one place the list is read. `Trak.skippingChecks` is `holding`'s
 shape without its clamp: set by the event, spent by the `ChecksPassed` that names what it

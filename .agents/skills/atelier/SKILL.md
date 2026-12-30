@@ -1,6 +1,6 @@
 ---
 name: atelier
-description: Design screen options the user can look at and tweak live. Use whenever the user asks for UI/screen/page/layout designs, mockups, "some options for", "a few directions", or wants to compare visual approaches before committing to an implementation. Renders React designs in a gallery with a control panel for typography, color, spacing, and any custom prop, and saves the chosen state as JSON. For looking at a component that already exists — checking, screenshotting or verifying UI you have just built rather than choosing between new options — use the `atelier-proof` skill instead.
+description: Design screen options the user can look at and tweak live. Use whenever the user asks for UI/screen/page/layout designs, mockups, "some options for", "a few directions", or wants to compare visual approaches before committing to an implementation, or asks for inspiration or reference sites to design from. Renders React designs in a gallery with a control panel for typography, color, spacing, and any custom prop, and saves the chosen state as JSON. For looking at a component that already exists — checking, screenshotting or verifying UI you have just built rather than choosing between new options — use the `atelier-proof` skill instead.
 ---
 
 # atelier
@@ -102,6 +102,11 @@ Four things decide what the answers are worth:
   whether a design is *inviting* until it is on screen, so never treat one as an
   acceptance test. Ask for comps as links or images; if none come, name the world yourself
   — "Stripe-sober rather than Linear-dark" — and let them reject the name.
+- **For a greenfield project or large new UI not rooted in what exists, offer to gather
+  references**: websites you find and capture, which they approve in the gallery before
+  anything is designed. Gather when they ask or accept, never otherwise.
+  `references/inspiration.md` is how, and it ends with you waiting for them: part two starts
+  after they answer.
 - **Survival is answered in `specimens`, not designs.** *Which surfaces must this hold up
   on* is an inventory; turning it into three tiles to choose between is the groove rather
   than the decision.
@@ -574,7 +579,7 @@ so read it before writing one and again before opening the next.
    you are unsure about.
 
    **Every screen has an address, so link to the one you mean.** A bare URL is the
-   library; `?p=<round>` is that round's grid, `?d=<design>` a design in focus, `?s=` a
+   library; `?p=<round>` is that round's grid, `?p=<study>/inspiration` a study's references, `?d=<design>` a design in focus, `?s=` a
    specific set of knob values, and `?r=<record>` an archived record, named as
    `atelier history` names one. The refs are loose the way the CLI's are —
    `?p=checkout` is that study's newest round, `?d=ledger` a design by name — and all
@@ -700,17 +705,30 @@ so read it before writing one and again before opening the next.
 
    **When `.atelier/atelier.config.json` names an `archive`, the pick also stores the
    whole study** — every round, its notes and saved values, and a picture of each design —
-   in the team's private R2 bucket, as a dated record that is never changed. Picking again
-   adds a record. If it prints `not archived`, the pick itself is still good: fix what it
+   where that setting says: hidden git refs in this clone (`"in": "local"`) or on a remote
+   (`"in": "refs"`), or a private R2 bucket. It is a dated record, never changed. Picking again
+   adds a record. Local records are lost with the clone, everyone who can read the remote can
+   read those pushed to it, and a bucket is read by the members of its Cloudflare account. If it prints `not archived`, the pick itself is still good: fix what it
    names and run the `atelier archive <study>` it prints.
+
+   **Never confirm a remote for yourself.** The first archive to a git remote stops until
+   somebody runs `atelier archive --confirm`, because everyone who can read that repository
+   will be able to read the studies, and a push is hard to take back. Tell the user which
+   repository it names and what that means, and run it only when they have said to.
 
    **In such a repository, archive before you leave.** Run `atelier archive <study>` for a
    study worth keeping that has no pick, or that changed since its last record, when you
    finish or before you remove the worktree it is in. Without being asked: a removed
-   worktree takes its studies with it. If the config names no archive, do not add one; which
-   bucket holds a team's designs is theirs to choose. Studies are usually ignored by git, so
-   there the copy on this disk may be the only one: say so before the worktree goes, and
-   never `git add -f` a study to get around it.
+   worktree takes its studies with it. A `local` archive outlives the worktree but not the
+   clone, so in a sandbox or a clone that will be thrown away, tell the user the record goes
+   with it.
+
+   **If the config names no archive, do not add one**; where a team's designs are kept is
+   theirs to choose. Studies are usually ignored by git, so there the copy on this disk may
+   be the only one: say so before the worktree goes, and never `git add -f` a study to get
+   around it. If they change the archive, only the new place is read, so run `atelier archive
+   --copy-from <the old place>` to bring the old records across; the originals stay. Where the
+   new place is a remote, it has to be confirmed first.
 
    **Before starting a study, look for an old one.** `atelier history` lists what this
    repository has archived and `atelier history <study>` reads one as text: what was tried,
@@ -927,7 +945,8 @@ atelier brief checkout-flow
 
 That prints, for every design in the round: its name, claim and reasoning, every knob
 with its default, the values the user actually saved marked `←`, anything the manifest
-lint objects to, and the notes. It is read out of the running designs, so it cannot
+lint objects to, and the notes, then the study's references with what the user approved and
+wrote on them. It is read out of the running designs, so it cannot
 drift from what the gallery shows, and it is smaller than the round it describes by
 something close to two orders of magnitude.
 
@@ -1247,9 +1266,21 @@ atelier export [ref] [--tweakable]         the round as one HTML file that runs 
 atelier export <design>                    that design alone — no library, claim, notes or panel
 atelier export [ref] --password            the same, sealed behind a password
 atelier note [ref] "<text>"                write down what was decided
+atelier note <study>/inspiration[/<n>] "<text>"   what was said about the references, or one
+atelier inspiration add <study> <url> --line "<what to look at>"
+                                           capture a site as a reference — see
+                                           references/inspiration.md
+atelier inspiration picture <study> <n> [<file>]  take its picture again, or supply one
+atelier inspiration approve <study> <n>... [--undo]
+                                           record what the user said — never your own view
+atelier inspiration remove <study> <n>...  clear out ones nobody reacted to
+atelier inspiration read <study>           what is approved, what is not, and every note
 atelier catalogue list                     every component the repo declares, and the knobs
                                            its props types imply — see references/catalogue.md
-atelier archive <study>                    store the whole study in the private archive
+atelier archive <study>                    store the whole study in the repository's archive
+atelier archive --confirm                  agree to push studies to a remote — only when told to
+atelier archive --copy-from <place>        bring records from local, refs [--remote <url>] or
+                                           r2 --bucket <name>, where the archive used to be
 atelier history [study[/round][@date]]     what is archived, or one record as text
 atelier history <study>[/round] --open     fetch a record's page and open it
 atelier restore <study>[@date]             bring an archived study back — never over one here
@@ -1271,7 +1302,8 @@ difference between an entry that is *blocked* and one that is *broken*.
 
 `--empty` opens the round with no seeded files, for when you are about to write or copy
 them all in anyway. `--json` gives `brief` the same content as an object — `{ round,
-asked, notes, designs }` — for when you are extracting a saved value rather than reading.
+asked, notes, designs, inspiration }` — for when you are extracting a saved value rather
+than reading.
 
 Refs are loose, and every part but the name is optional. A ref with no round means the
 latest one, which is almost always the round you are working in:

@@ -654,9 +654,13 @@ const recordedSession = (
  * Under an external store the store keeps a copy too: put after the copy back, and taken into
  * this machine's home before the copy in where it is newer, so an engine copy on another
  * machine resumes the session.
- * **A copy that fails is logged and the turn's outcome stands**, as a fetch's does: the
- * session in the sandbox is intact, and the next turn's copy carries it. A sandbox that
- * cannot be readied is not a copy failing, and fails the turn before it spawns.
+ * **A copy in that fails, or a sandbox that cannot be readied, fails the turn before it
+ * spawns, with nothing copied back or stored.** The sandbox may hold an older copy of the
+ * session, and a turn that resumed it would make that copy the newest: the copy back and
+ * the store would then put it over the newer one. A retry resumes the same session and
+ * copies again. **A copy back or a put in the store that fails is logged and the turn's
+ * outcome stands**, as a fetch's does: the session in the sandbox is intact, and the next
+ * turn's copy carries it.
  * The put in the store is tried again with backoff, and one that still fails is also a
  * `note` on the transcript: until a later turn stores it, a copy on another machine
  * resumes from an older session, and the person is the one who would resume there.
@@ -703,19 +707,17 @@ export const withSessionCopies =
       const from = request.reattach === undefined ? request.resumeFrom : undefined
       const resumed = from === undefined ? undefined : fileOf(from)
       if (from !== undefined && resumed !== undefined) {
-        // Awake first and outside `logged`: this may be the work that finds the sandbox
-        // lost, and a remake that fails fails the turn rather than reading as a session
-        // that was not copied.
+        const failedAs = (what: string) => (e: GitFailed) =>
+          new ProviderFailed({
+            provider: provider.cliFor(request.model) ?? request.model,
+            reason: `${what}: ${e.op}: ${e.reason}`,
+            ...(e.runner === undefined ? {} : { runner: e.runner }),
+            ...(e.carried === undefined ? {} : { carried: e.carried }),
+          })
+        // Awake first and apart from the copy: this may be the work that finds the sandbox
+        // lost, and a remake that fails must not read as a session that was not copied.
         yield* Effect.scoped(sandboxes.awake(place.trak)).pipe(
-          Effect.mapError(
-            (e) =>
-              new ProviderFailed({
-                provider: provider.cliFor(request.model) ?? request.model,
-                reason: `the sandbox for ${place.trak} could not be readied: ${e.op}: ${e.reason}`,
-                ...(e.runner === undefined ? {} : { runner: e.runner }),
-                ...(e.carried === undefined ? {} : { carried: e.carried }),
-              }),
-          ),
+          Effect.mapError(failedAs(`the sandbox for ${place.trak} could not be readied`)),
         )
         // Before the copy in, which then carries the store's copy into a sandbox that has
         // none or an older one.
@@ -723,11 +725,8 @@ export const withSessionCopies =
         const held = yield* sandboxes
           .copyHomeIn(place.trak, resumed)
           .pipe(
-            Effect.catchTag("GitFailed", (e) =>
-              Effect.as(
-                Effect.logWarning(`${place.trak}: the session was not copied in: ${e.reason}`),
-                true,
-              ),
+            Effect.mapError(
+              failedAs(`the session could not be copied into the sandbox for ${place.trak}`),
             ),
           )
         // Said before the turn, so the person reads why it is about to fail before the CLI's

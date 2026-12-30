@@ -417,7 +417,10 @@ the deferred entry _a crash mid turn under codex restarts with an id codex canno
 **A sandboxed turn's session file is copied between the sandbox and this machine's `$HOME`,
 and the newer modification time wins.** `withSessionCopies` in `runtime.ts` copies it in
 before a resume that is not a reattach and back after the turn however it ends, so
-`claude --resume <id>` on this machine finds it. **A CLI that files a session under a name
+`claude --resume <id>` on this machine finds it. **A copy in that fails is the turn failing,
+before its spawn**: a turn that resumed an older copy in the sandbox would make it the newest,
+and the copy back and the store would put it over the newer session. A copy back that fails is
+only logged. **A CLI that files a session under a name
 the id does not give declares `sessionFiled`**, and the engine moves the file to
 `sessionFile` in the sandbox before the copy back: Codex names a rollout for the moment the
 thread started, so `codexRolloutFile` names it for the epoch instead — Codex finds a rollout

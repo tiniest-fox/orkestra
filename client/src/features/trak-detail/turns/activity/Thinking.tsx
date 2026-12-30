@@ -19,7 +19,7 @@
  * **A wait draws here too, named `Waiting`**: the provider said only that its stream is
  * open, so the dots are the same claim about now and the name makes no claim of thought.
  *
- * **A pause is the one thing in this log that is not an event.** Every other row says
+ * **A pause or a wait is the one row in this log that is not an event.** Every other says
  * something happened — a call, a message, a check. This says the opposite, which is why it
  * is a mark and its name rather than a sentence: a row of prose among rows of prose reads
  * as a thing the agent *did*, and the eye stops on it as if it were work.

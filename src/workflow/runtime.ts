@@ -450,11 +450,11 @@ const withTranscript = <A, E, R>(
           return yield* observer.agentEvent(e)
         }
         // Four events repeat inside one turn without anything having happened twice: a
-        // burst of thinking ticks, a stretch of keep-alives, the session Claude re-announces each time it picks
-        // it back up to drain background work — three times on the captured background
-        // turn, all the same id — and a background level naming the set the last one
-        // already named, which teardown emits as a same-millisecond burst, one per task
-        // it is stopping. Each is one line. The level's memory survives the events
+        // burst of thinking ticks, a stretch of keep-alives, the session Claude re-announces
+        // each time it picks it back up to drain background work — three times on the
+        // captured background turn, all the same id — and a background level naming the set
+        // the last one already named, which teardown emits as a same-millisecond burst, one
+        // per task it is stopping. Each is one line. The level's memory survives the events
         // between two levels, unlike `burst`'s: REPLACE semantics make an unchanged
         // set say nothing whatever arrived in the gap.
         const tick = burstLine(e)

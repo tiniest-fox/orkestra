@@ -780,7 +780,7 @@ const reportedOn = (
  *
  * **What separates two runs is a pause, and every pause gets a group of its own here** —
  * the same group anything that is not a call takes, with the one exception that a pause
- * following a pause joins it rather than opening a second. Which of those groups is
+ * following a pause, or a wait following a wait, joins it rather than opening a second. Which of those groups is
  * *drawn* is a later question and a different one: only the live tail is, and `withoutEndedPauses`
  * is what asks it. `ActivityGroup` is what knows the row is three dots and their name —
  * the model's own summary where it gave one — rather than a line of text, and `Thinking`
@@ -1034,9 +1034,10 @@ const endedPause = (row: readonly TranscriptEntryDto[] | Card, stillGoing: boole
  * visible account of the retry: `gather` folded the `ApiRetry` into it, so `ActivityRow`'s
  * own `ApiRetry` arm can no longer draw what this would drop.
  *
- * **Positional, so it runs over the rows and not over the entries.** Every other filter
- * here drops an entry by what it *is*; this one asks where it landed, which is only
- * knowable once `groupEntries` has grouped them. Filtering earlier would also stop a pause
+ * **Positional, so it runs over the rows and not over the entries.** It asks where a
+ * pause's row landed, which is only knowable once `groupEntries` has grouped them.
+ * `withoutEndedWaits` is positional too and runs before the grouping, because a wait must
+ * not end a run and a pause must: filtering earlier here would stop a pause
  * ending the run behind it, and a run is a stretch of working precisely because a pause
  * closes it.
  *
@@ -1112,7 +1113,7 @@ const rowWords = (last: Card | readonly TranscriptEntryDto[]): string | undefine
     const name = pauseText(pause) ?? "Thinking"
     return retry === undefined ? name : `${name} · ${retryText(retry)}`
   }
-  // Any other group is one entry, drawn as its own row.
+  // Any other group is one entry, or a stretch of waiting whose lines all say the same.
   const entry = last.at(-1)
   return entry === undefined ? undefined : activityText(entry)
 }

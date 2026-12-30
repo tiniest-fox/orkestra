@@ -51,15 +51,25 @@ const LINE_BYTES = 112
 const HUNK_BYTES = 256
 const FILE_BYTES = 256
 
+/** What the memory holds at one moment. */
+export interface HeldChanges {
+  readonly slices: number
+  /** The estimated heap bytes the slices take together: the figure the budget is held to. */
+  readonly bytes: number
+}
+
 export interface ChangesMemoryShape {
   /**
    * The slice whole, as `Vcs.changes` answers it. `reuse` says the caller may be answered
    * from a kept read; a range between two commits always may.
    */
   readonly slice: (range: ChangeRange, reuse: boolean) => Effect.Effect<Changes, GitFailed>
-  /** How many slices are held now. Reading it keeps nothing: a read that misses cannot tell a
-   *  slice that was released from one that only expired, and this can. */
-  readonly held: Effect.Effect<number>
+  /**
+   * What is held now, without changing it: no timer starts again, no slice moves in the
+   * eviction order and git is not read. A read of a slice that misses cannot tell one that
+   * was released from one that only expired, and this can.
+   */
+  readonly held: Effect.Effect<HeldChanges>
 }
 
 export class ChangesMemory extends Context.Tag("app/ChangesMemory")<
@@ -116,6 +126,10 @@ const detached = (parsed: Changes): Held => {
   return { changes: { ...parsed, files }, bytes }
 }
 
+/** The estimated heap the held slices take together. */
+const bytesOf = (all: ReadonlyMap<string, Held>): number =>
+  [...all.values()].reduce((sum, { bytes }) => sum + bytes, 0)
+
 /** The map with `key` newest, and the oldest dropped until the rest fit both limits —
  *  insertion order is the eviction policy, as in `details.ts`. The newest always stays. */
 const keeping = (
@@ -126,7 +140,7 @@ const keeping = (
   const next = new Map(all)
   next.delete(key)
   next.set(key, entry)
-  let total = [...next.values()].reduce((sum, { bytes }) => sum + bytes, 0)
+  let total = bytesOf(next)
   for (const [oldest, { bytes }] of next) {
     if (oldest === key || (next.size <= KEPT && total <= BUDGET_BYTES)) break
     next.delete(oldest)
@@ -188,6 +202,9 @@ export const ChangesMemoryLayer: Layer.Layer<ChangesMemory, never, Vcs> = Layer.
         return entry.changes
       })
 
-    return { slice, held: Effect.map(Ref.get(held), (all) => all.size) }
+    return {
+      slice,
+      held: Effect.map(Ref.get(held), (all) => ({ slices: all.size, bytes: bytesOf(all) })),
+    }
   }),
 )

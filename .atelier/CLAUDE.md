@@ -79,7 +79,7 @@ screen rather than after.
 them out by default, all but `atelier.config.json`; a repository set up before that was
 the default may commit them. Where they are ignored, never `git add -f` one: a study
 worth keeping is stored with `atelier archive <study>`, when the config file names an
-archive. Where it names none, the copy on this disk is the only one, and removing the
+archive: refs in this clone or on a git remote, or a private bucket. Where it names none, the copy on this disk is the only one, and removing the
 worktree removes it. `.shots/`, `.exports/`, `.cache/`, `proof/` and the `example-`
 studies are never committed either way: none of them is an argument.
 

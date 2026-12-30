@@ -196,8 +196,8 @@ describe("what a kept slice answers", () => {
     ))
 })
 
-// Each of these asserts on `held` with no read after the clock moves, so what is asserted is
-// the timer and never a read that found an old entry.
+// Each of these moves the clock to the release and then asserts on `held` with no read between,
+// so what is asserted is the timer and never a read that found an old entry.
 describe("when a slice is released", () => {
   it.each([
     ["uncommitted", uncommitted],

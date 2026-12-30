@@ -162,8 +162,9 @@ export const ChangesMemoryLayer: Layer.Layer<ChangesMemory, never, Vcs> = Layer.
       )
 
     /**
-     * The timer first, so the one a replaced entry left has ended before its key holds the new
-     * entry. Uninterruptible, so a dropped request cannot give the old entry the new time.
+     * The timer first, so the one a replaced entry left is interrupted, and can release nothing,
+     * before its key holds the new entry. Uninterruptible, so a dropped request cannot give the
+     * old entry the new time.
      */
     const keep = (key: string, entry: Held, ms: number) =>
       Effect.uninterruptible(

@@ -45,6 +45,7 @@ describe("answerOf", () => {
     const noise = [
       ProviderEvent.Spawned({ pid: 42 }),
       ProviderEvent.Thinking({ tokens: 900, text: undefined }),
+      ProviderEvent.Waiting(),
       ProviderEvent.ToolResult({ ok: true, call: undefined, parent: undefined }),
       ProviderEvent.Unknown({ raw: { type: "something/new" } }),
     ]

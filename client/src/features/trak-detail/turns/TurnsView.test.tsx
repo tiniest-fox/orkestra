@@ -459,6 +459,24 @@ describe("TurnsView, on the pause the agent is still in", () => {
   })
 })
 
+describe("TurnsView, on a turn whose provider only keeps its stream open", () => {
+  const wait = makeNote({ text: "Waiting", position: 3 })
+
+  it("draws one waiting row for the stretch at the live end, and none for the one before", () => {
+    const { container } = drawn([...transcript, wait, wait, ...transcript, wait, wait, wait], true)
+
+    expect(screen.getAllByText("Waiting")).toHaveLength(1)
+    expect(container.querySelectorAll(".animate-thinking")).toHaveLength(3)
+    expect(screen.queryByText(/Unknown/)).toBeNull()
+  })
+
+  it("draws none on a turn nothing is driving", () => {
+    drawn([...transcript, wait, wait], false)
+
+    expect(screen.queryByText("Waiting")).toBeNull()
+  })
+})
+
 /**
  * A Codex turn, whose pauses carry the model's own summary: the live one names its dots by
  * it, and every other one is dropped like any pause — the calls are the log.

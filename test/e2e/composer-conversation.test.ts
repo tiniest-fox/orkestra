@@ -27,6 +27,7 @@ import {
 } from "../../src/app/drive.js"
 import { type Event, Events } from "../../src/workflow/domain/event.js"
 import type { SessionRequest } from "../../src/agent/types/session.js"
+import type { TranscriptEntry } from "../../src/agent/types/transcript-entry.js"
 import type { MidStepPlan, RunningFate } from "../../src/workflow/domain/outputs/mid-step.js"
 import { Proposal, type Step } from "../../src/workflow/domain/outputs/proposal.js"
 import { replayHistory } from "../../src/workflow/domain/replay.js"
@@ -105,6 +106,7 @@ const promptHas =
   (text: string) =>
   (r: SessionRequest): boolean =>
     r.prompt.includes(text)
+const isWait = (e: TranscriptEntry): boolean => e._tag === "Note" && e.text === "Waiting"
 const notStep = (r: SessionRequest): boolean => !r.prompt.includes("artifact named")
 const resumedFrom = (r: SessionRequest) => r.resumeFrom
 const entryName = (s: Step): string => ("agent" in s ? s.agent : s.type)
@@ -146,6 +148,7 @@ const conversation = (release: Deferred.Deferred<void>): Turn => ({
   label: "converse",
   when: (r) => r.prompt.includes("## What the person said"),
   reply: "It should; I have proposed a review after this step.",
+  waits: [4, 2],
   until: Deferred.await(release),
 })
 
@@ -218,6 +221,9 @@ describe("a conversation turn while a step runs", () => {
           const talked = requests.find(promptHas("## What the person said"))
           expect(talked?.resumeFrom).toBe(requests[0]?.sessionId)
           expect(talked?.prompt).toContain(SAID)
+          // One line per stretch of waiting, as a step's transcript keeps it.
+          const lines = yield* (yield* Store).transcript(id)
+          expect(lines.filter(isWait)).toHaveLength(2)
         }),
     )
   })

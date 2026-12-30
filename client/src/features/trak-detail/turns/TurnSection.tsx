@@ -33,6 +33,7 @@ import {
   groupEntries,
   withoutClosingEnvelope,
   withoutEndedPauses,
+  withoutEndedWaits,
   withoutEnvelopes,
   workOnly,
 } from "../../../format/transcriptRows"
@@ -267,7 +268,8 @@ const TurnSection = ({
   // Two lists where a person spoke after the answer: what led to the document above it,
   // and the exchange that followed below — `lateFrom` carries why. One list everywhere
   // else, and always while nothing is filed, since there is no document to stand between.
-  const all = turn?.entries ?? []
+  // The ended waits go before the cut, since the first list cannot see what followed it.
+  const all = withoutEndedWaits(turn?.entries ?? [])
   const cut = filed === undefined ? all.length : lateFrom(all)
   const rows = rowsOf(all.slice(0, cut))
   const late = rowsOf(all.slice(cut))

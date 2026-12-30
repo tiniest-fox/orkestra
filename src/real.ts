@@ -104,7 +104,9 @@ const program = Effect.gen(function* () {
                                                   ? `${e.tool} ${e.reason ?? ""} call=${e.call ?? "none"}`
                                                   : e._tag === "SessionLogRead"
                                                     ? e.path
-                                                    : JSON.stringify(e.raw).slice(0, 70)
+                                                    : e._tag === "Waiting"
+                                                      ? ""
+                                                      : JSON.stringify(e.raw).slice(0, 70)
     yield* Console.log(`│   ${e._tag.padEnd(15)} ${detail}`)
   }
 

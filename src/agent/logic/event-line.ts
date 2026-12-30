@@ -86,8 +86,10 @@ export const eventLine = (event: ProviderEvent): string =>
       // of ticks, so the first tick's estimate would stand for a burst many times its
       // size. The number is on the event for whoever watches it live. The summary is
       // kept: it is the line's whole content where a provider gives one, and the client
-      // reads it back off this prefix (`isPause`, `pauseText` in `turns.ts`).
+      // reads it back off this prefix (`isPause`, `pauseText` in `transcriptRows.ts`).
       Match.tag("Thinking", (e) => (e.text === undefined ? "Thinking" : `Thinking: ${e.text}`)),
+      // The client reads this word back whole — `isWaiting` in `transcriptRows.ts`.
+      Match.tag("Waiting", () => "Waiting"),
       Match.tag("ToolResult", (e) => `ToolResult(${e.ok ? "ok" : "error"})`),
       Match.tag("HookRan", (e) => `Hook(${e.event}, ${e.status})`),
       Match.tag(
@@ -133,3 +135,14 @@ export const eventLine = (event: ProviderEvent): string =>
       Match.tag("Unknown", (e) => `Unknown(${rawKind(e.raw)})`),
       Match.exhaustive,
     )
+
+/**
+ * The line a burst of `event` is kept as, where `event` is a kind that arrives in bursts,
+ * and `undefined` where it is not.
+ *
+ * A recorder writes one only where it differs from the line of the event before it: a
+ * provider reports a pause by ticks, and the ticks of one pause are one thing that
+ * happened. Any other event between two of them ends the burst.
+ */
+export const burstLine = (event: ProviderEvent): string | undefined =>
+  event._tag === "Thinking" || event._tag === "Waiting" ? eventLine(event) : undefined

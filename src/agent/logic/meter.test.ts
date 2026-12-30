@@ -84,6 +84,7 @@ describe("meter", () => {
       ProviderEvent.Spawned({ pid: 42 }),
       ProviderEvent.TextDelta({ text: "thinking out loud", parent: undefined }),
       ProviderEvent.Thinking({ tokens: 900, text: undefined }),
+      ProviderEvent.Waiting(),
       ProviderEvent.RateLimit({
         exhausted: false,
         usingOverage: true,

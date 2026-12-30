@@ -38,6 +38,7 @@ import { entryOf } from "../agent/logic/transcript-entry.js"
 import { metered, type Metering, unmetered } from "../agent/logic/meter.js"
 import { Provider, type ProviderRegistry } from "../agent/ports/provider.js"
 import { refusalReason } from "../agent/logic/refusal.js"
+import { burstLine } from "../agent/logic/event-line.js"
 import { rejoinedLine, writtenBy } from "../agent/logic/rejoined.js"
 import { render, type Templates } from "../prompts/index.js"
 import { Prompts } from "../prompts/ports/prompts.js"
@@ -361,8 +362,8 @@ const lineOf = (
  * must not claim a session that never existed, and `recordedSession` below for why
  * the announced id and not the minted one is what the log keeps.
  *
- * **The Store gets one `Thinking` per burst and one `SessionStarted` per session; the
- * Observer gets every one.** That is the one place the two destinations disagree, and
+ * **The Store gets one `Thinking` or `Waiting` per burst and one `SessionStarted` per
+ * session; the Observer gets every one.** That is the one place the two destinations disagree, and
  * it is the difference between them stated as code: the Observer is watching it happen,
  * so a tick is the signal; the Store is keeping the turn for later, and 38 ticks of a
  * model thinking is not 38 things that happened. Dropping the ticks entirely would be
@@ -421,10 +422,9 @@ const withTranscript = <A, E, R>(
     const locks = yield* Locks
     const engineVersion = yield* EngineVersion
     const prompts = yield* Prompts
-    // The last event's summary where the last event was a `Thinking`, `undefined` where
-    // it was anything else — two facts in one Ref, since a tick with no text after a
-    // tick with no text is the repeat, and after a `ToolUse` it is not.
-    const thinking = yield* Ref.make<{ readonly text: string | undefined } | undefined>(undefined)
+    // The last event's line where it was a tick of a burst, `undefined` where it was
+    // anything else, so a tick after a `ToolUse` is a new burst and not a repeat.
+    const burst = yield* Ref.make<string | undefined>(undefined)
     const session = yield* Ref.make<SessionId | undefined>(undefined)
     const level = yield* Ref.make<string | undefined>(undefined)
     // Each view being kept runs beside the turn, never inside `record`: its answers
@@ -449,20 +449,20 @@ const withTranscript = <A, E, R>(
           yield* Ref.update(keeping, (all) => [...all, fiber])
           return yield* observer.agentEvent(e)
         }
-        // Three events repeat inside one turn without anything having happened twice: a
-        // burst of thinking ticks, the session Claude re-announces each time it picks
+        // Four events repeat inside one turn without anything having happened twice: a
+        // burst of thinking ticks, a stretch of keep-alives, the session Claude re-announces each time it picks
         // it back up to drain background work — three times on the captured background
         // turn, all the same id — and a background level naming the set the last one
         // already named, which teardown emits as a same-millisecond burst, one per task
         // it is stopping. Each is one line. The level's memory survives the events
-        // between two levels, unlike `thinking`'s: REPLACE semantics make an unchanged
+        // between two levels, unlike `burst`'s: REPLACE semantics make an unchanged
         // set say nothing whatever arrived in the gap.
-        const lastThought = yield* Ref.get(thinking)
+        const tick = burstLine(e)
+        const lastTick = yield* Ref.getAndSet(burst, tick)
         const repeat =
-          (e._tag === "Thinking" && lastThought !== undefined && lastThought.text === e.text) ||
+          (tick !== undefined && tick === lastTick) ||
           (e._tag === "SessionStarted" && (yield* Ref.get(session)) === e.id) ||
           (e._tag === "BackgroundTasks" && (yield* Ref.get(level)) === levelKey(e.tasks))
-        yield* Ref.set(thinking, e._tag === "Thinking" ? { text: e.text } : undefined)
         if (e._tag === "SessionStarted") yield* Ref.set(session, e.id)
         if (e._tag === "BackgroundTasks") yield* Ref.set(level, levelKey(e.tasks))
         // Metered before the de-duplication below, and off the event rather than
@@ -5918,8 +5918,8 @@ const goalRecorder = Effect.fn("goalRecorder")(function* (
   steering: (e: ProviderEvent) => Effect.Effect<void>,
 ) {
   const usage = yield* Ref.make(unmetered)
-  // One line per burst of thinking, as a trak's transcript keeps it.
-  const thought = yield* Ref.make<string | undefined>(undefined)
+  // One line per burst of thinking or waiting, as a trak's transcript keeps it.
+  const burst = yield* Ref.make<string | undefined>(undefined)
   // A ref rather than the live list's own answer, because the list is opened in the turn's
   // scope below and `recordLine` is built before it.
   const heard = yield* Ref.make<LiveHeard>(() => Effect.void)
@@ -5932,8 +5932,9 @@ const goalRecorder = Effect.fn("goalRecorder")(function* (
       }
       yield* steering(e)
       if (e._tag === "Occupancy" || e._tag === "ContextWindow") return
-      const last = yield* Ref.getAndSet(thought, e._tag === "Thinking" ? (e.text ?? "") : undefined)
-      if (e._tag === "Thinking" && last === (e.text ?? "")) return
+      const tick = burstLine(e)
+      const lastTick = yield* Ref.getAndSet(burst, tick)
+      if (tick !== undefined && tick === lastTick) return
       const now = yield* Clock.currentTimeMillis
       yield* goals.appendTranscript(goal, carried(entryOf(e), "composer", now)).pipe(Effect.ignore)
     })
@@ -6137,7 +6138,7 @@ const conversationRecorder = Effect.fn("conversationRecorder")(function* (
   // What naming a delivered message's writer reads, held for `kept`, which takes none.
   const told = yield* Effect.context<Store | GoalStore | Environment>()
   const usage = yield* Ref.make(unmetered)
-  const thought = yield* Ref.make<string | undefined>(undefined)
+  const burst = yield* Ref.make<string | undefined>(undefined)
   const live = yield* Ref.make<LiveHeard>(() => Effect.void)
   const kept = (e: ProviderEvent): Effect.Effect<void> =>
     Effect.gen(function* () {
@@ -6151,8 +6152,9 @@ const conversationRecorder = Effect.fn("conversationRecorder")(function* (
         yield* Ref.update(heard, (all) => (all.includes(key) ? all : [...all, key]))
       }
       if (e._tag === "Occupancy" || e._tag === "ContextWindow") return
-      const last = yield* Ref.getAndSet(thought, e._tag === "Thinking" ? (e.text ?? "") : undefined)
-      if (e._tag === "Thinking" && last === (e.text ?? "")) return
+      const tick = burstLine(e)
+      const lastTick = yield* Ref.getAndSet(burst, tick)
+      if (tick !== undefined && tick === lastTick) return
       const line = yield* lineOf(told, id, e, (t) => t.composerMessages)
       const now = yield* Clock.currentTimeMillis
       yield* store.appendTranscript(id, carried(line, "composer", now)).pipe(Effect.ignore)

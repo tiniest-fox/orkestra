@@ -20,7 +20,7 @@ import HookMark from "./HookMark"
 import Said from "../output/Said"
 import Line from "./Line"
 import Thinking from "./Thinking"
-import { isPause, pauseText } from "../../../../format/transcriptRows"
+import { isPause, isWaiting, pauseText } from "../../../../format/transcriptRows"
 import { faceFor, type Viewer } from "../../viewer"
 
 /**
@@ -172,17 +172,19 @@ const ActivityRow = ({
           <span className={QUIET}>{retryText(entry)}</span>
         </Line>
       )
-    // A pause is the one `Note` that is not the engine saying something happened, so it is
-    // the one drawn as a mark and its name rather than as a sentence — `Thinking` carries
+    // A pause and a wait are the `Note`s that do not say something happened, so they are
+    // the ones drawn as a mark and its name rather than as a sentence — `Thinking` carries
     // why. **No pause reaches this arm**, for the reason the `Tool` one stays: every
     // pause-headed group is drawn by `ActivityGroup`, which holds the turn's custody and
     // is what can say whether the wait is over. This is what a pause would fall back to
-    // — its dots running, since a row cannot tell.
+    // — its dots running, since a row cannot tell. A wait does reach it, once per stretch.
     case "Note":
       return (
         <Line>
           {isPause(entry) ? (
             <Thinking text={pauseText(entry)} />
+          ) : isWaiting(entry) ? (
+            <Thinking text={entry.text} />
           ) : (
             <span className={QUIET}>{entry.text}</span>
           )}

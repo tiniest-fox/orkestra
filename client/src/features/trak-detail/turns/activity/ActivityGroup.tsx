@@ -78,6 +78,7 @@ import {
   groupCalls,
   groupFailures,
   isPause,
+  isWaiting,
   pauseRetry,
   pauseText,
   unansweredCalls,
@@ -200,7 +201,9 @@ const ActivityGroup = ({
         </li>
       )
     }
-    return group.map((entry, i) => (
+    // One row for the stretch: the lines of a wait all say the same thing.
+    const rows = group.every(isWaiting) ? group.slice(-1) : group
+    return rows.map((entry, i) => (
       // oxlint-disable-next-line react/no-array-index-key -- append-only transcript
       <li key={i} className="min-w-0">
         <ActivityRow entry={entry} viewer={viewer} />

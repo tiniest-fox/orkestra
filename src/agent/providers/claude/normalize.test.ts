@@ -985,6 +985,18 @@ describe("claudeNormalizeLine — a skill loading", () => {
   })
 })
 
+describe("claudeNormalizeLine — keep_alive", () => {
+  // The whole line, as the Claude Code 2.1.358 binary spells it. No turn was captured.
+  it("reads it as Waiting, which claims neither thought nor an unseen kind", () => {
+    expect(claudeNormalizeLine('{"type":"keep_alive"}')).toEqual([{ _tag: "Waiting" }])
+  })
+
+  it("leaves any other kind nobody modelled Unknown", () => {
+    const raw = { type: "keep_alive_v2" }
+    expect(claudeNormalizeLine(JSON.stringify(raw))).toEqual([{ _tag: "Unknown", raw }])
+  })
+})
+
 describe("claudeNormalizeLine — a slow foreground shell command", () => {
   // Captured from Claude Code 2.1.220 on haiku in a scratch directory: one `Bash` call
   // running `python3 -c "…time.sleep(50)…"`, and nothing else. The whole turn is here

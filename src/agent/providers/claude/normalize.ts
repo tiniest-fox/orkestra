@@ -4,7 +4,7 @@
 // Schemas, so unrecognised fields are ignored and unrecognised *kinds* become
 // ProviderEvent.Unknown rather than a failure.
 //
-// Observed kinds: system/init, system/thinking_tokens, rate_limit_event,
+// Observed kinds: system/init, system/thinking_tokens, keep_alive, rate_limit_event,
 // assistant, user, result, system/task_started, system/task_notification,
 // system/background_tasks_changed, system/api_retry, system/permission_denied — and
 // the ones `test/smoke/known-kinds.json` names with the reason each is left unmodelled. That
@@ -104,6 +104,9 @@ const SystemThinking = Schema.Struct({
   subtype: Schema.Literal("thinking_tokens"),
   estimated_tokens: Schema.optional(Schema.Number),
 })
+
+/** The stream held open while there is nothing to report. The CLI puts no other field on it. */
+const KeepAlive = Schema.Struct({ type: Schema.Literal("keep_alive") })
 
 const TextBlock = Schema.Struct({ type: Schema.Literal("text"), text: Schema.String })
 /**
@@ -537,6 +540,7 @@ const activityOf = (
 
 const asInit = Schema.decodeUnknownOption(SystemInit)
 const asThinking = Schema.decodeUnknownOption(SystemThinking)
+const asKeepAlive = Schema.decodeUnknownOption(KeepAlive)
 const asRateLimit = Schema.decodeUnknownOption(RateLimitEvent)
 const asAssistant = Schema.decodeUnknownOption(AssistantMsg)
 const asUser = Schema.decodeUnknownOption(UserMsg)
@@ -889,6 +893,8 @@ const eventsOf = (raw: unknown): readonly ProviderEvent[] => {
     // prose is dropped by `contentEvents` — the deferred entry *claude's thinking block draws no label on the pause*.
     return [ProviderEvent.Thinking({ tokens: thinking.value.estimated_tokens, text: undefined })]
   }
+
+  if (Option.isSome(asKeepAlive(raw))) return [ProviderEvent.Waiting()]
 
   const rateLimit = asRateLimit(raw)
   if (Option.isSome(rateLimit)) {

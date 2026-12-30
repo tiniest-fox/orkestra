@@ -435,6 +435,16 @@ export type ProviderEvent = Data.TaggedEnum<{
    */
   Thinking: { readonly tokens: number | undefined; readonly text: string | undefined }
   /**
+   * The provider saying its stream is still open while it has nothing to report.
+   *
+   * **Not `Thinking`**: it does not say the model is reasoning, or what the wait is for —
+   * a running command and a slow API call look the same. It carries nothing, because the
+   * wait's start and length are the transcript's own times. It is not the agent acting, so
+   * nothing counts it as work, spending or an end. `withTranscript` records one line per
+   * unbroken stretch, as it does for `Thinking`.
+   */
+  Waiting: {}
+  /**
    * What the provider says about your quota, unprompted. **Not a failure** — a
    * captured fixture carries one reading "rejected" on a turn that finished
    * cleanly on overage, so a guard that treated it as one would fail healthy

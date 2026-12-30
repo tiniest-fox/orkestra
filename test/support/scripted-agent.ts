@@ -66,6 +66,12 @@ export interface Turn {
    */
   readonly thinks?: number
   /**
+   * Stretches of `Waiting` to emit before answering, each its number of events, with one
+   * tool call between two stretches — what a CLI sends while something is slow, and the
+   * work that separates one wait from the next.
+   */
+  readonly waits?: readonly number[]
+  /**
    * How many extra times to announce the same session before answering. Claude
    * re-announces every time it picks a session back up to drain background work —
    * three `system/init` on one turn, all carrying the same id — and `withTranscript`
@@ -506,6 +512,27 @@ export interface AgentLog {
   readonly steered: readonly string[]
 }
 
+/** The call that separates two scripted waits. */
+const BETWEEN_WAITS = ProviderEvent.ToolUse({
+  name: "Read",
+  kind: "Read",
+  detail: "a.ts",
+  command: undefined,
+  backgrounded: undefined,
+  call: undefined,
+  parent: undefined,
+})
+
+/** Each scripted stretch of waiting, and a call before every one but the first. */
+const waitEvents = (waits: readonly number[] | undefined): readonly ProviderEvent[] =>
+  (waits ?? []).flatMap((ticks, i): readonly ProviderEvent[] => {
+    const stretch: readonly ProviderEvent[] = Array.from({ length: ticks }, () =>
+      ProviderEvent.Waiting(),
+    )
+    const call: readonly ProviderEvent[] = i === 0 ? [] : [BETWEEN_WAITS]
+    return call.concat(stretch)
+  })
+
 /** Each scripted level as the event a provider emits for it — see `Turn.levels`. */
 const levelEvents = (
   levels: readonly (readonly string[])[] | undefined,
@@ -787,6 +814,7 @@ export const scriptedAgent = (
                   ...Array.from({ length: turn.reannounces ?? 0 }, () =>
                     ProviderEvent.SessionStarted({ id: turn.announces ?? req.sessionId }),
                   ),
+                  ...waitEvents(turn.waits),
                   ...levelEvents(turn.levels),
                   ...viewEvents(turn.view),
                   ...resultsOf(turn),

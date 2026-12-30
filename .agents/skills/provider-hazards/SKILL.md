@@ -331,8 +331,8 @@ on closing the pipe.
   well as every event, since a refused follow-on turn settles the dialogue on a line
   that normalizes to nothing.
 
-**`withTranscript` records one `Thinking` per burst and one `SessionStarted` per session,
-and sends every one to the Observer.** The asymmetry is deliberate: the Observer watches
+**`withTranscript` records one `Thinking` or `Waiting` per burst and one `SessionStarted`
+per session, and sends every one to the Observer.** The asymmetry is deliberate: the Observer watches
 it happen, the Store keeps the turn for later, and 38 ticks are not 38 things that
 happened. The token estimate stays on the event and out of the line for the same reason —
 the first tick's number would stand for the whole burst. A burst is ticks carrying the

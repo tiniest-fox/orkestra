@@ -46,6 +46,7 @@ import {
   runningSince,
   withoutClosingEnvelope,
   withoutEndedPauses,
+  withoutEndedWaits,
   withoutEnvelopes,
   workOnly,
   type Delegation,
@@ -221,6 +222,60 @@ describe("groupEntries", () => {
       [first, second],
       [tool("Read", "Read", "a.ts")],
     ])
+  })
+})
+
+/** A turn's rows as its log draws them. */
+const drawnRows = (entries: readonly TranscriptEntryDto[], live = true) =>
+  withoutEndedPauses(groupEntries(workOnly(entries)), live)
+
+describe("a stretch of waiting", () => {
+  const wait = makeNote({ text: "Waiting" })
+  const read = tool("Read", "Read", "a.ts")
+
+  it("is one group however many lines it left, and work between two keeps them apart", () => {
+    expect(sizes([wait, wait, wait])).toEqual([3])
+    expect(sizes([wait, wait, read, wait])).toEqual([2, 1, 1])
+  })
+
+  it("stays one group across bookkeeping that landed inside it", () => {
+    const beat = makeNote({ text: "Unknown(tool_progress)" })
+    expect(drawnRows([read, wait, beat, wait])).toEqual([[read], [wait, wait]])
+  })
+
+  it("never shares a row with a pause, which says the model is reasoning", () => {
+    expect(sizes([makeNote({ text: "Thinking" }), wait, wait])).toEqual([1, 2])
+  })
+
+  it("is drawn while it is the newest thing on a turn being driven, and dropped after", () => {
+    expect(drawnRows([read, ok, wait])).toEqual([[read, ok], [wait]])
+    expect(drawnRows([read, ok, wait], false)).toEqual([[read, ok]])
+    // The result of the call it waited on ends it, as the next call would.
+    expect(drawnRows([read, wait, ok])).toEqual([[read, ok]])
+  })
+
+  it("does not cut the run it landed in, because a timer is not the agent stopping", () => {
+    expect(drawnRows([read, ok, wait, wait, read, ok])).toEqual([[read, ok, read, ok]])
+  })
+
+  it("leaves the retry on the pause it interrupted, and gives it none of its own", () => {
+    const thinking = makeNote({ text: "Thinking" })
+    expect(drawnRows([thinking, wait, retry(2)])).toEqual([[thinking, retry(2)]])
+    expect(drawnRows([wait, retry(2)])).toEqual([[retry(2)]])
+  })
+
+  it("does not take a sentence that starts with the word", () => {
+    const sentence = makeNote({ text: "Waiting for the tunnel" })
+    expect(withoutEndedWaits([sentence, wait, read])).toEqual([sentence, read])
+  })
+
+  it("leaves an unrecognized kind its own row, one per line", () => {
+    const novel = uncatalogued("something_new")
+    expect(drawnRows([novel, novel, wait])).toEqual([[novel], [novel], [wait]])
+  })
+
+  it("is the trak row's one line while it lasts", () => {
+    expect(latestActivity([read, wait, wait], undefined)).toBe("Waiting")
   })
 })
 

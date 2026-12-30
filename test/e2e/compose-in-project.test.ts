@@ -198,12 +198,14 @@ describe("a `Connection` server on a goal's composer turn", () => {
   /** What one turn was sent, and its lines about servers left out; no `sandboxes` is this machine. */
   const turnUnder = async (sandboxes: SandboxesShape | undefined, hosting: Hosting | undefined) => {
     const seen = Effect.runSync(
-      Ref.make<{ readonly request?: SessionRequest; readonly notes: readonly string[] }>({
-        notes: [],
-      }),
+      Ref.make<{
+        readonly request?: SessionRequest
+        readonly notes: readonly string[]
+        readonly waits: number
+      }>({ notes: [], waits: 0 }),
     )
     await runFlowWithAgentLog(
-      [onPrompt(/./, "Nothing to do yet.", "goal composer")],
+      [{ ...onPrompt(/./, "Nothing to do yet.", "goal composer"), waits: [3, 2] }],
       (_id, agentLog) =>
         Effect.gen(function* () {
           const goal = replayGoal(GOAL, [GoalEvents.asked("Make search work", ["smart"])])
@@ -221,6 +223,7 @@ describe("a `Connection` server on a goal's composer turn", () => {
             notes: entries.flatMap((e) =>
               e._tag === "Note" && e.text.startsWith("MCP server") ? [e.text] : [],
             ),
+            waits: entries.filter((e) => e._tag === "Note" && e.text === "Waiting").length,
           })
         }).pipe(Effect.orDie),
       undefined,
@@ -231,6 +234,10 @@ describe("a `Connection` server on a goal's composer turn", () => {
     )
     return Effect.runSync(Ref.get(seen))
   }
+
+  it("keeps one line per stretch of waiting on the goal's transcript", async () => {
+    expect((await turnUnder(undefined, undefined)).waits).toBe(2)
+  })
 
   it("is the goal's own route in the project's sandbox, with the proxy and its key nowhere", async () => {
     const { request, notes } = await turnUnder(up, HOSTING)

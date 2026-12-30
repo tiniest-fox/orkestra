@@ -16,6 +16,9 @@
  * model that returns a sentence rather than a header degrades to a clipped line instead of
  * breaking the column.
  *
+ * **A wait draws here too, named `Waiting`**: the provider said only that its stream is
+ * open, so the dots are the same claim about now and the name makes no claim of thought.
+ *
  * **A pause is the one thing in this log that is not an event.** Every other row says
  * something happened — a call, a message, a check. This says the opposite, which is why it
  * is a mark and its name rather than a sentence: a row of prose among rows of prose reads
@@ -64,7 +67,7 @@ const Thinking = ({
   retry,
   ended = false,
 }: {
-  /** What the model said it was working out, where the provider gave a summary — the dots' name in place of the word. */
+  /** The dots' name in place of `Thinking`: the model's summary of the pass, or `Waiting`. */
   readonly text?: string
   /** What the provider is retrying, in words, where it retried during this pause. */
   readonly retry?: string

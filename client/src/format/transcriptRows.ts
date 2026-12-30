@@ -109,6 +109,16 @@ export const pauseText = (e: TranscriptEntryDto): string | undefined => {
   return e.text.startsWith("Thinking:") && rest !== "" ? rest : undefined
 }
 
+/**
+ * The provider saying only that its stream is still open — the line `eventLine` writes for
+ * a `Waiting`, matched whole so no sentence starting with the word is taken for one.
+ *
+ * **Not a pause**: `isPause` says the model is reasoning and this does not, so the two never
+ * share a row, and a retry does not join it as it joins a pause.
+ */
+export const isWaiting = (e: TranscriptEntryDto): boolean =>
+  e._tag === "Note" && e.text === "Waiting"
+
 export const isEngineLine = (e: TranscriptEntryDto): boolean =>
   e._tag === "Spawned" ||
   e._tag === "Session" ||
@@ -155,8 +165,25 @@ const isCatalogued = (e: TranscriptEntryDto): boolean =>
   e._tag === "Note" && CATALOGUED_KINDS.has(e.text)
 
 /**
- * A turn's entries with the bookkeeping taken out — the engine's, and the provider kinds
- * whose reason for carrying nothing is already written down.
+ * Entries without the waits that are over: every one with something after it, bookkeeping
+ * aside. A call's result ends a wait as surely as a new call does.
+ *
+ * **Before the grouping, where a pause is dropped after it**, because a wait must not end
+ * the run behind it: a keep-alive is a timer going off, not a point where the agent stopped,
+ * and one between two reads would draw two `Read` rows.
+ *
+ * Asked of a whole turn. Over part of one, a wait at the cut reads as still going.
+ */
+export const withoutEndedWaits = (
+  entries: readonly TranscriptEntryDto[],
+): readonly TranscriptEntryDto[] => {
+  const last = entries.findLastIndex((e) => !isWaiting(e) && !isEngineLine(e) && !isCatalogued(e))
+  return entries.filter((e, i) => i > last || !isWaiting(e))
+}
+
+/**
+ * A turn's entries with the bookkeeping taken out — the engine's, the provider kinds
+ * whose reason for carrying nothing is already written down, and the waits that are over.
  *
  * **An unrecognised kind nobody catalogued is kept, and that is the decision rather than
  * the unfinished half of one.** Every kind the provider does not model arrives as
@@ -169,7 +196,7 @@ const isCatalogued = (e: TranscriptEntryDto): boolean =>
  * and every delegation's in one pass. `TurnSection` is where that order is set.
  */
 export const workOnly = (entries: readonly TranscriptEntryDto[]): readonly TranscriptEntryDto[] =>
-  entries.filter((e) => !isEngineLine(e) && !isCatalogued(e))
+  withoutEndedWaits(entries).filter((e) => !isEngineLine(e) && !isCatalogued(e))
 
 /**
  * A turn's entries with the JSON each one filed taken out — the row that held nothing
@@ -872,6 +899,11 @@ const gather = (
       last?.push(entry)
       continue
     }
+    // One row for a stretch of waiting, however many lines it left.
+    if (isWaiting(entry) && head !== undefined && isWaiting(head)) {
+      last?.push(entry)
+      continue
+    }
     // A retry joins the pause it interrupted, exactly as an outcome joins its call. The
     // agent was waiting either way, so a line of its own between two stretches of work
     // would draw the wait as a third thing that happened — and it belongs to no tool
@@ -963,7 +995,8 @@ export const pauseRetry = (group: readonly TranscriptEntryDto[]): ApiRetryEntryD
 }
 
 /**
- * A pause that is over: not the one still happening, and with no retry to account for.
+ * A pause or a wait that is over: not the one still happening, and with no retry to
+ * account for.
  *
  * `stillGoing` is the caller's fact rather than the row's — a pause cannot tell from its
  * own contents whether anything is still driving the turn it sits in.
@@ -971,11 +1004,12 @@ export const pauseRetry = (group: readonly TranscriptEntryDto[]): ApiRetryEntryD
 const endedPause = (row: readonly TranscriptEntryDto[] | Card, stillGoing: boolean): boolean => {
   if (stillGoing || isCard(row)) return false
   const head = row[0]
-  return head !== undefined && isPause(head) && pauseRetry(row) === undefined
+  if (head === undefined) return false
+  return isWaiting(head) || (isPause(head) && pauseRetry(row) === undefined)
 }
 
 /**
- * A turn's rows without the pauses that have ended.
+ * A turn's rows without the pauses that have ended, nor a wait nothing is driving.
  *
  * **The dots say *it is thinking now*, and that is true of at most one row on a screen.**
  * `runtime.ts` writes a line per burst, so a turn that stopped six times drew six sets of
@@ -1085,8 +1119,8 @@ const rowWords = (last: Card | readonly TranscriptEntryDto[]): string | undefine
 
 /**
  * The newest row the live log would draw, as the one line a trak's row has room for — the
- * agent's words, `Thinking` or the model's name for what it is working out, or a run's
- * phrase such as `Read, and ran commands`.
+ * agent's words, `Thinking` or the model's name for what it is working out, `Waiting`, or a
+ * run's phrase such as `Read, and ran commands`.
  *
  * **The log's own pipeline, and then its own words for the last row.** `workOnly`,
  * `groupEntries` and `withoutEndedPauses` decide which row is last, exactly as they do in

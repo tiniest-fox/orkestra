@@ -63,6 +63,10 @@ describe("eventLine", () => {
     ).toBe("Thinking: Planning file size counting method")
   })
 
+  it("names a wait and never the provider's word for it", () => {
+    expect(eventLine(ProviderEvent.Waiting())).toBe("Waiting")
+  })
+
   it("leads an ApiError with its kind and keeps the sentence", () => {
     expect(
       eventLine(

@@ -178,6 +178,27 @@ describe("happy path", () => {
   })
 })
 
+describe("a turn whose provider keeps its stream open", () => {
+  it("writes one line per stretch of waiting, and a new one after a call", async () => {
+    await runFlow(
+      [composer("work"), { ...step(1, "work", reply.artifact("done")), waits: [5, 3] }],
+      (id) =>
+        Effect.gen(function* () {
+          yield* createAndStart(id, "Add a --json flag")
+          const entries = yield* (yield* Store).transcript(id)
+          expect(waitsAndCalls(entries)).toStrictEqual(["Waiting", "Read", "Waiting"])
+          expect(countNotes(entries, "Unknown")).toBe(0)
+        }),
+    )
+  })
+})
+
+/** The waiting lines and the calls, in transcript order. */
+const waitsAndCalls = (entries: readonly TranscriptEntry[]): readonly string[] =>
+  entries.flatMap((e) =>
+    e._tag === "Tool" ? [e.name] : e._tag === "Note" && e.text === "Waiting" ? [e.text] : [],
+  )
+
 /** Each `Background` row's set of task ids, in transcript order. At module scope for the
  * reason `countNotes` is: an assertion is not the place for a fifth nested callback. */
 const levelSets = (entries: readonly TranscriptEntry[]): readonly (readonly string[])[] =>

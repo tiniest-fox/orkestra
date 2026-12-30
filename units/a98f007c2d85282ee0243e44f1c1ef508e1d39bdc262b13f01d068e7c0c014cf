@@ -1,3 +1,10 @@
+client/src/features/goal/GoalPage.test.tsx
+client/src/features/trak-detail/TrakDetailPage.endings.test.tsx
+client/src/features/trak-detail/TrakDetailPage.pieces.test.tsx
+client/src/features/trak-detail/TrakDetailPage.test.tsx
+client/src/features/trak-detail/turns/TurnsView.test.tsx
+client/src/features/traks-list/TraksListPage.test.tsx
+client/src/format/transcriptRows.test.ts
 src/agent/logic/answer.test.ts
 src/agent/logic/event-line.test.ts
 src/agent/logic/meter.test.ts
@@ -11,8 +18,11 @@ src/agent/providers/codex/mcp.test.ts
 src/agent/providers/codex/normalize.test.ts
 src/agent/types/transcript-entry.test.ts
 src/app/changes.test.ts
+src/app/conditions.test.ts
 src/app/dto.test.ts
+src/app/push.test.ts
 src/app/report.test.ts
+src/workflow/domain/activity.test.ts
 src/workflow/domain/dialogue.test.ts
 src/workflow/domain/event.test.ts
 src/workflow/domain/goal.test.ts

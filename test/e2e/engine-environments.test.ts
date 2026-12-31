@@ -1,4 +1,4 @@
-// Two engines for two projects, built in one process and each handed an environment: which
+// Two engines for two projects, started as values in one process and each handed an environment: which
 // project each one's routes name, and what a child of each kind of spawn finds in its
 // environment. Every tool an engine runs is a script on the `PATH` it was handed, which writes
 // down the environment it got. `process.env` holds a `claude` of its own as well, which writes
@@ -27,7 +27,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import type { Env } from "../../src/agent/ports/engine-env.js"
 import { Provider } from "../../src/agent/ports/provider.js"
 import { SessionId } from "../../src/agent/types/session.js"
-import { engineLayers, PUBLIC_SEAMS } from "../../src/app/layers.js"
+import { PUBLIC_SEAMS } from "../../src/app/layers.js"
 import { launchInTerminal, Openers, openersOn, type OpenersShape } from "../../src/app/openers.js"
 import { apiRouter } from "../../src/app/server.js"
 import type { Check } from "../../src/library/types/check.js"
@@ -39,6 +39,7 @@ import { Environment } from "../../src/workflow/ports/environment.js"
 import { HostedProcesses } from "../../src/workflow/ports/hosted-processes.js"
 import { Store } from "../../src/workflow/ports/store.js"
 import { serving } from "../support/http.js"
+import { probe, started } from "../support/in-process.js"
 import { seedLog } from "../support/seed.js"
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), "ork-envs-")))
@@ -178,20 +179,45 @@ const worked = (project: Project, name: string) =>
     yield* checks.run(present(library.checks.get("look")), root)
     yield* checks.run(present(library.setup), root)
     yield* aTurn(root)
-    const started = yield* (yield* HostedProcesses).start(undefined, root, `${name}-web`)
+    const web = yield* (yield* HostedProcesses).start(undefined, root, `${name}-web`)
     return {
-      state: started.state._tag,
+      state: web.state._tag,
       engine: yield* (yield* Environment).engine,
       health: yield* json("/api/health"),
       traks: yield* json("/api/traks"),
       processes: yield* json("/api/processes"),
       opened: yield* openedAt,
     }
-  }).pipe(
+  })
+
+/** What a project's engine answered `worked` with. */
+interface Worked {
+  readonly state: string
+  readonly engine: Env
+  readonly health: string
+  readonly traks: string
+  readonly processes: string
+  readonly opened: readonly string[]
+}
+
+/** `worked` in an engine a host started as a value, and its health as a client reads it. */
+const workedIn = async (project: Project, name: string) => {
+  const engine = await started({
+    project: project.root,
+    env: project.env,
     // Spread as a host spreads them, so the public environment seam is one handed in.
-    Effect.provide(engineLayers(project.root, { ...PUBLIC_SEAMS, env: project.env })),
-    Effect.scoped,
-  )
+    seams: () => ({ ...PUBLIC_SEAMS }),
+    routes: probe(worked(project, name)),
+  })
+  const answer = await engine.get("/api/probe")
+  return {
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- the JSON `worked` answered
+    ...(answer as Worked),
+    answering: await engine.get("/api/health"),
+    listed: JSON.stringify(await engine.get("/api/traks")),
+    stop: engine.handle.stop,
+  }
+}
 
 /** Each kind of spawn, with the lines its children's environments held for the watched names. */
 const watchedIn = (project: Project) =>
@@ -223,13 +249,18 @@ const eachHeld = (line: string) => ({
 
 describe("two engines in one process, each handed an environment", () => {
   it("each name their own project, and hand every spawn their own values alone", async () => {
-    const [a, b] = await Effect.runPromise(
-      Effect.all([worked(alpha, "alpha"), worked(beta, "beta")], { concurrency: 2 }),
-    )
+    const [a, b] = await Promise.all([workedIn(alpha, "alpha"), workedIn(beta, "beta")])
+    await Promise.all([a.stop(), b.stop()])
 
     expect([a.state, b.state]).toEqual(["Running", "Running"])
     expect(JSON.parse(a.health)).toMatchObject({ cwd: alpha.root })
     expect(JSON.parse(b.health)).toMatchObject({ cwd: beta.root })
+    expect(a.answering).toMatchObject({ cwd: alpha.root })
+    expect(b.answering).toMatchObject({ cwd: beta.root })
+    expect(a.listed).toContain("alpha-trak")
+    expect(a.listed).not.toContain("beta-trak")
+    expect(b.listed).toContain("beta-trak")
+    expect(b.listed).not.toContain("alpha-trak")
     expect([a.opened, b.opened]).toEqual([[alpha.root], [beta.root]])
     expect(a.traks).toContain("alpha-trak")
     expect(a.traks).not.toContain("beta-trak")

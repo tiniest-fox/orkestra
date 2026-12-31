@@ -1,5 +1,5 @@
 // An engine stopped and started again inside one process, over the whole set of layers an
-// entry point runs: the turn the first left detached in its sandbox is rejoined by the
+// entry point runs, and as a value a host starts and stops: the turn the first left detached in its sandbox is rejoined by the
 // second, though both have one pid and one start, and the second's sweep then leaves that
 // drive alone.
 
@@ -13,6 +13,7 @@ import { reapStrays } from "../../src/app/server.js"
 import { Events } from "../../src/workflow/domain/event.js"
 import { TrakId } from "../../src/workflow/domain/trak.js"
 import { Runs } from "../../src/workflow/ports/runs.js"
+import { emptyProject, probe, started } from "../support/in-process.js"
 import { type AgentLog, scriptedAgent, type Turn } from "../support/scripted-agent.js"
 import { testRepo } from "../support/vcs-fixture.js"
 
@@ -88,5 +89,43 @@ describe("an engine started again in the process it was stopped in", () => {
       holder: process.pid,
       matched: ["rejoined"],
     })
+  }, 20_000)
+  it("does so when a host stopped and started it as a value, by the boot alone", async () => {
+    const project = emptyProject("rejoins")
+    const first = await Effect.runPromise(scriptedAgent([detached("started", undefined)]))
+    const one = await started({
+      project,
+      seams: () => ({ provider: () => first.layer }),
+      routes: probe(startsATurn),
+    })
+    expect(await one.get("/api/probe")).toBe("born")
+    await one.handle.stop()
+
+    const second = await Effect.runPromise(scriptedAgent([detached("rejoined", EXEC)]))
+    const two = await started({
+      project,
+      seams: () => ({ provider: () => second.layer }),
+      routes: probe(
+        Effect.gen(function* () {
+          yield* eventually(Effect.map(second.log, ({ matched }) => matched.length > 0))
+          const runs = yield* Runs
+          return {
+            swept: yield* runs.reap(),
+            driving: yield* (yield* Drives).driving(ID),
+            holder: (yield* runs.holder(ID))?.pid,
+            matched: (yield* second.log).matched,
+          }
+        }),
+      ),
+    })
+    const seen = await two.get("/api/probe")
+    await two.handle.stop()
+    expect(seen).toEqual({
+      swept: [],
+      driving: true,
+      holder: process.pid,
+      matched: ["rejoined"],
+    })
+    expect(two.lines.join("\n")).toContain(`exec ${EXEC} left detached in its sandbox — rejoining`)
   }, 20_000)
 })

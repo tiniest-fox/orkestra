@@ -21,15 +21,20 @@
 // here writes. It reaps strays on boot, serves the router, then announces itself so a client
 // does not have to guess which port it landed on.
 //
+// **Unless a host holds several in one process**: `startEngineInProcess` runs the same boot and
+// answers with a handle. So the boot below never exits the process, listens for a signal or
+// prints around the fiber's own console; `serveEngine` alone does, for the process it owns.
+//
 // **A drill engine answers reads and does nothing else.** Its entry point says so with
 // `EngineEntry.drill`: every write is refused, and none of the actors nobody pressed starts —
 // no push sender, goal watcher, condition, forge or expiry sweep, nor any the entry point adds.
 
 import { existsSync } from "node:fs"
 import { createServer, type Server } from "node:http"
+import type { Socket } from "node:net"
 import { join } from "node:path"
 import { networkInterfaces } from "node:os"
-import { Cause, Console, Effect, Exit, Fiber, type Layer, Option, type Scope } from "effect"
+import { Console, Effect, Layer, Option, type Scope } from "effect"
 import * as HttpServer from "@effect/platform/HttpServer"
 import type * as Router from "@effect/platform/HttpRouter"
 // Imported from named submodules rather than the package root: the root index also pulls in
@@ -56,7 +61,8 @@ import { startGoalWatching } from "./goals.js"
 import { startConditionSweep } from "./conditions.js"
 import { startForgeSweep } from "./forge-sweep.js"
 import { type EngineSeams, engineLayers } from "./layers.js"
-import { announce, basePort, projectDir } from "./discovery.js"
+import { announce, basePort, canonical, projectDir } from "./discovery.js"
+import { BootRefused, type EngineAddress, type EngineHandle, holdEngine } from "./engine-handle.js"
 import { bindPlan, makeGuard, PASSPHRASE_ENV, readOnly, sessionsFile } from "./guard.js"
 import { EVERY_INTERFACE, mintToken, reachable } from "./access.js"
 import { NO_RUNNER_REPORT } from "./project-files.js"
@@ -120,6 +126,25 @@ export interface EngineEntry {
   readonly client?: string
 }
 
+/**
+ * What a host hands an engine it holds in its own process: `EngineEntry`, with what an engine
+ * of its own process finds on its command line given as values. `env` is the whole environment,
+ * `PATH` and `HOME` included: a variable missing from it is missing, whatever `process.env` has.
+ */
+export interface InProcessEntry extends Omit<EngineEntry, "argv"> {
+  /** The project's folder, absolute. */
+  readonly project: string
+  /**
+   * The port to bind, never 0: a turn's tool servers are given it before it is bound. A taken
+   * one ends the start as `PortTaken`.
+   */
+  readonly port: number
+  /** Bind every interface, as `--host` does; loopback alone where left out. */
+  readonly everyInterface?: boolean
+  /** Each line the engine prints, and the reason it failed or ended by itself. */
+  readonly log: (line: string) => void
+}
+
 const NOTHING_REAPED: readonly Reaped[] = []
 
 const formatReap = (out: readonly Reaped[]): string =>
@@ -157,13 +182,21 @@ const formatProcessReap = (out: readonly ProcessReaped[]): string =>
  * a client attached, as the page and the host's watcher always are, that wait was forever:
  * SIGTERM, and an external store's process exiting, both left an engine alive and
  * answering nothing until SIGKILL.
+ *
+ * The sockets are kept here because `closeAllConnections` passes over one that asked to
+ * upgrade, whatever it was answered, and `close` waits for that one too.
  */
 const closingEveryConnection = (): Server => {
   const server = createServer()
+  const sockets = new Set<Socket>()
+  server.on("connection", (socket) => {
+    sockets.add(socket)
+    socket.once("close", () => sockets.delete(socket))
+  })
   const close = server.close.bind(server)
   server.close = (callback) => {
     close(callback)
-    server.closeAllConnections()
+    for (const socket of sockets) socket.destroy()
     return server
   }
   return server
@@ -281,7 +314,7 @@ const reportReach = (booted: Booted, port: number) =>
 // shut down before the first request arrived. Node's listener keeps the process alive; the
 // Effect's `never` keeps the Effect's scope intact so the Layer-provided `HttpServer` outlives
 // each individual request.
-const programOf = (booted: Booted) =>
+const programOf = (booted: Booted, answering: (at: EngineAddress) => void) =>
   Effect.gen(function* () {
     const { entry, project, drill } = booted
     if (drill) {
@@ -326,15 +359,27 @@ const programOf = (booted: Booted) =>
     const port = bound._tag === "TcpAddress" ? bound.port : booted.port
     yield* announce(project, port, booted.token)
     yield* reportReach(booted, port)
-    // Under an external store, until its process exits: the engine then fails and exits 1, so its
-    // supervisor starts both again rather than this copy serving on with no store.
+    answering({ host: booted.plan.host, port, token: booted.token })
+    // Under an external store, until its process exits: the engine then fails, so whoever
+    // started it starts both again rather than this copy serving on with no store.
     const store = yield* Effect.serviceOption(StoreHealth)
     if (Option.isNone(store)) return yield* Effect.never
     const ended = yield* store.value.ended
     return yield* new StoreFailed({ reason: `${ended}; the engine exits with it` })
   }).pipe(
+    // Uninterruptible, because the release closes only a server already listening: a stop that
+    // landed between the call to listen and its answer would leave the port bound.
     Effect.provide(
-      NodeHttpServer.layer(closingEveryConnection, { port: booted.port, host: booted.plan.host }),
+      Layer.scopedContext(
+        Effect.uninterruptible(
+          Layer.build(
+            NodeHttpServer.layer(closingEveryConnection, {
+              port: booted.port,
+              host: booted.plan.host,
+            }),
+          ),
+        ),
+      ),
     ),
     // The address a session's tool server reaches back to: loopback whatever the bind is,
     // since the turn runs on this machine, and the port asked for, which is the port bound.
@@ -352,13 +397,18 @@ const programOf = (booted: Booted) =>
 
 /**
  * Everything settled before a layer is built, or the one sentence the boot refuses with.
- * `handed` is the whole environment of an engine that must read nothing of `process.env`.
+ * `at` is the project and port of an engine a host holds in its own process, which must read
+ * nothing of `process.env`; without it, both are found as `serveEngine` says.
  */
-const bootOf = async (
+const bootOf = Effect.fn("bootOf")(function* (
   entry: EngineEntry,
-  handed?: Env,
-): Promise<Booted | { readonly refused: string }> => {
-  const args = projectDir([...entry.argv], handed)
+  at?: { readonly project: string; readonly port: number },
+) {
+  const handed = at === undefined ? undefined : entry.env
+  const args =
+    at === undefined
+      ? projectDir([...entry.argv])
+      : { root: canonical(at.project), rest: entry.argv }
   // The repository this daemon drives — every path it reads and writes hangs off it, and it
   // is what the port pair is derived from and what `/api/health` reports.
   const project = args.root
@@ -366,53 +416,61 @@ const bootOf = async (
   // its own, the engine derives the same number `pnpm ui` would have: a project gets one
   // port, whichever way it is started. `ui` still passes the variable, because it may have
   // stepped past a taken pair.
-  const port = Number(entry.env["ORKESTRA_API_PORT"] ?? basePort(project))
+  const port = at?.port ?? Number(entry.env["ORKESTRA_API_PORT"] ?? basePort(project))
   // Loopback, explicitly, unless `--host` asked for every interface — and that is refused
   // here, before anything binds, when no passphrase stands in front of the endpoints that
   // spawn `claude`.
   const plan = bindPlan(args.rest, entry.env)
-  if ("refused" in plan) return plan
+  if ("refused" in plan) return yield* new BootRefused({ reason: plan.refused })
   // Refused, with one sentence, before anything is built — or the cache checkout every trak's
   // checkout is under, where the entry point's store has one. Under SQLite, `undefined`.
-  const boot = await Effect.runPromise(
-    (entry.store ?? sqliteBoot)(project).pipe(
-      Effect.provide(handed === undefined ? NodeProcessLayer : nodeProcessLayerOf(handed)),
-    ),
+  const boot = yield* (entry.store ?? sqliteBoot)(project).pipe(
+    Effect.provide(handed === undefined ? NodeProcessLayer : nodeProcessLayerOf(handed)),
   )
-  if (boot.refused !== undefined) return { refused: boot.refused }
+  if (boot.refused !== undefined) return yield* new BootRefused({ reason: boot.refused })
   const drill = entry.drill ?? false
   // The file logs `.database/` still holds moved into the store before anything is built over
   // it; a drill reads a restored copy, which it never writes.
   if (!drill) {
-    const migrated = await Effect.runPromise(
-      Effect.either(
-        Effect.scoped(
-          migrateAtBoot(project, entry.migratesInto, Date.now(), (line) => console.log(line)),
-        ),
-      ),
-    )
-    if (migrated._tag === "Left") return { refused: migrated.left.message }
-    for (const line of migrated.right) console.log(line)
+    const { unsafe: out } = yield* Console.consoleWith(Effect.succeed)
+    const migrated = yield* Effect.scoped(
+      migrateAtBoot(project, entry.migratesInto, Date.now(), (line) => out.log(line)),
+    ).pipe(Effect.mapError((e) => new BootRefused({ reason: e.message })))
+    for (const line of migrated) yield* Console.log(line)
   }
   // Minted once per boot and written into `daemon.json` for `ork`; it is what stands in for a
   // login on a command line. A new one every boot, so a record a dead daemon left behind
   // authorises nothing against the next.
   const token = mintToken()
-  return { entry, project, port, plan, token, drill, checkouts: boot.checkouts, handed }
+  const { checkouts } = boot
+  return { entry, project, port, plan, token, drill, checkouts, handed } satisfies Booted
+})
+
+/**
+ * Start the engine `entry` describes beside whatever else this process holds, and answer with
+ * its handle. It never exits the process, adds a handler to it, prints on its console or reads
+ * its environment, command line or working directory.
+ */
+export const startEngineInProcess = (entry: InProcessEntry): EngineHandle => {
+  const { project, port, everyInterface, log, ...rest } = entry
+  const argv = everyInterface === true ? ["--host"] : []
+  return holdEngine(
+    (answering) =>
+      Effect.flatMap(bootOf({ ...rest, argv }, { project, port }), (booted) =>
+        programOf(booted, answering),
+      ),
+    log,
+  )
 }
 
 /**
- * Boot the engine `entry` describes and serve until a signal.
+ * Boot the engine `entry` describes and serve until a signal, as the whole of this process: it
+ * finds its project and port on the command line and in the environment, and exits with it.
  *
- * **A boot that failed says so.** `runFork` on its own observes nothing, so a port already in
- * use exited 0 and `concurrently -k` tore the client down beside it with no explanation.
- * Interruption is not a failure — it is what shutdown looks like from in here. The test is
- * `Cause.isInterruptedOnly`, not `Exit.isInterrupted`: the latter answers *is there an
- * interrupt anywhere in this cause*, and `engineLayers` composes with `Layer.mergeAll` — so
- * one member failing interrupts its siblings and the cause carries an `Interrupt` beside the
- * `Fail`. Read as shutdown, a `.orkestra/` that would not load printed nothing and exited 0.
+ * **A boot that failed says so**, and exits 1: a port already in use that exited 0 would let
+ * `concurrently -k` tear the client down beside it with no explanation.
  *
- * **A signal interrupts the fiber rather than exiting out from under it.** Three finalizers
+ * **A signal stops the engine rather than exiting out from under it.** Three finalizers
  * matter: the drives in flight are interrupted, which kills the `claude` each one left
  * running; `run.json` is cleared per trak; and `daemon.json` is removed. Under `pnpm serve`
  * they still often do not run, because `tsx` relays a signal to the child and then SIGKILLs
@@ -422,24 +480,16 @@ const bootOf = async (
  * the deferred entry *a signal under tsx outruns the daemon's finalizers*.
  */
 export const serveEngine = async (entry: EngineEntry): Promise<void> => {
-  const booted = await bootOf(entry)
-  if ("refused" in booted) {
-    console.error(booted.refused)
+  const engine = holdEngine((answering) =>
+    Effect.flatMap(bootOf(entry), (booted) => programOf(booted, answering)),
+  )
+  void engine.ended.then((end) => {
+    if (!("reason" in end)) process.exit(0)
+    console.error(end.reason)
     process.exit(1)
-  }
-  const fiber = Effect.runFork(programOf(booted))
-  fiber.addObserver((exit) => {
-    if (Exit.isFailure(exit) && !Cause.isInterruptedOnly(exit.cause)) {
-      // `renderErrorCause` is what makes this readable rather than merely present: the
-      // platform wraps a bind failure in a `ServeError` whose own message is "An error
-      // has occurred", so without it the report names the wrapper and not the reason.
-      console.error(Cause.pretty(exit.cause, { renderErrorCause: true }))
-      process.exit(1)
-    }
   })
-  const stop = (): void => {
-    void Effect.runPromise(Fiber.interrupt(fiber)).finally(() => process.exit(0))
-  }
+  const stop = (): void => void engine.stop()
   process.once("SIGINT", stop)
   process.once("SIGTERM", stop)
+  await engine.ready
 }

@@ -73,6 +73,13 @@ const asidePlan = (now: number, held: readonly string[], left: readonly LeftOut[
 const asError = (e: unknown): Error => (e instanceof Error ? e : new Error(String(e)))
 
 /**
+ * The files' renames, waited out by a boot stopped in the middle of them: nothing calls a
+ * promise off, and the same project started again in this process would rename beside it.
+ */
+const renaming = (rename: () => Promise<unknown>) =>
+  Effect.uninterruptible(Effect.tryPromise({ try: rename, catch: asError }))
+
+/**
  * The set-aside a boot was stopped partway through, finished into the directory it began,
  * before anything else: the logs it moves were already in the store and read back, and a
  * plan over a log half aside would read it as a different log.
@@ -80,7 +87,7 @@ const asError = (e: unknown): Error => (e instanceof Error ? e : new Error(Strin
 const finishUnfinished = (database: string, plan: AsidePlan | undefined, progress: Progress) =>
   Effect.gen(function* () {
     if (plan === undefined) return []
-    yield* Effect.tryPromise({ try: () => finishAside(database, plan, progress), catch: asError })
+    yield* renaming(() => finishAside(database, plan, progress))
     return [
       `store: the files are set aside in ${join(database, plan.aside)}, finishing a boot that stopped partway`,
     ]
@@ -124,7 +131,7 @@ export const migrateAtBoot = (
         ),
       )
     const plan = asidePlan(now, held, left)
-    yield* Effect.tryPromise({ try: () => setAside(database, plan, progress), catch: asError })
+    yield* renaming(() => setAside(database, plan, progress))
     const aside = join(database, plan.aside)
     return [
       ...report,

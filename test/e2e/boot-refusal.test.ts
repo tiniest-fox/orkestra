@@ -1,8 +1,9 @@
 // The engine's boot on SQLite: `pnpm serve` refuses a project still holding a store file an
 // older engine read, and refuses `ORKESTRA_STORE` itself, since this engine opens no external
-// store. Each refusal prints one sentence and exits before anything is built.
+// store. Each refusal prints one sentence and exits before anything is built. Beside them, how
+// that process ends otherwise: exiting 0 on a signal, and 1 on a port something else holds.
 
-import { execFileSync, spawn } from "node:child_process"
+import { type ChildProcess, execFileSync, spawn } from "node:child_process"
 import {
   chmodSync,
   copyFileSync,
@@ -13,6 +14,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs"
+import { createServer } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterAll, describe, expect, it } from "vitest"
@@ -49,28 +51,39 @@ const projectWith = (
   return root
 }
 
-/** `pnpm serve` over `root`, with `store` in its environment: its exit code and everything it printed. */
-const served = (root: string, store: Readonly<Record<string, string>>) =>
-  new Promise<{ readonly code: number | null; readonly said: string }>((resolve) => {
+/**
+ * `pnpm serve` over `root`, with `more` in its environment: its exit code and everything it
+ * printed. `heard` is handed all of it at each chunk, and the child to act on.
+ */
+const served = (
+  root: string,
+  more: Readonly<Record<string, string>>,
+  heard: (said: string, child: ChildProcess) => void = () => {},
+) =>
+  new Promise<{
+    readonly code: number | null
+    readonly signal: string | undefined
+    readonly said: string
+  }>((resolve) => {
     const env: NodeJS.ProcessEnv = {
       ...process.env,
       HOME: join(scratch, "home"),
       ORKESTRA_API_PORT: "0",
-      ...store,
+      ...more,
     }
     const child = spawn(process.execPath, ["--import", TSX, SERVE, "--dir", root], {
       env,
       stdio: ["ignore", "pipe", "pipe"],
     })
     let said = ""
-    child.stdout.on("data", (chunk: Buffer) => {
+    const keep = (chunk: Buffer): void => {
       said += chunk.toString()
-    })
-    child.stderr.on("data", (chunk: Buffer) => {
-      said += chunk.toString()
-    })
-    child.once("exit", (code) => {
-      resolve({ code, said })
+      heard(said, child)
+    }
+    child.stdout.on("data", keep)
+    child.stderr.on("data", keep)
+    child.once("close", (code, signal) => {
+      resolve({ code, signal: signal ?? undefined, said })
     })
   })
 
@@ -96,4 +109,37 @@ describe("an engine booted on SQLite", () => {
     ])
     expect(existsSync(join(root, ".orkestra", ".database"))).toBe(false)
   }, 30_000)
+})
+
+/** Printed last, once the engine answers. */
+const ANSWERS = "open: no ORKESTRA_PASSPHRASE set"
+
+describe("an engine with a process of its own", () => {
+  it.each(["SIGTERM", "SIGINT"] as const)("stops and exits 0 on %s", async (sent) => {
+    const root = projectWith(sent, { origin: false, runner: false })
+    const record = join(root, ".orkestra", ".database", "daemon.json")
+    let announced = false
+    const { code, signal } = await served(root, {}, (said, child) => {
+      if (announced || !said.includes(ANSWERS)) return
+      announced = existsSync(record)
+      child.kill(sent)
+    })
+    expect({ code, signal, announced }).toEqual({ code: 0, signal: undefined, announced: true })
+    expect(existsSync(record)).toBe(false)
+  })
+
+  it("exits 1 naming the port where something else holds it", async () => {
+    const holder = createServer()
+    const port = await new Promise<number>((resolve) => {
+      holder.listen(0, "127.0.0.1", () => {
+        const address = holder.address()
+        resolve(typeof address === "object" ? (address?.port ?? 0) : 0)
+      })
+    })
+    const root = projectWith("taken", { origin: false, runner: false })
+    const { code, said } = await served(root, { ORKESTRA_API_PORT: String(port) })
+    holder.close()
+    expect(code).toBe(1)
+    expect(said).toContain(`listen EADDRINUSE: address already in use 127.0.0.1:${String(port)}`)
+  })
 })

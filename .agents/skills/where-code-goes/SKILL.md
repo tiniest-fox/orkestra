@@ -47,6 +47,15 @@ environment one engine is handed, whole; with none, `engineEnv` answers `process
 that goes around it hands one project's agent another's token, and nothing fails.
 `nodeProcessLayerOf(env)` is the node Process over an environment outside `engineLayers`.
 
+**`startEngineInProcess` in `src/app/serve-engine.ts` starts one of those engines** and answers
+with an `EngineHandle`; `serveEngine` is the same boot as the whole of a process. So below
+`serveEngine` nothing exits the process, sets its exit code or adds a handler to it: a boot that
+must not go on fails, with `BootRefused` where it has one sentence to say. And nothing prints
+but through the fiber — `Console` or `Effect.log*`, or for a plain callback the `unsafe` console
+`Console.consoleWith` hands out as the layer is built. A bare `console.log` or a child's inherited
+stderr reaches the host's output in place of that engine's `log`, and nothing fails. A
+fiber forked as a daemon outlives a stop unless its forker waits for it, as `advanceAfter` does.
+
 **A host reads the engine's memory figures from three services `engineLayers` offers**, in a
 route it passes as `EngineEntry.routes`: `Details.held` and `ChangesMemory.held` for what each
 holds and its estimated heap bytes, and `StageMemory` for one reading of the process, `now`,

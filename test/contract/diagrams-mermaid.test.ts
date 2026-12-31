@@ -249,3 +249,22 @@ describe("the environment of the parser", () => {
     }
   })
 })
+
+describe("what the parser prints", () => {
+  it("goes line by line to the console of the engine that started it", async () => {
+    const parser = recorded('process.stderr.write("one\\ntwo\\n")')
+    const lines: unknown[] = []
+    const print = vi.spyOn(console, "error").mockImplementation((line) => void lines.push(line))
+    try {
+      await refusal(VALID).pipe(
+        Effect.zipRight(
+          Effect.promise(() => vi.waitFor(() => expect(lines).toEqual(["one", "two"]))),
+        ),
+        Effect.provide(MermaidDiagramsLayer(parser.entry)),
+        Effect.runPromise,
+      )
+    } finally {
+      print.mockRestore()
+    }
+  })
+})

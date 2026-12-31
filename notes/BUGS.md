@@ -24,3 +24,9 @@
   append one of them is in the middle of fails with `database is not open`. Reproduced with a
   host actor whose append could not be interrupted. Closing the actors' scope inside the layers
   fixes it, and moves when `daemon.json` is removed.
+- **A client that asks to upgrade and then disconnects can end the engine's process.** Node
+  hands an upgraded socket over with no `error` listener, and nothing in
+  `closingEveryConnection` in `src/app/serve-engine.ts` adds one, so a reset connection raises
+  an uncaught `read ECONNRESET`. Reproduced with a request to upgrade that left a 30 MB response
+  unread and disconnected. In a process that holds several engines, one such client can end
+  them all. An `error` listener on each socket the server accepts would fix it.

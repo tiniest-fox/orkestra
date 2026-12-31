@@ -9,7 +9,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import * as HttpRouter from "@effect/platform/HttpRouter"
 import * as ServerResponse from "@effect/platform/HttpServerResponse"
-import { Effect, type Layer } from "effect"
+import { Effect, type Layer, type Scope } from "effect"
 import type { Env } from "../../src/agent/ports/engine-env.js"
 import type { EngineHandle, EngineStart } from "../../src/app/engine-handle.js"
 import type { engineLayers } from "../../src/app/layers.js"
@@ -18,9 +18,9 @@ import { type InProcessEntry, startEngineInProcess } from "../../src/app/serve-e
 /** Every service a host's own route may ask the engine for. */
 type EngineServices = Layer.Layer.Success<ReturnType<typeof engineLayers>>
 
-/** What a host's `/api/probe` answers: `work` run in the engine, as JSON. */
+/** What a host's `/api/probe` answers: `work` run in the engine and the request's scope, as JSON. */
 export const probe = <E>(
-  work: Effect.Effect<unknown, E, EngineServices>,
+  work: Effect.Effect<unknown, E, EngineServices | Scope.Scope>,
 ): NonNullable<InProcessEntry["routes"]> =>
   HttpRouter.empty.pipe(
     HttpRouter.get(

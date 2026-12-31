@@ -354,9 +354,7 @@ const programOf = (booted: Booted, answering: (at: EngineAddress) => void) =>
       ...(entry.routes === undefined ? {} : { routes: entry.routes }),
     })
     yield* HttpServer.logAddress
-    yield* booted.handlers.counted(
-      HttpServer.serveEffect()(guard(drill ? readOnly(router) : router)),
-    )
+    yield* booted.handlers.serve(guard(drill ? readOnly(router) : router))
     // Announced from the address that was BOUND, not the one that was asked for. They
     // differ whenever `pnpm ui` stepped past a taken pair, and a record naming the
     // number nobody is listening on is worse than no record at all.

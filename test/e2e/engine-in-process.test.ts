@@ -7,6 +7,8 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { connect } from "node:net"
 import { join } from "node:path"
+import * as HttpRouter from "@effect/platform/HttpRouter"
+import * as ServerResponse from "@effect/platform/HttpServerResponse"
 import { Deferred, Effect, Layer } from "effect"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { EngineHandle } from "../../src/app/engine-handle.js"
@@ -171,8 +173,12 @@ const isAlive = (pid: number): boolean => {
   }
 }
 
-/** A request whose connection stays open: its response's first bytes, and how it ends. */
-const heldOpen = (port: number, headers: readonly string[], path = "/api/stream") => {
+/** One request as its bytes on the wire. */
+const asked = (method: string, path: string, headers: readonly string[] = []): string =>
+  [`${method} ${path} HTTP/1.1`, "Host: localhost", ...headers, "", ""].join("\r\n")
+
+/** `requests` on one connection that stays open: the first bytes answered, and its end. */
+const heldOpen = (port: number, ...requests: readonly string[]) => {
   const socket = connect(port, "127.0.0.1")
   const closed = new Promise<void>((resolve) => {
     socket.once("close", () => {
@@ -185,8 +191,8 @@ const heldOpen = (port: number, headers: readonly string[], path = "/api/stream"
       resolve(chunk.toString())
     })
   })
-  socket.write([`GET ${path} HTTP/1.1`, "Host: localhost", ...headers, "", ""].join("\r\n"))
-  return { answered, closed }
+  socket.write(requests.join(""))
+  return { answered, closed, leave: () => socket.destroy() }
 }
 
 describe("stopping an engine", () => {
@@ -203,7 +209,7 @@ describe("stopping an engine", () => {
       token: first.at.token,
       cwd: project,
     })
-    const stream = heldOpen(first.at.port, headers)
+    const stream = heldOpen(first.at.port, asked("GET", "/api/stream", headers))
     expect(await stream.answered).toContain("200 OK")
 
     await first.handle.stop()
@@ -240,7 +246,7 @@ sleep 1
     )
     const engine = await started({ project, env: { ...env, PATH: `${bin}:${env["PATH"] ?? ""}` } })
     writeFileSync(armed, "")
-    const request = heldOpen(engine.at.port, [], "/api/files")
+    const request = heldOpen(engine.at.port, asked("GET", "/api/files"))
     await vi.waitFor(() => expect(existsSync(pid)).toBe(true), { timeout: 10_000 })
     const child = Number(readFileSync(pid, "utf8"))
     expect(isAlive(child)).toBe(true)
@@ -263,7 +269,7 @@ sleep 1
       written.push((yield* Effect.exit(seedLog(store, TrakId.make("late"), birth)))._tag)
     }).pipe(Effect.uninterruptible)
     const engine = await started({ project, routes: probe(append) })
-    const request = heldOpen(engine.at.port, [], "/api/probe")
+    const request = heldOpen(engine.at.port, asked("GET", "/api/probe"))
     await Effect.runPromise(Deferred.await(entered))
 
     const over = vi.fn<() => void>()
@@ -278,6 +284,92 @@ sleep 1
 
     const again = await started({ project })
     expect(JSON.stringify(await again.get("/api/traks"))).toContain("late")
+  })
+})
+
+/** A probe that ran, and whether its request-scope finalizer has. */
+const finalized = () => {
+  const [ran, over] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
+  const work = Effect.gen(function* () {
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        over.resolve()
+      }),
+    )
+    ran.resolve()
+    return "answered"
+  })
+  return { work, ran: ran.promise, over: over.promise }
+}
+
+describe("a request whose answer nobody will read", () => {
+  describe.each(["GET", "HEAD"])("a %s queued behind an event stream", (method) => {
+    it("ends at a stop", async () => {
+      const { work, ran, over } = finalized()
+      const engine = await started({ project: emptyProject("queued"), routes: probe(work) })
+      const requests = [asked("GET", "/api/stream"), asked(method, "/api/health")]
+      const request = heldOpen(engine.at.port, ...requests, asked(method, "/api/probe"))
+      await ran
+      await engine.handle.stop()
+      await over
+      await request.closed
+      expect(await engine.handle.ended).toEqual({ _tag: "Stopped" })
+    })
+
+    it("ends when the client leaves, and not only at a stop", async () => {
+      const { work, ran, over } = finalized()
+      const engine = await started({ project: emptyProject("left"), routes: probe(work) })
+      const requests = [asked("GET", "/api/stream"), asked(method, "/api/health")]
+      const request = heldOpen(engine.at.port, ...requests, asked(method, "/api/probe"))
+      await ran
+      request.leave()
+      await over
+      expect(await engine.get("/api/health")).toMatchObject({ cwd: engine.project })
+      await engine.handle.stop()
+    })
+  })
+
+  it("ends when the client leaves a form queued behind an event stream", async () => {
+    const { work, ran, over } = finalized()
+    const form = new FormData()
+    form.set("field", "value")
+    const routes = HttpRouter.empty.pipe(
+      HttpRouter.get("/api/form", Effect.as(work, ServerResponse.formData(form))),
+    )
+    const engine = await started({ project: emptyProject("form"), routes })
+    const request = heldOpen(engine.at.port, asked("GET", "/api/stream"), asked("GET", "/api/form"))
+    await ran
+    // Answered after the form is, so the form's response has ended and waits to be sent.
+    await engine.get("/api/health")
+    request.leave()
+    await over
+    await engine.handle.stop()
+    expect(await engine.handle.ended).toEqual({ _tag: "Stopped" })
+  })
+
+  it.each([
+    ["a HEAD", asked("HEAD", "/api/probe")],
+    [
+      "a HEAD asked to upgrade",
+      asked("HEAD", "/api/probe", ["Connection: Upgrade", "Upgrade: websocket"]),
+    ],
+  ])("ends once its own work does, answered after the connection closed: %s", async (_, asks) => {
+    const entered = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    const work = Effect.uninterruptible(
+      Effect.promise(() => {
+        entered.resolve()
+        return release.promise
+      }),
+    )
+    const engine = await started({ project: emptyProject("late"), routes: probe(work) })
+    const request = heldOpen(engine.at.port, asks)
+    await entered.promise
+    const stopped = engine.handle.stop()
+    await request.closed
+    release.resolve()
+    await stopped
+    expect(await engine.handle.ended).toEqual({ _tag: "Stopped" })
   })
 })
 

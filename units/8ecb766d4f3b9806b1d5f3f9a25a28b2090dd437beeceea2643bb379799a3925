@@ -1,0 +1,5 @@
+client/src/api/transport.test.ts
+client/src/features/goal/GoalPage.test.tsx
+client/src/features/trak-detail/TrakDetailPage.endings.test.tsx
+client/src/features/trak-detail/turns/TurnsView.test.tsx
+client/src/features/traks-list/TraksListPage.test.tsx

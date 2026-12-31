@@ -12,6 +12,8 @@ import { Effect, Layer, Ref, Stream } from "effect"
 import { describe, expect, it } from "vitest"
 import { Provider } from "../../src/agent/ports/provider.js"
 import { SessionId, type SessionRequest } from "../../src/agent/types/session.js"
+import { stageMemoryLayer } from "../../src/vcs/adapters/stage-memory-process.js"
+import { StageMemory } from "../../src/vcs/ports/stage-memory.js"
 import { Sandboxes, type SandboxesShape } from "../../src/vcs/ports/sandboxes.js"
 import { GitFailed } from "../../src/vcs/types/errors.js"
 import { type Event, Events } from "../../src/workflow/domain/event.js"
@@ -343,6 +345,70 @@ describe("a resumed turn whose session neither side holds", () => {
             `The session ${session} has no file at ~/${fileOf(session)} on this machine or in the sandbox, so this turn has nothing to resume.`,
           )
         }),
+    )
+  })
+})
+
+/** Each stage `StageMemory` lists after the first `from`, as `<name> <outcome>`. */
+const stagesAfter = (from: number) =>
+  Effect.map(
+    Effect.flatMap(StageMemory, (memory) => memory.recent),
+    (all) => all.slice(from).map((s) => `${s.trak} ${s.stage} ${s.outcome}`),
+  )
+const listed = (rows: readonly string[]) => rows.map((row) => `scenario-trak ${row}`)
+const READY = ["MakingReady done", "BuildingRequest done"]
+
+describe("the stages a resumed turn in a sandbox lists", () => {
+  it("name the wake, the store and the copy in, under the turn's own trak", async () => {
+    const homes = twoHomes()
+    await sandboxed(
+      homes,
+      [
+        composer("work"),
+        step(1, "work", reply.artifact("v1")),
+        onPrompt(/why only list/, reply.prose("The others take no options."), "ask"),
+        onPrompt(/./, "It covers the list only.", "conversation"),
+      ],
+      (id) =>
+        Effect.gen(function* () {
+          yield* createAndStart(id, "Add a --json flag")
+          const session = SessionId.make("00000000-0000-4000-8000-0000000000aa")
+          const { recent } = yield* StageMemory
+          const first = (yield* recent).length
+          homes.failCopyIn(true)
+          yield* act(id, 1, human.chat("why only list?"))
+          const woken = ["WakingSandbox done", "TakingSessionFromStore done"]
+          expect(yield* stagesAfter(first)).toEqual(
+            listed([...READY, ...woken, "CopyingSessionIn failed", "PreparingTurn failed"]),
+          )
+
+          homes.failCopyIn(false)
+          const second = (yield* recent).length
+          yield* advance(id, Events.restarted(undefined))
+          const carried = [...READY, ...woken, "CopyingSessionIn done", "PreparingTurn done"]
+          expect(yield* stagesAfter(second)).toEqual(listed(carried))
+
+          // A conversation turn before the trak has a checkout runs in the project's sandbox.
+          const third = (yield* recent).length
+          const log: Event[] = [Events.trakCreated("Add a --json flag", undefined, "manual")]
+          log.push(Events.composerConversed(session, [], undefined))
+          yield* conversation(id, log, session)
+          expect(yield* stagesAfter(third)).toEqual(listed(carried))
+        }).pipe(Effect.provide(stageMemoryLayer(() => ({})))),
+    )
+  })
+
+  it("are none for a goal composer's, which has no trak", async () => {
+    const answers = ["first", "second"].map((label) => onPrompt(/./, "Nothing to do yet.", label))
+    await sandboxed(twoHomes(), answers, () =>
+      Effect.gen(function* () {
+        const log = [GoalEvents.asked("Make search work", ["smart"])]
+        const turn = goalTurn(log, SessionId.make("00000000-0000-4000-8000-0000000000aa"))
+        yield* turn
+        log.push(GoalEvents.acted({ _tag: "Chat", message: "Anything yet?" }))
+        yield* turn
+        expect(yield* stagesAfter(0)).toEqual([])
+      }).pipe(Effect.provide(stageMemoryLayer(() => ({}))), Effect.orDie),
     )
   })
 })

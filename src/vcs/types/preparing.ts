@@ -57,3 +57,19 @@ export const SeedStage = {
   checkout: "CheckOutBranch",
   unshallow: "Unshallow",
 } as const
+
+/**
+ * The engine's names for its work on a trak's turn that no phase names, which `StageMemory`
+ * lists and no log holds. `whole` runs from the start of the turn's command until the agent
+ * CLI has started, over every other stage of that turn. `ready` writes the paperwork and
+ * settles the environment and the credential, `request` builds the prompt and what goes with
+ * it, and the last three are a resumed session's, in a sandbox.
+ */
+export const TurnStage = {
+  whole: "PreparingTurn",
+  ready: "MakingReady",
+  request: "BuildingRequest",
+  wake: "WakingSandbox",
+  restore: "TakingSessionFromStore",
+  copyIn: "CopyingSessionIn",
+} as const

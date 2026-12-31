@@ -82,7 +82,8 @@ import { HostTraks } from "../vcs/ports/host-traks.js"
 import { Sandboxes, type SandboxesShape, stateOf } from "../vcs/ports/sandboxes.js"
 import { runnerFilesNow } from "../vcs/ports/runners.js"
 import { duringWith, Preparation } from "../vcs/ports/preparation.js"
-import { PreparingPhase } from "../vcs/types/preparing.js"
+import { measured, measuredUntil } from "../vcs/ports/stage-memory.js"
+import { PreparingPhase, TurnStage } from "../vcs/types/preparing.js"
 import { type CheckoutMark, Vcs } from "../vcs/ports/vcs.js"
 import { Forge } from "../vcs/ports/forge.js"
 import { type ConditionAnswer, conditionAnswer } from "./domain/condition.js"
@@ -645,6 +646,13 @@ const recordedSession = (
   minted: SessionId,
 ): Effect.Effect<SessionId> => Effect.map(Ref.get(announced), (s) => s ?? minted)
 
+/** `work` as one stage of `trak`'s, and as it is on a turn that has none. */
+const stagedFor = <A, E, R>(
+  trak: TrakId | undefined,
+  stage: string,
+  work: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E, R> => (trak === undefined ? work : measured(trak, stage, work))
+
 /**
  * A turn in a sandboxed checkout, or in the project's sandbox — on a CLI that signs in through a file, signed in
  * from a home of its own written from the token the host handed the turn, just before it runs, and refused where
@@ -665,12 +673,16 @@ const recordedSession = (
  * `note` on the transcript: until a later turn stores it, a copy on another machine
  * resumes from an older session, and the person is the one who would resume there.
  * Exported for the contract tier, which holds it to a real sandbox.
+ * `trak` is whose turn it is, which `StageMemory` lists each part before the turn under:
+ * absent for a goal's, which has none. Not the place's trak, which for a turn in the
+ * project's sandbox names that sandbox.
  */
 export const withSessionCopies =
   (
     request: SessionRequest,
     announced: Ref.Ref<SessionId | undefined>,
     note: (text: string) => Effect.Effect<void>,
+    trak?: TrakId,
   ) =>
   <A, E, R>(turn: Effect.Effect<A, E, R>): Effect.Effect<A, E | ProviderFailed, R | Provider> =>
     Effect.gen(function* () {
@@ -716,19 +728,26 @@ export const withSessionCopies =
           })
         // Awake first and apart from the copy: this may be the work that finds the sandbox
         // lost, and a remake that fails must not read as a session that was not copied.
-        yield* Effect.scoped(sandboxes.awake(place.trak)).pipe(
+        yield* stagedFor(trak, TurnStage.wake, Effect.scoped(sandboxes.awake(place.trak))).pipe(
           Effect.mapError(failedAs(`the sandbox for ${place.trak} could not be readied`)),
         )
         // Before the copy in, which then carries the store's copy into a sandbox that has
         // none or an older one.
-        if (stored !== undefined) yield* kept("taken from the store", stored.restore(resumed))
-        const held = yield* sandboxes
-          .copyHomeIn(place.trak, resumed)
-          .pipe(
-            Effect.mapError(
-              failedAs(`the session could not be copied into the sandbox for ${place.trak}`),
-            ),
+        if (stored !== undefined) {
+          yield* kept(
+            "taken from the store",
+            stagedFor(trak, TurnStage.restore, stored.restore(resumed)),
           )
+        }
+        const held = yield* stagedFor(
+          trak,
+          TurnStage.copyIn,
+          sandboxes.copyHomeIn(place.trak, resumed),
+        ).pipe(
+          Effect.mapError(
+            failedAs(`the session could not be copied into the sandbox for ${place.trak}`),
+          ),
+        )
         // Said before the turn, so the person reads why it is about to fail before the CLI's
         // own error arrives. Nothing starts a new session here: that is a person's press.
         // A setup or seed failure never lands here for a session its killed turn never
@@ -1191,6 +1210,12 @@ const projectTrak = (
     yield* workspace.project(`${worktree.path}/${TRAK_DIR}`, projection(trak, step))
   })
 
+/** The environment and the credential a turn made ready runs with. */
+interface Ready {
+  readonly env: Readonly<Record<string, string>>
+  readonly credential: TurnCredential
+}
+
 /**
  * What a turn needs in its worktree before it may spawn — the paperwork written, and
  * the environment the spawn is given over the inherited one — or the event the turn
@@ -1210,14 +1235,7 @@ const readyFor = (
   model: string,
   inProject?: CheckoutPlace,
   paperwork = true,
-): Effect.Effect<
-  Either.Either<
-    { readonly env: Readonly<Record<string, string>>; readonly credential: TurnCredential },
-    Event
-  >,
-  never,
-  Workspace | Environment | Provider
-> =>
+): Effect.Effect<Either.Either<Ready, Event>, never, Workspace | Environment | Provider> =>
   Effect.gen(function* () {
     if (paperwork) yield* projectTrak(trak, step)
     const environment = yield* Environment
@@ -1296,6 +1314,27 @@ const stepReady = (trak: Trak, step: number, model: string) =>
         : readyFor(trak, step, model),
     ),
   )
+
+/** `ready` as the stage `StageMemory` lists, failed where it answers the event a turn ends on. */
+const madeReady = <A, R>(trak: TrakId, ready: Effect.Effect<Either.Either<A, Event>, never, R>) =>
+  Effect.either(measured(trak, TurnStage.ready, Effect.flatten(ready)))
+
+/**
+ * `turn`, running `handedOff` once the agent CLI has it: at the turn's first event, which is
+ * `Spawned`, emitted before anything the CLI prints is read. So what the spawn itself does
+ * first, such as copying a command's files into a sandbox, is still preparation. A re-ask
+ * spawns again inside the turn and hands nothing off.
+ */
+const handingOff = <A, E, R>(handedOff: Effect.Effect<void>, turn: Effect.Effect<A, E, R>) =>
+  Effect.gen(function* () {
+    const transcript = yield* Transcript
+    const started = yield* Ref.make(false)
+    const record = (e: ProviderEvent): Effect.Effect<void> =>
+      Effect.flatMap(Ref.getAndSet(started, true), (already) =>
+        already ? transcript.record(e) : Effect.zipRight(handedOff, transcript.record(e)),
+      )
+    return yield* Effect.provideService(turn, Transcript, { record })
+  })
 
 /**
  * The trigger the *prompt* is built from, which is not always the one `decide`
@@ -3177,10 +3216,11 @@ export const Compose = Effect.fn("Compose")(function* (
   trak: Trak,
   cmd: Extract<Command, { _tag: "Compose" }>,
   gates: TurnGates = {},
+  handedOff: Effect.Effect<void> = Effect.void,
 ) {
   // Not under the composer permit here: a drive takes it around this turn *and* the append
   // of its ending — `landed` — and the permit is not re-entrant.
-  return yield* composeTurn(trak, cmd, gates)
+  return yield* composeTurn(trak, cmd, gates, handedOff)
 })
 
 /**
@@ -3198,51 +3238,27 @@ const composerLogNow = (trak: Trak) =>
 const composerSessionIn = (trak: Trak, log: readonly Event[]) =>
   log.length === 0 ? trak.composerSession : replayHistory(trak.id, log).composerSession
 
-const composeTurn = Effect.fn("composeTurn")(function* (
+/** What a turn's request is built from once its checkout is ready. */
+interface RequestAt {
+  readonly sessionId: SessionId
+  readonly resumeFrom: SessionId | undefined
+  readonly ready: Ready
+}
+
+/** The composer turn's request, with its prompt, and what the turn holds beside it. */
+const composeRequest = Effect.fn("composeRequest")(function* (
   trak: Trak,
   cmd: Extract<Command, { _tag: "Compose" }>,
   gates: TurnGates,
+  at: RequestAt & {
+    readonly log: readonly Event[]
+    readonly trigger: Trigger
+    readonly inProject: CheckoutPlace | undefined
+  },
 ) {
+  const { log, sessionId, resumeFrom, trigger, inProject, ready } = at
   const lib = yield* Lib
-  const ids = yield* Ids
   const prompts = yield* Prompts
-
-  // **One session for every composer turn on the trak**: answers, a chat at the plan
-  // gate, a conversation beside a running step and a reconsult all resume it, so the
-  // composer keeps why it planned what it did. A reconsult is told what was filed since
-  // — `composer-reconsulted.md` — which is the half a resumed session would otherwise
-  // lack. A recompose of a failed composer turn is the one fresh start: `recomposed` in
-  // `replay.ts` drops the session that failed.
-  const log = yield* composerLogNow(trak)
-  const existing = composerSessionIn(trak, log)
-  const sessionId = existing ?? (yield* ids.newSessionId)
-  // ComposerOutputFor, not ComposerOutput: an agent name that doesn't exist is
-  // decoded as a parse failure, so elicit re-prompts with the reason. Left to
-  // resolve at spawn time it escaped through the error channel AFTER the proposal
-  // was committed, stranding the trak in AgentWorking with nothing to move it.
-  // The second argument is the depth ceiling: a trak that was itself spawned may
-  // not spawn again, refused here so `elicit` re-prompts rather than at spawn
-  // time, where it would escape after the proposal was committed.
-  //
-  // **`lib.agents`, never `agentNamed` or `fleet`.** This set and the index above are
-  // the composer's whole world, and both are the project's files alone — which is the
-  // only thing keeping the engine's own `generic` off a plan. A role-less write agent
-  // the composer could place would be one nothing here refuses.
-  // The third is the mirror: `handUp` on a `finished` is a message to a parent, and a
-  // trak with none is refused it here for the same reason.
-  const schema = yield* composerOutputOn(trak)
-  // `Initial` resumes too where a session exists: a person who typed at the bar while the
-  // worktree was being made started a conversation turn on it, and this turn continues
-  // that conversation rather than minting a second session under the same id.
-  const resumeFrom = existing
-  const trigger = promptTrigger(cmd.trigger, resumeFrom)
-  // Before the prompt is built, because the prompt tells the turn to read what this
-  // writes — see `readyFor` for why either half failing is a turn that failed.
-  // A trak with no checkout yet composes in the project's sandbox under an external store, and
-  // on this machine otherwise — its env script captured where it composes.
-  const inProject = trak.worktree === undefined ? yield* projectPlace : undefined
-  const ready = yield* readyFor(trak, undefined, lib.models.composer, inProject)
-  if (ready._tag === "Left") return ready.left
   const shim = (yield* TurnTools).server?.(trak.id)
   const servers = yield* composerServers(trak, inProject, shim, READS_SIDE)
   const { rejoin, execId } = yield* spawnedAs(trak.id, undefined, cmd.trigger)
@@ -3292,15 +3308,75 @@ const composeTurn = Effect.fn("composeTurn")(function* (
     // The composer's conversation is its own on every turn; nothing hands it one.
     inherited: false,
     // In the sandbox, under a host's GitHub App, the helper that asks the engine for a token.
-    env: { ...ready.right.env, ...servers.env },
+    env: { ...ready.env, ...servers.env },
     ...(yield* shimsOf(lib, trak)),
     ...servers.field,
-    ...signInOf(ready.right.credential),
+    ...signInOf(ready.credential),
     ...(rejoin === undefined ? {} : { reattach: rejoin.execId }),
     ...gates,
     ...(execId === undefined ? {} : { execId }),
     ...(inProject === undefined ? {} : { inProject: true as const }),
   }
+  return { request, servers, rejoin, execId }
+})
+
+const composeTurn = Effect.fn("composeTurn")(function* (
+  trak: Trak,
+  cmd: Extract<Command, { _tag: "Compose" }>,
+  gates: TurnGates,
+  handedOff: Effect.Effect<void>,
+) {
+  const lib = yield* Lib
+  const ids = yield* Ids
+
+  // **One session for every composer turn on the trak**: answers, a chat at the plan
+  // gate, a conversation beside a running step and a reconsult all resume it, so the
+  // composer keeps why it planned what it did. A reconsult is told what was filed since
+  // — `composer-reconsulted.md` — which is the half a resumed session would otherwise
+  // lack. A recompose of a failed composer turn is the one fresh start: `recomposed` in
+  // `replay.ts` drops the session that failed.
+  const log = yield* composerLogNow(trak)
+  const existing = composerSessionIn(trak, log)
+  const sessionId = existing ?? (yield* ids.newSessionId)
+  // ComposerOutputFor, not ComposerOutput: an agent name that doesn't exist is
+  // decoded as a parse failure, so elicit re-prompts with the reason. Left to
+  // resolve at spawn time it escaped through the error channel AFTER the proposal
+  // was committed, stranding the trak in AgentWorking with nothing to move it.
+  // The second argument is the depth ceiling: a trak that was itself spawned may
+  // not spawn again, refused here so `elicit` re-prompts rather than at spawn
+  // time, where it would escape after the proposal was committed.
+  //
+  // **`lib.agents`, never `agentNamed` or `fleet`.** This set and the index above are
+  // the composer's whole world, and both are the project's files alone — which is the
+  // only thing keeping the engine's own `generic` off a plan. A role-less write agent
+  // the composer could place would be one nothing here refuses.
+  // The third is the mirror: `handUp` on a `finished` is a message to a parent, and a
+  // trak with none is refused it here for the same reason.
+  const schema = yield* composerOutputOn(trak)
+  // `Initial` resumes too where a session exists: a person who typed at the bar while the
+  // worktree was being made started a conversation turn on it, and this turn continues
+  // that conversation rather than minting a second session under the same id.
+  const resumeFrom = existing
+  const trigger = promptTrigger(cmd.trigger, resumeFrom)
+  // Before the prompt is built, because the prompt tells the turn to read what this
+  // writes — see `readyFor` for why either half failing is a turn that failed.
+  // A trak with no checkout yet composes in the project's sandbox under an external store, and
+  // on this machine otherwise — its env script captured where it composes.
+  const inProject = trak.worktree === undefined ? yield* projectPlace : undefined
+  const ready = yield* madeReady(trak.id, readyFor(trak, undefined, lib.models.composer, inProject))
+  if (ready._tag === "Left") return ready.left
+  const { request, servers, rejoin, execId } = yield* measured(
+    trak.id,
+    TurnStage.request,
+    composeRequest(trak, cmd, gates, {
+      log,
+      sessionId,
+      resumeFrom,
+      trigger,
+      inProject,
+      ready: ready.right,
+    }),
+  )
   // The session this turn's provider announced, for `recordedSession` and
   // `orRecordFailure`. Starts absent every turn, including a resume: an id is
   // minted before the spawn, so only the provider saying `SessionStarted` makes
@@ -3335,9 +3411,12 @@ const composeTurn = Effect.fn("composeTurn")(function* (
           rejoin,
           // A person opened, typed at or re-entered the trak and is waiting to read the
           // answer, so the composer may just answer. Every other trigger owes a plan.
-          composerTalks(cmd.trigger, trak.reconsult)
-            ? converse(schema, MeantAsComposerOutput, message, request)
-            : elicit(schema, request),
+          handingOff(
+            handedOff,
+            composerTalks(cmd.trigger, trak.reconsult)
+              ? converse(schema, MeantAsComposerOutput, message, request)
+              : elicit(schema, request),
+          ),
         ),
         wroteNothingUsable,
       )
@@ -3354,7 +3433,7 @@ const composeTurn = Effect.fn("composeTurn")(function* (
     // The composer has no step index — `undefined` is what says so, here and in
     // `run.json`.
   ).pipe(
-    withSessionCopies(request, announced, yield* noteOn(trak, "composer")),
+    withSessionCopies(request, announced, yield* noteOn(trak, "composer"), trak.id),
     reportRefused(ready.right.credential.given),
     orRecordFailure(undefined, announced, usage),
   )
@@ -3523,49 +3602,21 @@ const carriedOver = (
   ...(execId === undefined ? {} : { execId }),
 })
 
-const SpawnStep = Effect.fn("SpawnStep")(function* (
+/** The step turn's request, with its prompt, and what the turn holds beside it. */
+const stepRequest = Effect.fn("stepRequest")(function* (
   trak: Trak,
   cmd: Extract<Command, { _tag: "SpawnStep" }>,
   gates: TurnGates,
+  at: RequestAt & {
+    readonly stepDef: AgentStep
+    readonly agent: Agent
+    readonly slot: Slot
+    readonly inherited: SessionId | undefined
+    readonly trigger: Trigger
+  },
 ) {
+  const { stepDef, agent, slot, inherited, sessionId, resumeFrom, trigger, ready } = at
   const [lib, prompts] = yield* Effect.all([Lib, Prompts])
-  const { stepDef, agent: declared } = yield* turnAt(lib, trak, cmd.step)
-  // `ComposerOutputFor` refuses this shape at decode, and a top-level trak cannot
-  // land between the plan being accepted and the step starting — its own `merged`
-  // wait is a step. A spawn's child can: its parent lands on its own schedule, so a
-  // plan accepted before that holds a writer this step must not run. Not a die, which
-  // would leave the child in `AgentWorking` with nothing to move it: the composer is
-  // asked again from here, with the sentence the decode would have used.
-  //
-  // **The engine's own agent is narrowed instead of refused.** It reaches a plan only
-  // through the re-entry door — a question about the trak — and a merged trak is
-  // exactly the one somebody has a question about, so the turn runs with the tools
-  // that edit denied and the prompt saying so. The one place a declaration is read
-  // down rather than obeyed, and it is the engine's own file, never a project's.
-  const running = yield* runningAgent(lib, trak, cmd.step, declared)
-  if (running._tag === "Left") return running.left
-  const agent = running.right
-  const { slot, inherited, sessionId, attempt } = yield* sessionAt(trak, cmd.step, lib)
-
-  // Narrowed to the sections this agent declares, so a document that cannot fill
-  // them is a decode failure `elicit` re-prompts on rather than something
-  // discovered after the event was committed — the same reason ComposerOutputFor
-  // exists. Only an artifact is held to them: a `stuck` account has four named
-  // fields of its own, so an agent cannot dress one up as the other.
-  //
-  // A chat on a step whose artifact already stands — at whichever gate — is the one
-  // turn held to less: the envelope carries only the sections the reply edited, and
-  // `amended` below lays them over the document filed. Every other turn — the
-  // first, a retry, a failing check, a person asking it to file — owes the whole
-  // shape. `standingArtifact` is what tells a filed artifact from a stuck account.
-  const standing = isConversation(cmd.trigger) ? standingArtifact(trak, cmd.step) : undefined
-  const schema = stepSchema(agent, standing, supersedable(trak, cmd.step))
-  const resumeFrom = resumedSession(slot, attempt, cmd.trigger, inherited)
-  const trigger = promptTrigger(cmd.trigger, resumeFrom)
-  // Same rule as `Compose`, and the same reason it comes first: the plan in the
-  // prompt below names paths, and a path that is not there is worse than no path.
-  const ready = yield* stepReady(trak, cmd.step, modelAt(trak, cmd.step, lib) ?? agent.model)
-  if (ready._tag === "Left") return ready.left
   const hosted = yield* hostedFor(trak, agent)
   // Under a runner the CLI runs in the sandbox, and reaches the engine over HTTP.
   const reached = yield* (yield* TurnTools).reached(trak.id)
@@ -3627,11 +3678,75 @@ const SpawnStep = Effect.fn("SpawnStep")(function* (
     // A borrowed session's first turn: the conversation holds another agent's
     // contract, so a CLI that carries the brief in the body says this one's again.
     inherited: slot.session === undefined && inherited !== undefined,
-    env: yield* stepEnv(ready.right.env, trak, reached),
+    env: yield* stepEnv(ready.env, trak, reached),
     ...listed.field,
-    ...signInOf(ready.right.credential),
+    ...signInOf(ready.credential),
     ...carriedOver(rejoin, gates, execId, yield* shimsOf(lib, trak)),
   }
+  return { request, turnTools, reached, listed, rejoin, execId }
+})
+
+const SpawnStep = Effect.fn("SpawnStep")(function* (
+  trak: Trak,
+  cmd: Extract<Command, { _tag: "SpawnStep" }>,
+  gates: TurnGates,
+  handedOff: Effect.Effect<void>,
+) {
+  const [lib, prompts] = yield* Effect.all([Lib, Prompts])
+  const { stepDef, agent: declared } = yield* turnAt(lib, trak, cmd.step)
+  // `ComposerOutputFor` refuses this shape at decode, and a top-level trak cannot
+  // land between the plan being accepted and the step starting — its own `merged`
+  // wait is a step. A spawn's child can: its parent lands on its own schedule, so a
+  // plan accepted before that holds a writer this step must not run. Not a die, which
+  // would leave the child in `AgentWorking` with nothing to move it: the composer is
+  // asked again from here, with the sentence the decode would have used.
+  //
+  // **The engine's own agent is narrowed instead of refused.** It reaches a plan only
+  // through the re-entry door — a question about the trak — and a merged trak is
+  // exactly the one somebody has a question about, so the turn runs with the tools
+  // that edit denied and the prompt saying so. The one place a declaration is read
+  // down rather than obeyed, and it is the engine's own file, never a project's.
+  const running = yield* runningAgent(lib, trak, cmd.step, declared)
+  if (running._tag === "Left") return running.left
+  const agent = running.right
+  const { slot, inherited, sessionId, attempt } = yield* sessionAt(trak, cmd.step, lib)
+
+  // Narrowed to the sections this agent declares, so a document that cannot fill
+  // them is a decode failure `elicit` re-prompts on rather than something
+  // discovered after the event was committed — the same reason ComposerOutputFor
+  // exists. Only an artifact is held to them: a `stuck` account has four named
+  // fields of its own, so an agent cannot dress one up as the other.
+  //
+  // A chat on a step whose artifact already stands — at whichever gate — is the one
+  // turn held to less: the envelope carries only the sections the reply edited, and
+  // `amended` below lays them over the document filed. Every other turn — the
+  // first, a retry, a failing check, a person asking it to file — owes the whole
+  // shape. `standingArtifact` is what tells a filed artifact from a stuck account.
+  const standing = isConversation(cmd.trigger) ? standingArtifact(trak, cmd.step) : undefined
+  const schema = stepSchema(agent, standing, supersedable(trak, cmd.step))
+  const resumeFrom = resumedSession(slot, attempt, cmd.trigger, inherited)
+  const trigger = promptTrigger(cmd.trigger, resumeFrom)
+  // Same rule as `Compose`, and the same reason it comes first: the plan in the
+  // prompt below names paths, and a path that is not there is worse than no path.
+  const ready = yield* madeReady(
+    trak.id,
+    stepReady(trak, cmd.step, modelAt(trak, cmd.step, lib) ?? agent.model),
+  )
+  if (ready._tag === "Left") return ready.left
+  const { request, turnTools, reached, listed, rejoin, execId } = yield* measured(
+    trak.id,
+    TurnStage.request,
+    stepRequest(trak, cmd, gates, {
+      stepDef,
+      agent,
+      slot,
+      inherited,
+      sessionId,
+      resumeFrom,
+      trigger,
+      ready: ready.right,
+    }),
+  )
   // Same rules as `Compose`: only the provider can say the session is real, and the usage is
   // fresh per turn, whatever the session did before.
   const [announced, usage] = yield* freshTurnRefs
@@ -3671,10 +3786,13 @@ const SpawnStep = Effect.fn("SpawnStep")(function* (
           // nudge: prose is not in the elicited union, so a step cannot answer
           // either the way it answered the turn before.
           orAsked(
-            isConversation(trigger) ||
-              (isConversational(stepDef) && !overridesConversational(trigger))
-              ? converse(schema, MeantAsStepOutput, message, request)
-              : elicit(schema, request, diagramsParse(yield* Diagrams, prompts)),
+            handingOff(
+              handedOff,
+              isConversation(trigger) ||
+                (isConversational(stepDef) && !overridesConversational(trigger))
+                ? converse(schema, MeantAsStepOutput, message, request)
+                : elicit(schema, request, diagramsParse(yield* Diagrams, prompts)),
+            ),
             asked,
           ),
         ),
@@ -3689,7 +3807,7 @@ const SpawnStep = Effect.fn("SpawnStep")(function* (
       )
     }),
   ).pipe(
-    withSessionCopies(request, announced, yield* noteOn(trak, cmd.step)),
+    withSessionCopies(request, announced, yield* noteOn(trak, cmd.step), trak.id),
     reportRefused(ready.right.credential.given),
     orRecordFailure(cmd.step, announced, usage),
     loggedTurn(
@@ -5184,28 +5302,34 @@ const runCommand = (
     // effect waits for it to pass. A condition does not: it says whether a step starts,
     // not what the step builds on, and waiting there would hold the first turn of every
     // trak that opens on a step behind setup.
+    // The turn's preparation runs from here, so it holds the checkout made again and the wait
+    // for a setup or a seed.
     Compose: (c) =>
-      inCheckout(trak, (beside) =>
-        fetchedAfter(
-          trak,
-          undefined,
-          c.trigger,
-          besideCheckout(
+      measuredUntil(trak.id, TurnStage.whole, (handedOff) =>
+        inCheckout(trak, (beside) =>
+          fetchedAfter(
             trak,
-            beside,
-            Effect.map(Lib, (lib) => lib.models.composer),
-            (gates) => Compose(trak, c, gates),
+            undefined,
+            c.trigger,
+            besideCheckout(
+              trak,
+              beside,
+              Effect.map(Lib, (lib) => lib.models.composer),
+              (gates) => Compose(trak, c, gates, handedOff),
+            ),
           ),
         ),
       ),
     SpawnStep: (c) =>
-      inCheckout(trak, (beside) =>
-        fetchedAfter(
-          trak,
-          c.step,
-          c.trigger,
-          besideCheckout(trak, beside, stepModel(trak, c.step), (gates) =>
-            SpawnStep(trak, c, gates),
+      measuredUntil(trak.id, TurnStage.whole, (handedOff) =>
+        inCheckout(trak, (beside) =>
+          fetchedAfter(
+            trak,
+            c.step,
+            c.trigger,
+            besideCheckout(trak, beside, stepModel(trak, c.step), (gates) =>
+              SpawnStep(trak, c, gates, handedOff),
+            ),
           ),
         ),
       ),
@@ -6161,51 +6285,16 @@ const conversationRecorder = Effect.fn("conversationRecorder")(function* (
   return { usage, live, record: kept }
 })
 
-/**
- * One conversation turn of a trak's composer, run beside whatever the trak is doing, and
- * ending in `ComposerConversed`.
- *
- * **A conversation that ends in prose**, as a goal composer's turn does: what it decides it
- * decides by calling `propose_plan` or `propose_hand_off` on the composer side of the
- * trak's tools, appended while this turn runs, so its own words are only ever drawn.
- *
- * **On the trak's one composer session**, which every composer turn resumes, and under the
- * composer permit the caller holds. `sessionId` and `announced` are the caller's, because a
- * person reaches a running turn through them: a message is steered down the pipe held by
- * the id the turn was requested under. `heard` gathers what the provider reported read
- * beside what the prompt carried, and the ending names both.
- *
- * **It writes no paperwork and keeps no run record.** The step running beside it owns
- * both, and this turn reads the checkout and changes nothing in it: `read-only`, with the
- * goal composer's reason for `full`.
- *
- * `tools` is the trak's tool server on this machine, absent where no engine listens for its
- * calls — a flow test that answers them itself. A turn in a sandbox is handed the engine's
- * route instead (`composerServers`).
- */
-export const ConverseComposer = Effect.fn("ConverseComposer")(function* (
+/** The conversation turn's request, with its prompt, and the servers the turn holds. */
+const converseRequest = Effect.fn("converseRequest")(function* (
   trak: Trak,
   tools: McpServer | undefined,
   sessionId: SessionId,
-  announced: Ref.Ref<SessionId | undefined>,
-  heard: Ref.Ref<readonly string[]>,
+  inProject: CheckoutPlace | undefined,
+  ready: Ready,
 ) {
   const lib = yield* Lib
   const prompts = yield* Prompts
-  const read = [
-    ...trak.composerMessages.map((m) => m.id),
-    ...trak.handOffProposals.flatMap((h) =>
-      h.outcome._tag === "Kept" && !h.outcome.told ? [h.id] : [],
-    ),
-  ]
-  yield* Ref.set(heard, read)
-  const inProject = trak.worktree === undefined ? yield* projectPlace : undefined
-  const ready = yield* readyFor(trak, undefined, lib.models.composer, inProject, false)
-  if (ready._tag === "Left") {
-    const reason = ready.left._tag === "TurnFailed" ? ready.left.reason : ready.left._tag
-    // Nothing started: the only session there is, is the one the turn would have resumed.
-    return Events.composerConversed(trak.composerSession, read, undefined, reason)
-  }
   const servers = yield* composerServers(trak, inProject, tools, COMPOSER_SIDE)
   const running = trak.state._tag === "AgentWorking" ? trak.state.step : undefined
   const speakers = yield* speakersOf(rootOf(trak), writersIn(undefined, trak.composerMessages))
@@ -6234,12 +6323,46 @@ export const ConverseComposer = Effect.fn("ConverseComposer")(function* (
     brief: buildSystemPrompt(prompts, { role: "composer" }),
     resumeFrom: trak.composerSession,
     inherited: false,
-    env: { ...ready.right.env, ...servers.env },
+    env: { ...ready.env, ...servers.env },
     ...(yield* shimsOf(lib, trak)),
     ...servers.field,
-    ...signInOf(ready.right.credential),
+    ...signInOf(ready.credential),
     ...(inProject === undefined ? {} : { inProject: true as const }),
   }
+  return { request, servers }
+})
+
+const conversed = Effect.fn("ConverseComposer")(function* (
+  trak: Trak,
+  tools: McpServer | undefined,
+  sessionId: SessionId,
+  announced: Ref.Ref<SessionId | undefined>,
+  heard: Ref.Ref<readonly string[]>,
+  handedOff: Effect.Effect<void>,
+) {
+  const lib = yield* Lib
+  const read = [
+    ...trak.composerMessages.map((m) => m.id),
+    ...trak.handOffProposals.flatMap((h) =>
+      h.outcome._tag === "Kept" && !h.outcome.told ? [h.id] : [],
+    ),
+  ]
+  yield* Ref.set(heard, read)
+  const inProject = trak.worktree === undefined ? yield* projectPlace : undefined
+  const ready = yield* madeReady(
+    trak.id,
+    readyFor(trak, undefined, lib.models.composer, inProject, false),
+  )
+  if (ready._tag === "Left") {
+    const reason = ready.left._tag === "TurnFailed" ? ready.left.reason : ready.left._tag
+    // Nothing started: the only session there is, is the one the turn would have resumed.
+    return Events.composerConversed(trak.composerSession, read, undefined, reason)
+  }
+  const { request, servers } = yield* measured(
+    trak.id,
+    TurnStage.request,
+    converseRequest(trak, tools, sessionId, inProject, ready.right),
+  )
   const recorder = yield* conversationRecorder(trak.id, announced, heard)
   const { usage, live } = recorder
   const turnTools = yield* TurnTools
@@ -6250,7 +6373,10 @@ export const ConverseComposer = Effect.fn("ConverseComposer")(function* (
         yield* turnTools.live({ kind: "trak", id: trak.id, position: "composer" }),
       )
       yield* servers.held
-      return yield* converse(Schema.Never, Schema.Never, (text) => text, request)
+      return yield* handingOff(
+        handedOff,
+        converse(Schema.Never, Schema.Never, (text) => text, request),
+      )
     }),
   )
   const ended = (reason?: string, text?: string) =>
@@ -6270,7 +6396,7 @@ export const ConverseComposer = Effect.fn("ConverseComposer")(function* (
     })
   return yield* run.pipe(
     Effect.provideService(Transcript, { record: recorder.record }),
-    withSessionCopies(request, announced, yield* noteOn(trak, "composer")),
+    withSessionCopies(request, announced, yield* noteOn(trak, "composer"), trak.id),
     reportRefused(ready.right.credential.given),
     Effect.flatMap((said) => ended(undefined, said.value)),
     // The trak carries on whatever this turn did: a failed conversation costs the
@@ -6280,3 +6406,36 @@ export const ConverseComposer = Effect.fn("ConverseComposer")(function* (
     Effect.catchTag("ElicitFailed", (e) => ended(e.reason)),
   )
 })
+
+/**
+ * One conversation turn of a trak's composer, run beside whatever the trak is doing, and
+ * ending in `ComposerConversed`.
+ *
+ * **A conversation that ends in prose**, as a goal composer's turn does: what it decides it
+ * decides by calling `propose_plan` or `propose_hand_off` on the composer side of the
+ * trak's tools, appended while this turn runs, so its own words are only ever drawn.
+ *
+ * **On the trak's one composer session**, which every composer turn resumes, and under the
+ * composer permit the caller holds. `sessionId` and `announced` are the caller's, because a
+ * person reaches a running turn through them: a message is steered down the pipe held by
+ * the id the turn was requested under. `heard` gathers what the provider reported read
+ * beside what the prompt carried, and the ending names both.
+ *
+ * **It writes no paperwork and keeps no run record.** The step running beside it owns
+ * both, and this turn reads the checkout and changes nothing in it: `read-only`, with the
+ * goal composer's reason for `full`.
+ *
+ * `tools` is the trak's tool server on this machine, absent where no engine listens for its
+ * calls — a flow test that answers them itself. A turn in a sandbox is handed the engine's
+ * route instead (`composerServers`).
+ */
+export const ConverseComposer = (
+  trak: Trak,
+  tools: McpServer | undefined,
+  sessionId: SessionId,
+  announced: Ref.Ref<SessionId | undefined>,
+  heard: Ref.Ref<readonly string[]>,
+) =>
+  measuredUntil(trak.id, TurnStage.whole, (handedOff) =>
+    conversed(trak, tools, sessionId, announced, heard, handedOff),
+  )

@@ -67,6 +67,7 @@ import { StoreWatch } from "../workflow/ports/store-watch.js"
 import { StoredSessions } from "../workflow/ports/stored-sessions.js"
 import { type LeftBehind, Sandboxes } from "../vcs/ports/sandboxes.js"
 import { Preparation } from "../vcs/ports/preparation.js"
+import { stageMemoryLayer } from "../vcs/adapters/stage-memory-process.js"
 import { Vcs } from "../vcs/ports/vcs.js"
 import { MemoryLocksLayer } from "../workflow/adapters/locks-memory.js"
 import { BootPassesLayer } from "./boot-passes.js"
@@ -146,10 +147,18 @@ export const sqliteStoresOf = <PE, PR>(
   )
 
 /**
+ * The process's memory before and after each recent stage of preparing a turn, which the
+ * preparations, git and the runtime write and a host's route reads.
+ */
+const stageMemory = stageMemoryLayer()
+
+/**
  * Each trak's preparation, told by the runner's Process, git and the runtime, and published
  * on the feed the engine provides — one reference, so one feed and one memory per build.
  */
-const preparation = MemoryPreparationLayer.pipe(Layer.provide(PubSubFeedLayer))
+const preparation = MemoryPreparationLayer.pipe(
+  Layer.provide(Layer.merge(PubSubFeedLayer, stageMemory)),
+)
 
 /** What each trak's action at the seam is doing, published on the same feed — see `SeamStatuses`. */
 const seamStatuses = MemorySeamStatusesLayer.pipe(Layer.provide(PubSubFeedLayer))
@@ -163,6 +172,7 @@ const engineMemory = Layer.mergeAll(
   BootPassesLayer,
   EngineActionsLayer,
   preparation,
+  stageMemory,
   seamStatuses,
 )
 

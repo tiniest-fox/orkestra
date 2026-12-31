@@ -2,11 +2,13 @@
 // `Preparation`. An entry is taken out however its work ends, so an interrupted
 // preparation does not stand on a screen after it. Each phase that makes a checkout is
 // timed from when it was entered or moved to, and its time handed to the recorder as it
-// ends or moves on to another phase.
+// ends or moves on to another phase. **Every phase is listed in `StageMemory`**, where this
+// layer is built over one, whether or not its time is logged.
 
 import { Clock, Effect, Equal, Exit, Layer, Ref } from "effect"
 import type { PreparingPhase, StageTime } from "../../vcs/types/preparing.js"
 import { Preparation, type StageRecorder } from "../../vcs/ports/preparation.js"
+import { beginWith, type EndStage, outcomeOf, StageMemory } from "../../vcs/ports/stage-memory.js"
 import { TrakId } from "../domain/trak.js"
 import { Feed, Frame } from "../ports/feed.js"
 
@@ -15,6 +17,8 @@ interface Entry {
   readonly phase: PreparingPhase
   /** When the entry moved to `phase`, in epoch milliseconds. */
   readonly since: number
+  /** Ends the phase in `StageMemory`. A copy's count keeps it, so a copy is one stage. */
+  readonly end: EndStage
 }
 
 /**
@@ -46,6 +50,7 @@ export const MemoryPreparationLayer = Layer.effect(
   Preparation,
   Effect.gen(function* () {
     const feed = yield* Feed
+    const begin = beginWith(yield* Effect.serviceOption(StageMemory))
     const held = yield* Ref.make<ReadonlyMap<string, readonly Entry[]>>(new Map())
     const keys = yield* Ref.make(0)
     const recorder = yield* Ref.make<StageRecorder | undefined>(undefined)
@@ -86,11 +91,16 @@ export const MemoryPreparationLayer = Layer.effect(
       Effect.gen(function* () {
         const entry = yield* entryOf(trak, key)
         const now = yield* Clock.currentTimeMillis
-        const another = entry !== undefined && entry.phase._tag !== phase._tag
-        if (another) yield* ended(trak, entry, false)
-        yield* change(trak, (entries) =>
-          entries.map((e) => (e.key === key ? { key, phase, since: another ? now : e.since } : e)),
-        )
+        if (entry === undefined) return
+        const another = entry.phase._tag !== phase._tag
+        if (another) {
+          yield* entry.end("done")
+          yield* ended(trak, entry, false)
+        }
+        const next = another
+          ? { key, phase, since: now, end: yield* begin(trak, phase._tag) }
+          : { ...entry, phase }
+        yield* change(trak, (entries) => entries.map((e) => (e.key === key ? next : e)))
       })
 
     /** A new entry for `trak` at `phase`, from now. */
@@ -98,24 +108,24 @@ export const MemoryPreparationLayer = Layer.effect(
       Effect.gen(function* () {
         const key = yield* Ref.getAndUpdate(keys, (n) => n + 1)
         const since = yield* Clock.currentTimeMillis
-        yield* change(trak, (entries) => [...entries, { key, phase, since }])
+        const end = yield* begin(trak, phase._tag)
+        yield* change(trak, (entries) => [...entries, { key, phase, since, end }])
         return key
       })
 
     /** The entry taken out, and its time handed on, however its work ended. */
-    const left = (trak: string, key: number, failed: boolean) =>
+    const left = (trak: string, key: number, exit: Exit.Exit<unknown, unknown>) =>
       Effect.gen(function* () {
         const entry = yield* entryOf(trak, key)
+        if (entry !== undefined) yield* entry.end(outcomeOf(exit))
         yield* change(trak, (entries) => entries.filter((e) => e.key !== key))
-        yield* ended(trak, entry, failed)
+        yield* ended(trak, entry, Exit.isFailure(exit))
       })
 
     return {
       enter: (trak, phase) =>
         Effect.map(
-          Effect.acquireRelease(entered(trak, phase), (key, exit) =>
-            left(trak, key, Exit.isFailure(exit)),
-          ),
+          Effect.acquireRelease(entered(trak, phase), (key, exit) => left(trak, key, exit)),
           (key) => (next: PreparingPhase) => moved(trak, key, next),
         ),
       of: (trak) => Effect.map(Ref.get(held), (all) => newest(all, trak)),

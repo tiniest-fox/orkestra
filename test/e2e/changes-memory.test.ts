@@ -89,6 +89,7 @@ const readCommits = (names: readonly string[]) =>
 const NINE = Array.from({ length: 9 }, (_, at) => `commit-${at}`)
 
 const held = Effect.flatMap(ChangesMemory, (memory) => memory.held)
+const slices = Effect.map(held, (now) => now.slices)
 
 describe("how much is held", () => {
   it("drops the oldest slice once the total is over the budget, and keeps the newest", () =>
@@ -97,7 +98,7 @@ describe("how much is held", () => {
       (reads) =>
         Effect.gen(function* () {
           yield* readCommits(["one", "two", "three"])
-          expect(yield* held).toBe(2)
+          expect(yield* slices).toBe(2)
           yield* read(commits("three"))
           yield* read(commits("two"))
           expect(yield* reads).toBe(3)
@@ -112,7 +113,7 @@ describe("how much is held", () => {
       () =>
         Effect.gen(function* () {
           yield* readCommits(["one", "two", "three"])
-          expect(yield* held).toBe(2)
+          expect(yield* slices).toBe(2)
         }),
     ))
 
@@ -122,7 +123,7 @@ describe("how much is held", () => {
       () =>
         Effect.gen(function* () {
           yield* readCommits(["one", "two", "three"])
-          expect(yield* held).toBe(2)
+          expect(yield* slices).toBe(2)
         }),
     ))
 
@@ -132,7 +133,7 @@ describe("how much is held", () => {
       (reads) =>
         Effect.gen(function* () {
           yield* readCommits(NINE)
-          expect(yield* held).toBe(8)
+          expect(yield* slices).toBe(8)
           yield* read(commits("commit-8"))
           yield* read(commits("commit-1"))
           expect(yield* reads).toBe(9)
@@ -148,9 +149,62 @@ describe("how much is held", () => {
         Effect.gen(function* () {
           yield* readCommits(["one", "two"])
           yield* read(uncommitted, false)
-          expect(yield* held).toBe(1)
+          expect(yield* slices).toBe(1)
           yield* read(uncommitted)
           expect(yield* reads).toBe(3)
+        }),
+    ))
+})
+
+describe("what a host reads of it", () => {
+  it("answers no slices and no bytes at first, then the slices and what they take together", () =>
+    remembering(
+      (range) => sliceOf(range._tag === "Uncommitted" ? 1000 : 1, "x".repeat(100)),
+      (reads) =>
+        Effect.gen(function* () {
+          expect(yield* held).toEqual({ slices: 0, bytes: 0 })
+          yield* readCommits(["one"])
+          const one = yield* held
+          expect(one.bytes).toBeGreaterThan(100)
+          yield* readCommits(["two"])
+          expect(yield* held).toEqual({ slices: 2, bytes: one.bytes * 2 })
+          yield* read(uncommitted, false)
+          const all = yield* held
+          expect(all.slices).toBe(3)
+          expect(all.bytes).toBeGreaterThan(one.bytes * 2 + 1000 * 100)
+          expect(yield* reads).toBe(3)
+        }),
+    ))
+
+  it.each([
+    ["a slice that can move", uncommitted, "29 seconds"],
+    ["a commit range", commits("one"), "59 seconds"],
+  ] as const)("does not extend the timer of %s, and answers zero once it ends", (_, range, just) =>
+    remembering(
+      () => SMALL,
+      () =>
+        Effect.gen(function* () {
+          yield* read(range, false)
+          yield* TestClock.adjust(just)
+          expect(yield* held).toMatchObject({ slices: 1 })
+          yield* TestClock.adjust("1 second")
+          expect(yield* held).toEqual({ slices: 0, bytes: 0 })
+        }),
+    ),
+  )
+
+  it("leaves the eviction order as it was", () =>
+    remembering(
+      () => SMALL,
+      (reads) =>
+        Effect.gen(function* () {
+          yield* readCommits(NINE.slice(0, 8))
+          yield* held
+          yield* read(commits("commit-8"))
+          yield* read(commits("commit-1"))
+          expect(yield* reads).toBe(9)
+          yield* read(commits("commit-0"))
+          expect(yield* reads).toBe(10)
         }),
     ))
 })
@@ -191,7 +245,7 @@ describe("what a kept slice answers", () => {
           yield* read(uncommitted, false)
           yield* read(uncommitted, false)
           expect(yield* reads).toBe(2)
-          expect(yield* held).toBe(1)
+          expect(yield* slices).toBe(1)
         }),
     ))
 })
@@ -211,9 +265,9 @@ describe("when a slice is released", () => {
           yield* TestClock.adjust("29 seconds")
           yield* read(range)
           expect(yield* reads).toBe(1)
-          expect(yield* held).toBe(1)
+          expect(yield* slices).toBe(1)
           yield* TestClock.adjust("1 second")
-          expect(yield* held).toBe(0)
+          expect(yield* slices).toBe(0)
         }),
     ),
   )
@@ -228,9 +282,9 @@ describe("when a slice is released", () => {
           yield* read(commits("one"))
           yield* TestClock.adjust("59 seconds")
           expect(yield* reads).toBe(1)
-          expect(yield* held).toBe(1)
+          expect(yield* slices).toBe(1)
           yield* TestClock.adjust("1 second")
-          expect(yield* held).toBe(0)
+          expect(yield* slices).toBe(0)
         }),
     ))
 
@@ -243,11 +297,11 @@ describe("when a slice is released", () => {
           yield* TestClock.adjust("20 seconds")
           yield* read(uncommitted, false)
           yield* TestClock.adjust("20 seconds")
-          expect(yield* held).toBe(1)
+          expect(yield* slices).toBe(1)
           yield* read(uncommitted)
           expect(yield* reads).toBe(2)
           yield* TestClock.adjust("10 seconds")
-          expect(yield* held).toBe(0)
+          expect(yield* slices).toBe(0)
         }),
     ))
 })

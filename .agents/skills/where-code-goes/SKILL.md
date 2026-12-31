@@ -38,6 +38,14 @@ the shell exports that variable. No file reads one from the process, except
 Process, the sandboxes and the traks placed on this machine are one seam, `machine`:
 `PUBLIC_SEAMS` holds the node layer and `NoSandboxesLayer`.
 
+**A host reads the engine's memory figures from three services `engineLayers` offers**, in a
+route it passes as `EngineEntry.routes`: `Details.held` and `ChangesMemory.held` for what each
+holds and its estimated heap bytes, and `StageMemory` for one reading of the process, `now`,
+and the readings around each `recent` stage of preparing a turn. They are measurements: they
+limit and free nothing, and a stage's rise is the whole process's, so it may belong to another
+stage running then. Both `held` reads leave timers and eviction order alone, and neither asks
+the store or git; a figure added to one does the same.
+
 **Under an external store, `.orkestra/` is the commit `origin`'s default branch names in
 the cache checkout, never the directory the engine was started in**, which nothing moves.
 Read it from the library `ProjectFiles` holds, never from disk. `ProjectFiles.refresh`

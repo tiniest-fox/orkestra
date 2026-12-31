@@ -16,6 +16,7 @@
 
 import { Clock, Context, Effect, Exit, Option, Scope } from "effect"
 import type { PreparingPhase, StageTime } from "../types/preparing.js"
+import { measured } from "./stage-memory.js"
 
 /** Moves a preparation `enter` entered on — a copy's count. */
 export type MovePhase = (phase: PreparingPhase) => Effect.Effect<void>
@@ -74,7 +75,10 @@ export const stagesWith =
   (trak, stage) =>
     Option.isNone(held) ? Effect.void : held.value.stageEnded(trak, stage)
 
-/** `work`, with how long it took handed to `record` as `stage` however it ends. */
+/**
+ * `work`, with how long it took handed to `record` as `stage` however it ends, and listed in
+ * `StageMemory` where the caller's context has one.
+ */
 export const timed = <A, E, R>(
   record: StageRecorder,
   trak: string,
@@ -82,7 +86,7 @@ export const timed = <A, E, R>(
   work: Effect.Effect<A, E, R>,
 ): Effect.Effect<A, E, R> =>
   Effect.flatMap(Clock.currentTimeMillis, (from) =>
-    Effect.onExit(work, (exit) =>
+    Effect.onExit(measured(trak, stage, work), (exit) =>
       Effect.flatMap(Clock.currentTimeMillis, (to) =>
         record(trak, {
           stage,

@@ -1,3 +1,10 @@
+client/src/api/transport.test.ts
+client/src/features/goal/GoalPage.test.tsx
+client/src/features/trak-detail/TrakDetailPage.controls.test.tsx
+client/src/features/trak-detail/TrakDetailPage.endings.test.tsx
+client/src/features/trak-detail/TrakDetailPage.pieces.test.tsx
+client/src/features/trak-detail/TrakDetailPage.test.tsx
+client/src/features/traks-list/TraksListPage.test.tsx
 src/app/changes.test.ts
 src/app/conditions.test.ts
 src/app/dto.test.ts

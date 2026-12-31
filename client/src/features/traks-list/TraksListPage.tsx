@@ -53,11 +53,12 @@
  */
 
 import type { ReactNode } from "react"
-import { Outlet, useNavigate, useRouterState } from "@tanstack/react-router"
+import { useNavigate, useRouterState } from "@tanstack/react-router"
 import { useUsage } from "./git/useUsage"
 import { stillView } from "./git/gitView"
 import { useGitBar } from "./git/useGitBar"
 import { useProjectProcesses } from "./processes/useProjectProcesses"
+import EarlyOutlet from "./EarlyOutlet"
 import ProjectTools from "./ProjectTools"
 import { useProjectTools } from "./useProjectTools"
 import { forgeBranches, rungsOf } from "./pullRung"
@@ -185,9 +186,9 @@ const TraksList = ({ opened }: { readonly opened: string | undefined }): ReactNo
       browser={tools.browser}
       off={off}
       early={useEarlyControls()}
-      // With a trak open the failure is said over that trak instead.
+      // With a drawer open the failure is said in it instead, since it covers this one.
       failed={
-        early?.stand !== "failed" || opened !== undefined
+        early?.stand !== "failed" || stacked
           ? undefined
           : { name: early.name, reason: early.failure?.reason, output: early.failure?.output }
       }
@@ -198,7 +199,7 @@ const TraksList = ({ opened }: { readonly opened: string | undefined }): ReactNo
       // It decides for itself whether there is anything to ask, once there is an engine to
       // subscribe with.
       offer={unready === undefined && <PushOffer />}
-      drawer={<Outlet />}
+      drawer={<EarlyOutlet />}
       tools={
         <ProjectTools
           tools={tools}
@@ -221,7 +222,7 @@ const TraksList = ({ opened }: { readonly opened: string | undefined }): ReactNo
 const TraksListPage = (): ReactNode => {
   // The trak in the drawer, whose row is marked open.
   const opened = useOpenTrak()
-  return useDrawerOnly() ? <Outlet /> : <TraksList opened={opened} />
+  return useDrawerOnly() ? <EarlyOutlet /> : <TraksList opened={opened} />
 }
 
 export default TraksListPage

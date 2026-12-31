@@ -54,7 +54,8 @@ export const statuses = new Map<string, number>()
 export const wrote: string[] = []
 
 const answer = async (input: string, init?: RequestInit): Promise<Response> => {
-  const path = new URL(input).pathname
+  // The served page's `<base>` is missing here, so under `/traks/…` a path resolves below it.
+  const path = new URL(input).pathname.replace(/^.*(?=\/api\/)/, "")
   asked.push(path)
   if ((init?.method ?? "GET") !== "GET") wrote.push(path)
   const queue = waiting.get(path)

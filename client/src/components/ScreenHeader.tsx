@@ -32,7 +32,12 @@
  * **No status chip, and no state words, anywhere in it.** What a thing is doing is the
  * pane's to say, in more detail than a phrase, and a chip here repeats it a hand's width
  * above. The metadata row names what the thing *is* — an id, the goal it belongs to, the
- * checkout being browsed — and nothing about where it stands.
+ * checkout being browsed — and nothing about where it stands. **One exception, on the trak
+ * header alone**: a trak opened before the engine answers has no pane to say it, so its state
+ * stands in the metadata row until its detail arrives (`TrakHeader`).
+ *
+ * **`start` is about the project, not the screen**: the engine starting under a page already
+ * drawn, as the word beside the title and `StartLine` on the header's lower edge.
  *
  * **The way out is Back on the left on a phone and Close on the right at desk.** The phone
  * screen is a pushed full page, so it goes back, where the edge swipe and the OS back already
@@ -52,7 +57,9 @@
 import type { ReactNode } from "react"
 import { Children, Fragment, isValidElement } from "react"
 import { ChevronLeft, X } from "lucide-react"
+import type { StartSaid } from "../hooks/useEarlyPage"
 import Button from "./Button"
+import StartLine, { StartWord } from "./StartLine"
 
 /**
  * A part's key: `Children.toArray` has already keyed every element by its place, and a
@@ -71,6 +78,7 @@ const ScreenHeader = ({
   menu,
   actions,
   last,
+  start,
 }: {
   /** The heading's content — a string, or a skeleton while it loads. */
   readonly title: ReactNode
@@ -93,6 +101,8 @@ const ScreenHeader = ({
   readonly actions?: ReactNode
   /** The actions row's last press, kept last when the row folds up and `action` joins it. */
   readonly last?: ReactNode
+  /** What to say of the project's start — `useDrawerStart`; absent for nothing to say. */
+  readonly start?: StartSaid | undefined
 }): ReactNode => {
   const close = phone ? undefined : onClose === undefined ? (
     <Button to="/" aria-label={closeLabel} variant="ghost" size="md" icon={X} />
@@ -108,7 +118,10 @@ const ScreenHeader = ({
             <Button to="/" aria-label="Back" variant="ghost" size="md" icon={ChevronLeft} />
           )}
           <div className="flex min-w-0 flex-1 flex-col gap-1.5 pt-0.5">
-            <h1 className="truncate text-base font-medium text-fg">{title}</h1>
+            <div className="flex min-w-0 items-center gap-2">
+              <h1 className="min-w-0 truncate text-base font-medium text-fg">{title}</h1>
+              {start !== undefined && <StartWord said={start} />}
+            </div>
             <p className="flex min-w-0 items-center gap-x-1.5 font-mono text-2xs text-fg-subtle">
               {Children.toArray(meta).map((part, i) => (
                 <Fragment key={keyOf(part)}>
@@ -156,6 +169,7 @@ const ScreenHeader = ({
         </div>
         {row && <div aria-hidden className="order-3 basis-full @6xl:hidden" />}
       </div>
+      {start !== undefined && <StartLine said={start} />}
     </header>
   )
 }

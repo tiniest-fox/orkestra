@@ -95,6 +95,7 @@ import type { LucideIcon } from "lucide-react"
 import type { ComponentType, FocusEvent, KeyboardEvent, ReactNode } from "react"
 import { useRef, useState } from "react"
 import { ChevronDown, MoreHorizontal } from "lucide-react"
+import type { Early } from "../format/early"
 import Button from "./Button"
 
 /** The trigger this component draws: the `⋯`, or a readout with a `face`. */
@@ -105,6 +106,8 @@ type Drawn = {
   readonly icon?: LucideIcon
   /** Words on the trigger. Given, the trigger is a readout that opens rather than a `⋯`. */
   readonly face?: ReactNode
+  /** On a page drawn before its engine answers — `Button`'s own. */
+  readonly early?: Early | undefined
 }
 
 /**
@@ -192,6 +195,7 @@ const OverflowMenu = (
           size="md"
           icon={props.icon ?? MoreHorizontal}
           trailing={props.face === undefined ? undefined : ChevronDown}
+          early={props.early}
           aria-label={props.label}
           aria-expanded={open}
           aria-haspopup="menu"

@@ -187,7 +187,11 @@ import FinishedView from "./finished/FinishedView"
 import GatePresses from "./cards/gate/GatePresses"
 import PermitPresses from "./cards/gate/PermitPresses"
 import ServerRequestPresses from "./cards/gate/ServerRequestPresses"
-import LoadingDrawer from "./LoadingDrawer"
+import LoadingPane from "./LoadingPane"
+import { type OpenedEarly, useEarlyTrak } from "./useEarlyTrak"
+import type { Chat } from "./chat-bar/useSendChat"
+import type { Early } from "../../format/early"
+import TitleGhost from "../../components/TitleGhost"
 import PieceBand from "./PieceBand"
 import DirectiveBlock from "./family/map/DirectiveBlock"
 import PositionStrip from "./family/map/PositionStrip"
@@ -479,6 +483,8 @@ interface MenuFacts {
   readonly drives: boolean
   /** A phone owner's Share…, on the header's menu alone. `undefined` draws none. */
   readonly onShare: (() => void) | undefined
+  /** A trak opened before the engine answered fades its header's menu on. */
+  readonly early: Early | undefined
 }
 
 /**
@@ -525,6 +531,7 @@ const endingsFor = (
         offer={offer}
         onAsk={ends.ask === undefined ? undefined : (ask) => ends.ask?.({ band, ask })}
         onShare={band === "page" ? facts.onShare : undefined}
+        early={band === "page" ? facts.early : undefined}
       />
     )
   const asked = ends.asked === undefined ? undefined : offers[ends.asked.band]
@@ -666,6 +673,8 @@ const topBands = (args: {
    * openers and the side panel's opener where the header is one row — `shareFor`.
    */
   readonly viewing: Viewing
+  /** What the header says of the project's start, while it fades. */
+  readonly start: OpenedEarly["start"]
 }): ReactNode => {
   const onPiece = args.here.id !== args.trak.id
   const { drives } = args.viewing.viewer
@@ -687,6 +696,7 @@ const topBands = (args: {
         owner={args.viewing.viewer.owner}
         goal={args.goal === undefined ? undefined : <GoalLink goal={args.goal} />}
         menu={args.endings.page}
+        start={args.start}
         share={share}
         actions={
           picker === undefined &&
@@ -1158,8 +1168,14 @@ const shareSheetFor = ({ access, acts, open, setOpen }: Viewing, phone: boolean)
   )
 
 /** What the menus are told about the viewer: the report's door, the level, and Share…. */
-const menuOf = (viewing: Viewing, onReport: (id: string) => void, phone: boolean): MenuFacts => ({
+const menuOf = (
+  viewing: Viewing,
+  onReport: (id: string) => void,
+  phone: boolean,
+  early: Early | undefined,
+): MenuFacts => ({
   onReport,
+  early,
   drives: viewing.viewer.drives,
   // A phone owner's alone: the desk's Share press is in the header beside the faces.
   onShare:
@@ -1194,10 +1210,17 @@ const navigatorFor = (args: {
   readonly changed: number | undefined
   /** Notes for the composer, where the viewer may leave one. */
   readonly noting: Noting | undefined
+  /** How the presses stand on a trak opened before the engine answered. */
+  readonly early: Early | undefined
 }): ReactNode =>
   args.phone ? (
     <>
-      <SurfaceBar level={args.level} onLevel={args.onLevel} changed={args.changed} />
+      <SurfaceBar
+        level={args.level}
+        onLevel={args.onLevel}
+        changed={args.changed}
+        early={args.early}
+      />
       {args.level === "step" && (
         <>
           <PositionStrip
@@ -1232,6 +1255,7 @@ const navigatorFor = (args: {
       onLevel={args.onLevel}
       onStep={args.onStep}
       changed={args.changed}
+      early={args.early}
     />
   )
 
@@ -1245,15 +1269,16 @@ const navigatorFor = (args: {
  * (`ChangeRequest`, `FinishedActs`).
  */
 const chromeFor = (
-  { noting, ...top }: Parameters<typeof topBands>[0] & { readonly noting: Noting },
-  nav: Omit<Parameters<typeof navigatorFor>[0], "changed" | "noting">,
+  { noting, ...top }: Omit<Parameters<typeof topBands>[0], "start"> & { readonly noting: Noting },
+  nav: Omit<Parameters<typeof navigatorFor>[0], "changed" | "noting" | "early">,
   changed: number | undefined,
   hidden: boolean,
+  { start, early }: OpenedEarly,
 ): ReactNode => (
   // `contents`, so the bands stay the drawer's own flex rows as they were without a wrapper.
   <div className={hidden ? "hidden" : "contents"}>
-    {topBands(top)}
-    {navigatorFor({ ...nav, changed, noting: notingOf(top.viewing.viewer, noting) })}
+    {topBands({ ...top, start })}
+    {navigatorFor({ ...nav, changed, early, noting: notingOf(top.viewing.viewer, noting) })}
   </div>
 )
 
@@ -1360,30 +1385,41 @@ const reportPaneFor = (
  * which at a spawn's piece is the piece — so Start waits on that trak having one: none yet,
  * or the archive has taken it, which leaves `worktree` naming it — the openers' question,
  * asked the same way.
+ *
+ * **The frame before the trak answers is drawn through this too**, with `loaded` absent, so
+ * the drawer, the header and its way out are the same elements in both and keep their focus.
  */
 const SideDrawer = ({
-  side,
-  trak,
-  here,
+  loaded,
   phone,
+  underBar,
   chrome,
-  report: opened,
   children,
 }: {
-  readonly side: SidePanel
-  /** The trak the page is of; `here` is the one owning the position, which may be a piece. */
-  readonly trak: TrakDetailDto
-  readonly here: TrakDetailDto
+  /** What only an answered trak has; `undefined` on the frame before it. */
+  readonly loaded:
+    | {
+        readonly side: SidePanel
+        /** The trak the page is of; `here` is the one owning the position, which may be a piece. */
+        readonly trak: TrakDetailDto
+        readonly here: TrakDetailDto
+        /** The report pane's state: where one is open it is the whole screen on a phone, the row on a desk. */
+        readonly report: ReportPaneState
+      }
+    | undefined
   readonly phone: boolean
+  /** `Drawer`'s own — the app's header stays above a phone's while the project starts. */
+  readonly underBar: boolean
   /** The header and the navigator — `chromeFor`. */
   readonly chrome: ReactNode
-  /** The report pane's state: where one is open it is the whole screen on a phone, the row on a desk. */
-  readonly report: ReportPaneState
   /** The rail and the pane's column, as one row. */
   readonly children: ReactNode
 }): ReactNode => {
-  useHoldWideDrawer(side.open && !phone)
-  const report = reportPaneFor([trak, here], opened, phone)
+  useHoldWideDrawer(loaded?.side.open === true && !phone)
+  const report =
+    loaded === undefined
+      ? undefined
+      : reportPaneFor([loaded.trak, loaded.here], loaded.report, phone)
   const body =
     phone && report !== undefined ? (
       report
@@ -1396,8 +1432,16 @@ const SideDrawer = ({
   // A link an agent wrote to one of this trak's processes, or to its pull request, opens the
   // panel there — every markdown on the screen, so it is provided around all of it. Not on a
   // phone, where the panel is a screen of its own and links stay as they were.
-  const linked = <MarkdownLinks follow={phone ? undefined : side.follow}>{body}</MarkdownLinks>
-  if (!side.open) return <Drawer label="Trak">{linked}</Drawer>
+  const linked = (
+    <MarkdownLinks follow={phone ? undefined : loaded?.side.follow}>{body}</MarkdownLinks>
+  )
+  if (loaded?.side.open !== true)
+    return (
+      <Drawer label="Trak" underBar={underBar}>
+        {linked}
+      </Drawer>
+    )
+  const { side, here } = loaded
   const panel = (
     <ProcessPanel
       trak={here.id}
@@ -1429,6 +1473,71 @@ const SideDrawer = ({
   )
 }
 
+/**
+ * The page before the trak's detail answers: the same drawer, header and navigator as the
+ * loaded one, element for element, over `LoadingPane`.
+ *
+ * **The header holds its line rather than stating one**: with nothing handed over, neither the
+ * name nor the state is known, and a trak reopened cold may be running or done. Where the
+ * host's lists name the trak — a page drawn before its engine answers — it says what they say.
+ *
+ * **The navigator is the real one with nothing to press**, so nothing moves between the two
+ * frames. A phone opened cold has none; one opened from the lists holds the strip's row empty.
+ */
+const loadingFor = (
+  { trak, early, start, underBar, page }: OpenedEarly,
+  chat: Chat,
+  phone: boolean,
+): ReactNode => {
+  const header = (
+    <TrakHeader
+      name={trak?.name ?? <TitleGhost label="Trak" />}
+      id={trak?.id ?? "—"}
+      standing={trak?.standing}
+      owner={trak?.owner}
+      goal={undefined}
+      menu={
+        trak === undefined ? undefined : (
+          <TrakControls offer={undefined} onAsk={undefined} onShare={undefined} early={early} />
+        )
+      }
+      share={undefined}
+      actions={undefined}
+      panel={undefined}
+      back={phone}
+      start={start}
+    />
+  )
+  const nav = !phone ? (
+    <StepBar
+      level="step"
+      mark={trak === undefined ? undefined : <StepMark row={trak.mark} />}
+      name={trak?.agent}
+      caption={trak === undefined ? "Loading…" : trak.instruction}
+      disabled
+      early={early}
+    />
+  ) : trak === undefined ? undefined : (
+    <>
+      <SurfaceBar level="step" onLevel={() => {}} changed={undefined} early={early} />
+      {/* `PositionStrip`'s row, with no marks in it yet. */}
+      <div className="h-11 shrink-0 border-b border-border bg-surface" />
+    </>
+  )
+  // The fragment is `topBands`'s, so React finds the header where the loaded page has it.
+  const chrome = (
+    <div className="contents">
+      <>{header}</>
+      {nav}
+    </div>
+  )
+  return (
+    <SideDrawer loaded={undefined} phone={phone} underBar={underBar} chrome={chrome}>
+      <LoadingPane chat={chat} phone={phone} trak={trak} page={page} />
+    </SideDrawer>
+  )
+}
+
 /** The drawer with no trak in it, because the detail could not be read at all. */
 const Unreadable = ({ said }: { readonly said: string }): ReactNode => (
   <Drawer label="Trak">
@@ -1456,9 +1565,18 @@ const useOpeningLevel = (id: string): readonly [Level, Dispatch<SetStateAction<L
   return [level, setLevel]
 }
 
+/**
+ * The pane's column. On a trak opened early it fades in from the muted look its controls had:
+ * the column mounts as the detail arrives, and `starting:` runs then alone.
+ */
+const columnOf = (early: Early | undefined): string =>
+  `flex min-h-0 min-w-0 flex-1 flex-col${early === undefined ? "" : " transition-opacity duration-200 starting:opacity-45"}`
+
 const TrakDetailPage = (): ReactNode => {
   const { id } = route.useParams()
   const { data, isError, error } = useTrakDetail(id)
+  // What a host's lists tell of it before that answers, and what the drawer says meanwhile.
+  const opened = useEarlyTrak(id, route.useSearch().spot, data !== undefined)
   // The breakpoint, read here and passed down: below it the drawer is the whole screen,
   // the surface bar replaces the step bar, and the strip across the Step tab the rail. Beside it, the
   // device's notifications about this trak closed as it opens.
@@ -1584,11 +1702,7 @@ const TrakDetailPage = (): ReactNode => {
   }
 
   if (data === undefined)
-    return isError ? (
-      <Unreadable said={error.message} />
-    ) : (
-      <LoadingDrawer chat={chat} phone={phone} />
-    )
+    return isError ? <Unreadable said={error.message} /> : loadingFor(opened, chat, phone)
 
   // A piece is read inside its parent and nowhere else, so an old link to one lands on the
   // parent standing at it. After the hooks and after the load, because it needs the log —
@@ -1599,10 +1713,10 @@ const TrakDetailPage = (): ReactNode => {
   /** `owner` past the load guard. It is `data` or a piece of it and neither can be missing
    *  here, which the compiler cannot see through the `??` above the hooks. */
   const here = owner ?? data
-  const { viewer } = viewing
+  const [{ viewer }, { underBar }] = [viewing, opened]
   // Each band's ending menu, with the pane's Archive shared wherever two surfaces act on
   // one trak — `endingsFor` carries the routing. A phone owner's Share… leads the header's.
-  const menu = menuOf(viewing, report.open, phone)
+  const menu = menuOf(viewing, report.open, phone, opened.early)
   const endings = endingsFor(data, here, ends, archiving, finishing, menu)
 
   // The gate's presses, the gate's form, and the footer band — `chatSlots` places them, and
@@ -1633,10 +1747,11 @@ const TrakDetailPage = (): ReactNode => {
     { phone, bands, parent: data.id, spot, level, prev, next, onLevel: changes.move, onStep: go },
     changes.files,
     typing.typing,
+    opened,
   )
 
   return (
-    <SideDrawer side={side} trak={data} here={here} phone={phone} chrome={chrome} report={report}>
+    <SideDrawer loaded={{ side, trak: data, here, report }} {...{ phone, chrome, underBar }}>
       {/* The rail and the pane are one row that runs to the foot of the drawer. It sits
           beside the pane rather than beside the whole drawer, so the header and the step
           bar still run the full width — the rail is about a position within the work and
@@ -1650,7 +1765,7 @@ const TrakDetailPage = (): ReactNode => {
       <div ref={typing.root} className={`flex min-h-0 flex-1${phone ? "" : " bg-canvas"}`}>
         {railFor(phone, bands, spot?.key, go, notingOf(viewer, noting))}
 
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div className={columnOf(opened.early)}>
           {/* An image an agent wrote is drawn out of the checkout belonging to whichever
               trak owns the position, which at a spawn's piece is the piece — the same
               `at` every press is keyed to, and for the same reason: a piece's shot is in

@@ -507,7 +507,10 @@ The one header a drawer screen draws: a title row — the way out, the title ove
 metadata row, at most one `action` and at most one ghost `⋯` — and under it an actions row,
 hung from the right, only where `actions` is given. **Every action is a 30px bordered
 press** and the menu is a ghost `⋯` at that height; it places them and sizes none of them.
-**No status chip and no state words in it**: the pane says what a thing is doing. **Once the
+**No status chip and no state words in it**: the pane says what a thing is doing. The one
+exception is a trak opened before the project's engine answers, whose pane has nothing to
+say yet — `TrakHeader` adds the row's own words until the detail arrives. `start` puts
+`StartWord` beside the title and `StartLine` on the header's lower edge. **Once the
 header itself is `@6xl` wide the actions row folds up into the title row** — a container
 query on its own width, so the 440px column beside the side panel keeps two rows on any
 screen — and being a container, it may hold nothing `fixed`. Folded, the `action` joins
@@ -689,6 +692,8 @@ segment's job.
   looks like is `StepMark`'s job, and that reads a `StepStatus` and a `MapRow` — types
   `components/` cannot see. A bar with nothing behind it takes the default: the mark for an
   entry that has not run.
+- **`early` is `Button`'s**, on `Tab`, `StepBar` and `trak-detail/SurfaceBar`: off and
+  muted, then faded on once the trak's own detail has answered. `disabled` alone snaps.
 - **The arrows stay, beside a `Rail` that can also be pressed.** They look vestigial once
   every position is on screen as its own press, but a piece's tile is 14px and stepping
   through a spawn by clicking is harder than pressing an arrow twice. The rail is for seeing where you are, the arrows for
@@ -708,7 +713,7 @@ cannot see — the same slot split as `StepBar`'s `mark`, and for the same reaso
 - **48 is measured, not chosen.** Below about 40 a 24px plate, the position marker and a
   gutter stop fitting together.
 - **Two drawers have to agree about it** — the detail page fills it, the cold-open frame
-  draws it empty. Same argument as `StepBar`'s `disabled`: the pane must not jump sideways when a plan
+  draws it empty, as does a trak opened before the engine answers. Same argument as `StepBar`'s `disabled`: the pane must not jump sideways when a plan
   arrives.
 - **It is in flow on every surface** of the detail page's desk layout. Nothing around it
   `transform`s: `Lightbox` and `ChangeSheet` are `fixed` inside the pane beside it, and a
@@ -769,6 +774,7 @@ rest is not written; each reads tokens that now exist, so they can be taken in a
 | `Link`                                                            | scattered `<a>`                                                                                                                            |
 | ✅ `Row`                                                          | the row shell in `TrakRow` — padding, hover, the three slots and the band below                                                            |
 | ✅ `Skeleton`                                                     | the shape of missing content — three shapes, for `EmptyState` and the trak tab                                                             |
+| ✅ `TitleGhost`                                                   | a drawer header's title before anything knows it, named for a screen reader                                                                |
 | ✅ `EmptyState`                                                   | the loading, empty and unreachable branches of both pages                                                                                  |
 | ✅ `StateBand`                                                    | the band inside `EmptyState`, for a screen that lays it over a list — the rail page while a project starts                                 |
 | ✅ `EmptySection`                                                 | an empty section among full ones — the decisions on the trak tab                                                                           |

@@ -1,5 +1,8 @@
 import type { KeyboardEvent, ReactNode } from "react"
 
+/** `PhoneHeader`'s box: its 48px row, its border and the notch's inset, which it pays. */
+const UNDER_BAR = "top-[calc(--spacing(12)+1px+var(--spacing-safe-t))]"
+
 /**
  * A region over the list, with an edge and a shadow.
  *
@@ -52,6 +55,9 @@ import type { KeyboardEvent, ReactNode } from "react"
  * is a `dialog` that Escape shuts — the role the desktop shell reads to hide a native page.
  * The phone never draws Files here; it has its own sheet.
  *
+ * **`underBar` is a phone's while the project's engine starts**: the app's own header says so,
+ * so the region starts below it rather than covering it, until there is nothing left to say.
+ *
  * Here rather than in a feature because both of those open one. It is vocabulary —
  * `components/README`'s test is *is this in the system*, not *how many callers are
  * there* — and a second copy would be a second width, a second edge and a second answer
@@ -63,6 +69,7 @@ const Drawer = ({
   dismiss,
   wide = false,
   fit,
+  underBar = false,
   children,
 }: {
   /** What the region is called, for anything that navigates by landmark. */
@@ -87,6 +94,8 @@ const Drawer = ({
    * three are set.
    */
   readonly fit?: { readonly top: number; readonly height: number }
+  /** Below the phone breakpoint, leave the app's own header on screen — `useDrawerStart`. */
+  readonly underBar?: boolean
   readonly children: ReactNode
 }): ReactNode => (
   <aside
@@ -113,7 +122,7 @@ const Drawer = ({
        included: the inset keeps the header's row out from under the notch, and it is
        0 everywhere else. */
     style={fit === undefined ? undefined : { top: fit.top, height: fit.height }}
-    className={`fixed top-0 bottom-0 z-30 flex sm:bottom-8 ${side === "left" ? "left-0 border-r" : "right-0 border-l"} ${wide ? "w-drawer-wide" : "w-drawer"} max-w-full flex-col overflow-hidden overscroll-contain border-border bg-surface pt-safe-t shadow-modal`}
+    className={`fixed bottom-0 z-30 flex sm:bottom-8 ${underBar ? UNDER_BAR : "top-0 pt-safe-t"} ${side === "left" ? "left-0 border-r" : "right-0 border-l"} ${wide ? "w-drawer-wide" : "w-drawer"} max-w-full flex-col overflow-hidden overscroll-contain border-border bg-surface shadow-modal`}
   >
     {children}
   </aside>

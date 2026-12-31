@@ -1196,6 +1196,14 @@ with the same props. No registry and no lookup at runtime.
     that trak's own query to have data. `useEarly` is that answer as the control draws it:
     `Button` takes it as `early`, and a control drawn by hand takes `earlyLook` with `disabled`.
     A new control on the list page takes one too, or it is on while the engine starts.
+  - An opened trak is `trak-detail/useEarlyTrak`: it holds what the lists say of that trak until
+    its detail answers, since the live list usually answers first. `loadingFor` and the loaded
+    page put the drawer, its header and its navigator at the same place in the tree, so Back
+    keeps its focus across the change; a wrapper added to one is added to the other.
+  - A new `TrakStateDto` decides its card in `trak-detail/earlyCard.ts`, whose switch does not
+    compile until it does. A state whose card the list cannot tell draws none.
+  - Any other drawer address draws `traks-list/EarlyOutlet`'s loading state until `ready`, so
+    its route never mounts early and never says *not found*.
 - **`useSignedInPerson` answers the same id in a project's client and on the rail page**, and
   `undefined` while it is not known, when no trak list is saved or drawn. A host's sign-out calls
   `clearTrakListCopies` once it has been answered.

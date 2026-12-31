@@ -43,6 +43,7 @@
 import type { ReactNode } from "react"
 import { useState } from "react"
 import { UserPlus } from "lucide-react"
+import type { Early } from "../../format/early"
 import MenuItem from "../../components/MenuItem"
 import OverflowMenu from "../../components/OverflowMenu"
 import BandQuestion, {
@@ -64,17 +65,27 @@ const TrakControls = ({
   offer,
   onAsk,
   onShare,
+  early,
 }: {
-  readonly offer: BandOffer
+  /** `undefined` before the trak's detail has answered, which draws the trigger shut. */
+  readonly offer: BandOffer | undefined
   /** A phone's: the page asks, in a sheet. `undefined` asks in the popover. */
   readonly onAsk: ((ask: BandAsk) => void) | undefined
   /** A phone owner's Share…, which opens the page's share sheet. `undefined` draws none. */
   readonly onShare: (() => void) | undefined
+  /** On a trak opened before the engine answered — `Button`'s own. */
+  readonly early?: Early | undefined
 }): ReactNode => {
   // Which confirmation is showing in place of the items, at a desk. Held here rather than in
   // the panel, which unmounts its body while it is shut — `onDismiss` is what puts it back at
   // the items, so a menu reopened after a cancel is not a confirmation nobody asked for again.
   const [asking, setAsking] = useState<BandAsk | undefined>(undefined)
+  if (offer === undefined)
+    return (
+      <OverflowMenu label="More options" early={early}>
+        {undefined}
+      </OverflowMenu>
+    )
   const { rebuild, report } = offer
   const ending = endingOf(offer.offers, offer.unfinished, offer.archiving)
 
@@ -91,7 +102,7 @@ const TrakControls = ({
   }
 
   return (
-    <OverflowMenu label="More options" onDismiss={cancel}>
+    <OverflowMenu label="More options" early={early} onDismiss={cancel}>
       {(shut) => {
         const ask = (what: BandAsk): void => {
           if (onAsk === undefined) {

@@ -1,3 +1,5 @@
+client/src/features/trak-detail/TrakDetailPage.endings.test.tsx
+client/src/features/trak-detail/TrakDetailPage.pieces.test.tsx
 test/contract/process-node.test.ts
 test/contract/provider-call-changes.test.ts
 test/contract/provider-claude-fixtures.test.ts

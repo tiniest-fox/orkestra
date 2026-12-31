@@ -1,0 +1,3 @@
+client/src/features/trak-detail/TrakDetailPage.controls.test.tsx
+client/src/features/trak-detail/TrakDetailPage.endings.test.tsx
+client/src/features/trak-detail/TrakDetailPage.header.test.tsx

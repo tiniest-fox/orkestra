@@ -4,7 +4,7 @@
 // `engine-restart.test.ts`'s, and an engine with a process of its own is
 // `boot-refusal.test.ts`'s.
 
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { connect } from "node:net"
 import { join } from "node:path"
 import { Deferred, Effect, Layer } from "effect"
@@ -15,16 +15,19 @@ import { Drives } from "../../src/app/drive.js"
 import { type EngineSeams, PUBLIC_SEAMS } from "../../src/app/layers.js"
 import { Events } from "../../src/workflow/domain/event.js"
 import { TrakId } from "../../src/workflow/domain/trak.js"
+import { Store } from "../../src/workflow/ports/store.js"
 import { StoreHealth } from "../../src/workflow/ports/store-health.js"
 import {
   begun,
   daemonRecord,
   emptyProject,
+  envFor,
   type Given,
   portIsFree,
   probe,
   started as start,
 } from "../support/in-process.js"
+import { seedLog } from "../support/seed.js"
 import { scriptedAgent, type Turn } from "../support/scripted-agent.js"
 
 const open: EngineHandle[] = []
@@ -159,8 +162,17 @@ const processState = () => ({
   env: { ...process.env },
 })
 
+const isAlive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
 /** A request whose connection stays open: its response's first bytes, and how it ends. */
-const heldOpen = (port: number, headers: readonly string[]) => {
+const heldOpen = (port: number, headers: readonly string[], path = "/api/stream") => {
   const socket = connect(port, "127.0.0.1")
   const closed = new Promise<void>((resolve) => {
     socket.once("close", () => {
@@ -173,7 +185,7 @@ const heldOpen = (port: number, headers: readonly string[]) => {
       resolve(chunk.toString())
     })
   })
-  socket.write(["GET /api/stream HTTP/1.1", "Host: localhost", ...headers, "", ""].join("\r\n"))
+  socket.write([`GET ${path} HTTP/1.1`, "Host: localhost", ...headers, "", ""].join("\r\n"))
   return { answered, closed }
 }
 
@@ -208,6 +220,68 @@ describe("stopping an engine", () => {
     await others()
   })
 
+  it("waits for a request's child that is slow to end on SIGTERM", async () => {
+    const project = emptyProject("slow-child")
+    const [pid, armed] = [join(project, "pid"), join(project, "armed")]
+    const env = envFor(project)
+    const bin = join(project, "bin")
+    mkdirSync(bin)
+    // Slow only once armed, so the boot's own git calls answer.
+    writeFileSync(
+      join(bin, "git"),
+      `#!/bin/sh
+export PATH='${env["PATH"] ?? ""}'
+[ -e '${armed}' ] || exec git "$@"
+trap '' TERM
+echo $$ >'${pid}.new' && mv '${pid}.new' '${pid}'
+sleep 1
+`,
+      { mode: 0o755 },
+    )
+    const engine = await started({ project, env: { ...env, PATH: `${bin}:${env["PATH"] ?? ""}` } })
+    writeFileSync(armed, "")
+    const request = heldOpen(engine.at.port, [], "/api/files")
+    await vi.waitFor(() => expect(existsSync(pid)).toBe(true), { timeout: 10_000 })
+    const child = Number(readFileSync(pid, "utf8"))
+    expect(isAlive(child)).toBe(true)
+
+    await engine.handle.stop()
+    expect(isAlive(child)).toBe(false)
+    await request.closed
+  })
+
+  it("waits for a host route's append to land before the store closes", async () => {
+    const project = emptyProject("late-append")
+    const entered = Effect.runSync(Deferred.make<void>())
+    const release = Effect.runSync(Deferred.make<void>())
+    const written: string[] = []
+    const append = Effect.gen(function* () {
+      const store = yield* Store
+      yield* Deferred.succeed(entered, undefined)
+      yield* Deferred.await(release)
+      const birth = [Events.trakCreated("A trak")]
+      written.push((yield* Effect.exit(seedLog(store, TrakId.make("late"), birth)))._tag)
+    }).pipe(Effect.uninterruptible)
+    const engine = await started({ project, routes: probe(append) })
+    const request = heldOpen(engine.at.port, [], "/api/probe")
+    await Effect.runPromise(Deferred.await(entered))
+
+    const over = vi.fn<() => void>()
+    void engine.handle.ended.then(over)
+    const stopped = engine.handle.stop()
+    await request.closed
+    expect(await portIsFree(engine.at.port)).toBe(true)
+    expect(over).not.toHaveBeenCalled()
+    await Effect.runPromise(Deferred.succeed(release, undefined))
+    await stopped
+    expect(written).toEqual(["Success"])
+
+    const again = await started({ project })
+    expect(JSON.stringify(await again.get("/api/traks"))).toContain("late")
+  })
+})
+
+describe("stopping engines again and again", () => {
   it("leaves the process as it was, however often engines start and stop", async () => {
     const project = emptyProject("repeats")
     const before = processState()

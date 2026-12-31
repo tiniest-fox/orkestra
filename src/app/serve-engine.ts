@@ -70,6 +70,7 @@ import { bundleReport, bundleState } from "./client-bundle.js"
 import { migrateAtBoot } from "./store-migrate.js"
 import type { OpenStoreSide } from "./store-move.js"
 import { SHIPPED_AGENTS } from "./packaged.js"
+import { type RequestHandlers, requestHandlers } from "./request-handlers.js"
 import type { Env } from "../agent/ports/engine-env.js"
 import type { Process } from "../agent/ports/process.js"
 
@@ -240,6 +241,8 @@ interface Booted {
   readonly checkouts: string | undefined
   /** The whole environment this engine was handed; `undefined` where it runs on `process.env`. */
   readonly handed: Env | undefined
+  /** The requests being answered, which a stop waits for. */
+  readonly handlers: RequestHandlers
 }
 
 /** The runner line an engine with no runner prints: a public engine reads no runner file. */
@@ -351,7 +354,9 @@ const programOf = (booted: Booted, answering: (at: EngineAddress) => void) =>
       ...(entry.routes === undefined ? {} : { routes: entry.routes }),
     })
     yield* HttpServer.logAddress
-    yield* HttpServer.serveEffect()(guard(drill ? readOnly(router) : router))
+    yield* booted.handlers.counted(
+      HttpServer.serveEffect()(guard(drill ? readOnly(router) : router)),
+    )
     // Announced from the address that was BOUND, not the one that was asked for. They
     // differ whenever `pnpm ui` stepped past a taken pair, and a record naming the
     // number nobody is listening on is worse than no record at all.
@@ -372,11 +377,14 @@ const programOf = (booted: Booted, answering: (at: EngineAddress) => void) =>
     Effect.provide(
       Layer.scopedContext(
         Effect.uninterruptible(
-          Layer.build(
-            NodeHttpServer.layer(closingEveryConnection, {
-              port: booted.port,
-              host: booted.plan.host,
-            }),
+          Effect.zipRight(
+            booted.handlers.awaited,
+            Layer.build(
+              NodeHttpServer.layer(closingEveryConnection, {
+                port: booted.port,
+                host: booted.plan.host,
+              }),
+            ),
           ),
         ),
       ),
@@ -443,7 +451,8 @@ const bootOf = Effect.fn("bootOf")(function* (
   // authorises nothing against the next.
   const token = mintToken()
   const { checkouts } = boot
-  return { entry, project, port, plan, token, drill, checkouts, handed } satisfies Booted
+  const handlers = requestHandlers()
+  return { entry, project, port, plan, token, drill, checkouts, handed, handlers } satisfies Booted
 })
 
 /**

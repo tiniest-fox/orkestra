@@ -18,3 +18,9 @@
   written first. Seen once, in a `verify-light` under load, as `expected [] to deeply equal
   [ 'bundle' ]`; passed on every run after. Waiting on the log first, as `waitsBesideSetup`
   above it does, fixes it.
+- **An engine's sweeps are stopped after the store under them has closed.** In `programOf` in
+  `src/app/serve-engine.ts` the boot's actors, a host's own among them, are forked into the
+  outermost scope, which closes after `engineLayers` is released. A stop waits for them, but an
+  append one of them is in the middle of fails with `database is not open`. Reproduced with a
+  host actor whose append could not be interrupted. Closing the actors' scope inside the layers
+  fixes it, and moves when `daemon.json` is removed.

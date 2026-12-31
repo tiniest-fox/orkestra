@@ -1,4 +1,8 @@
+test/contract/provider-codex-fixtures.test.ts
 test/e2e/composer-conversation.test.ts
 test/e2e/deploy.test.ts
 test/e2e/engine-tools.test.ts
 test/e2e/pull-request.test.ts
+test/e2e/rest-report.test.ts
+test/e2e/runner-codex.test.ts
+test/e2e/worktrees.test.ts

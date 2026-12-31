@@ -1,6 +1,6 @@
 ---
 name: where-code-goes
-description: Decide where a new file belongs in orkestra and what it may import. Read before creating any file under src/, before moving code between modules, before adding a provider, before adding a route to the engine, before starting engine work that outlives its request or turn, before calling a macOS-only tool or writing state about the machine, and whenever a lint error mentions no-restricted-imports.
+description: Decide where a new file belongs in orkestra and what it may import. Read before creating any file under src/, before moving code between modules, before adding a provider, before adding a route to the engine, before starting engine work that outlives its request or turn, before adding a path that starts an agent turn or makes a trak's first checkout, before calling a macOS-only tool or writing state about the machine, and whenever a lint error mentions no-restricted-imports.
 ---
 
 # Where code goes
@@ -54,10 +54,14 @@ fetch, a pull, a push, a merge — goes into `refreshingVcs` in `src/app/project
 one left out serves the old config until the next call that is in it. `Vcs.levelCache` is the
 one exception: `src/app/boot-update.ts` calls it and reads the files itself, to say why a read failed.
 
-**Where a host hands over an update, new work that an agent does waits for it** — the
-**boot hold**, `src/workflow/ports/boot-hold.ts`. A new kind of agent turn waits through
-`afterBootHold`, on a fiber a person can stop and under no permit a press takes, then reads its
-log and the project files again. A read, a press or a rejoined turn never waits.
+**Where a host hands over an update, a trak's first checkout and every fresh agent turn wait
+for it** — the **boot hold**, `src/workflow/ports/boot-hold.ts`. Nothing fails where a new path
+to either skips the wait: it starts on the old commit and the old agent files. A new `Command`
+that does either is named in `waitsForHold` in `src/workflow/runtime.ts`, and `afterHold` there
+does the rest. A turn no command runs waits through `afterBootHold`, on a fiber a person can
+stop and under no permit a press takes. It reads its log and takes `withProjectFiles` inside
+that wait, because a pair taken outside it is the old one. A read, a press or a rejoined turn
+never waits.
 
 **Who sees, presses or reads a trak or a goal is asked of `People`** (`src/app/people.ts`).
 A new question of that kind is a method on `PeopleShape`, and `PublicPeopleLayer` answers

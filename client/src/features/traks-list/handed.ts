@@ -4,6 +4,11 @@
  *
  * The forge and the file counts are matched by branch and by trak, so what was handed over
  * still says something about the live list's rows until its own answer arrives.
+ *
+ * **The handed listing comes before the query's own**, the other way round from every other
+ * part. It is dropped once the engine answers, so until then the query can hold only a listing
+ * restored from this browser's storage. `rungsOf` reads a listing's tag alone, which carries no
+ * time to compare; the branches of both are merged by time in `newest`.
  */
 
 import type { ForgeListingDto, TrakListDto } from "../../api/types"
@@ -47,7 +52,7 @@ export const drawnFrom = (
   const kept = handed?.files?.filter(([id]) => live.list === undefined || counted.has(id)) ?? []
   return {
     list,
-    forge: live.forge ?? handed?.forge,
+    forge: handed?.forge ?? live.forge,
     memory: newest(live.memory, handed),
     files: kept.length === 0 ? live.files : new Map([...kept, ...live.files]),
     asked: askedBranches(forgeBranches(traks)),

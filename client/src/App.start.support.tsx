@@ -6,7 +6,12 @@
  */
 
 import type { ReactNode } from "react"
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import {
+  type DehydratedState,
+  hydrate,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query"
 import { act, cleanup, render } from "@testing-library/react"
 import { afterEach, beforeEach, vi } from "vitest"
 import App from "./App"
@@ -101,9 +106,13 @@ export const stands = async (
   await pass(10)
 }
 
-/** Mount the app, and `beside` it in the same client. */
-export const mount = async (beside?: ReactNode): Promise<QueryClient> => {
+/** Mount the app, and `beside` it in the same client, which may start out `restored`. */
+export const mount = async (
+  beside?: ReactNode,
+  restored?: DehydratedState,
+): Promise<QueryClient> => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  if (restored !== undefined) hydrate(client, restored)
   render(
     <QueryClientProvider client={client}>
       <App />

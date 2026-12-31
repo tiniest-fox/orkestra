@@ -47,6 +47,11 @@ describe("what the list draws", () => {
     ])
   })
 
+  it("reads the handed listing before one the query holds, which is a restored one", () => {
+    const forge = { _tag: "NoOrigin" } as const
+    expect(drawnFrom({ ...NOTHING, forge: makeListing() }, { forge }).forge).toBe(forge)
+  })
+
   it("is the answers alone on an ordinary page", () => {
     expect(drawnFrom(NOTHING, undefined)).toMatchObject(NOTHING)
   })

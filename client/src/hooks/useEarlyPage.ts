@@ -12,6 +12,10 @@
  * storage, and `placeholderData` disappears when the read fails. The first live answer drops
  * the handed part here for good, so a later eviction from the cache cannot bring it back.
  *
+ * **Only a request this page sent counts as an answer**, never data that enters the cache
+ * another way: `main.tsx` restores the forge's answers from this browser's storage, and one of
+ * those can be older than what the host handed over.
+ *
  * **`useAnswered` is what turns a control on**: whether the engine itself has answered for the
  * part the control acts on. `useEarly` is the same answer as a control draws it. An opened trak needs no such question, since nothing is handed
  * over for its detail: its own query having data is the answer.
@@ -237,13 +241,14 @@ export const useStartingPage = (): void => {
       // In the batch the queries' own readers redraw in, so no row is drawn from neither.
       notifyManager.schedule(notify)
     }
-    const cache = client.getQueryCache()
-    for (const query of cache.getAll()) if (query.state.data !== undefined) hear(query.queryKey)
-    return cache.subscribe((event: QueryCacheNotifyEvent) => {
-      if (event.type !== "added" && event.type !== "updated") return
+    // No look at what the cache already holds: this runs before any query has asked, so that is
+    // restored. A restore adds a query or sets its state, and `setQueryData` succeeds `manual`.
+    return client.getQueryCache().subscribe((event: QueryCacheNotifyEvent) => {
+      if (event.type !== "updated" || event.action.type !== "success") return
+      if (event.action.manual === true) return
       // oxlint-disable-next-line typescript/no-unsafe-assignment -- the event types its query at `any`
       const query: Query = event.query
-      if (query.state.data !== undefined) hear(query.queryKey)
+      hear(query.queryKey)
     })
   }, [client, early])
 

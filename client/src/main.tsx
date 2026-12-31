@@ -13,7 +13,8 @@ import { holdQueriesUnseen } from "./quietQueries"
 // shares at the outermost layer — every hook's cache, including the polling.
 const queryClient = new QueryClient()
 
-// Before the first mount, so a page opened in a background tab asks nothing either.
+// Before the first mount, so a page opened in a background tab, or before its engine answers,
+// asks nothing either.
 holdQueriesUnseen(pageSeen, watchPageSeen)
 
 // **`localStorage` and not `sessionStorage`**: what this is for is the tab being closed and
@@ -31,17 +32,6 @@ const persister = createSyncStoragePersister({
 const container = document.getElementById("root")
 if (container === null) throw new Error("index.html is missing #root")
 
-// The push handlers, registered at load so a subscription has a worker to attach to —
-// iOS refuses to subscribe before one is active. The worker caches nothing, so failing
-// to register costs notifications and nothing else; `catch` because an insecure origin
-// (the `--host` LAN address) rejects here and the app is otherwise fine there.
-//
-// Relative to the page's `<base>`, so under a host's `/p/x/` the worker is `/p/x/sw.js`
-// and its default scope is `/p/x/` — one worker, and one push subscription, per project.
-if ("serviceWorker" in navigator) {
-  navigator.serviceWorker.register(new URL("sw.js", document.baseURI)).catch(() => {})
-}
-
 createRoot(container).render(
   // **Only the forge's answers are written down, and only for an hour.** Everything else
   // this app holds — a trak's log, its transcript, a diff — is the engine's and is a replay
@@ -56,7 +46,8 @@ createRoot(container).render(
   // allow-list above** — a mutation has no query key for one to read. The library's default
   // persists any *paused* mutation, and `networkMode: "online"` pauses one whenever
   // the browser goes offline — which says nothing about the engine, since it is on
-  // localhost — or nobody can see the page (`quietQueries`). So wifi dropping while somebody
+  // localhost — or the page is unseen or its
+  // engine still starting (`quietQueries`). So wifi dropping while somebody
   // presses Approve or Send would write that press into `localStorage` with its variables,
   // under the same store the hour is measured over. Every press in this client either spends real money or moves a trak, and neither
   // is a thing to replay out of storage with nobody at the keyboard.

@@ -7,6 +7,7 @@
 
 import type { ReactNode } from "react"
 import { CloudOff, Loader2, Unlink } from "lucide-react"
+import type { Early } from "../../../format/early"
 import DockTab from "../DockTab"
 import { GIT_GLYPH } from "./GitAction"
 import { actionBadge, actionLabel } from "./actionBadge"
@@ -16,9 +17,11 @@ const SIZE = 20
 
 const ActionTab = ({
   view,
+  early,
   onClick,
 }: {
   readonly view: GitView
+  readonly early: Early | undefined
   readonly onClick: () => void
 }): ReactNode => {
   const { cell } = view
@@ -44,6 +47,7 @@ const ActionTab = ({
       }
       badge={actionBadge(view)}
       muted={quiet && actionBadge(view) === undefined}
+      early={early}
       onClick={onClick}
     />
   )

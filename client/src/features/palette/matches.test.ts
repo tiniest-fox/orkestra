@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import { makeTrak } from "../../fixtures"
 import {
   badgeOf,
+  findTitles,
   folderOf,
   linesByFile,
   marked,
@@ -9,6 +10,14 @@ import {
   pathsMatching,
   traksMatching,
 } from "./matches"
+
+describe("findTitles", () => {
+  it("matches the title a row draws, which is the request where there is no title", () => {
+    const titled = makeTrak({ id: "decide-1", title: "Retry once", description: "decide" })
+    const untitled = makeTrak({ description: "Host Decide errors" })
+    expect(findTitles("decide", [titled, untitled]).live).toStrictEqual([untitled])
+  })
+})
 
 describe("traksMatching", () => {
   it("matches a title, a request or an id, ignoring case", () => {

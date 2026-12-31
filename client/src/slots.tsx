@@ -2,12 +2,25 @@ import type { ReactNode } from "react"
 import type { LucideIcon } from "lucide-react"
 import type { Step } from "./api/frame"
 import type { HostTransport } from "./api/rail"
-import type { GoalDto, RailProjectDto, RailStateDto, TrakDetailDto } from "./api/types"
+import type { TrakListCopy } from "./api/trakListCopy"
+import type {
+  CliUsageDto,
+  ForgeListingDto,
+  GoalDto,
+  GoalListDto,
+  HostedProcessDto,
+  HostGitDto,
+  RailProjectDto,
+  RailStateDto,
+  TrakDetailDto,
+  TrakListDto,
+} from "./api/types"
+import type { AgentMark } from "./format/glyph"
 import type { Cli } from "./format/modelName"
 
 // Where a host may draw something of its own into a public screen. Each slot is a
-// component, or for the rail's host parts and a start's block a hook whose answer draws
-// nothing, and its public default draws nothing — or is `undefined`, where the screen around it reads differently
+// component, or for the rail's host parts, a start's block and a project's start a hook whose
+// answer draws nothing, and its public default draws nothing — or is `undefined`, where the screen around it reads differently
 // with no press there, as `ServerConnect` is. A host's client build may redirect every import of this file to
 // its own module, which exports the same names with the same props — so which file this
 // is, the build decides.
@@ -232,3 +245,53 @@ export interface StartBlock {
  * arrives after that leaves the page open with its message in the field's place instead.
  */
 export const useStartBlock = (_cli: Cli): StartBlock | undefined => undefined
+
+/**
+ * The lists a host already holds of a project, which its page draws until the engine's own
+ * answers replace them. **Only `list` is required**: a part left out draws as it does before
+ * its first answer, never as an error.
+ */
+export interface HandedLists {
+  readonly list: TrakListDto
+  readonly goals?: GoalListDto | undefined
+  /** Each agent's name and icon, which is all the list draws of one. */
+  readonly agents?: readonly AgentMark[] | undefined
+  /**
+   * What the forge says about the branches of `list`'s finished traks. Its entries carry no
+   * time, so an answer this browser stored outranks them; hand over `pulls` with it, which do.
+   */
+  readonly forge?: ForgeListingDto | undefined
+  /** What the forge last said about each branch, and when. */
+  readonly pulls?: TrakListCopy["pulls"] | undefined
+  /** Each row's uncommitted file count, by trak id. */
+  readonly files?: TrakListCopy["files"] | undefined
+  readonly git?: HostGitDto | undefined
+  readonly usage?: readonly CliUsageDto[] | undefined
+  readonly processes?: readonly HostedProcessDto[] | undefined
+}
+
+/** Where a project's start stands, and what its page may draw until the engine answers. */
+export interface ProjectStart {
+  /** `ready` once the engine answers requests. It may go from `failed` back to `starting`. */
+  readonly stand: "starting" | "failed" | "ready"
+  /** The project's name, as the host shows it. */
+  readonly name: string
+  /** Why the start failed, and the last lines the engine printed. Read only while `failed`. */
+  readonly failure?: RailProjectDto["failure"]
+  /** Absent for a page that waits for its engine as an ordinary page does. */
+  readonly lists: HandedLists | undefined
+}
+
+/**
+ * Where the start of this page's project stands, for a host that serves the page before the
+ * project's engine answers. With lists, the page draws them at its first render, sends the
+ * engine nothing until `ready`, and then becomes the live page without a reload —
+ * `hooks/useEarlyPage.ts`. The host rerenders the page when the answer changes.
+ *
+ * **The first render decides, and the first `ready` is final.** A page whose first answer is
+ * `undefined`, or has no lists, is an ordinary page for its whole life, since it has already
+ * sent its requests. Lists handed over later are ignored, and so is any answer after `ready`.
+ *
+ * The public build has no host, so every page is an ordinary one.
+ */
+export const useProjectStart = (): ProjectStart | undefined => undefined

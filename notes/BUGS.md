@@ -18,6 +18,10 @@
   written first. Seen once, in a `verify-light` under load, as `expected [] to deeply equal
   [ 'bundle' ]`; passed on every run after. Waiting on the log first, as `waitsBesideSetup`
   above it does, fixes it.
+- **Opening a trak scrolls the list behind it to the top.** The router resets the window's scroll
+  on every push, and the list scrolls in the window, so on a desk the rows jump under the drawer;
+  Back restores them. Seen in Chromium at both widths on an ordinary page, with the list scrolled
+  400 px. `resetScroll: false` on the moves that open a drawer is the likely fix, untried.
 - **An engine's sweeps are stopped after the store under them has closed.** In `programOf` in
   `src/app/serve-engine.ts` the boot's actors, a host's own among them, are forked into the
   outermost scope, which closes after `engineLayers` is released. A stop waits for them, but an

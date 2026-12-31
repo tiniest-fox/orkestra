@@ -9,6 +9,7 @@ import { Server } from "lucide-react"
 import type { HostedProcessDto } from "../../../api/types"
 import ProcessGlyph from "../../../components/ProcessGlyph"
 import { openerState } from "../../../format/hosted"
+import type { Early } from "../../../format/early"
 import DockTab from "../DockTab"
 import { processCount, tally } from "./projectProcesses"
 
@@ -16,9 +17,11 @@ const SIZE = 20
 
 const ProcessesTab = ({
   processes,
+  early,
   onClick,
 }: {
   readonly processes: readonly HostedProcessDto[]
+  readonly early: Early | undefined
   readonly onClick: () => void
 }): ReactNode => {
   const worst = openerState(processes)
@@ -35,6 +38,7 @@ const ProcessesTab = ({
       }
       badge={count === undefined ? undefined : { text: String(count.n), tone: count.tone }}
       muted={processes.length === 0}
+      early={early}
       onClick={onClick}
     />
   )

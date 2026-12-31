@@ -58,7 +58,7 @@ numbers at the sites, and the sites carry their own reasons.
 | rung | what sits there                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 10   | raised inside its own surface — a row's control over the full-row click overlay (`Row`), a card's pinned header over the body scrolling under it (`trak-detail/cards/CardShell`), a panel over the thing it hangs off (`OverflowMenu`, `RoleChip`, `trak-detail/finished/acts/FinishedActs`, the breakdown the chat bar's context line opens, with the line's press over the spend row, in `trak-detail/tokens/ContextLine`), a working strip over a card's corner (`trak-detail/pull-request/PullRequestPane`), the login field over the strip that drops out from behind it (whose `z-0` is the ground a raised sibling starts hidden behind, not a rung) |
-| 20   | a band the content passes under — the list's bar (`AppBar`), the dock (`traks-list/Dock`), every screen's header (`ScreenHeader`) and the piece band (`trak-detail/PieceBand`), the finished pane's press band over the card scrolling under it (`trak-detail/finished/acts/FinishedFoot`), and the desk's position rail, so the hover card hanging off a mark clears the pane's pinned card headers beside it (`trak-detail/family/map/TrakRail`)                                                                                                                                                                                                          |
+| 20   | a band the content passes under — the list's bar (`AppBar`), the dock (`traks-list/Dock`), the panel a failed start sticks over the foot of the list (`traks-list/TraksListView`), every screen's header (`ScreenHeader`) and the piece band (`trak-detail/PieceBand`), the finished pane's press band over the card scrolling under it (`trak-detail/finished/acts/FinishedFoot`), and the desk's position rail, so the hover card hanging off a mark clears the pane's pinned card headers beside it (`trak-detail/family/map/TrakRail`)                                                                                                                  |
 | 30   | the drawer (`Drawer`), over the bands and everything on them, and the desktop git strip beside it (`traks-list/git/GitStrip`) — the drawer stops at its top edge, and it comes after the drawer in the tree so its card, its notice and its menu open over the drawer's foot — and the desk's Files panel (`files/FilesPanel`), after both                                                                                                                                                                                                                                                                                                                  |
 | 40   | over the whole window — the picture, the sheets (`Lightbox`, `trak-detail/changes/ChangeSheet`, `trak-detail/chat-bar/RecomposeSheet`, `Sheet`, `ConfirmSheet`), the ⌘K palette (`palette/Palette`) and a file on a phone (`files/PhoneFile`)                                                                                                                                                                                                                                                                                                                                                                                                               |
 
@@ -115,6 +115,9 @@ tree — which is why `href` is for a page off the app and never an in-app path.
   mixed in. Weight rather than hue, which is what keeps it off the accent.
 - **The `kbd` chip is a recess inside the button** — a plate, no border, `surface-2` on a
   light button and the label's own colour at 22% on a filled one.
+- **`early` is for a page drawn before its engine answers** (`format/early.ts`): `waiting`
+  disables the press, a `to` link included, and it fades on once it is `live`. An ordinary
+  page passes `undefined`. A control drawn outside `Button` takes `earlyLook` or `earlyCell`.
 - **`ref` reaches the `<button>`, and is the only prop here that is not about appearance.**
   `ButtonHTMLAttributes` carries none, so it is declared on the button half. `Confirmation`
   is the caller: it needs the node to move focus onto its own press. Without it, a component
@@ -504,7 +507,10 @@ The one header a drawer screen draws: a title row — the way out, the title ove
 metadata row, at most one `action` and at most one ghost `⋯` — and under it an actions row,
 hung from the right, only where `actions` is given. **Every action is a 30px bordered
 press** and the menu is a ghost `⋯` at that height; it places them and sizes none of them.
-**No status chip and no state words in it**: the pane says what a thing is doing. **Once the
+**No status chip and no state words in it**: the pane says what a thing is doing. The one
+exception is a trak opened before the project's engine answers, whose pane has nothing to
+say yet — `TrakHeader` adds the row's own words until the detail arrives. `start` puts
+`StartWord` beside the title and `StartLine` on the header's lower edge. **Once the
 header itself is `@6xl` wide the actions row folds up into the title row** — a container
 query on its own width, so the 440px column beside the side panel keeps two rows on any
 screen — and being a container, it may hold nothing `fixed`. Folded, the `action` joins
@@ -686,6 +692,8 @@ segment's job.
   looks like is `StepMark`'s job, and that reads a `StepStatus` and a `MapRow` — types
   `components/` cannot see. A bar with nothing behind it takes the default: the mark for an
   entry that has not run.
+- **`early` is `Button`'s**, on `Tab`, `StepBar` and `trak-detail/SurfaceBar`: off and
+  muted, then faded on once the trak's own detail has answered. `disabled` alone snaps.
 - **The arrows stay, beside a `Rail` that can also be pressed.** They look vestigial once
   every position is on screen as its own press, but a piece's tile is 14px and stepping
   through a spawn by clicking is harder than pressing an arrow twice. The rail is for seeing where you are, the arrows for
@@ -705,7 +713,7 @@ cannot see — the same slot split as `StepBar`'s `mark`, and for the same reaso
 - **48 is measured, not chosen.** Below about 40 a 24px plate, the position marker and a
   gutter stop fitting together.
 - **Two drawers have to agree about it** — the detail page fills it, the cold-open frame
-  draws it empty. Same argument as `StepBar`'s `disabled`: the pane must not jump sideways when a plan
+  draws it empty, as does a trak opened before the engine answers. Same argument as `StepBar`'s `disabled`: the pane must not jump sideways when a plan
   arrives.
 - **It is in flow on every surface** of the detail page's desk layout. Nothing around it
   `transform`s: `Lightbox` and `ChangeSheet` are `fixed` inside the pane beside it, and a
@@ -766,6 +774,7 @@ rest is not written; each reads tokens that now exist, so they can be taken in a
 | `Link`                                                            | scattered `<a>`                                                                                                                            |
 | ✅ `Row`                                                          | the row shell in `TrakRow` — padding, hover, the three slots and the band below                                                            |
 | ✅ `Skeleton`                                                     | the shape of missing content — three shapes, for `EmptyState` and the trak tab                                                             |
+| ✅ `TitleGhost`                                                   | a drawer header's title before anything knows it, named for a screen reader                                                                |
 | ✅ `EmptyState`                                                   | the loading, empty and unreachable branches of both pages                                                                                  |
 | ✅ `StateBand`                                                    | the band inside `EmptyState`, for a screen that lays it over a list — the rail page while a project starts                                 |
 | ✅ `EmptySection`                                                 | an empty section among full ones — the decisions on the trak tab                                                                           |
@@ -783,6 +792,8 @@ rest is not written; each reads tokens that now exist, so they can be taken in a
 | ✅ `BarDoors`                                                     | what the bar's slot holds — search, the openers, New Trak — one copy for the live page and the remembered one                              |
 | ✅ `Mark`                                                         | the favicon redrawn — the bar, and the desktop shell's two pages                                                                           |
 | ✅ `PhoneHeader`                                                  | the phone's one header over the list — picture, eyebrow, name, then `waiting` and `end`                                                    |
+| ✅ `StartLine`                                                    | the project's engine starting under a page already drawn — a 2px line on the bar's lower edge, and `StartWord` beside the name             |
+| ✅ `StartFailedPanel`                                             | what that page says when its engine did not start — the host's reason, and the engine's last lines behind Output. The caller places it     |
 | ✅ `PhoneSearch`                                                  | search on a phone, a 44px press — the bar's door, and a host's header over a frame                                                         |
 | ✅ `Markdown`                                                     | `whitespace-pre-wrap` on every string an agent wrote — messages, sections                                                                  |
 | ✅ `Figure`                                                       | the frame each figure drew for itself — every block of markdown that is not prose                                                          |

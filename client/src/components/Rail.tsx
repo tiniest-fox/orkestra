@@ -2,7 +2,7 @@
  * The strip down the left of the drawer's pane: a fixed width, an edge, and whatever the
  * caller draws in it.
  *
- * **Two drawers have to agree about it**, and only one of them knows what a trak is. `TrakRail` fills it; `LoadingDrawer` draws
+ * **Two panes have to agree about it**, and only one of them knows what a trak is. `TrakRail` fills it; `LoadingPane` draws
  * it empty, for exactly the reason it already draws `StepBar` `disabled` — so nothing
  * moves between the frame before a trak exists and the frame after. A second copy of this width would be a second answer about where the pane starts,
  * and the jump would appear at the one moment a person is watching.

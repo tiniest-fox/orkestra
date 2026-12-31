@@ -32,6 +32,7 @@
 import { Link } from "@tanstack/react-router"
 import type { ReactNode } from "react"
 import type { GoalDto } from "../../api/types"
+import type { Early } from "../../format/early"
 import { goalAsk, goalInk, goalSolid, goalTitle, goalWords, pullLine } from "../../format/goal"
 import { familyProgress } from "../../format/subgoals"
 import FaceStack from "../../components/FaceStack"
@@ -46,6 +47,7 @@ const GoalBanner = ({
   faces,
   phone,
   tiles,
+  early,
 }: {
   readonly goal: GoalDto
   /** The goal is open in the drawer beside the list. */
@@ -57,6 +59,8 @@ const GoalBanner = ({
   readonly phone: boolean
   /** Its live sub-goals as tiles, where it has any. */
   readonly tiles: ReactNode
+  /** `waiting` until the live goals arrive: it opens nothing, and its text keeps full color. */
+  readonly early: Early | undefined
 }): ReactNode => {
   const { label, ink } = goalWords(goal)
   const ask = goalAsk(goal)
@@ -78,8 +82,9 @@ const GoalBanner = ({
             <Link
               to="/goals/$id"
               params={{ id: goal.id }}
+              disabled={early === "waiting"}
               aria-label={`Goal: ${title}`}
-              className="min-w-0 truncate text-base font-medium text-fg outline-none after:absolute after:inset-0"
+              className={`min-w-0 truncate text-base font-medium text-fg outline-none after:absolute after:inset-0 ${early === "waiting" ? "cursor-default" : ""}`}
             >
               {title}
             </Link>
@@ -118,7 +123,7 @@ const GoalBanner = ({
       {tiles}
       <span
         aria-hidden
-        className={`pointer-events-none absolute inset-0 border ${corners} ${open ? "border-accent/60" : "border-border group-hover:border-accent/60 group-has-[a:focus-visible]:border-accent"}`}
+        className={`pointer-events-none absolute inset-0 border ${corners} ${early === "waiting" ? "border-border" : open ? "border-accent/60" : "border-border group-hover:border-accent/60 group-has-[a:focus-visible]:border-accent"}`}
       />
     </div>
   )

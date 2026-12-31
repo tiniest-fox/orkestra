@@ -201,8 +201,26 @@ export const formOfPixels = (pixels: Uint8ClampedArray, side: number): IconForm 
 }
 
 /**
- * The address a project's frame loads, or `undefined` where it can have no frame: its engine
- * is not started, or the desktop shell draws it in a view of its own and sends no `href`.
+ * Whether the host can serve the project's own page now, though its engine is not started: the
+ * page draws the lists the host holds until the engine answers. Not a clone, and not a project
+ * with no `.orkestra/`, whose panes say something no list can.
  */
-export const frameHref = (project: RailProjectDto | undefined): string | undefined =>
-  project?.engine === "started" ? project.href : undefined
+export const startsEarly = (project: RailProjectDto): boolean =>
+  project.remembered === true &&
+  project.href !== undefined &&
+  project.progress === undefined &&
+  project.noOrkestra === undefined &&
+  (project.engine === "asleep" || project.engine === "starting" || project.engine === "failed")
+
+/**
+ * Where the selected project's start stands, for the header a host's page draws over its
+ * frame on a phone; `undefined` where the pane or the waiting screen says it instead.
+ */
+export const standOf = (
+  project: RailProjectDto | undefined,
+): "starting" | "failed" | "ready" | undefined => {
+  if (project === undefined) return undefined
+  if (project.engine === "started") return "ready"
+  if (!startsEarly(project)) return undefined
+  return project.engine === "failed" ? "failed" : "starting"
+}

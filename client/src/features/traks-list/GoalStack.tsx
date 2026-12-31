@@ -17,6 +17,7 @@
 
 import type { ReactNode } from "react"
 import type { GoalDto, PersonDto } from "../../api/types"
+import type { EarlyControls } from "../../format/early"
 import GoalBanner from "./GoalBanner"
 import GoalDoor from "./GoalDoor"
 import GoalNewRow from "./GoalNewRow"
@@ -32,6 +33,7 @@ const GoalStack = ({
   people,
   onDismiss,
   dismissing,
+  early,
 }: {
   /** The goals not dismissed. */
   readonly goals: readonly GoalDto[]
@@ -43,11 +45,13 @@ const GoalStack = ({
   readonly onDismiss: (id: string) => void
   /** The goal a dismissal is in flight for: its row alone greys Dismiss out. */
   readonly dismissing: string | undefined
+  /** A goal waits for the live goals, and the door to a new one for the live trak list. */
+  readonly early: EarlyControls | undefined
 }): ReactNode => {
   if (goals.length === 0)
     return (
       <div className="mt-3 flex flex-col">
-        <GoalDoor />
+        <GoalDoor early={early?.list} />
       </div>
     )
   const ids = new Set(goals.map((g) => g.id))
@@ -64,7 +68,8 @@ const GoalStack = ({
           first={i === 0}
           faces={sharedLogins(g.sharedWith, people, undefined)}
           phone={phone}
-          tiles={<SubgoalTiles parent={g} goals={goals} phone={phone} />}
+          tiles={<SubgoalTiles parent={g} goals={goals} phone={phone} early={early?.goals} />}
+          early={early?.goals}
         />
       ))}
       {rest.map((g, i) => (
@@ -76,9 +81,10 @@ const GoalStack = ({
           phone={phone}
           onDismiss={() => onDismiss(g.id)}
           dismissing={dismissing === g.id}
+          early={early?.goals}
         />
       ))}
-      <GoalNewRow />
+      <GoalNewRow early={early?.list} />
     </div>
   )
 }

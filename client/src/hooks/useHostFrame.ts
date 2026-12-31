@@ -5,8 +5,9 @@
  * Inside a host's frame it tells the page it is there, again whenever it takes or gives up
  * an entry over the list and once it has drawn its first screen, and opens the palette when
  * the page's search press asks. Answers whether the page has said it draws the header over
- * this one, which is what the app bar reads to stand down — `false` until it says so, so
- * a page that never speaks leaves the bar drawn.
+ * this one, which is what the app bar reads to stand down — `false` until it says so, by its
+ * message or by the name it mounted the frame under, so a page that never speaks leaves the
+ * bar drawn.
  *
  * It also keeps this frame's share of the back stack the frames have in common: it says
  * whether it holds an entry over the list, and gives that entry up when the page hides it
@@ -23,7 +24,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { useMatch, useRouter, useRouterState } from "@tanstack/react-router"
-import { framed, tellOpen, tellScreen, watchHost } from "../api/frame"
+import { framed, openedUnderHeader, tellOpen, tellScreen, watchHost } from "../api/frame"
 import { reclaim, release } from "../backStack"
 import { setPaletteOpen } from "./usePalette"
 import { useScreenDrawn } from "./useScreenDrawn"
@@ -74,7 +75,7 @@ export const useHostFrame = (): HostFrame => {
   const goal = useOpenGoal()
   const wide = useWideDrawer()
   const drawn = useScreenDrawn(trak, goal)
-  const [covered, setCovered] = useState(false)
+  const [covered, setCovered] = useState(openedUnderHeader)
   // What the page last named, so a page repeating itself never reopens a closed drawer. Its
   // kind is kept with its id, so a goal named after a trak always reads as another one.
   const named = useRef<string | undefined>(undefined)

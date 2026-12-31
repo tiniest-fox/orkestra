@@ -1,5 +1,7 @@
 import type { ReactNode } from "react"
 import { ChevronDown } from "lucide-react"
+import type { StartSaid } from "../hooks/useEarlyPage"
+import StartLine, { StartWord } from "./StartLine"
 
 /**
  * The one header a phone draws over the traks list: what is open on the left, under a
@@ -11,7 +13,10 @@ import { ChevronDown } from "lucide-react"
  *   `text-2xs`, tracked capitals, `fg-subtle` rather than accent — over the name. Where
  *   there is something to switch to, the whole left side is the press and a chevron
  *   follows the name; on an engine reached with no host there is not, and it is neither.
- * - **The name truncates**, and only the name: `waiting` and `end` keep their width.
+ * - **The name truncates**, and only the name: the start's word, `waiting` and `end` keep
+ *   their width.
+ * - **While the project's engine starts**, the word stands beside the name and `StartLine`
+ *   lies on the lower edge.
  *
  * Two callers draw it: the app bar on an engine reached with no host, and a host's page
  * over a project's frame, where the picker and the other projects are. That second one is
@@ -22,6 +27,7 @@ const PhoneHeader = ({
   subject,
   name,
   pick,
+  start,
   waiting,
   end,
 }: {
@@ -33,6 +39,8 @@ const PhoneHeader = ({
   readonly name: string | undefined
   /** The press that opens the picker; absent where there is nothing to switch to. */
   readonly pick?: { readonly label: string; readonly onPick: () => void }
+  /** What to say of the project's start; absent where there is nothing to say. */
+  readonly start?: StartSaid | undefined
   /** The pictures of other projects waiting on the person, between the name and `end`. */
   readonly waiting?: ReactNode
   readonly end: ReactNode
@@ -53,6 +61,7 @@ const PhoneHeader = ({
           {pick !== undefined && (
             <ChevronDown size={16} aria-hidden className="shrink-0 text-fg-subtle" />
           )}
+          {start !== undefined && <StartWord said={start} />}
         </span>
       </span>
     </>
@@ -62,7 +71,7 @@ const PhoneHeader = ({
     // The row inside the inset, so the notch grows the box rather than squeezing the row.
     <header
       aria-label={label}
-      className="shrink-0 border-b border-border bg-surface px-gutter pt-safe-t select-none"
+      className="relative shrink-0 border-b border-border bg-surface px-gutter pt-safe-t select-none"
     >
       <div className="flex min-h-12 items-center gap-1">
         {pick === undefined ? (
@@ -81,6 +90,7 @@ const PhoneHeader = ({
         {waiting}
         {end}
       </div>
+      {start !== undefined && <StartLine said={start} />}
     </header>
   )
 }

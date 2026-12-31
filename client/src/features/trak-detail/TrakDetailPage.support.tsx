@@ -201,7 +201,7 @@ export const answers = (body: TrakDetailDto) =>
 /**
  * The loaded drawer, waited for by the one control the frame before it words differently.
  *
- * `LoadingDrawer` draws the real `StepBar` with everything in it disabled, so a query that
+ * The loading frame draws the real `StepBar` with everything in it disabled, so a query that
  * waits for *Trak* or *Previous step* to **appear** resolves on the frame that cannot be
  * pressed — and an assertion that something is absent passes on it for the wrong reason.
  * The loading frame labels its chat field `Loading the trak…` on purpose, which leaves the

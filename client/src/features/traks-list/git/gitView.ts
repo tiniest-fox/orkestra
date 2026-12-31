@@ -485,3 +485,7 @@ export const pressable = (view: GitView, action: GitActionDto): boolean => {
   if (view.cell._tag === "None") return false
   return view.cell.action === action || (action === "fetch" && view.menu)
 }
+
+/** The view of a status nobody has pressed anything over: a saved copy's, or a host's. */
+export const stillView = (status: HostGitDto): GitView =>
+  gitView(status, undefined, undefined, undefined, undefined)

@@ -23,6 +23,7 @@
 
 import type { LucideIcon } from "lucide-react"
 import type { ReactNode } from "react"
+import { type Early, earlyLook } from "../format/early"
 import Marker from "./Marker"
 
 const Tab = ({
@@ -33,6 +34,7 @@ const Tab = ({
   grow = false,
   bare = false,
   count,
+  early,
   onClick,
 }: {
   readonly label: string
@@ -59,6 +61,8 @@ const Tab = ({
    * draws nothing: a tab with nothing to count says so by carrying no number, never a zero.
    */
   readonly count?: number | undefined
+  /** On a page drawn before its engine answers: `live` fades the segment on. */
+  readonly early?: Early | undefined
   readonly onClick?: () => void
 }): ReactNode => (
   <button
@@ -73,7 +77,7 @@ const Tab = ({
         : current
           ? "text-fg hover:bg-hover-row"
           : "text-fg-muted hover:bg-hover-row hover:text-fg"
-    }`}
+    } ${earlyLook(early)}`}
   >
     {current && <Marker />}
     {Glyph !== undefined && <Glyph size={13} aria-hidden className="shrink-0" />}

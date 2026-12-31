@@ -1,6 +1,7 @@
 import type { ReactNode } from "react"
+import { UNDER_HEADER } from "../../api/frame"
 import type { RailProjectDto } from "../../api/types"
-import { frameHref } from "./tile"
+import { visitId } from "./useVisited"
 import type { Visit } from "./useVisited"
 import type { Wait } from "./useWaits"
 import WaitingScreen from "./WaitingScreen"
@@ -30,17 +31,21 @@ const source = (href: string, { trak, goal }: Visit): string => {
  * hidden frame closes its stream and sends its engine nothing until it is shown again —
  * `api/seen.ts` — so keeping its place costs the page's memory and no request.
  *
- * **Only a project whose engine is started has a frame.** The host answers a project it
- * cannot forward to with a JSON body, and a frame would show it as text; the pane draws
- * the failure or the box draws the waiting screen instead, and the frame mounts once the
- * engine answers.
- * One whose engine stops is dropped, and mounts again only when it is next shown —
- * `useVisited`.
+ * **A project has a frame once its engine is started, or as soon as it is selected where the
+ * host marks it `remembered`.** The host answers any other project it cannot forward to with
+ * a JSON body, and a frame would show it as text; the pane draws the failure or the box draws
+ * the waiting screen instead, and the frame mounts once the engine answers. A remembered
+ * project's page is the host's to serve: it draws the host's lists and says itself that the
+ * project is starting or did not start, and becomes the live page in the same frame.
+ * A live frame whose engine stops is dropped, and mounts again only when it is next shown —
+ * `useVisited`, which says what takes its place on a remembered project still selected. The
+ * frame is keyed by its visit, so that one is a new element and not the dead page.
  *
  * **The waiting screen is drawn in the box its project's frame will have**, which exists
  * before the frame does, and over the frame until that has drawn — `useWaits`. The covered
  * frame is `inert`, since nobody can see what a press or a focus would reach. Only a frame
- * that opens at its list may be stood in for by the greyed one.
+ * that opens at its list may be stood in for by the greyed one. The failure in the drawer's box
+ * hides a frame mounted early under it, which keeps its place.
  *
  * **A frame placed in the drawer's box keeps its element**, and only its box's classes
  * move: on a desk to the right edge at the drawer's width, the pane pressable beside it
@@ -55,6 +60,7 @@ const ProjectFrames = ({
   selected,
   placed,
   waits,
+  header,
   onLoad,
 }: {
   readonly projects: readonly RailProjectDto[]
@@ -72,8 +78,10 @@ const ProjectFrames = ({
       }
     | undefined
   readonly waits: ReadonlyMap<string, Wait>
-  /** A project's frame has loaded its document. */
-  readonly onLoad: (path: string) => void
+  /** The page draws its phone header over every frame. */
+  readonly header: boolean
+  /** A frame has loaded its document, by its `visitId`. */
+  readonly onLoad: (id: string) => void
 }): ReactNode => {
   const visitOf = (path: string): Visit | undefined => visited.find((visit) => visit.path === path)
   // A box with no frame yet comes last, where its frame is mounted: a box that moved among
@@ -87,7 +95,7 @@ const ProjectFrames = ({
     const visit = visitOf(path)
     const project = projects.find((p) => p.path === path)
     if (project === undefined) return null
-    const href = visit === undefined ? undefined : frameHref(project)
+    const href = visit === undefined ? undefined : project.href
     const wait = waits.get(path)
     const here = placed?.path === path ? placed : undefined
     const shown = path === selected || here !== undefined
@@ -104,10 +112,13 @@ const ProjectFrames = ({
             // needs its scripts and its origin both — a sandbox granting the two is none.
             // oxlint-disable-next-line react/iframe-missing-sandbox -- the frame is this origin's own app
             <iframe
+              key={visitId(visit)}
+              hidden={here !== undefined && here.failed !== undefined}
               src={source(href, visit)}
               title={project.name}
+              name={header && visit.early === true ? UNDER_HEADER : undefined}
               inert={wait === "waiting"}
-              onLoad={() => onLoad(path)}
+              onLoad={() => onLoad(visitId(visit))}
               className="min-h-0 w-full flex-1 border-0 bg-canvas"
             />
           )}

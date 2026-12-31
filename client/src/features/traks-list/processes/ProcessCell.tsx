@@ -13,6 +13,7 @@
 import type { FocusEvent, KeyboardEvent, ReactNode } from "react"
 import { useCallback, useRef, useState } from "react"
 import type { HostedProcessDto } from "../../../api/types"
+import { type Early, earlyCell } from "../../../format/early"
 import type { PageOrigins } from "../../../format/hosted"
 import type { ProcessPresses } from "../../../hooks/useProcessPress"
 import { useTapOutside } from "../../../hooks/useTapOutside"
@@ -25,12 +26,14 @@ const ProcessCell = ({
   presses,
   origins,
   open,
+  early,
   setOpen,
 }: {
   readonly processes: readonly HostedProcessDto[]
   readonly presses: ProcessPresses
   readonly origins: PageOrigins | undefined
   readonly open: boolean
+  readonly early: Early | undefined
   readonly setOpen: (open: boolean) => void
 }): ReactNode => {
   const [log, setLog] = useState<string | undefined>(undefined)
@@ -57,10 +60,11 @@ const ProcessCell = ({
         aria-label={`Project checkout's processes: ${processes.length === 0 ? "none declared" : tally(processes)}`}
         aria-expanded={open}
         aria-haspopup="dialog"
+        disabled={early === "waiting"}
         onClick={() => {
           setOpen(!open)
         }}
-        className={`flex items-center px-3 transition-colors hover:bg-hover-bare ${open ? "bg-surface-2" : ""}`}
+        className={`flex items-center px-3 transition-colors hover:bg-hover-bare ${open ? "bg-surface-2" : ""} ${earlyCell(early)}`}
       >
         <ProcessMark processes={processes} />
       </button>

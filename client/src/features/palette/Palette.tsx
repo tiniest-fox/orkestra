@@ -8,21 +8,29 @@
  * row, so ↑↓ and ↵ would have moved a selection nobody could see; the person dropped them.
  * Escape and a press on the wash shut it.
  *
+ * **Before the project's engine is ready it searches the titles on the list and says so**
+ * — `unready`. The field is the same element once it is, so what was typed and the cursor stay.
+ *
  * Over the whole window at `z-40`, and a `dialog`, as every overlay is.
  */
 
 import type { KeyboardEvent, MouseEvent, ReactNode } from "react"
 import { Search, X } from "lucide-react"
-import type { AgentDto, TrakSummaryDto } from "../../api/types"
+import type { TrakSummaryDto } from "../../api/types"
+import type { AgentMark } from "../../format/glyph"
 import { findAll, foundNothing } from "./matches"
 import PaletteResults from "./PaletteResults"
+import TitlesFound from "./TitlesFound"
 import type { PaletteSearch } from "./usePaletteSearch"
 
 const Field = ({
   search,
   tap,
+  says,
 }: {
   readonly search: PaletteSearch
+  /** What it searches, as its placeholder and its name. */
+  readonly says: string
   readonly tap: boolean
 }): ReactNode => (
   <label
@@ -37,8 +45,8 @@ const Field = ({
       // that type, beside the one this field already has.
       type="text"
       role="searchbox"
-      aria-label="Search traks, files and text"
-      placeholder="Search traks, files and text"
+      aria-label={says}
+      placeholder={says}
       value={search.query}
       onChange={(event) => {
         search.setQuery(event.target.value)
@@ -67,6 +75,7 @@ const Palette = ({
   paths,
   agents,
   phone,
+  unready,
   onClose,
   onFile,
 }: {
@@ -77,17 +86,29 @@ const Palette = ({
   readonly archivedCount: number
   /** Every file git sees, or none until the tree has answered. */
   readonly paths: readonly string[]
-  readonly agents: readonly AgentDto[]
+  readonly agents: readonly AgentMark[]
   readonly phone: boolean
+  /** The project's name while its engine is not ready, so only titles can be searched. */
+  readonly unready?: string | undefined
   readonly onClose: () => void
   /** Open a file in the Files panel, at a line where a match named one. */
   readonly onFile: (path: string, line?: number) => void
 }): ReactNode => {
   const query = search.query.trim()
   const found = findAll(query, traks, paths, search.archived, search.lines)
+  const says = unready === undefined ? "Search traks, files and text" : "Search traks"
   const said = phone ? "px-3 py-4 text-base" : "px-3 py-4 text-sm"
   const body =
-    query === "" ? (
+    unready !== undefined ? (
+      <TitlesFound
+        query={query}
+        traks={traks}
+        agents={agents}
+        phone={phone}
+        project={unready}
+        onTrak={onClose}
+      />
+    ) : query === "" ? (
       <p className={`${said} text-fg-subtle`}>
         Find a trak by its title, archived ones too, or a file by its path or by any text in it.
       </p>
@@ -123,7 +144,7 @@ const Palette = ({
         className="fixed inset-0 z-40 flex flex-col bg-surface pt-safe-t pb-safe-b"
       >
         <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 pt-1 pb-2">
-          <Field search={search} tap />
+          <Field search={search} tap says={says} />
           <button type="button" onClick={onClose} className="min-h-11 px-1 text-base text-accent">
             Cancel
           </button>
@@ -144,7 +165,7 @@ const Palette = ({
     >
       <div className="flex h-fit max-h-125 w-155 max-w-[calc(100%-2rem)] flex-col overflow-hidden rounded-surface border border-border bg-surface shadow-modal">
         <div className="flex shrink-0 border-b border-border p-2">
-          <Field search={search} tap={false} />
+          <Field search={search} tap={false} says={says} />
         </div>
         <div className="min-h-0 flex-1 overflow-auto">{body}</div>
       </div>

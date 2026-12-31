@@ -9,6 +9,7 @@
  */
 
 import type { ReactNode } from "react"
+import { type Early, earlyCell } from "../../format/early"
 import { toneSolid } from "../../format/tone"
 import type { TabBadge } from "./git/actionBadge"
 
@@ -17,6 +18,7 @@ const DockTab = ({
   glyph,
   badge,
   muted,
+  early,
   onClick,
 }: {
   readonly label: string
@@ -24,14 +26,16 @@ const DockTab = ({
   readonly badge: TabBadge | undefined
   /** Nothing here to act on — no remote, nothing declared — so the glyph steps back. */
   readonly muted: boolean
+  readonly early: Early | undefined
   readonly onClick: () => void
 }): ReactNode => (
   <button
     type="button"
     aria-label={label}
     aria-haspopup="dialog"
+    disabled={early === "waiting"}
     onClick={onClick}
-    className={`flex h-full min-w-0 flex-1 items-center justify-center ${muted ? "text-fg-subtle" : "text-fg"}`}
+    className={`flex h-full min-w-0 flex-1 items-center justify-center ${muted ? "text-fg-subtle" : "text-fg"} ${earlyCell(early)}`}
   >
     <span className="relative flex items-center justify-center">
       {glyph}

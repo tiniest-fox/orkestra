@@ -1,6 +1,7 @@
 /**
  * The trak list page as it is drawn, from answers its caller already holds. `TraksListPage`
- * reads them from the engine; `RememberedTrakList` reads them from a saved copy.
+ * reads them from the engine, or from the lists a host handed over until the engine answers;
+ * `RememberedTrakList` reads them from a saved copy.
  *
  * **Nothing under this file asks for anything.** A read added to a row or to the git bar
  * would be sent by a page drawing a copy, whose engine is stopped: it goes in
@@ -9,9 +10,12 @@
 
 import type { ReactNode } from "react"
 import { Unplug } from "lucide-react"
-import type { AgentDto, CliUsageDto, GoalListDto, TrakListDto } from "../../api/types"
+import type { CliUsageDto, GoalListDto, TrakListDto } from "../../api/types"
+import type { EarlyControls } from "../../format/early"
+import type { AgentMark } from "../../format/glyph"
 import Button from "../../components/Button"
 import EmptyState from "../../components/EmptyState"
+import StartFailedPanel from "../../components/StartFailedPanel"
 import type { DoorsOff } from "../../hooks/useStartDoors"
 import GitDock from "./git/GitDock"
 import GitStrip from "./git/GitStrip"
@@ -33,7 +37,7 @@ export interface TraksListViewProps {
   /** Every goal, or `undefined` while the goals have not answered, which draws no stack. */
   readonly goals: GoalListDto | undefined
   readonly dismissal: GoalDismiss
-  readonly agents: readonly AgentDto[]
+  readonly agents: readonly AgentMark[]
   /** What the forge says about the finished branches, by trak id — `rungsOf`. */
   readonly rungs: Rungs
   /** Each checkout's uncommitted file count, by trak id. */
@@ -46,6 +50,16 @@ export interface TraksListViewProps {
   readonly browser: { readonly open: boolean; readonly toggle: () => void }
   /** Whether a host has turned the door to a new trak off — the dock's and Resolve in a Trak. */
   readonly off: DoorsOff
+  /** Which controls still wait for the engine's own answer; `undefined` on an ordinary page. */
+  readonly early: EarlyControls | undefined
+  /** The engine this page waits for did not start; absent where another surface says so. */
+  readonly failed:
+    | {
+        readonly name: string
+        readonly reason: string | undefined
+        readonly output: string | undefined
+      }
+    | undefined
   /** A drawer is open over the list, so the rows stack their pieces. */
   readonly stacked: boolean
   /** A wide drawer leaves the list its first 48px, so every header draws as a count. */
@@ -72,6 +86,7 @@ const Rows = ({
   rungs,
   files,
   off,
+  early,
   stacked,
   rail,
   openTrak,
@@ -126,12 +141,18 @@ const Rows = ({
         stacked={stacked}
         rail={rail}
         trakOff={off.trak}
+        early={early?.list}
         people={list.people}
         files={files}
         open={openTrak}
       />
     </>
   )
+}
+
+/** Say how far down the page `main` starts, so that it can fill the window under the bar. */
+const reachFoot = (main: HTMLElement | null): void => {
+  main?.style.setProperty("--above", `${String(main.offsetTop)}px`)
 }
 
 /**
@@ -160,14 +181,23 @@ const Rows = ({
  * dock's two left tabs.
  *
  * **The file browser and the ⌘K palette are drawn here for the same reason** — `tools`,
- * after the strip so the palette draws over everything. The Files panel never shares the
+ * after the strip so the palette draws over everything.
+ *
+ * **A failed start is a panel stuck to the foot of the list**, above the strip or the dock:
+ * `sticky` as the last thing in the flow, so the scroller gains exactly the panel's height at
+ * its end, its open output included, and no row moves. A short list fills the window while it
+ * is up, or the panel would stick to the last row instead. The Files panel never shares the
  * screen with a drawer from the outlet: `useProjectTools` keeps one of the two.
  */
 const TraksListView = (props: TraksListViewProps): ReactNode => {
-  const { phone, goals, dismissal, openGoal, git, processes, usage, browser, off } = props
+  const { phone, goals, dismissal, openGoal, git, processes, usage, browser, off, early, failed } =
+    props
   return (
     <>
-      <main className="flex flex-col pb-8 max-sm:pb-[calc(--spacing(24)+var(--spacing-safe-b))]">
+      <main
+        ref={failed === undefined ? undefined : reachFoot}
+        className={`flex flex-col pb-8 max-sm:pb-[calc(--spacing(24)+var(--spacing-safe-b))] ${failed === undefined ? "" : "min-h-[calc(100dvh-var(--above,0px))]"}`}
+      >
         {props.offer}
         {/* In every state too: a goal at its plan gate has opened nothing, so the list it
             sits over may well be empty. */}
@@ -179,12 +209,25 @@ const TraksListView = (props: TraksListViewProps): ReactNode => {
             people={goals.people}
             onDismiss={dismissal.dismiss}
             dismissing={dismissal.dismissing}
+            early={early}
           />
         )}
         <Rows {...props} />
+        {failed !== undefined && (
+          <div className="sticky bottom-8 z-20 mt-auto px-gutter sm:pb-2 max-sm:bottom-[calc(--spacing(24)+var(--spacing-safe-b))]">
+            <StartFailedPanel {...failed} />
+          </div>
+        )}
       </main>
       {phone && (
-        <GitDock bar={git} processes={processes} usage={usage} onFiles={browser.toggle} off={off} />
+        <GitDock
+          bar={git}
+          processes={processes}
+          usage={usage}
+          onFiles={browser.toggle}
+          off={off}
+          early={early}
+        />
       )}
       {props.drawer}
       {!phone && (
@@ -194,6 +237,7 @@ const TraksListView = (props: TraksListViewProps): ReactNode => {
           usage={usage}
           files={browser}
           trakOff={off.trak}
+          early={early}
         />
       )}
       {props.tools}

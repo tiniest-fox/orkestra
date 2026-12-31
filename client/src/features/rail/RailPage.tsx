@@ -37,7 +37,8 @@ const failed = ({ engine }: RailProjectDto): boolean => engine === "failed" || e
  * app arrives in place. The shell never says an engine is starting, which was accepted. A
  * clone does say so, since nothing of the project exists yet for the frame to stand for.
  * **On a host's page a project starting or asleep draws nothing here**: `ProjectFrames`
- * draws its waiting screen over the pane, and its frame there after.
+ * draws its waiting screen over the pane, and its frame there after. Nor does one whose own
+ * page is framed already, which says for itself that the start failed.
  *
  * On a host's page the start page's button opens the repo search, a failed project's
  * remove asks first, and a project with no `.orkestra/` asks whether to start it.
@@ -84,6 +85,7 @@ const Pane = ({
         admin={admin}
       />
     )
+  if (covered) return null
   if (failed(project))
     return (
       <FailedPane
@@ -93,7 +95,6 @@ const Pane = ({
         removeLabel={onAsk === undefined ? "Remove from window" : "Remove project…"}
       />
     )
-  if (covered) return null
   return <EmptyState loading />
 }
 
@@ -140,7 +141,9 @@ const Unread = ({ error }: { readonly error: Error | null }): ReactNode =>
  * `ProjectFrames` keeps a frame per project shown over the pane, hidden rather than
  * unmounted when another is picked, until its engine stops. While a project starts, its
  * waiting screen covers the pane until the frame has drawn (`WaitingScreen`), with the rail
- * and the phone's header live and its search off. Its list is `host`: the add tile opens a search of
+ * and the phone's header live and its search off. A project the host marks `remembered` is
+ * framed at once instead: its own page draws the host's lists, the phone's header says the
+ * project is starting or did not start, and search works. Its list is `host`: the add tile opens a search of
  * the person's GitHub repos, the tile's menu and the remove it confirms are the page's own
  * (the host's presses and overlays), and the rail ends in a gear that opens the host's settings
  * in the pane. **Every part only a host draws is the host's to provide**, reached through one slot,
@@ -250,10 +253,11 @@ const RailPage = (): ReactNode => {
                   wide: frames.wide,
                   phone: compact,
                   strip: placed.drawer.strip,
-                  failed: failed(placed.project) && paneOf(placed.project, false),
+                  failed: failed(placed.project) ? paneOf(placed.project, false) : undefined,
                 }
           }
           waits={frames.waits}
+          header={compact}
           onLoad={frames.onLoad}
         />
       </div>

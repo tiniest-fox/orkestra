@@ -22,7 +22,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import type { TrakListCopy } from "../../api/trakListCopy"
 import AppBar from "../../components/AppBar"
 import BarDoors from "../../components/BarDoors"
-import { gitView } from "./git/gitView"
+import { stillView } from "./git/gitView"
 import type { GitBar } from "./git/useGitBar"
 import type { ProjectProcesses } from "./processes/useProjectProcesses"
 import { forgeBranches, rungsOf } from "./pullRung"
@@ -32,7 +32,7 @@ import { askedBranches } from "./useForgeListing"
 const still = (): void => {}
 
 const gitOf = (git: TrakListCopy["git"]): GitBar => ({
-  view: git === undefined ? undefined : gitView(git, undefined, undefined, undefined, undefined),
+  view: git === undefined ? undefined : stillView(git),
   unread: false,
   press: still,
   fix: still,
@@ -64,7 +64,11 @@ const RememberedTrakList = ({
   return (
     <QueryClientProvider client={client}>
       <RouterContextProvider router={router}>
-        {!phone && <AppBar action={<BarDoors phone={false} onSearch={still} off={undefined} />} />}
+        {!phone && (
+          <AppBar
+            action={<BarDoors phone={false} onSearch={still} off={undefined} early={undefined} />}
+          />
+        )}
         <TraksListView
           phone={phone}
           list={copy.list}
@@ -80,6 +84,8 @@ const RememberedTrakList = ({
           usage={copy.usage}
           browser={{ open: false, toggle: still }}
           off={{ trak: undefined }}
+          early={undefined}
+          failed={undefined}
           stacked={false}
           rail={false}
           openTrak={undefined}

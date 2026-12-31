@@ -32,8 +32,8 @@
 
 import type { ReactNode } from "react"
 import Plate from "../../components/Plate"
-import type { AgentDto, TrakSummaryDto } from "../../api/types"
-import { agentGlyph } from "../../format/glyph"
+import type { TrakSummaryDto } from "../../api/types"
+import { type AgentMark, agentGlyph } from "../../format/glyph"
 import type { Tone } from "../../format/tone"
 import type { Rung } from "./pullRung"
 import TrakIcon from "./TrakIcon"
@@ -54,7 +54,7 @@ const TrakMark = ({
   readonly rung?: Rung
   /** The library, for the mark. Empty while the query is out — `agentGlyph` says what
    *  that draws, and it is never a state glyph pretending to be an agent. */
-  readonly agents: readonly AgentDto[]
+  readonly agents: readonly AgentMark[]
 }): ReactNode => {
   const { icon, running } = rowMark(trak, rung)
   const Agent = trak.agent === undefined ? undefined : agentGlyph(agents, trak.agent)

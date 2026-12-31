@@ -43,6 +43,9 @@ export const glyphFor = (icon: string | undefined): LucideIcon => {
   return CATALOG.get(pascal) ?? Terminal
 }
 
+/** What a mark is drawn from, which is all a host holds of an agent while an engine starts. */
+export type AgentMark = Pick<AgentDto, "name" | "icon">
+
 /**
  * The mark one agent wears, by the name a plan entry or a summary calls it.
  *
@@ -55,5 +58,5 @@ export const glyphFor = (icon: string | undefined): LucideIcon => {
  * turn, and we cannot say whose*, which is what the fallback draws. It reads as no agent
  * rather than as a thirteenth one, which is the property that matters.
  */
-export const agentGlyph = (agents: readonly AgentDto[], name: string): LucideIcon =>
+export const agentGlyph = (agents: readonly AgentMark[], name: string): LucideIcon =>
   glyphFor(agents.find((a) => a.name === name)?.icon)

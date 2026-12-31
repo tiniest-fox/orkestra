@@ -16,6 +16,7 @@
  */
 
 import type { ReactNode } from "react"
+import type { Early } from "../../format/early"
 import type { Level } from "../../components/StepBar"
 import Tab from "../../components/Tab"
 import TabBar from "../../components/TabBar"
@@ -30,11 +31,14 @@ const SurfaceBar = ({
   level,
   onLevel,
   changed,
+  early,
 }: {
   readonly level: Level
   readonly onLevel: (to: Level) => void
   /** How many files the checkout has changed and not committed, for the Changes tab. */
   readonly changed: number | undefined
+  /** Opened before the engine answered: the two surfaces it cannot draw are off. */
+  readonly early: Early | undefined
 }): ReactNode => (
   <TabBar label="Trak surfaces">
     {SURFACES.map(({ key, label }) => (
@@ -44,6 +48,8 @@ const SurfaceBar = ({
         icon={undefined}
         grow
         current={level === key}
+        disabled={early === "waiting" && key !== "step"}
+        early={key === "step" ? undefined : early}
         count={key === "changes" ? changed : undefined}
         onClick={() => {
           onLevel(key)

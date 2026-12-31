@@ -6,7 +6,8 @@
  */
 
 import type { ReactNode } from "react"
-import type { AgentDto, TrakSummaryDto } from "../../api/types"
+import type { TrakSummaryDto } from "../../api/types"
+import type { AgentMark } from "../../format/glyph"
 import FilesPanel from "../files/FilesPanel"
 import FilesSheet from "../files/FilesSheet"
 import PhoneFile from "../files/PhoneFile"
@@ -20,15 +21,18 @@ const ProjectTools = ({
   archived,
   agents,
   branch,
+  unready,
 }: {
   readonly tools: Tools
   readonly phone: boolean
   readonly traks: readonly TrakSummaryDto[]
   /** How many traks are put away. */
   readonly archived: number
-  readonly agents: readonly AgentDto[]
+  readonly agents: readonly AgentMark[]
   /** The project checkout's branch, as the git strip names it, for the Files header. */
   readonly branch: string | undefined
+  /** The project's name while its engine is not ready, for the palette. */
+  readonly unready: string | undefined
 }): ReactNode => {
   const { browser, files, reading } = tools
   return (
@@ -56,6 +60,7 @@ const ProjectTools = ({
           paths={files.data?.paths ?? []}
           agents={agents}
           phone={phone}
+          unready={unready}
           onClose={tools.closePalette}
           onFile={tools.openFound}
         />

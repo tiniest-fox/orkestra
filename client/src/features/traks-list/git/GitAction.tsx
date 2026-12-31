@@ -15,6 +15,7 @@ import { CloudUpload, Download, GitMerge, Loader2, RefreshCw, Signpost } from "l
 import type { GitActionDto } from "../../../api/types"
 import GitCounts from "./GitCounts"
 import GitFetched from "./GitFetched"
+import { type Early, earlyCell } from "../../../format/early"
 import type { GitView } from "./gitView"
 import type { GitPress } from "./useGitBar"
 
@@ -30,11 +31,13 @@ const GitAction = ({
   view,
   press,
   tap,
+  early,
 }: {
   readonly view: GitView
   readonly press: (press: GitPress) => void
   /** The sheet's full-width row, rather than the strip's cell. */
   readonly tap: boolean
+  readonly early: Early | undefined
 }): ReactNode => {
   const { cell } = view
   if (cell._tag === "None")
@@ -50,13 +53,13 @@ const GitAction = ({
     <button
       type="button"
       aria-label={cell.verb}
-      disabled={!view.idle}
+      disabled={!view.idle || early === "waiting"}
       onClick={() => {
         press({ action: cell.action, stash: false })
       }}
       className={`flex shrink-0 items-center font-medium whitespace-nowrap text-fg transition-colors hover:bg-hover-bare disabled:text-fg-muted ${
         tap ? "h-12 grow justify-center gap-2 px-5 text-base" : "h-full gap-1.5 px-5 text-sm"
-      }`}
+      } ${earlyCell(early)}`}
     >
       <Glyph size={tap ? 16 : 13} aria-hidden className={cell.busy ? "animate-spin" : ""} />
       {cell.verb}

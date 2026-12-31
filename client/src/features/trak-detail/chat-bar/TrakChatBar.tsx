@@ -2,7 +2,7 @@
  * The shared `ChatBar` as this feature words it — the footer band of a loaded trak.
  *
  * **A view, because the page ran out of room.** `TrakHeader` took the header band and
- * `LoadingDrawer` took the first frame for the same reason; the page composes bands and
+ * `LoadingPane` took the first frame for the same reason; the page composes bands and
  * builds the presses that hang off them, and the wiring for the footer is the next thing
  * that is not a decision. `max-lines-per-function` is the forcing function, and
  * `client-style` says the answer to it is a view rather than a relaxation.

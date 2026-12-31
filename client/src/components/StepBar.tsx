@@ -32,6 +32,7 @@
 import type { LucideIcon } from "lucide-react"
 import type { ReactNode } from "react"
 import { ChevronLeft, ChevronRight, FileText, GitCompare, ListTree } from "lucide-react"
+import type { Early } from "../format/early"
 import Button from "./Button"
 import Marker from "./Marker"
 import Plate from "./Plate"
@@ -67,6 +68,7 @@ const StepBar = ({
   onStep,
   changed,
   disabled = false,
+  early,
 }: {
   readonly level: Level
   /**
@@ -97,6 +99,8 @@ const StepBar = ({
   readonly changed?: number | undefined
   /** Nothing behind the bar yet: the shape is drawn and none of it can be pressed. */
   readonly disabled?: boolean
+  /** On a page drawn before its engine answers: `live` fades the presses on. */
+  readonly early?: Early | undefined
 }): ReactNode => (
   <TabBar label="Trak navigator">
     <div
@@ -123,6 +127,7 @@ const StepBar = ({
             size="sm"
             icon={Glyph}
             aria-label={label}
+            early={early}
             disabled={disabled || to === undefined}
             onClick={() => {
               if (to !== undefined) onStep?.(to)
@@ -175,6 +180,7 @@ const StepBar = ({
         icon={glyph}
         current={level === key}
         disabled={disabled}
+        early={early}
         count={key === "changes" ? changed : undefined}
         onClick={() => onLevel?.(key)}
       />

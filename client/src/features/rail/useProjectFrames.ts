@@ -7,7 +7,7 @@
 import type { RailProjectDto } from "../../api/types"
 import { useFrameScreen } from "./useFrameScreen"
 import type { Placed } from "./useFrameScreen"
-import { useVisited } from "./useVisited"
+import { useVisited, visitId } from "./useVisited"
 import type { Visit } from "./useVisited"
 import { useWaits } from "./useWaits"
 import type { Wait } from "./useWaits"
@@ -15,8 +15,8 @@ import type { Wait } from "./useWaits"
 export interface ProjectFramesState {
   readonly visited: readonly Visit[]
   readonly waits: ReadonlyMap<string, Wait>
-  /** A project's frame has loaded its document. */
-  readonly onLoad: (path: string) => void
+  /** A frame has loaded its document, by its `visitId`. */
+  readonly onLoad: (id: string) => void
   /** Ask the selected project's frame to open search; absent where it cannot, or is covered. */
   readonly search: (() => void) | undefined
   /** The placed frame's drawer is wide. */
@@ -45,10 +45,22 @@ export const useProjectFrames = ({
     shown,
     selected === undefined ? placed?.drawer.trak : undefined,
     selected === undefined ? placed?.drawer.goal : undefined,
+    selected === undefined,
   )
-  const mounted = projects.filter(({ path }) => visited.some((visit) => visit.path === path))
+  const mounted = projects.flatMap((project) =>
+    visited
+      .filter((visit) => visit.path === project.path)
+      .map((visit) => ({ project, id: visitId(visit) })),
+  )
   const { search, wide, reportOf } = useFrameScreen(mounted, selected, header, placed)
-  const { waits, onLoad } = useWaits({ host, projects, shown, mounted, reportOf })
+  const { waits, onLoad } = useWaits({
+    host,
+    projects,
+    selected: selected?.path,
+    shown,
+    mounted,
+    reportOf,
+  })
   const wait = selected === undefined ? undefined : waits.get(selected.path)
   return {
     visited,
@@ -56,6 +68,6 @@ export const useProjectFrames = ({
     onLoad,
     search: wait === "waiting" ? undefined : search,
     wide,
-    covered: wait !== undefined || (selected !== undefined && mounted.includes(selected)),
+    covered: wait !== undefined || mounted.some(({ project }) => project === selected),
   }
 }

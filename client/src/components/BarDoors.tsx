@@ -10,11 +10,15 @@
  * **A door whose every choice a host has blocked stays in place, muted**, and its press
  * opens the host's answer under it (`BlockedDoor`) rather than a page that would send the
  * person back.
+ *
+ * **Before the project's engine answers, New Trak is off** — `early` — and says nothing: a
+ * host's block is drawn only once the door could open.
  */
 
 import type { ReactNode } from "react"
 import { Plus, Search } from "lucide-react"
 import { paletteChord } from "../hooks/usePalette"
+import type { Early } from "../format/early"
 import type { StartBlock } from "../slots"
 import BlockedDoor, { MUTED } from "./BlockedDoor"
 import Button from "./Button"
@@ -25,12 +29,14 @@ const BarDoors = ({
   onSearch,
   openers,
   off,
+  early,
 }: {
   readonly phone: boolean
   readonly onSearch: () => void
   readonly openers?: ReactNode
   /** The host's answer where the door to a new trak is off. */
   readonly off: StartBlock | undefined
+  readonly early: Early | undefined
 }): ReactNode => (
   <span className="flex items-center gap-2">
     {phone ? (
@@ -47,8 +53,8 @@ const BarDoors = ({
     )}
     <span className="flex items-center gap-2 max-sm:hidden">
       {openers}
-      {off === undefined ? (
-        <Button to="/traks/new" size="sm" icon={Plus}>
+      {off === undefined || early === "waiting" ? (
+        <Button to="/traks/new" size="sm" icon={Plus} early={early}>
           New Trak
         </Button>
       ) : (

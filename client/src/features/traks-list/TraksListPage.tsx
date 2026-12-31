@@ -33,6 +33,11 @@
  * so a piece never appears as a row divorced from its parent — the sole exception being
  * a piece whose parent the list does not hold at all.
  *
+ * **Until the engine answers, each part may be drawn from what a host handed over** —
+ * `useEarlyPage`. Every part is the query's own answer, or else the handed one, and what is
+ * asked about or saved comes from the engine's answers alone: a handed list can name traks
+ * that are gone.
+ *
  * **The second read is the forge's, and it is one query for the whole page.** Every
  * finished row's branch goes up in one question and comes back in a single answer, and
  * `rungsOf` matches the two by branch — so what a row says about its pull request costs
@@ -48,10 +53,12 @@
  */
 
 import type { ReactNode } from "react"
-import { Outlet, useNavigate, useRouterState } from "@tanstack/react-router"
+import { useNavigate, useRouterState } from "@tanstack/react-router"
 import { useUsage } from "./git/useUsage"
+import { stillView } from "./git/gitView"
 import { useGitBar } from "./git/useGitBar"
 import { useProjectProcesses } from "./processes/useProjectProcesses"
+import EarlyOutlet from "./EarlyOutlet"
 import ProjectTools from "./ProjectTools"
 import { useProjectTools } from "./useProjectTools"
 import { forgeBranches, rungsOf } from "./pullRung"
@@ -59,11 +66,13 @@ import PushOffer from "./PushOffer"
 import TraksListView from "./TraksListView"
 import { askedBranches, listingOf, useForgeListing } from "./useForgeListing"
 import { useSaveTrakList } from "./useSaveTrakList"
+import { drawnFrom } from "./handed"
 import { useStepFiles } from "./useStepFiles"
 import { useTraks } from "./useTraks"
 import { useGoals } from "./useGoals"
 import { useDismissGoal } from "./useDismissGoal"
 import { useAgents } from "../../hooks/useAgents"
+import { useEarlyControls, useEarlyPage } from "../../hooks/useEarlyPage"
 import { useForgeMemory } from "../../hooks/useForgeMemory"
 import { useStartDoors } from "../../hooks/useStartDoors"
 import { useDrawerOnly, useOpenTrak } from "../../hooks/useHostFrame"
@@ -151,37 +160,55 @@ const TraksList = ({ opened }: { readonly opened: string | undefined }): ReactNo
         },
   )
 
+  // What the page draws, which is the answers above wherever there is one.
+  const early = useEarlyPage()
+  const handed = early?.handed
+  const unready = early === undefined || early.stand === "ready" ? undefined : early.name
+  const drawn = drawnFrom({ list: data, forge: forge.data, memory, files }, handed)
+  const list = drawn.list
+  const marks = agents.data ?? handed?.agents ?? []
+  const view = git.view ?? (handed?.git && stillView(handed.git))
+
   return (
     <TraksListView
       phone={phone}
-      list={data}
+      list={list}
       error={error}
       onRetry={() => void refetch()}
-      goals={goals.data}
+      goals={goals.data ?? handed?.goals}
       dismissal={dismissal}
-      agents={library}
-      rungs={rungsOf(data?.traks ?? [], forge.data, asked, memory)}
-      files={files}
-      git={git}
-      processes={processes}
-      usage={usage}
+      agents={marks}
+      rungs={rungsOf(list?.traks ?? [], drawn.forge, drawn.asked, drawn.memory)}
+      files={drawn.files}
+      git={{ ...git, view }}
+      processes={{ ...processes, processes: processes.processes ?? handed?.processes }}
+      usage={usage ?? handed?.usage}
       browser={tools.browser}
       off={off}
+      early={useEarlyControls()}
+      // With a drawer open the failure is said in it instead, since it covers this one.
+      failed={
+        early?.stand !== "failed" || stacked
+          ? undefined
+          : { name: early.name, reason: early.failure?.reason, output: early.failure?.output }
+      }
       stacked={stacked}
       rail={rail}
       openTrak={opened}
       openGoal={open}
-      // It decides for itself whether there is anything to ask.
-      offer={<PushOffer />}
-      drawer={<Outlet />}
+      // It decides for itself whether there is anything to ask, once there is an engine to
+      // subscribe with.
+      offer={unready === undefined && <PushOffer />}
+      drawer={<EarlyOutlet />}
       tools={
         <ProjectTools
           tools={tools}
           phone={phone}
-          traks={data?.traks ?? []}
-          archived={data?.archived ?? 0}
-          agents={library}
-          branch={git.view?.head}
+          traks={list?.traks ?? []}
+          archived={list?.archived ?? 0}
+          agents={marks}
+          branch={view?.head}
+          unready={unready}
         />
       }
     />
@@ -195,7 +222,7 @@ const TraksList = ({ opened }: { readonly opened: string | undefined }): ReactNo
 const TraksListPage = (): ReactNode => {
   // The trak in the drawer, whose row is marked open.
   const opened = useOpenTrak()
-  return useDrawerOnly() ? <Outlet /> : <TraksList opened={opened} />
+  return useDrawerOnly() ? <EarlyOutlet /> : <TraksList opened={opened} />
 }
 
 export default TraksListPage

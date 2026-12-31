@@ -14,17 +14,20 @@ import { ChevronUp, RefreshCw } from "lucide-react"
 import MenuItem from "../../../components/MenuItem"
 import { useTapOutside } from "../../../hooks/useTapOutside"
 import GitFetched from "./GitFetched"
+import { type Early, earlyCell } from "../../../format/early"
 import type { GitView } from "./gitView"
 import type { GitPress } from "./useGitBar"
 
 const GitMenu = ({
   view,
   press,
+  early,
   open,
   setOpen,
 }: {
   readonly view: GitView
   readonly press: (press: GitPress) => void
+  readonly early: Early | undefined
   readonly open: boolean
   readonly setOpen: (open: boolean) => void
 }): ReactNode => {
@@ -49,11 +52,11 @@ const GitMenu = ({
         aria-label="More git actions"
         aria-haspopup="menu"
         aria-expanded={open}
-        disabled={!view.idle}
+        disabled={!view.idle || early === "waiting"}
         onClick={() => {
           setOpen(!open)
         }}
-        className="flex h-full w-7 shrink-0 items-center justify-center text-fg-muted transition-colors hover:bg-hover-bare disabled:opacity-45"
+        className={`flex h-full w-7 shrink-0 items-center justify-center text-fg-muted transition-colors hover:bg-hover-bare disabled:opacity-45 ${earlyCell(early)}`}
       >
         <ChevronUp size={13} aria-hidden />
       </button>

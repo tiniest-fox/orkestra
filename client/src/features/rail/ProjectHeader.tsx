@@ -5,10 +5,11 @@ import Mark from "../../components/Mark"
 import PhoneHeader from "../../components/PhoneHeader"
 import PhoneSearch from "../../components/PhoneSearch"
 import type { RailProjectDto } from "../../api/types"
+import { useSaid } from "../../hooks/useEarlyPage"
 import CloneRing from "./CloneRing"
 import ProjectPicture from "./ProjectPicture"
 import WaitingStack from "./WaitingStack"
-import { tileLabel } from "./tile"
+import { standOf, tileLabel } from "./tile"
 
 /**
  * A host's header on a phone: the picker on the left, the other projects waiting on the
@@ -22,6 +23,10 @@ import { tileLabel } from "./tile"
  * Search asks the open project's frame to open its palette, so it is disabled wherever
  * no frame is there to ask, and while the waiting screen covers it — `PhoneSearch` says
  * why it stays drawn.
+ *
+ * **While a project starts under its own page, this header says so** — the word beside the name
+ * and the line along the lower edge, over every screen of the frame, whose own bar and trak
+ * header say neither. It reads the rail's own answer (`standOf`), not the frame's.
  *
  * **It is the same header over every screen of the frame** — the list, a trak, a goal, a
  * new trak — so it takes no word from the frame about which one is open. A header that
@@ -72,6 +77,7 @@ const ProjectHeader = ({
             : `${tileLabel(project)} — switch project`,
       onPick: onOpen,
     }}
+    start={useSaid(standOf(project), project?.path)}
     waiting={
       <WaitingStack
         projects={projects.filter((other) => other.path !== project?.path)}

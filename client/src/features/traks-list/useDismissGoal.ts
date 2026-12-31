@@ -10,10 +10,11 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { dismissGoal } from "../../api/goals"
+import { useAnswered } from "../../hooks/useEarlyPage"
 import { queryKeys } from "../../queryCache"
 
 export interface GoalDismiss {
-  /** Dismiss `id`. Silently does nothing while any dismissal is in flight. */
+  /** Dismiss `id`. Does nothing while any dismissal is in flight, or before the live goals. */
   readonly dismiss: (id: string) => void
   /** The goal a dismissal is in flight for, or `undefined`. */
   readonly dismissing: string | undefined
@@ -38,10 +39,11 @@ export const dismissGoalMutationOptions = (
 
 export const useDismissGoal = (): GoalDismiss => {
   const cache = useQueryClient()
+  const answered = useAnswered("goals")
   const mutation = useMutation(dismissGoalMutationOptions(cache))
   return {
     dismiss: (id) => {
-      if (mutation.isPending) return
+      if (!answered || mutation.isPending) return
       mutation.mutate(id)
     },
     dismissing: mutation.isPending ? mutation.variables : undefined,

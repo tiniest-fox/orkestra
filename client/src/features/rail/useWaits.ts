@@ -8,6 +8,10 @@
  * its frame draws its own loading as it always has. A project switched away from keeps its
  * wait only while its frame is mounted. A failure, a clone or a missing `.orkestra/` ends it.
  *
+ * **A selected project whose own page can be drawn early (`startsEarly`) waits for nothing**:
+ * its frame is mounted already and says itself that the project is starting. Shown in the
+ * drawer's box it waits like any other, over that frame where one is mounted.
+ *
  * **A frame that cannot say it has drawn never holds the cover.** A client from before it
  * could is read as drawn on its first report (`api/frame.ts`), and one that has reported
  * nothing at all `SILENT_MS` after its document loaded is uncovered as it is.
@@ -19,7 +23,8 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import type { FrameScreen } from "../../api/frame"
 import type { RailProjectDto } from "../../api/types"
-import { frameHref } from "./tile"
+import { startsEarly } from "./tile"
+import type { Mounted } from "./useFrameScreen"
 
 /** `--animate-leave`'s duration in `styles.css`. */
 const FADE_MS = 200
@@ -32,13 +37,18 @@ export type Wait = "waiting" | "leaving"
 const waitOf = (
   project: RailProjectDto,
   held: Wait | undefined,
-  { shown, mounted, drawn }: Readonly<Record<"shown" | "mounted" | "drawn", boolean>>,
+  {
+    selected,
+    shown,
+    mounted,
+    drawn,
+  }: Readonly<Record<"selected" | "shown" | "mounted" | "drawn", boolean>>,
 ): Wait | undefined => {
   if (project.progress !== undefined || project.noOrkestra !== undefined) return undefined
+  if (selected && startsEarly(project)) return undefined
   if (project.engine === "starting" || project.engine === "asleep")
     return shown ? "waiting" : undefined
-  if (held === undefined || frameHref(project) === undefined || !(shown || mounted))
-    return undefined
+  if (held === undefined || project.engine !== "started" || !(shown || mounted)) return undefined
   return drawn ? "leaving" : held
 }
 
@@ -48,6 +58,7 @@ const same = (a: ReadonlyMap<string, Wait>, b: ReadonlyMap<string, Wait>): boole
 export const useWaits = ({
   host,
   projects,
+  selected,
   shown,
   mounted,
   reportOf,
@@ -55,38 +66,41 @@ export const useWaits = ({
   /** The shell's window keeps its own panes, so nothing waits there. */
   readonly host: boolean
   readonly projects: readonly RailProjectDto[]
+  /** The project selected, none while the drawer's box has one. */
+  readonly selected: string | undefined
   /** The project selected or in the drawer's box. */
   readonly shown: string | undefined
-  /** Every project whose frame is mounted now. */
-  readonly mounted: readonly RailProjectDto[]
+  /** Every frame mounted now. */
+  readonly mounted: readonly Mounted[]
   /** A frame's last report, `undefined` before its first. */
   readonly reportOf: (project: RailProjectDto) => FrameScreen | undefined
 }): {
   readonly waits: ReadonlyMap<string, Wait>
-  /** A project's frame has loaded its document. */
-  readonly onLoad: (path: string) => void
+  /** A frame has loaded its document, by its `visitId`. */
+  readonly onLoad: (id: string) => void
 } => {
   const [held, setHeld] = useState<ReadonlyMap<string, Wait>>(new Map())
   const [silent, setSilent] = useState<ReadonlySet<string>>(new Set())
-  const isMounted = (path: string): boolean => mounted.some((project) => project.path === path)
+  const isMounted = (id: string): boolean => mounted.some((frame) => frame.id === id)
 
   const next = new Map<string, Wait>()
   if (host)
     for (const project of projects) {
       const { path } = project
       const report = reportOf(project)
+      const frame = mounted.find((one) => one.project.path === path)
       const wait = waitOf(project, held.get(path), {
+        selected: path === selected,
         shown: path === shown,
-        mounted: isMounted(path),
-        drawn: report === undefined ? silent.has(path) : report.drawn,
+        mounted: frame !== undefined,
+        drawn: report === undefined ? frame !== undefined && silent.has(frame.id) : report.drawn,
       })
       if (wait !== undefined) next.set(path, wait)
     }
   const waits = same(held, next) ? held : next
   if (waits !== held) setHeld(waits)
   // A frame that mounts again loads again, and has its own time to speak.
-  if ([...silent].some((path) => !isMounted(path)))
-    setSilent(new Set([...silent].filter(isMounted)))
+  if ([...silent].some((id) => !isMounted(id))) setSilent(new Set([...silent].filter(isMounted)))
 
   useEffect(() => {
     if (![...waits.values()].includes("leaving")) return undefined
@@ -103,11 +117,11 @@ export const useWaits = ({
       for (const timer of running.values()) window.clearTimeout(timer)
     }
   }, [])
-  const onLoad = useCallback((path: string) => {
-    window.clearTimeout(timers.current.get(path))
+  const onLoad = useCallback((id: string) => {
+    window.clearTimeout(timers.current.get(id))
     timers.current.set(
-      path,
-      window.setTimeout(() => setSilent((now) => new Set(now).add(path)), SILENT_MS),
+      id,
+      window.setTimeout(() => setSilent((now) => new Set(now).add(id)), SILENT_MS),
     )
   }, [])
   return { waits, onLoad }

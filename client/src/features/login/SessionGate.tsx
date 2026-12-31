@@ -17,6 +17,10 @@
  *     it; the gate must not turn *I could not tell* into a login screen that no
  *     passphrase can get past.
  *
+ * **A page drawn before its engine answers is in** until the engine says otherwise: the host
+ * that serves it has already checked, and the session is asked only once the engine is ready.
+ * A refusal then draws the login as ever.
+ *
  * Kind `gate` in `client-style`'s admission table: one feature's hooks and views, the
  * bar, and nothing about a trak. It sits under the router rather than around it because
  * the slot holds a `Link`.
@@ -25,6 +29,7 @@
 import type { ReactNode } from "react"
 import AppBar from "../../components/AppBar"
 import type { BarLayout } from "../../components/AppBar"
+import { type StartSaid, useEarlyPage } from "../../hooks/useEarlyPage"
 import { useForgetTrakList } from "../../hooks/useForgetTrakList"
 import LoginView from "./LoginView"
 import { useLogin } from "./useLogin"
@@ -33,17 +38,21 @@ import { useSession } from "./useSession"
 const SessionGate = ({
   action,
   layout,
+  start,
   children,
 }: {
   /** What the bar's slot holds once this browser is in. Empty until then. */
   readonly action: ReactNode
   /** Which bar to draw other than the desk's; absent for the desk's. */
   readonly layout?: BarLayout | undefined
+  /** What the bar says of the project's start; absent where there is nothing to say. */
+  readonly start?: StartSaid | undefined
   readonly children: ReactNode
 }): ReactNode => {
   const session = useSession()
   const login = useLogin()
-  const unknown = session.data === undefined && !session.isError
+  const early = useEarlyPage() !== undefined
+  const unknown = !early && session.data === undefined && !session.isError
   const refused = session.data === false
   useForgetTrakList(refused)
 
@@ -61,7 +70,7 @@ const SessionGate = ({
 
   return (
     <>
-      <AppBar action={unknown || refused ? undefined : action} layout={layout} />
+      <AppBar action={unknown || refused ? undefined : action} layout={layout} start={start} />
       {under}
     </>
   )

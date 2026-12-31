@@ -30,6 +30,7 @@ import type { ReactNode } from "react"
 import { Link } from "@tanstack/react-router"
 import { Plus } from "lucide-react"
 import type { StartBlock } from "../../slots"
+import { type Early, earlyLook } from "../../format/early"
 import type { DoorsOff } from "../../hooks/useStartDoors"
 import BlockedDoor, { MUTED } from "../../components/BlockedDoor"
 
@@ -39,11 +40,23 @@ const ROUND =
 /**
  * The door: a link, or — where a host has turned the door off — the same circle muted, whose
  * press opens the host's answer over it. The circle rounds itself, because the popover
- * must not be clipped by an `overflow-hidden` on a wrapper.
+ * must not be clipped by an `overflow-hidden` on a wrapper. A door still waiting for the live
+ * list is the link, disabled, whatever the host says.
  */
-const Door = ({ off }: { readonly off: StartBlock | undefined }): ReactNode =>
-  off === undefined ? (
-    <Link to="/traks/new" aria-label="New Trak" className={`${ROUND} hover:bg-accent-hover`}>
+const Door = ({
+  off,
+  early,
+}: {
+  readonly off: StartBlock | undefined
+  readonly early: Early | undefined
+}): ReactNode =>
+  off === undefined || early === "waiting" ? (
+    <Link
+      to="/traks/new"
+      disabled={early === "waiting"}
+      aria-label="New Trak"
+      className={`${ROUND} ${early === "waiting" ? "" : "hover:bg-accent-hover"} ${earlyLook(early)}`}
+    >
       <Plus size={20} aria-hidden />
     </Link>
   ) : (
@@ -64,12 +77,14 @@ const Dock = ({
   right,
   above,
   off,
+  early,
 }: {
   readonly left?: ReactNode
   readonly right?: ReactNode
   readonly above?: ReactNode
   /** The host's answer where every choice the page offers is blocked — the door is off. */
   readonly off: DoorsOff
+  readonly early: Early | undefined
 }): ReactNode => (
   <nav
     aria-label="Start a trak"
@@ -81,7 +96,7 @@ const Dock = ({
       <span aria-hidden className="w-18 shrink-0" />
       <span className="flex min-w-0 flex-1">{right}</span>
       <span className="absolute -top-4 left-1/2 inline-flex size-14 -translate-x-1/2 rounded-pill shadow-menu">
-        <Door off={off.trak} />
+        <Door off={off.trak} early={early} />
       </span>
     </div>
   </nav>

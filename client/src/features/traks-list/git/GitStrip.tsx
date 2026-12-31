@@ -42,6 +42,7 @@ import ProcessCell from "../processes/ProcessCell"
 import FilesCell from "../../files/FilesCell"
 import type { ProjectProcesses } from "../processes/useProjectProcesses"
 import type { CliUsageDto } from "../../../api/types"
+import type { EarlyControls } from "../../../format/early"
 import type { StartBlock } from "../../../slots"
 import UsageCells from "./UsageCells"
 
@@ -54,6 +55,7 @@ const GitStrip = ({
   files,
   usage,
   trakOff,
+  early,
 }: {
   readonly bar: GitBar
   readonly processes: ProjectProcesses
@@ -63,6 +65,8 @@ const GitStrip = ({
   readonly files: { readonly open: boolean; readonly toggle: () => void }
   /** The host's answer where New Trak's every choice is blocked — Resolve in a Trak is off. */
   readonly trakOff: StartBlock | undefined
+  /** Which cells still wait for the engine's own answer; the usage cells never do. */
+  readonly early?: EarlyControls | undefined
 }): ReactNode => {
   const [menu, setMenu] = useState(false)
   const [listOpen, setListOpen] = useState(false)
@@ -71,7 +75,7 @@ const GitStrip = ({
   const risen = view === undefined ? undefined : risenOf(view, bar.pulled)
   const tools = (
     <span className="flex shrink-0 items-stretch">
-      <FilesCell open={files.open} onClick={files.toggle} />
+      <FilesCell open={files.open} early={early?.list} onClick={files.toggle} />
       <Rule />
       {processes.processes !== undefined && (
         <>
@@ -80,6 +84,7 @@ const GitStrip = ({
             presses={processes.presses}
             origins={processes.origins}
             open={listOpen}
+            early={early?.processes}
             setOpen={setListOpen}
           />
           <Rule />
@@ -113,13 +118,19 @@ const GitStrip = ({
               </span>
             )}
             <Rule />
-            <GitBranchCell view={view} press={bar.press} />
+            <GitBranchCell view={view} press={bar.press} early={early?.git} />
             <Rule />
-            <GitAction view={view} press={bar.press} tap={false} />
+            <GitAction view={view} press={bar.press} tap={false} early={early?.git} />
             {view.menu && (
               <>
                 <Rule />
-                <GitMenu view={view} press={bar.press} open={menu} setOpen={setMenu} />
+                <GitMenu
+                  view={view}
+                  press={bar.press}
+                  early={early?.git}
+                  open={menu}
+                  setOpen={setMenu}
+                />
               </>
             )}
           </span>

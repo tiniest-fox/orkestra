@@ -1,0 +1,2 @@
+test/contract/diagrams-mermaid.test.ts
+test/e2e/sim.test.ts

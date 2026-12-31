@@ -501,6 +501,15 @@ again. **How long one took is**: `StageTimed` moves nothing, and is written as e
 that makes a checkout ends, for the host's git work before a sandbox is asked about, and
 for each stage a runner's verb reports during a start.
 
+**Work added to preparing a turn is listed in `StageMemory` only where something names it**,
+and nothing fails where it is not: its memory rise shows under `PreparingTurn` alone. A
+`PreparingPhase` entered on `Preparation`, and work wrapped in `timed`, are listed already.
+Wrap any other work in `measured` (`src/vcs/ports/stage-memory.ts`) under a new `TurnStage`
+name; `timed` would also write a `StageTimed` to the log. Time handed straight to `stageEnded`
+is not listed, having no reading from its start. A new kind of turn on a trak runs its command
+inside `measuredUntil` as `TurnStage.whole`, and its agent call inside `handingOff`, or the
+entry counts the agent's time. A stage's name is fixed text, never a path or a command.
+
 All three are **state-machine edges**, not something the runtime does around `advance`.
 Setup can fail, so can the commit, so can `git worktree remove` and the project's
 `teardown.sh` before it — and a trak that could not keep its work must say `Failed`

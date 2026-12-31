@@ -2117,7 +2117,7 @@ const seedReason = (e: GitFailed): string => `${e.op}: ${e.reason}`
 
 /**
  * A checkout a start could not make, on the engine's log. The trak's own log holds the reason
- * too, but only for whoever opens the trak.
+ * too, but only for whoever reads that trak's events.
  */
 const checkoutNotMade = (id: TrakId, e: GitFailed): Effect.Effect<void> =>
   Effect.logWarning(`${id}: its checkout was not made: ${seedReason(e)}`)

@@ -11,6 +11,7 @@ test/e2e/sim.test.ts
 test/e2e/stage-memory.test.ts
 test/e2e/stage-times.test.ts
 test/e2e/unit-tools.test.ts
+test/e2e/units-flow.test.ts
 test/e2e/units-place.test.ts
 test/e2e/units-reentry.test.ts
 test/e2e/units-turns.test.ts

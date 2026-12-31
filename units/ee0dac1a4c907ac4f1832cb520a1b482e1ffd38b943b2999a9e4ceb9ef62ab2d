@@ -1,5 +1,7 @@
 src/agent/providers/claude/argv.test.ts
+src/app/discovery.test.ts
 src/app/openers.test.ts
+src/supervisor/engine.test.ts
 src/supervisor/watch.test.ts
 test/contract/checks-shell.test.ts
 test/contract/diagrams-mermaid.test.ts
@@ -12,6 +14,9 @@ test/contract/provider-mcp-config.test.ts
 test/contract/provider-mcp.test.ts
 test/contract/runs-file-thread.test.ts
 test/contract/vcs-git-land.test.ts
+test/contract/vcs-git-only.test.ts
+test/contract/vcs-git-push.test.ts
+test/contract/vcs-git-remote.test.ts
 test/contract/vcs-git-sha256.test.ts
 test/contract/vcs-git-submodule.test.ts
 test/contract/vcs-git.test.ts

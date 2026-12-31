@@ -1,7 +1,17 @@
+test/contract/process-node.test.ts
+test/contract/provider-call-changes.test.ts
 test/contract/provider-claude-fixtures.test.ts
+test/contract/runs-file-thread.test.ts
+test/e2e/attachments.test.ts
 test/e2e/committed-config.test.ts
+test/e2e/engine-environments.test.ts
+test/e2e/http-api.test.ts
 test/e2e/seed-beside.test.ts
 test/e2e/sim.test.ts
+test/e2e/stage-memory.test.ts
+test/e2e/stage-times.test.ts
 test/e2e/unit-tools.test.ts
+test/e2e/units-place.test.ts
+test/e2e/units-reentry.test.ts
 test/e2e/units-turns.test.ts
 test/e2e/units.test.ts

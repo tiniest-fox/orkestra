@@ -105,7 +105,8 @@ export type HostNotifyDto = Schema.Schema.Type<typeof HostNotifyDto>
  * One kind of thing that holds an engine awake:
  *
  * - `boot`: the condition sweep, the forge sweep and the goal reconcile have not each finished
- *   a pass in this process, so the engine has not yet looked at its work;
+ *   a pass in this process, so the engine has not yet looked at its work — or the host's
+ *   update of the project has not ended, and new agent work waits for it;
  * - `trak`: a turn, check, script or engine action is running on a trak, or a turn detached in
  *   a sandbox waits to be rejoined;
  * - `action`: the engine is doing something of its own that is not a step of one trak's work:

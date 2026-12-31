@@ -767,6 +767,7 @@ const shape = (repo: Repo): VcsShape => ({
   changes: (range, only) => whole("read changes", () => Either.right(changes(repo, range, only))),
   hostStatus: () => Effect.sync(() => hostStatus(repo)),
   fetch: () => Effect.succeed(SyncRefusal.NoOrigin()),
+  levelCache: () => Effect.void,
   pull: () => Effect.sync(() => pullRefusal(hostStatus(repo), [])),
   reconcile: () => Effect.sync(() => reconcileRefusal(hostStatus(repo), [])),
   stashAnd: (press) => Effect.sync(() => stashAnd(repo, press)),

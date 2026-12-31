@@ -10,7 +10,7 @@
 // `sleep` is the live clock's: nothing this stands in for sleeps, and a fake that
 // hung a sleep would be a hang nothing could explain.
 
-import { Clock, type Duration, Effect } from "effect"
+import { Clock, Deferred, Duration, Effect } from "effect"
 
 export interface SettableClock {
   readonly clock: Clock.Clock
@@ -53,3 +53,39 @@ export const instantClock: Clock.Clock = (() => {
     sleep: () => Effect.void,
   }
 })()
+
+export interface GatedClock {
+  readonly clock: Clock.Clock
+  /** End every sleep of `ms` already begun. One begun after lasts until the next call. */
+  readonly elapse: () => void
+}
+
+/**
+ * The live clock, except that a sleep of exactly `ms` lasts until `elapse` — for one long limit
+ * in an engine whose every other sleep has to go on as it would.
+ *
+ * Only the sleeps already begun, because a sweep that runs once every `ms` begins another as
+ * soon as one ends: a gate left open would have it run without a pause.
+ */
+export const gatedClock = (ms: number): GatedClock => {
+  const live = Clock.make()
+  let over = Effect.runSync(Deferred.make<void>())
+  return {
+    clock: {
+      [Clock.ClockTypeId]: Clock.ClockTypeId,
+      unsafeCurrentTimeMillis: () => live.unsafeCurrentTimeMillis(),
+      currentTimeMillis: live.currentTimeMillis,
+      unsafeCurrentTimeNanos: () => live.unsafeCurrentTimeNanos(),
+      currentTimeNanos: live.currentTimeNanos,
+      sleep: (duration) =>
+        Duration.toMillis(duration) === ms
+          ? Effect.suspend(() => Deferred.await(over))
+          : live.sleep(duration),
+    },
+    elapse: () => {
+      const ended = over
+      over = Effect.runSync(Deferred.make<void>())
+      Effect.runSync(Deferred.succeed(ended, undefined))
+    },
+  }
+}

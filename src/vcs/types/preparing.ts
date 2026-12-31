@@ -34,7 +34,8 @@ export type TimedVerb = "create" | "status" | "transfer" | "exec"
 /**
  * One stage of a trak's preparation that ended, and how long it took in milliseconds.
  * `verb` names the runner's verb for a stage the runner timed and named itself; a stage
- * the engine timed has none, and is named by its `PreparingPhase` tag or as `HOST_GIT`.
+ * the engine timed has none, and is named by its `PreparingPhase` tag, or as `HOST_GIT` or
+ * `HELD`.
  */
 export interface StageTime {
   readonly stage: string
@@ -45,6 +46,13 @@ export interface StageTime {
 
 /** The engine's name for its own git work on this machine before a sandbox is asked about. */
 export const HOST_GIT = "HostGit"
+
+/**
+ * The engine's name for the time a trak's first checkout or agent turn waited for the boot's
+ * update to end — see `BootHold`. On the log before the work it kept waiting, so the turn's
+ * own time is counted from the end of the wait.
+ */
+export const HELD = "Held"
 
 /**
  * The engine's names for the stages of a seed: the exec that clones the trak branch, the

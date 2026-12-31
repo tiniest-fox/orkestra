@@ -70,6 +70,7 @@ import { type LeftBehind, Sandboxes } from "../vcs/ports/sandboxes.js"
 import { Preparation } from "../vcs/ports/preparation.js"
 import { stageMemoryLayer } from "../vcs/adapters/stage-memory-process.js"
 import { Vcs } from "../vcs/ports/vcs.js"
+import { MemoryBootHoldLayer } from "../workflow/adapters/boot-hold-memory.js"
 import { MemoryLocksLayer } from "../workflow/adapters/locks-memory.js"
 import { BootPassesLayer } from "./boot-passes.js"
 import { EngineActionsLayer } from "./engine-actions.js"
@@ -444,6 +445,12 @@ export interface EngineOptions extends Partial<EngineSeams> {
    * environment by its own caller has to be handed this one.
    */
   readonly env?: Env
+  /**
+   * Whether the host updates the project as this engine boots: agent work is held from the
+   * moment these layers are built until `startBootUpdate` ends it, and a cache checkout
+   * already there is used as it stands until then.
+   */
+  readonly updating?: boolean
 }
 
 /**
@@ -458,7 +465,7 @@ export interface EngineOptions extends Partial<EngineSeams> {
  */
 export const engineLayers = (cwd: string, options: EngineOptions = {}) => {
   const seams: EngineSeams = { ...PUBLIC_SEAMS, ...options }
-  const { hosting, scripted, checkouts } = options
+  const { hosting, scripted, checkouts, updating = false } = options
   // Named for the same reason as the store below: the library and the templates are
   // read once at boot, and every consumer resolves the one pair a reload swaps through
   // this one layer.
@@ -487,7 +494,7 @@ export const engineLayers = (cwd: string, options: EngineOptions = {}) => {
   // Over the library, which reads `.orkestra/` again once this layer's boot has made or fetched
   // the cache checkout, and after each call that can move the default branch. The library never
   // fetches: `proc` is built over it, and only `proc` carries the credential a hosted fetch needs.
-  const vcs = refreshingVcs(GitCliLayer(cwd, checkouts)).pipe(
+  const vcs = refreshingVcs(GitCliLayer(cwd, checkouts, updating)).pipe(
     Layer.provide(Layer.mergeAll(proc, sandboxes, preparation, lib)),
   )
   const environment = seams.environment.pipe(Layer.provide(Layer.mergeAll(proc, lib, sandboxes)))
@@ -596,6 +603,9 @@ export const engineLayers = (cwd: string, options: EngineOptions = {}) => {
     // Background setups and each trak's preparation ride with them: the engine's scope,
     // which a setup outlives every drive in.
     Layer.provideMerge(engineMemory),
+    // The hold on agent work while the host's update runs, which the drives, the composers'
+    // and goals' turns and the rest report all ask.
+    Layer.provideMerge(MemoryBootHoldLayer(updating)),
   )
 
   // Last, and provided the whole engine: `DrivesLayer` captures the runtime a forked

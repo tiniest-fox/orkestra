@@ -502,3 +502,33 @@ describe("an engine whose store ends", () => {
     await others()
   })
 })
+
+describe("the host's update in an engine started as a value", () => {
+  it("is handed its engine's project and environment, logs to it, and ends with a stop", async () => {
+    const project = emptyProject("updating")
+    const env = envFor(project)
+    const handed = await Effect.runPromise(Deferred.make<unknown>())
+    let ended = false
+    const written = processOutput()
+    const engine = await started({
+      project,
+      env,
+      update: (at) =>
+        Effect.logInfo("the update is running").pipe(
+          Effect.zipRight(Deferred.succeed(handed, { project: at.project, env: at.env })),
+          Effect.zipRight(Effect.never),
+          Effect.onInterrupt(() =>
+            Effect.sync(() => {
+              ended = true
+            }),
+          ),
+        ),
+    })
+    expect(await Effect.runPromise(Deferred.await(handed))).toEqual({ project, env })
+    await engine.handle.stop()
+
+    expect(ended).toBe(true)
+    expect(engine.lines.join("\n")).toContain("the update is running")
+    expect(written).toEqual([])
+  })
+})

@@ -96,6 +96,7 @@ const holding = (first: Library) => {
     current: Effect.sync(() => held),
     reload: Effect.void,
     refresh: Effect.void,
+    renew: Effect.void,
     served: Effect.succeed(undefined),
   }
   const swap = (next: Library): void => {

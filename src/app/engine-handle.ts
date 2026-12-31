@@ -48,7 +48,8 @@ export interface EngineHandle {
   readonly ended: Promise<EngineEnd>
   /**
    * End it, or its start, as a SIGTERM ends an engine with a process of its own. Resolves
-   * once everything it opened is released; calling it again waits for the same end.
+   * once everything it opened is released, save a host's update that ignores its
+   * interruption, which is waited on only briefly; calling it again waits for the same end.
    */
   readonly stop: () => Promise<void>
 }

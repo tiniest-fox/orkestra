@@ -127,6 +127,7 @@ export const NoVcsLayer = Layer.succeed(Vcs, {
       origin: false,
     }),
   fetch: () => Effect.succeed(SyncRefusal.NoOrigin()),
+  levelCache: () => Effect.void,
   pull: () => Effect.succeed(SyncRefusal.Detached()),
   reconcile: () => Effect.succeed(SyncRefusal.Detached()),
   stashAnd: () => Effect.succeed(StashedSync.Refused({ refusal: SyncRefusal.Detached() })),

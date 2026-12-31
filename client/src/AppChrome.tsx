@@ -36,6 +36,11 @@
  * where the bar draws it. **A frame whose drawer the host's page shows alone draws no bar
  * and no band**, at any width: the frame is the drawer's box and nothing else.
  *
+ * **The page may be drawn before its engine answers**, from lists its host handed over:
+ * `useStartingPage` opens it so and holds every request until the engine is ready. The bar
+ * says where the start stands, except on a desk with a trak open, whose own header is over it,
+ * and the name is the host's, which costs no request.
+ *
  * **The new-build band is the chrome's for the stream's reason**: a rebuild is news on
  * every screen, and a band per page would be a check per page. It decides for itself
  * whether there is anything to draw, the way `EngineStream` decides what to subscribe to.
@@ -53,8 +58,9 @@ import { type OpenerChoosing, useChooseOpener } from "./hooks/useChooseOpener"
 import { type OpenersListing, useOpenerListing } from "./hooks/useOpenerListing"
 import { type CheckoutOpening, useOpenProjectCheckout } from "./hooks/useOpenProjectCheckout"
 import { setPaletteOpen } from "./hooks/usePalette"
+import { useEarlyPage, useStartingPage, useStartSaid } from "./hooks/useEarlyPage"
 import { useEngineName } from "./hooks/useEngineName"
-import { useHostFrame } from "./hooks/useHostFrame"
+import { useHostFrame, useOpenTrak } from "./hooks/useHostFrame"
 import { useNotificationOpens } from "./hooks/useNotificationOpens"
 import { usePhone } from "./hooks/usePhone"
 import { useStartDoors } from "./hooks/useStartDoors"
@@ -126,14 +132,21 @@ const ChromeDoors = (): ReactNode => (
 )
 
 const AppChrome = (): ReactNode => {
+  // First, since every hook under it may read what it opens.
+  useStartingPage()
+  const early = useEarlyPage()
+  const said = useStartSaid()
   const phone = usePhone()
   const { covered, only } = useHostFrame()
   // Here because it needs the router and must be listening on every screen.
   useNotificationOpens()
-  const name = useEngineName(phone && !covered && !only)
+  const open = useOpenTrak() !== undefined
+  const asked = useEngineName(phone && !covered && !only && early === undefined)
+  const name = early?.name ?? asked
   return (
     <SessionGate
       layout={covered || only ? "covered" : phone ? { name } : undefined}
+      start={open && !phone ? undefined : said}
       // The gate empties the slot while locked: its door is a link to a route the guard refuses.
       action={<ChromeDoors />}
     >

@@ -783,6 +783,7 @@ rest is not written; each reads tokens that now exist, so they can be taken in a
 | ✅ `BarDoors`                                                     | what the bar's slot holds — search, the openers, New Trak — one copy for the live page and the remembered one                              |
 | ✅ `Mark`                                                         | the favicon redrawn — the bar, and the desktop shell's two pages                                                                           |
 | ✅ `PhoneHeader`                                                  | the phone's one header over the list — picture, eyebrow, name, then `waiting` and `end`                                                    |
+| ✅ `StartLine`                                                    | the project's engine starting under a page already drawn — a 2px line on the bar's lower edge, and `StartWord` beside the name             |
 | ✅ `PhoneSearch`                                                  | search on a phone, a 44px press — the bar's door, and a host's header over a frame                                                         |
 | ✅ `Markdown`                                                     | `whitespace-pre-wrap` on every string an agent wrote — messages, sections                                                                  |
 | ✅ `Figure`                                                       | the frame each figure drew for itself — every block of markdown that is not prose                                                          |

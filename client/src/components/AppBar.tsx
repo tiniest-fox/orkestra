@@ -18,11 +18,17 @@
  * frame it is nothing, at any width, once the host's page says it draws its own header
  * over the frame** — the page's word rather than this frame's width, which beside the rail
  * is 48px narrower than the page (`api/frame.ts`).
+ *
+ * **While the project's engine starts under the page, the bar says so**: `StartLine` along its
+ * lower edge and the word beside the name. Under a host's header it says nothing, since that
+ * header does.
  */
 
 import type { ReactNode } from "react"
 import Mark from "./Mark"
+import type { StartSaid } from "../hooks/useEarlyPage"
 import PhoneHeader from "./PhoneHeader"
+import StartLine, { StartWord } from "./StartLine"
 
 /**
  * Which bar to draw other than the desk's: none, under a host page's header, or the
@@ -33,17 +39,20 @@ export type BarLayout = "covered" | { readonly name: string | undefined }
 const AppBar = ({
   action,
   layout,
+  start,
 }: {
   /** What sits at the right. Nothing, on a screen where nothing can be done yet. */
   readonly action?: ReactNode
   /** Absent for the desk's bar. */
   readonly layout?: BarLayout | undefined
+  /** What to say of the project's start; absent where there is nothing to say. */
+  readonly start?: StartSaid | undefined
 }): ReactNode => {
   if (layout === "covered") return undefined
   if (layout !== undefined)
     return (
       <div className="sticky top-0 z-20">
-        <PhoneHeader subject={<Mark size={28} />} name={layout.name} end={action} />
+        <PhoneHeader subject={<Mark size={28} />} name={layout.name} start={start} end={action} />
       </div>
     )
   return (
@@ -61,8 +70,10 @@ const AppBar = ({
       <span className="flex items-center gap-2 select-none">
         <Mark />
         <span className="text-base font-semibold tracking-wider text-fg uppercase">Orkestra</span>
+        {start !== undefined && <StartWord said={start} />}
       </span>
       {action}
+      {start !== undefined && <StartLine said={start} />}
     </header>
   )
 }

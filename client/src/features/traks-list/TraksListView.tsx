@@ -1,6 +1,7 @@
 /**
  * The trak list page as it is drawn, from answers its caller already holds. `TraksListPage`
- * reads them from the engine; `RememberedTrakList` reads them from a saved copy.
+ * reads them from the engine, or from the lists a host handed over until the engine answers;
+ * `RememberedTrakList` reads them from a saved copy.
  *
  * **Nothing under this file asks for anything.** A read added to a row or to the git bar
  * would be sent by a page drawing a copy, whose engine is stopped: it goes in
@@ -9,7 +10,8 @@
 
 import type { ReactNode } from "react"
 import { Unplug } from "lucide-react"
-import type { AgentDto, CliUsageDto, GoalListDto, TrakListDto } from "../../api/types"
+import type { CliUsageDto, GoalListDto, TrakListDto } from "../../api/types"
+import type { AgentMark } from "../../format/glyph"
 import Button from "../../components/Button"
 import EmptyState from "../../components/EmptyState"
 import type { DoorsOff } from "../../hooks/useStartDoors"
@@ -33,7 +35,7 @@ export interface TraksListViewProps {
   /** Every goal, or `undefined` while the goals have not answered, which draws no stack. */
   readonly goals: GoalListDto | undefined
   readonly dismissal: GoalDismiss
-  readonly agents: readonly AgentDto[]
+  readonly agents: readonly AgentMark[]
   /** What the forge says about the finished branches, by trak id — `rungsOf`. */
   readonly rungs: Rungs
   /** Each checkout's uncommitted file count, by trak id. */

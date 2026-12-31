@@ -28,7 +28,8 @@
  */
 
 import type { ReactNode } from "react"
-import type { AgentDto, TrakSummaryDto } from "../../api/types"
+import type { TrakSummaryDto } from "../../api/types"
+import type { AgentMark } from "../../format/glyph"
 import BandPiece from "./BandPiece"
 import type { Rungs } from "./pullRung"
 
@@ -49,7 +50,7 @@ const TrakBand = ({
   stacked,
 }: {
   /** The library, for the mark a piece mid-turn wears — `TrakMark`. */
-  readonly agents: readonly AgentDto[]
+  readonly agents: readonly AgentMark[]
   readonly pieces: readonly TrakSummaryDto[]
   /** The parent's name. The band's own name, and the only thing that says out loud
    *  what these columns are to the row above them — nothing on screen has to, because

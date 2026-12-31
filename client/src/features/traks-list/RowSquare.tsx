@@ -14,7 +14,8 @@
 
 import type { ReactNode } from "react"
 import { GitMerge } from "lucide-react"
-import type { AgentDto, TrakSummaryDto } from "../../api/types"
+import type { TrakSummaryDto } from "../../api/types"
+import type { AgentMark } from "../../format/glyph"
 import Avatar from "../../components/Avatar"
 import CloudDisc from "../../components/CloudDisc"
 import type { Tone } from "../../format/tone"
@@ -34,7 +35,7 @@ const RowSquare = ({
   /** The status line's tone, which the plate wears too. */
   readonly tone: Tone
   readonly rung: Rung | undefined
-  readonly agents: readonly AgentDto[]
+  readonly agents: readonly AgentMark[]
   /** The owner's login on a row the viewer does not own — `ownerLogin`; absent draws no face. */
   readonly owner: string | undefined
 }): ReactNode => (

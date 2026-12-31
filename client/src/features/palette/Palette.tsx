@@ -13,7 +13,8 @@
 
 import type { KeyboardEvent, MouseEvent, ReactNode } from "react"
 import { Search, X } from "lucide-react"
-import type { AgentDto, TrakSummaryDto } from "../../api/types"
+import type { TrakSummaryDto } from "../../api/types"
+import type { AgentMark } from "../../format/glyph"
 import { findAll, foundNothing } from "./matches"
 import PaletteResults from "./PaletteResults"
 import type { PaletteSearch } from "./usePaletteSearch"
@@ -77,7 +78,7 @@ const Palette = ({
   readonly archivedCount: number
   /** Every file git sees, or none until the tree has answered. */
   readonly paths: readonly string[]
-  readonly agents: readonly AgentDto[]
+  readonly agents: readonly AgentMark[]
   readonly phone: boolean
   readonly onClose: () => void
   /** Open a file in the Files panel, at a line where a match named one. */

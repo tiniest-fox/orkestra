@@ -1,6 +1,6 @@
 /**
- * The service worker's half of a notification click — the one file in `client/` that
- * hears `public/sw.js`.
+ * The one file in `client/` that registers `public/sw.js` and hears it: the service worker's
+ * half of a notification click.
  *
  * **The worker asks the open page to go somewhere rather than steering it.**
  * `WindowClient.navigate` reloads the page and pushes an entry; a message lets the page
@@ -33,5 +33,23 @@ export const watchOpens = (onOpen: (url: string) => void): (() => void) => {
   container.startMessages()
   return () => {
     container.removeEventListener("message", listener)
+  }
+}
+
+/**
+ * Register the push handlers, so a subscription has a worker to attach to — iOS refuses to
+ * subscribe before one is active. The worker caches nothing, so failing to register costs
+ * notifications and nothing else, and every failure is ignored: an insecure origin (the
+ * `--host` LAN address) rejects here and the app is otherwise fine there.
+ *
+ * Relative to the page's `<base>`, so under a host's `/p/x/` the worker is `/p/x/sw.js` and
+ * its default scope is `/p/x/` — one worker, and one push subscription, per project.
+ */
+export const registerWorker = async (): Promise<void> => {
+  if (!("serviceWorker" in navigator)) return
+  try {
+    await navigator.serviceWorker.register(new URL("sw.js", document.baseURI))
+  } catch {
+    // No notifications on this page.
   }
 }

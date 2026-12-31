@@ -6,7 +6,8 @@
  */
 
 import type { ReactNode } from "react"
-import type { AgentDto, TrakSummaryDto } from "../../api/types"
+import type { TrakSummaryDto } from "../../api/types"
+import type { AgentMark } from "../../format/glyph"
 import FilesPanel from "../files/FilesPanel"
 import FilesSheet from "../files/FilesSheet"
 import PhoneFile from "../files/PhoneFile"
@@ -26,7 +27,7 @@ const ProjectTools = ({
   readonly traks: readonly TrakSummaryDto[]
   /** How many traks are put away. */
   readonly archived: number
-  readonly agents: readonly AgentDto[]
+  readonly agents: readonly AgentMark[]
   /** The project checkout's branch, as the git strip names it, for the Files header. */
   readonly branch: string | undefined
 }): ReactNode => {

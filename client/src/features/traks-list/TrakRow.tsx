@@ -78,7 +78,8 @@ import type { ReactNode } from "react"
 import { Link } from "@tanstack/react-router"
 import { Target } from "lucide-react"
 import Row from "../../components/Row"
-import type { AgentDto, PersonDto, TrakSummaryDto } from "../../api/types"
+import type { PersonDto, TrakSummaryDto } from "../../api/types"
+import type { AgentMark } from "../../format/glyph"
 import FaceStack from "../../components/FaceStack"
 import { facesShown, ownerLogin, sharedLogins } from "./faces"
 import { withoutWorktree } from "../../format/paths"
@@ -127,7 +128,7 @@ const TrakRow = ({
    *  heard back (`rungMerged`), and unlike a missing rung, which is an answer. */
   readonly rungs: Rungs | undefined
   /** The library, for the mark a row mid-turn wears — `TrakMark`. */
-  readonly agents: readonly AgentDto[]
+  readonly agents: readonly AgentMark[]
   /** Below the breakpoint the trailing slot is a chevron, never a button, and the band
    *  is `TrakStrip`. A prop rather than the hook, so the row stays a view. */
   readonly phone: boolean

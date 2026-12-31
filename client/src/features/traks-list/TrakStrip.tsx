@@ -17,7 +17,8 @@
  */
 
 import type { ReactNode } from "react"
-import type { AgentDto, TrakSummaryDto } from "../../api/types"
+import type { TrakSummaryDto } from "../../api/types"
+import type { AgentMark } from "../../format/glyph"
 import { pieceWord } from "../../format/pieceWord"
 import type { Rungs } from "./pullRung"
 import StripPiece from "./StripPiece"
@@ -37,7 +38,7 @@ const TrakStrip = ({
   /** The whole page's, looked up per piece. */
   readonly rungs: Rungs
   /** The library, for the mark a piece mid-turn wears. */
-  readonly agents: readonly AgentDto[]
+  readonly agents: readonly AgentMark[]
 }): ReactNode => {
   // Stable, so two failed pieces keep the order the spawn gave them.
   const ordered = [...pieces].sort(

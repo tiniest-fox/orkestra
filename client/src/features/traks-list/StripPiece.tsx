@@ -18,7 +18,8 @@
 
 import type { ReactNode } from "react"
 import { Link } from "@tanstack/react-router"
-import type { AgentDto, TrakSummaryDto } from "../../api/types"
+import type { TrakSummaryDto } from "../../api/types"
+import type { AgentMark } from "../../format/glyph"
 import type { Rung } from "./pullRung"
 import TrakMark from "./TrakMark"
 import { rowWords } from "./waitingRow"
@@ -38,7 +39,7 @@ const StripPiece = ({
   /** What the forge says about this piece's own branch, where it has said anything. */
   readonly rung?: Rung
   /** The library, for the mark a piece mid-turn wears — `TrakMark`. */
-  readonly agents: readonly AgentDto[]
+  readonly agents: readonly AgentMark[]
 }): ReactNode => {
   const { tone } = rowWords(trak, rung)
 

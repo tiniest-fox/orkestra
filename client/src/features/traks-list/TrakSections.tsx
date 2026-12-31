@@ -53,7 +53,8 @@
  */
 
 import { useState, type ReactNode } from "react"
-import type { AgentDto, PersonDto, TrakSummaryDto } from "../../api/types"
+import type { PersonDto, TrakSummaryDto } from "../../api/types"
+import type { AgentMark } from "../../format/glyph"
 import ArchiveAll from "./ArchiveAll"
 import ArchivedHeader from "./ArchivedHeader"
 import ForgeHold from "./ForgeHold"
@@ -90,7 +91,7 @@ const TrakSections = ({
    *  the glyph come off the one answer. */
   readonly rungs: Rungs
   /** The library, for the mark a row mid-turn wears — `TrakMark`. */
-  readonly agents: readonly AgentDto[]
+  readonly agents: readonly AgentMark[]
   /** Passed through to every row — `TrakRow` says what changes below the breakpoint. */
   readonly phone: boolean
   /** Passed through to every row — a drawer is open, so a band stacks. */

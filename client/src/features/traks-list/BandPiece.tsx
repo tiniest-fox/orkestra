@@ -43,7 +43,8 @@
 
 import type { ReactNode } from "react"
 import { Link } from "@tanstack/react-router"
-import type { AgentDto, TrakSummaryDto } from "../../api/types"
+import type { TrakSummaryDto } from "../../api/types"
+import type { AgentMark } from "../../format/glyph"
 import { toneInk } from "../../format/tone"
 import { idleAge } from "./idle"
 import type { Rung } from "./pullRung"
@@ -64,7 +65,7 @@ const BandPiece = ({
    *  piece waiting to be landed has a pull request like any other trak. */
   readonly rung?: Rung
   /** The library, for the mark a piece mid-turn wears — `TrakMark`. */
-  readonly agents: readonly AgentDto[]
+  readonly agents: readonly AgentMark[]
 }): ReactNode => {
   // The rung's words where there are any, exactly as a row reads them — and a held
   // piece's, which beat the rung's for the reason a row's do.

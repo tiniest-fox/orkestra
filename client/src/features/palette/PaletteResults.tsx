@@ -14,7 +14,7 @@
 
 import type { ReactNode } from "react"
 import { File, Search, SquareKanban } from "lucide-react"
-import type { AgentDto } from "../../api/types"
+import type { AgentMark } from "../../format/glyph"
 import ArchivedTrakRow from "../traks-list/ArchivedTrakRow"
 import TrakRow from "../traks-list/TrakRow"
 import FilePath from "./FilePath"
@@ -80,7 +80,7 @@ const PaletteResults = ({
 }: {
   readonly found: Found
   readonly query: string
-  readonly agents: readonly AgentDto[]
+  readonly agents: readonly AgentMark[]
   readonly phone: boolean
   readonly onTrak: () => void
   readonly onFile: (path: string) => void

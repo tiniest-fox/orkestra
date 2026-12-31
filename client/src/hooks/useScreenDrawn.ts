@@ -7,6 +7,9 @@
  * login counts, because it is what there is to see. **Once true it stays true**, since what
  * loads after a move inside the frame is the frame's own to draw.
  *
+ * **On a page drawn before its engine answers, a handed list counts as drawn**: the list, and a
+ * trak it names, have something to show with no read settled — `useEarlyPage`.
+ *
  * **It reads the cache and asks for nothing**: an observer here would be a second reader
  * with its own idea of when to ask. Cache events are passed on through `notifyManager`, in
  * the batch the screen's own queries redraw in, so this is never true a render early.
@@ -17,6 +20,7 @@ import { notifyManager, useQueryClient } from "@tanstack/react-query"
 import type { QueryClient, QueryKey } from "@tanstack/react-query"
 import { useRouterState } from "@tanstack/react-router"
 import { queryKeys } from "../queryCache"
+import { useEarlyPage } from "./useEarlyPage"
 
 const settled = (client: QueryClient, key: QueryKey): boolean => {
   const status = client.getQueryState(key)?.status
@@ -53,7 +57,9 @@ export const useScreenDrawn = (
     (onChange: () => void) => client.getQueryCache().subscribe(notifyManager.batchCalls(onChange)),
     [client],
   )
-  const now = useSyncExternalStore(subscribe, () => isDrawn(client, list, trak, goal))
+  const handed = useEarlyPage()?.handed.list
+  const early = handed !== undefined && (list || handed.traks.some(({ id }) => id === trak))
+  const now = useSyncExternalStore(subscribe, () => early || isDrawn(client, list, trak, goal))
   const [drawn, setDrawn] = useState(now)
   if (now && !drawn) setDrawn(true)
   return drawn || now

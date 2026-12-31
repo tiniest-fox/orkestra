@@ -71,7 +71,7 @@ const PullClosedCard = ({
               href={pull.url}
               target="_blank"
               rel="noreferrer"
-              className="relative underline decoration-border underline-offset-2 max-sm:-mx-3.5 max-sm:px-3.5 max-sm:py-3"
+              className="relative underline decoration-border underline-offset-2 max-sm:-mx-3.5 max-sm:px-3.5 max-sm:py-3.5"
             >
               {pull.read === undefined ? "The pull request" : `#${String(pull.read.number)}`}
             </a>{" "}

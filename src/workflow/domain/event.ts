@@ -592,8 +592,8 @@ const CheckoutRemade = Schema.TaggedStruct("CheckoutRemade", { ...recorded })
 /**
  * One stage of a preparation ended, and took `ms` milliseconds — `failed` where it ended in
  * a failure. A stage the runner timed carries the runner's own name for it and the `verb`
- * it ran in; one the engine timed has no `verb`, and is a preparing phase's name or the
- * host's git work. **Moves nothing**: written to account for the wait before the work.
+ * it ran in; one the engine timed has no `verb`, and is a preparing phase's name, the
+ * host's git work, or the wait for the boot's update. **Moves nothing**: written to account for the wait before the work.
  */
 const StageTimed = Schema.TaggedStruct("StageTimed", {
   ...recorded,

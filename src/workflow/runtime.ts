@@ -81,9 +81,9 @@ import { GitFailed } from "../vcs/types/errors.js"
 import { HostTraks } from "../vcs/ports/host-traks.js"
 import { Sandboxes, type SandboxesShape, stateOf } from "../vcs/ports/sandboxes.js"
 import { runnerFilesNow } from "../vcs/ports/runners.js"
-import { duringWith, Preparation } from "../vcs/ports/preparation.js"
+import { duringWith, Preparation, stagesWith } from "../vcs/ports/preparation.js"
 import { measured, measuredUntil } from "../vcs/ports/stage-memory.js"
-import { PreparingPhase, TurnStage } from "../vcs/types/preparing.js"
+import { HELD, PreparingPhase, TurnStage } from "../vcs/types/preparing.js"
 import { type CheckoutMark, Vcs } from "../vcs/ports/vcs.js"
 import { Forge } from "../vcs/ports/forge.js"
 import { type ConditionAnswer, conditionAnswer } from "./domain/condition.js"
@@ -213,6 +213,7 @@ import { Outages, throughOutage, waitingOutOutages } from "./ports/outages.js"
 import { Leaving } from "./ports/leaving.js"
 import { type SeamStatus, SeamStatuses } from "./ports/seam-status.js"
 import { Passes } from "./ports/passes.js"
+import { standingHold } from "./ports/boot-hold.js"
 import { withProjectFiles } from "./ports/project-files.js"
 import { type InFlightTurn, Runs, type RunsShape } from "./ports/runs.js"
 import { Setups } from "./ports/setups.js"
@@ -3909,12 +3910,19 @@ interface Rejoin {
  */
 const rejoinable = (id: TrakId, step: number | undefined, trigger: Trigger) =>
   Effect.gen(function* () {
+    const execId = yield* execToRejoin(id, step, trigger)
+    if (execId === undefined) return undefined
+    const entries = yield* (yield* Store).transcript(id).pipe(Effect.orElseSucceed(() => []))
+    const rejoin: Rejoin = { execId, written: writtenBy(entries, execId) }
+    return rejoin
+  })
+
+/** The exec id of the command `rejoinable` answers with, without reading its transcript. */
+const execToRejoin = (id: TrakId, step: number | undefined, trigger: Trigger) =>
+  Effect.gen(function* () {
     if (trigger._tag !== "Interrupted") return undefined
     const turn = yield* (yield* Runs).inFlight(id).pipe(Effect.orElseSucceed(() => undefined))
-    if (turn?.rejoin === undefined || turn.step !== step) return undefined
-    const entries = yield* (yield* Store).transcript(id).pipe(Effect.orElseSucceed(() => []))
-    const rejoin: Rejoin = { execId: turn.rejoin, written: writtenBy(entries, turn.rejoin) }
-    return rejoin
+    return turn?.step === step ? turn?.rejoin : undefined
   })
 
 /** How long a turn has run, as the engine's log says it: `840ms`, `12.3s`. */
@@ -5563,6 +5571,36 @@ export const advanceAfter = <E, R>(
     }),
   ).pipe(withProjectFiles)
 
+/** Whether the boot's hold keeps `cmd` back: a checkout to make, or an agent turn that rejoins nothing. */
+const waitsForHold = (id: TrakId, cmd: Command): Effect.Effect<boolean, never, Runs> => {
+  if (cmd._tag === "SetupWorktree") return Effect.succeed(true)
+  if (cmd._tag !== "Compose" && cmd._tag !== "SpawnStep") return Effect.succeed(false)
+  const step = cmd._tag === "SpawnStep" ? cmd.step : undefined
+  return Effect.map(execToRejoin(id, step, cmd.trigger), (execId) => execId === undefined)
+}
+
+/**
+ * `run` on `trak`, or, where the boot's hold keeps `cmd` back, on the trak its log says once
+ * the hold has ended, with the project files held then: a message a person sent and a file
+ * the host's update brought while it waited both reach the work. The wait goes on the log as
+ * a stage of its own, so it is no part of the turn's recorded time.
+ */
+const afterHold = <A, E, R>(
+  trak: Trak,
+  cmd: Command,
+  run: (trak: Trak) => Effect.Effect<A, E, R>,
+) =>
+  Effect.gen(function* () {
+    const hold = yield* standingHold
+    if (hold === undefined || !(yield* waitsForHold(trak.id, cmd))) return yield* run(trak)
+    const from = yield* Clock.currentTimeMillis
+    yield* hold.released
+    const ms = Math.max(0, (yield* Clock.currentTimeMillis) - from)
+    yield* stagesWith(yield* Effect.serviceOption(Preparation))(trak.id, { stage: HELD, ms })
+    const now = replayHistory(trak.id, yield* (yield* Store).events(trak.id))
+    return yield* withProjectFiles(run(now))
+  })
+
 /**
  * One command run and its ending put on the log, the decision not yet carried out.
  *
@@ -5575,10 +5613,12 @@ export const advanceAfter = <E, R>(
  * runs under it.
  */
 const landed = (id: TrakId, trak: Trak, cmd: Command) => {
-  const ran = Effect.flatMap(asWork(runCommand(trak, cmd)), (next) =>
-    // The current project files, as `advance` takes them for each event.
-    withProjectFiles(onLog(id, next)).pipe(
-      Effect.withSpan("advance", { attributes: { trakId: id, event: next._tag } }),
+  const ran = afterHold(trak, cmd, (now) =>
+    Effect.flatMap(asWork(runCommand(now, cmd)), (next) =>
+      // The current project files, as `advance` takes them for each event.
+      withProjectFiles(onLog(id, next)).pipe(
+        Effect.withSpan("advance", { attributes: { trakId: id, event: next._tag } }),
+      ),
     ),
   )
   return cmd._tag === "Compose"

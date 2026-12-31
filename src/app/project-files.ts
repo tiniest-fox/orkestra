@@ -14,10 +14,13 @@
 // layer — a hosted one reads the runner files it provides. So the boot reads the cache
 // checkout as it stands, with local git alone, or the start directory where there is no cache
 // checkout yet; `GitCliLayer`, built over that Process, makes or fetches the cache checkout, and
-// `refreshingVcs` reads again as soon as it has.
+// `refreshingVcs` reads again as soon as it has. Where the host updates the project as the
+// engine boots, an existing cache checkout is fetched after that update instead, and
+// `boot-update.ts` asks for the read.
 
 import { existsSync } from "node:fs"
 import { Clock, Effect, Layer, Ref } from "effect"
+import type { ProcessShape } from "../agent/ports/process.js"
 import { Lib } from "../library/ports/library.js"
 import type { Library } from "../library/types/library.js"
 import { loadLibrary } from "../library/adapters/library-fs.js"
@@ -25,7 +28,7 @@ import { SKILL_DIRS } from "../library/logic/agent-file.js"
 import { loadTemplates } from "../prompts/adapters/builtin.js"
 import { Prompts, type TemplateMissing } from "../prompts/ports/prompts.js"
 import { LoadFailed } from "../library/types/errors.js"
-import { makeNodeProcess } from "../agent/adapters/process-node.js"
+import { engineNodeProcess } from "../agent/adapters/process-node.js"
 import { committedFiles, defaultBranchTip } from "../vcs/adapters/git-cli.js"
 import type { GitFailed } from "../vcs/types/errors.js"
 import type { CommitSha } from "../vcs/types/worktree.js"
@@ -112,14 +115,19 @@ interface Source {
 }
 
 /**
- * Reads of the cache checkout at `cache`, with local git alone: `makeNodeProcess` carries no
- * credential, and nothing here asks `origin` for anything.
+ * Reads of the cache checkout at `cache`, with local git alone: `proc` is this machine's,
+ * which no host's credential is added to, and nothing here asks `origin` for anything.
  */
-const committedSource = (reading: Reading, project: string, cache: string): Source => ({
-  tip: defaultBranchTip(makeNodeProcess, cache),
+const committedSource = (
+  proc: ProcessShape,
+  reading: Reading,
+  project: string,
+  cache: string,
+): Source => ({
+  tip: defaultBranchTip(proc, cache),
   read: (commit) =>
     Effect.flatMap(
-      committedFiles(makeNodeProcess, cache, commit, [".orkestra", ...SKILL_DIRS]),
+      committedFiles(proc, cache, commit, [".orkestra", ...SKILL_DIRS]),
       // Served as the project's, so `deploy.sh` and a goal's composer run in the project
       // rather than in the copy. `deploy.sh` is the project's own file wherever the project
       // has a place of its own, which holds no copy; on this machine it is the copy's file.
@@ -163,7 +171,7 @@ export const ProjectFilesLayer = (
         const boot = yield* readAt(reading, cwd, undefined, undefined)
         return yield* holding(boot, readAt(reading, cwd, undefined, undefined))
       }
-      const source = committedSource(reading, cwd, cache)
+      const source = committedSource(yield* engineNodeProcess, reading, cwd, cache)
       const refused = yield* Ref.make<RefusedConfig | undefined>(undefined)
       if (!existsSync(cache)) {
         return yield* holding(yield* readAt(reading, cwd, undefined, undefined), {
@@ -183,20 +191,30 @@ export const ProjectFilesLayer = (
     }),
   )
 
-/** Keep `e` as the last refused read of `commit`, and say so in the engine's log. */
+/** Keep `e` as the last refused read of `commit`. */
+const keepRefused = (
+  refused: Ref.Ref<RefusedConfig | undefined>,
+  commit: CommitSha | undefined,
+  e: Unloaded,
+) =>
+  commit === undefined
+    ? Effect.void
+    : Effect.flatMap(Clock.currentTimeMillis, (at) =>
+        Ref.set(refused, { commit, reason: e.message, at }),
+      )
+
+/** `keepRefused`, said in the engine's log. */
 const refuse = (
   refused: Ref.Ref<RefusedConfig | undefined>,
   commit: CommitSha | undefined,
   e: Unloaded,
 ) =>
-  Effect.gen(function* () {
-    yield* Effect.logWarning(
+  Effect.zipRight(
+    Effect.logWarning(
       `.orkestra/ on the default branch at ${commit ?? "no commit"} would not load and is not served: ${e.message}`,
-    )
-    if (commit === undefined) return
-    const at = yield* Clock.currentTimeMillis
-    yield* Ref.set(refused, { commit, reason: e.message, at })
-  })
+    ),
+    keepRefused(refused, commit, e),
+  )
 
 /** Under an external store, where reads come from and the last one refused. */
 interface Committed {
@@ -213,10 +231,11 @@ const holding = (boot: Held, from: Effect.Effect<Held, Unloaded> | Committed) =>
     const committed = Effect.isEffect(from) ? undefined : from
     const held = yield* Ref.make(boot)
     const permit = yield* Effect.makeSemaphore(1)
-    /** Read `commit` and hold it, clearing any refusal; or keep the held pair and say why. */
+    /** Read `commit` and hold it, clearing any refusal; or keep the held pair and `refusing` it. */
     const readCommit = (
       c: Committed,
       commit: CommitSha | undefined,
+      refusing = refuse,
     ): Effect.Effect<void, GitFailed | Unloaded> =>
       Effect.flatMap(
         Effect.either(c.source.read(commit)),
@@ -227,17 +246,34 @@ const holding = (boot: Held, from: Effect.Effect<Held, Unloaded> | Committed) =>
           const e = read.left
           return e._tag === "GitFailed"
             ? Effect.fail(e)
-            : Effect.zipRight(refuse(c.refused, commit, e), Effect.fail(e))
+            : Effect.zipRight(refusing(c.refused, commit, e), Effect.fail(e))
         },
       )
+    /** `read` in its turn, failing as a reload does. */
+    const reloading = (read: Effect.Effect<void, GitFailed | Unloaded | ReloadFailed>) =>
+      permit.withPermits(1)(Effect.mapError(read, (e) => new ReloadFailed({ reason: e.message })))
+    const reload = reloading(
+      Effect.isEffect(from)
+        ? Effect.flatMap(from, (next) => Ref.set(held, next))
+        : Effect.flatMap(from.source.tip, (tip) => readCommit(from, tip)),
+    )
     const files: ProjectFilesShape = {
       current: Effect.map(Ref.get(held), (h) => h.pair),
-      reload: permit.withPermits(1)(
-        (Effect.isEffect(from)
-          ? Effect.flatMap(from, (next) => Ref.set(held, next))
-          : Effect.flatMap(from.source.tip, (tip) => readCommit(from, tip))
-        ).pipe(Effect.mapError((e) => new ReloadFailed({ reason: e.message }))),
-      ),
+      reload,
+      renew:
+        committed === undefined
+          ? reload
+          : reloading(
+              Effect.gen(function* () {
+                const tip = yield* committed.source.tip
+                const last = yield* Ref.get(committed.refused)
+                if (tip === (yield* Ref.get(held)).commit) return
+                if (last !== undefined && tip === last.commit) {
+                  return yield* new ReloadFailed({ reason: last.reason })
+                }
+                yield* readCommit(committed, tip, keepRefused)
+              }),
+            ),
       refresh:
         committed === undefined
           ? Effect.void
@@ -287,7 +323,8 @@ const holding = (boot: Held, from: Effect.Effect<Held, Unloaded> | Committed) =>
  * under an external store, lands on `origin` and fetches — a branch moved onto its base,
  * a goal branch cut, and a trak's work brought in, which under an external store pushes
  * `trak/<id>` and fetches, and `origin/HEAD` set from `origin`. A refresh that finds the branch where it was costs two reads of
- * a ref, and nothing at all without an external store.
+ * a ref, and nothing at all without an external store. `levelCache` is passed through: its
+ * one caller reads the files itself next, to hear why a read is refused.
  */
 export const refreshingVcs = <E, R>(
   vcs: Layer.Layer<Vcs, E, R>,

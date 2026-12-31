@@ -9,7 +9,8 @@ import type { TrakId } from "../../workflow/domain/trak.js"
 import { HostedProcesses } from "../../workflow/ports/hosted-processes.js"
 import { Store } from "../../workflow/ports/store.js"
 import { toHostedProcessDto, toHostedProcessListDto } from "../dto.js"
-import { checkoutOf, pathId, PROJECT } from "./common.js"
+import { checkoutOf, pathId } from "./common.js"
+import { EngineProject } from "../discovery.js"
 import { needs } from "../people.js"
 
 /** The `:name` segment, or nothing. A name no declaration has is the supervisor's 404. */
@@ -37,7 +38,7 @@ const projectProcessesRoute = Router.get(
   "/api/processes",
   Effect.gen(function* () {
     return yield* ServerResponse.json(
-      toHostedProcessListDto(yield* (yield* HostedProcesses).list(undefined, PROJECT)),
+      toHostedProcessListDto(yield* (yield* HostedProcesses).list(undefined, yield* EngineProject)),
     )
   }),
 )
@@ -93,7 +94,7 @@ const projectProcessActRoute = (verb: "start" | "restart" | "stop") =>
     Effect.gen(function* () {
       const name = yield* pathName
       if (name === undefined || name === "") return ServerResponse.empty({ status: 400 })
-      return yield* actOn(verb, undefined, PROJECT, name)
+      return yield* actOn(verb, undefined, yield* EngineProject, name)
     }),
   )
 
@@ -101,7 +102,7 @@ const projectProcessActRoute = (verb: "start" | "restart" | "stop") =>
 const logsOf = (trak: TrakId | undefined) =>
   Effect.gen(function* () {
     const name = yield* pathName
-    const cwd = trak === undefined ? PROJECT : ((yield* checkoutOf(trak)) ?? "")
+    const cwd = trak === undefined ? yield* EngineProject : ((yield* checkoutOf(trak)) ?? "")
     const runs = yield* (yield* HostedProcesses).list(trak, cwd)
     const run = runs.find((r) => r.name === name)
     if (run === undefined) return notDeclared(name ?? "")

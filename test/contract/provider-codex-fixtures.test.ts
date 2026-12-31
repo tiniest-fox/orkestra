@@ -10,13 +10,14 @@
 // than the one the request carried. And a person's message: steered into the turn by
 // the id the turn was requested under, and the pipe held until Codex has answered for it.
 
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { cpSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Effect, type Either, Layer, Queue, Ref, Schema, Stream } from "effect"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import type { ElicitFailed, ProviderFailed } from "../../src/agent/types/errors.js"
 import { elicit } from "../../src/agent/interactions/elicit.js"
+import { EngineEnv, type Env } from "../../src/agent/ports/engine-env.js"
 import { Process, type ProcessShape } from "../../src/agent/ports/process.js"
 import { Provider } from "../../src/agent/ports/provider.js"
 import type { ProviderEvent } from "../../src/agent/types/provider-event.js"
@@ -202,6 +203,8 @@ const req = (over: Partial<SessionRequest> = {}): SessionRequest => ({
 
 const outcome = (
   request: SessionRequest,
+  /** The environment the engine was handed; its own process's where left out. */
+  handed?: Env,
 ): Promise<{
   readonly collected: readonly Either.Either<ProviderEvent, ProviderFailed>[]
   readonly spawns: readonly Served[]
@@ -217,6 +220,7 @@ const outcome = (
         Effect.provide(
           cliProviderLayer(claudeSpec, codexSpec).pipe(
             Layer.provide(Layer.succeed(Process, process)),
+            Layer.provide(handed === undefined ? Layer.empty : Layer.succeed(EngineEnv, handed)),
           ),
         ),
       )
@@ -553,6 +557,25 @@ describe("the rollout under CODEX_HOME", () => {
   // `sessions/<y>/<m>/<d>/rollout-<started>-<thread>.jsonl`. The file is named for the
   // stdout fixture's thread so the two join; its contents are the captured rollout.
   const THREAD = "01a0afb0-0000-7000-8000-000000000001"
+
+  it("is looked for where the engine's own environment says, not the process's", async () => {
+    const name = `rollout-2026-09-17T09-53-53-${THREAD}.jsonl`
+    const named = homeWith(name)
+    const home = mkdtempSync(join(tmpdir(), "orkestra-codex-user-"))
+    cpSync(named, join(home, ".codex"), { recursive: true })
+    vi.stubEnv("CODEX_HOME", homeWith(name))
+    try {
+      const read = async (handed: Env) =>
+        (await outcome(req(), handed)).collected.flatMap((e) =>
+          e._tag === "Right" && e.right._tag === "SessionLogRead" ? [e.right.path] : [],
+        )
+      const file = join("sessions", "2026", "09", "17", name)
+      expect(await read({ CODEX_HOME: named })).toEqual([join(named, file)])
+      expect(await read({ HOME: home })).toEqual([join(home, ".codex", file)])
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
 
   it("reads the per-call reading and the window off the announced thread's file, after the answer", async () => {
     const name = `rollout-2026-09-17T09-53-53-${THREAD}.jsonl`

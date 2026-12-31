@@ -19,6 +19,7 @@ import { replayHistory } from "../workflow/domain/replay.js"
 import { owesConversation, type TrakId, type UserId } from "../workflow/domain/trak.js"
 import { Ids } from "../workflow/ports/ids.js"
 import { Locks } from "../workflow/ports/locks.js"
+import { afterBootHold } from "../workflow/ports/boot-hold.js"
 import { withProjectFiles } from "../workflow/ports/project-files.js"
 import { Store } from "../workflow/ports/store.js"
 import { TurnTools } from "../workflow/ports/turn-tools.js"
@@ -149,6 +150,9 @@ export const composerDrivesLayer = Layer.scoped(
           if (!ran && (yield* leaving(driving, id))) return
         }
       }).pipe(
+        // Before the composer permit rather than under it: a composer turn the trak's drive
+        // rejoins takes the same permit, and the hold does not keep that one back.
+        afterBootHold,
         Effect.catchAllCause((cause) =>
           Effect.andThen(
             Ref.update(driving, (all) => without(all, id)),

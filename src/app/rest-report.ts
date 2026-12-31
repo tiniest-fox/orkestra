@@ -38,6 +38,7 @@ import { Archive } from "../workflow/ports/archive.js"
 import { GoalStore } from "../workflow/ports/goal-store.js"
 import { HostedProcesses } from "../workflow/ports/hosted-processes.js"
 import { Idle } from "../workflow/ports/idle.js"
+import { standingHold } from "../workflow/ports/boot-hold.js"
 import { libraryNow } from "../workflow/ports/project-files.js"
 import { Runs } from "../workflow/ports/runs.js"
 import { SeamStatuses } from "../workflow/ports/seam-status.js"
@@ -235,6 +236,7 @@ export const restReport = Effect.gen(function* () {
   const lib = yield* yield* libraryNow
   // Before the logs: a pass that finishes during the read has acted on what the read saw.
   const passes = yield* (yield* BootPasses).counts
+  const held = (yield* standingHold) !== undefined
   // Asked again after the logs. An action can stop a goal's turn the logs were about to be read
   // with, or end and start a drive on a trak already read, so either ask alone could miss it.
   const actingBefore = yield* actingOutsideDrives
@@ -246,7 +248,8 @@ export const restReport = Effect.gen(function* () {
     if (owed !== undefined) owedBy.set(id, owed)
   }
   parts.push(...(yield* goalParts(owedBy)))
-  const settled = Object.values(passes).every((count) => count > 0)
+  // Held work waits on nothing else in the report, so the hold answers for it.
+  const settled = !held && Object.values(passes).every((count) => count > 0)
   const awake = new Set<AwakeDto>([
     ...(settled ? [] : (["boot"] as const)),
     ...(actingBefore || (yield* actingOutsideDrives) ? (["action"] as const) : []),

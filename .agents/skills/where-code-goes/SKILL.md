@@ -1,6 +1,6 @@
 ---
 name: where-code-goes
-description: Decide where a new file belongs in orkestra and what it may import. Read before creating any file under src/, before moving code between modules, before adding a provider, before adding a route to the engine, before starting engine work that outlives its request or turn, before calling a macOS-only tool or writing state about the machine, and whenever a lint error mentions no-restricted-imports.
+description: Decide where a new file belongs in orkestra and what it may import. Read before creating any file under src/, before moving code between modules, before adding a provider, before adding a route to the engine, before starting engine work that outlives its request or turn, before engine code reads an environment variable, prints or keeps state at module level, before adding a path that starts an agent turn or makes a trak's first checkout, before calling a macOS-only tool or writing state about the machine, and whenever a lint error mentions no-restricted-imports.
 ---
 
 # Where code goes
@@ -29,7 +29,7 @@ There is no `cli/` directory.
 **A behavior a host adds reaches the engine as an `EngineSeams` field, never as a `process.env`
 read** — or, for what the boot settles before any layer is built, the store's cache checkout
 and the store the first-boot migration writes, and for what the boot adds — the drill, the
-runner's lines, actors and routes of the entry point's own — as an `EngineEntry` field in
+runner's lines, actors, routes and an update of the project of the entry point's own — as an `EngineEntry` field in
 `src/app/serve-engine.ts`. `engineLayers` in `src/app/layers.ts` takes its adapters as options: `serve.ts`
 passes none and gets `PUBLIC_SEAMS`, and a host's entry point passes its own. A switch read inside
 `engineLayers`, or inside an adapter it builds by default, turns on in `pnpm ui` wherever
@@ -37,6 +37,31 @@ the shell exports that variable. No file reads one from the process, except
 `serve.ts`, which reads `ORKESTRA_STORE` only to refuse to boot. The
 Process, the sandboxes and the traks placed on this machine are one seam, `machine`:
 `PUBLIC_SEAMS` holds the node layer and `NoSandboxesLayer`.
+
+**One process may hold several engines, each for its own project.** So nothing under
+`engineLayers` keeps a project's state at module level or reads `process.env`: a layer asks
+`engineEnv` in `src/agent/ports/engine-env.ts` as it is built, a route asks
+`Environment.engine` for the environment and `EngineProject` for the project root, and a child
+started outside the `Process` port is given its `env` by name. `EngineOptions.env` is the
+environment one engine is handed, whole; with none, `engineEnv` answers `process.env`. A read
+that goes around it hands one project's agent another's token, and nothing fails.
+`nodeProcessLayerOf(env)` is the node Process over an environment outside `engineLayers`.
+A file a child keeps under its home is found with `homeOf(env)`, never `homedir()`: the handed
+`HOME` is where the child wrote it.
+
+**`startEngineInProcess` in `src/app/serve-engine.ts` starts one of those engines** and answers
+with an `EngineHandle`; `serveEngine` is the same boot as the whole of a process. So below
+`serveEngine` nothing exits the process, sets its exit code or adds a handler to it: a boot that
+must not go on fails, with `BootRefused` where it has one sentence to say. And nothing prints
+but through the fiber — `Console` or `Effect.log*`, or for a plain callback the `unsafe` console
+`Console.consoleWith` hands out as the layer is built. A bare `console.log` or a child's inherited
+stderr reaches the host's output in place of that engine's `log`, and nothing fails. A
+fiber forked as a daemon outlives a stop unless its forker waits for it, as `advanceAfter` does.
+
+**A stop waits for every request handler to end, with no time limit**, before it releases the
+layers those handlers use. A handler is interrupted when its connection closes, so one that
+cannot be interrupted has to be bounded, or it holds `stop` and a SIGTERM open. A route that
+accepts a WebSocket holds them open until its client leaves.
 
 **A host reads the engine's memory figures from three services `engineLayers` offers**, in a
 route it passes as `EngineEntry.routes`: `Details.held` and `ChangesMemory.held` for what each
@@ -51,7 +76,17 @@ the cache checkout, never the directory the engine was started in**, which nothi
 Read it from the library `ProjectFiles` holds, never from disk. `ProjectFiles.refresh`
 reads it again whenever that branch moves, so a new `Vcs` call that can move it — a
 fetch, a pull, a push, a merge — goes into `refreshingVcs` in `src/app/project-files.ts`;
-one left out serves the old config until the next call that is in it.
+one left out serves the old config until the next call that is in it. `Vcs.levelCache` is the
+one exception: `src/app/boot-update.ts` calls it and reads the files itself, to say why a read failed.
+
+**Where a host hands over an update, a trak's first checkout and every fresh agent turn wait
+for it** — the **boot hold**, `src/workflow/ports/boot-hold.ts`. Nothing fails where a new path
+to either skips the wait: it starts on the old commit and the old agent files. A new `Command`
+that does either is named in `waitsForHold` in `src/workflow/runtime.ts`, and `afterHold` there
+does the rest. A turn no command runs waits through `afterBootHold`, on a fiber a person can
+stop and under no permit a press takes. It reads its log and takes `withProjectFiles` inside
+that wait, because a pair taken outside it is the old one. A read, a press or a rejoined turn
+never waits.
 
 **Who sees, presses or reads a trak or a goal is asked of `People`** (`src/app/people.ts`).
 A new question of that kind is a method on `PeopleShape`, and `PublicPeopleLayer` answers
@@ -300,7 +335,7 @@ it serves and name the slice it answers with, if any; a feature no group's heade
 group, which needs no lint override of its own: the one for `src/app/routes/*.ts`
 already matches it. Every route still gets its line in the route list at the top of `server.ts`,
 the one index of them all. Nothing re-exports the group files. One group may import
-`routes/common.ts` — the `:id` segment, the refusal body, the project checkout — and no
+`routes/common.ts` — the `:id` segment, the refusal body, a trak's checkout — and no
 other group, which lint enforces: a helper two groups need goes in `common.ts`, or beside
 `drive.ts` in `src/app/`.
 

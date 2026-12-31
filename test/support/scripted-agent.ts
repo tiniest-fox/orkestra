@@ -138,6 +138,8 @@ export interface Turn {
   readonly answered?: readonly { readonly call: string; readonly after: Effect.Effect<void> }[]
   /** The runner's exec id on the turn's `Spawned`, as a spawn in a sandbox reports it. */
   readonly execId?: string
+  /** `Spawned` says the command outlives the engine there. Only with `hangs` and `execId`. */
+  readonly detached?: true
   /**
    * Answer only once this has completed.
    *
@@ -719,6 +721,7 @@ const hanging = (turn: Turn): Stream.Stream<ProviderEvent, ProviderFailed> => {
       ProviderEvent.Spawned({
         pid: CRASHED_PID,
         ...(turn.execId === undefined ? {} : { execId: turn.execId }),
+        ...(turn.detached === undefined ? {} : { detached: turn.detached }),
       }),
       ...(turn.announces === undefined
         ? []

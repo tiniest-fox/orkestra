@@ -13,13 +13,13 @@
 //     descendants before it escalates.
 //  3. SIGCONT before SIGTERM. A stopped process queues SIGTERM without
 //     delivering it and stays stopped forever.
-//  4. The environment is inherited MINUS the engine's own `ORKESTRA_*`, and minus
-//     whatever the spec withholds — see `logic/spawn-env.ts`. Every spawn the
-//     engine makes comes through here, which is why the rule lives here and
-//     not at each caller. The only other `node:child_process` call under
-//     `src/` is `src/ui.ts`, the daemon's own parent, which passes those
-//     variables down deliberately; a third would put the leak back with
-//     nothing failing.
+//  4. The environment is the engine's — the one its host handed it, else `process.env`,
+//     see `ports/engine-env.ts` — MINUS its own `ORKESTRA_*`, and minus
+//     whatever the spec withholds — see `logic/spawn-env.ts`. Every spawn of
+//     project work comes through here, which is why the rule lives here and
+//     not at each caller. The engine's own two outside it, `app/openers.ts` and
+//     `diagrams-mermaid.ts`, each name their child's environment: a spawn that
+//     names none inherits `process.env`, with nothing failing.
 //
 // The first three are carried over from orkestra-agent.
 
@@ -29,6 +29,7 @@ import { existsSync, readFileSync } from "node:fs"
 import { createInterface } from "node:readline"
 import { Deferred, Effect, Layer, Stream } from "effect"
 import { pathFirst, spawnEnv } from "../logic/spawn-env.js"
+import { engineEnv, type Env } from "../ports/engine-env.js"
 import { Process, type ProcessShape, type ProcessSpec, type Spawned } from "../ports/process.js"
 import { ProcessFailed } from "../types/errors.js"
 
@@ -84,14 +85,14 @@ const spawnFailed = (spec: ProcessSpec, e: NodeJS.ErrnoException): ProcessFailed
   })
 
 /** The child's environment: the engine's, stripped, with the spec's laid over it. */
-const childEnv = (spec: ProcessSpec) =>
-  pathFirst(spawnEnv({ ...process.env, ...spec.inherits }, spec.env, spec.withhold), spec.pathFirst)
+const childEnv = (spec: ProcessSpec, engine: Env) =>
+  pathFirst(spawnEnv({ ...engine, ...spec.inherits }, spec.env, spec.withhold), spec.pathFirst)
 
-const spawnProcess = (spec: ProcessSpec): Effect.Effect<Spawned, ProcessFailed> =>
+const spawnProcess = (spec: ProcessSpec, engine: Env): Effect.Effect<Spawned, ProcessFailed> =>
   Effect.async<Spawned, ProcessFailed>((resume) => {
     const child = nodeSpawn(spec.command, [...spec.args], {
       cwd: spec.cwd,
-      env: childEnv(spec), // rule 4
+      env: childEnv(spec, engine), // rule 4
       // rule 1: never *inherit* stdin. A pipe is fine — it is not a terminal,
       // so there is no SIGTTIN. Unless the spec holds it open, it closes as
       // soon as the content is written, so the child never waits on input that
@@ -239,18 +240,17 @@ const spawnProcess = (spec: ProcessSpec): Effect.Effect<Spawned, ProcessFailed> 
  * platform-specific — `ps` is the one interface macOS and Linux agree on, and this
  * repo reads `/proc` only where `ps` cannot answer: whether a pid is a thread.
  */
-const psLines = (args: readonly string[]): Effect.Effect<readonly string[] | undefined> =>
+const psLines = (
+  args: readonly string[],
+  engine: Env,
+): Effect.Effect<readonly string[] | undefined> =>
   Effect.gen(function* () {
     // `/`, which holds nothing `ps` could read: a test's recording accepts `ps` only from
     // there or from a directory the test made.
-    const spawned = yield* spawnProcess({
-      command: "ps",
-      args,
-      cwd: "/",
-      env: {},
-      stdin: undefined,
-      holdStdin: false,
-    })
+    const spawned = yield* spawnProcess(
+      { command: "ps", args, cwd: "/", env: {}, stdin: undefined, holdStdin: false },
+      engine,
+    )
     const out = yield* Stream.runCollect(spawned.lines)
     const exited = yield* spawned.exited
     return exited.code === 0 ? [...out] : undefined
@@ -264,8 +264,8 @@ const psLines = (args: readonly string[]): Effect.Effect<readonly string[] | und
  * seconds, so a `Date.now()` recorded beside it would never compare equal and the
  * reaper would decline everything with nothing saying why.
  */
-const startTime = (pid: number): Effect.Effect<string | undefined> =>
-  psLines(["-p", String(pid), "-o", "lstart="]).pipe(
+const startTime = (pid: number, engine: Env): Effect.Effect<string | undefined> =>
+  psLines(["-p", String(pid), "-o", "lstart="], engine).pipe(
     Effect.map((lines) => {
       const line = (lines ?? []).join(" ").trim()
       return line === "" ? undefined : line
@@ -312,8 +312,8 @@ const strayGroups = (rows: readonly PsRow[], pid: number): readonly number[] => 
 }
 
 /** The groups below `pid` as `ps` sees them now; nothing when `ps` refuses. */
-const descendantGroups = (pid: number): Effect.Effect<readonly number[]> =>
-  Effect.map(psLines(["-eo", "pid=,ppid=,pgid="]), (lines) =>
+const descendantGroups = (pid: number, engine: Env): Effect.Effect<readonly number[]> =>
+  Effect.map(psLines(["-eo", "pid=,ppid=,pgid="], engine), (lines) =>
     strayGroups(lines?.flatMap(psRow) ?? [], pid),
   )
 
@@ -336,7 +336,12 @@ const descendantGroups = (pid: number): Effect.Effect<readonly number[]> =>
  * `verify` there failed on *"is already used"*. The second walk is still needed for a
  * group a descendant makes during the grace period.
  */
-const killGroup = (pid: number, command: string, graceMs: number): Effect.Effect<void> =>
+const killGroup = (
+  pid: number,
+  command: string,
+  graceMs: number,
+  engine: Env,
+): Effect.Effect<void> =>
   Effect.gen(function* () {
     // Signal 0 delivers nothing and only asks whether the group is still there.
     // A process that ran to completion — which is every check that answers, and
@@ -345,7 +350,7 @@ const killGroup = (pid: number, command: string, graceMs: number): Effect.Effect
     // one. Checks made that visible: a suite of nine 20ms scripts took 20s. Asked
     // before the walk too, so a finished process costs no `ps`.
     if (!signalGroup(pid, 0)) return
-    const before = yield* descendantGroups(pid)
+    const before = yield* descendantGroups(pid, engine)
     for (const group of [pid, ...before]) signalGroup(group, "SIGCONT")
     for (const group of [pid, ...before]) signalGroup(group, "SIGTERM")
     // The grace is the most a group is given, not a wait every kill pays: a process that
@@ -358,7 +363,7 @@ const killGroup = (pid: number, command: string, graceMs: number): Effect.Effect
       if (!alive()) return
       yield* Effect.sleep(`${GRACE_POLL_MS} millis`)
     }
-    const after = yield* descendantGroups(pid)
+    const after = yield* descendantGroups(pid, engine)
     signalGroup(pid, "SIGKILL")
     for (const group of new Set([...before, ...after])) signalGroup(group, "SIGKILL")
     yield* Effect.logDebug(`killed process group ${pid} (${command})`)
@@ -380,10 +385,16 @@ const isThreadOfAnother = (pid: number): boolean => {
   }
 }
 
-/** The Node Process, with a grace other than `GRACE_MS` only where a test sets one. */
-const nodeProcess = (graceMs: number = GRACE_MS): ProcessShape => ({
+/**
+ * The Node Process over the environment `engine` answers, asked at each spawn, with a grace
+ * other than `GRACE_MS` only where a test sets one.
+ */
+const nodeProcess = (engine: () => Env, graceMs: number = GRACE_MS): ProcessShape => ({
   spawn: (spec) =>
-    Effect.acquireRelease(spawnProcess(spec), (p) => killGroup(p.pid, spec.command, graceMs)), // rule 3
+    Effect.acquireRelease(
+      Effect.suspend(() => spawnProcess(spec, engine())),
+      (p) => killGroup(p.pid, spec.command, graceMs, engine()), // rule 3
+    ),
 
   isAlive: (pid) =>
     Effect.sync(() => {
@@ -408,18 +419,41 @@ const nodeProcess = (graceMs: number = GRACE_MS): ProcessShape => ({
 
   // The reaper's kill: the process that would have released a scope is gone,
   // along with its finalizer, so this runs the same sequence by hand.
-  kill: (pid) => killGroup(pid, `reaped pid ${pid}`, graceMs),
+  kill: (pid) => killGroup(pid, `reaped pid ${pid}`, graceMs, engine()),
 
-  startTime,
+  startTime: (pid) => startTime(pid, engine()),
 
   // Nothing here runs in a sandbox, so there is no remote half to stop.
   killExec: () => Effect.void,
 })
 
-export const makeNodeProcess: ProcessShape = nodeProcess()
+/** The Node Process of this process's own environment. */
+export const makeNodeProcess: ProcessShape = nodeProcess(() => process.env)
 
-export const NodeProcessLayer = Layer.succeed(Process, makeNodeProcess)
+/** The Node Process of the engine being built — see `ports/engine-env.ts`. */
+export const engineNodeProcess: Effect.Effect<ProcessShape> = Effect.map(engineEnv, (engine) =>
+  nodeProcess(engine),
+)
+
+/**
+ * The Process of an engine: over the environment its host handed it where it is built under
+ * `engineLayers`, and over `process.env` anywhere else.
+ */
+export const NodeProcessLayer: Layer.Layer<Process> = Layer.effect(Process, engineNodeProcess)
+
+/**
+ * The Node Process over `env` and nothing else, wherever it is built: a variable missing from
+ * `env` is missing from every child, whatever `process.env` holds.
+ */
+export const nodeProcessLayerOf = (env: Env): Layer.Layer<Process> =>
+  Layer.succeed(
+    Process,
+    nodeProcess(() => env),
+  )
 
 /** The Node Process with a shorter grace, for a test that sits out the escalation. */
 export const nodeProcessLayerWithGrace = (graceMs: number): Layer.Layer<Process> =>
-  Layer.succeed(Process, nodeProcess(graceMs))
+  Layer.succeed(
+    Process,
+    nodeProcess(() => process.env, graceMs),
+  )

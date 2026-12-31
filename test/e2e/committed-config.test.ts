@@ -25,6 +25,7 @@ import { HealthDto } from "@orkestra/shared/dto/host-engine"
 import { NodeProcessLayer } from "../../src/agent/adapters/process-node.js"
 import { Process } from "../../src/agent/ports/process.js"
 import { Lib } from "../../src/library/ports/library.js"
+import { EngineProject } from "../../src/app/discovery.js"
 import { HostGit, HostGitLayer } from "../../src/app/host-git.js"
 import { SHIPPED_AGENTS, TEMPLATES } from "../../src/app/packaged.js"
 import { ProjectFilesLayer, refreshingVcs } from "../../src/app/project-files.js"
@@ -220,7 +221,7 @@ const health = Effect.gen(function* () {
   const { call } = serving(hostRoutes())
   const response = yield* Effect.provide(
     call(new Request("http://localhost/api/health")),
-    push.layer,
+    Layer.merge(push.layer, Layer.succeed(EngineProject, "/project")),
   )
   const body: unknown = yield* Effect.promise(() => toWeb(response).json())
   return Schema.decodeUnknownSync(HealthDto)(body)

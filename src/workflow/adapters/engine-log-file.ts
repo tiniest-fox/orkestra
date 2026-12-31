@@ -1,6 +1,6 @@
 // The engine's warning and error lines on disk: `.orkestra/.database/engine-log.jsonl`, one
 // JSON line each, written by a logger added beside the default one — so the host still
-// captures every line from stdout, and this file keeps only the ones an agent investigating
+// captures every line, from stdout or through the `log` it handed the engine, and this file keeps only the ones an agent investigating
 // a trak or a goal reads with `engine_log`.
 //
 // **The size is bounded by one rotation**, as the host's own log is: a line that would take

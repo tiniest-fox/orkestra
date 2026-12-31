@@ -499,7 +499,8 @@ Which preparation a trak is in — `PreparingPhase` — is never an event: `Prep
 it in memory for the length of its work, and the work a restart resumes enters its own
 again. **How long one took is**: `StageTimed` moves nothing, and is written as each phase
 that makes a checkout ends, for the host's git work before a sandbox is asked about, and
-for each stage a runner's verb reports during a start.
+for each stage a runner's verb reports during a start, and for the time a first checkout or a
+turn waited on the **boot hold**.
 
 **Work added to preparing a turn is listed in `StageMemory` only where something names it**,
 and nothing fails where it is not: its memory rise shows under `PreparingTurn` alone. A

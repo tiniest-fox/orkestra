@@ -26,6 +26,7 @@ import {
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { isUnreached } from "../../agent/logic/runner-failure.js"
+import { engineEnv } from "../../agent/ports/engine-env.js"
 import { type Exited, Process, type ProcessShape } from "../../agent/ports/process.js"
 import type { ProcessFailed } from "../../agent/types/errors.js"
 import { FILE_CAP, parseUnifiedDiff } from "../logic/diff.js"
@@ -2845,12 +2846,13 @@ const grepProject = (
 }
 
 /**
- * Whether this process has already seen a git new enough. The binary does not
+ * Each `PATH` this process has already found a git new enough on. The binary does not
  * change under a running engine, so asking once is enough — and a layer is built
- * per flow test, so asking per layer was a spawn per test. Only a pass is kept: a
+ * per flow test, so asking per layer was a spawn per test. By `PATH`, because engines in one
+ * process may each be handed their own, and so find different gits. Only a pass is kept: a
  * git too old is asked again, and refused again, every time.
  */
-let versionConfirmed = false
+const confirmedOn = new Set<string | undefined>()
 
 // ---------------------------------------------------------------------------
 // Checkouts in a sandbox
@@ -4546,8 +4548,9 @@ const moveWith =
 
 /**
  * The cache checkout at `cache`: a clone of `origin` of the repository at `startDir`
- * where nothing is there yet, and fetched from it where it is. The clone is made beside
- * `cache` and moved into place, so one cut short is never taken for a cache.
+ * where nothing is there yet, and fetched from it where it is — unless `asItStands`, which
+ * leaves the fetch to `Vcs.levelCache`. The clone is made beside `cache` and moved into
+ * place, so one cut short is never taken for a cache.
  *
  * The branch the cache stands on is fast-forwarded to `origin`'s, since a trak with no
  * `from` starts from it. One that will not fast-forward is left where it is with a
@@ -4561,14 +4564,13 @@ const cacheCheckout = (
   proc: ProcessShape,
   startDir: string,
   cache: string,
+  asItStands: boolean,
 ): Effect.Effect<string, GitFailed> =>
   Effect.gen(function* () {
     const origin = yield* git(proc, startDir, "read origin", ["remote", "get-url", "origin"])
-    const cloned = existsSync(cache) ? false : yield* cloneCache(proc, origin, cache)
-    if (!cloned) {
-      yield* gitRemote(proc, cache, "fetch cache checkout", ["fetch", "--quiet", "origin"])
-      yield* fastForwardCache(proc, cache)
-    }
+    const existed = existsSync(cache)
+    const cloned = existed ? false : yield* cloneCache(proc, origin, cache)
+    if (!cloned && !(existed && asItStands)) yield* levelCache(proc, cache)
     const identity = yield* identityEnv(proc, startDir)
     for (const [key, value] of [
       ["user.name", identity["GIT_AUTHOR_NAME"]],
@@ -4621,6 +4623,17 @@ const cloneCache = (
       }
     })
   })
+
+const levelCache = (proc: ProcessShape, cache: string): Effect.Effect<void, GitFailed> =>
+  Effect.zipRight(
+    gitRemote(proc, cache, "fetch cache checkout", ["fetch", "--quiet", "origin"]),
+    fastForwardCache(proc, cache),
+  )
+
+const fetchWith = (proc: ProcessShape, repoRoot: string, cache: string | undefined) => ({
+  fetch: () => fetchOrigin(proc, repoRoot),
+  levelCache: () => (cache === undefined ? Effect.void : levelCache(proc, cache)),
+})
 
 const fastForwardCache = (proc: ProcessShape, cache: string): Effect.Effect<void, GitFailed> =>
   Effect.gen(function* () {
@@ -5316,7 +5329,8 @@ const workingTreeWith =
  */
 const confirmVersion = (proc: ProcessShape, cwd: string): Effect.Effect<void, GitFailed> =>
   Effect.gen(function* () {
-    if (versionConfirmed) return
+    const path = (yield* engineEnv)()["PATH"]
+    if (confirmedOn.has(path)) return
     const line = yield* git(proc, cwd, "read git version", ["--version"])
     if (gitTooOld(line)) {
       return yield* Effect.fail(
@@ -5326,7 +5340,7 @@ const confirmVersion = (proc: ProcessShape, cwd: string): Effect.Effect<void, Gi
         }),
       )
     }
-    versionConfirmed = true
+    confirmedOn.add(path)
   })
 
 /**
@@ -5409,6 +5423,9 @@ export const GitCliLayer = (
   // in use, its landings — recorded on `origin` before the log names them. With none the
   // repository is `startDir`'s, and commits stay here.
   cache?: string,
+  // Whether an existing cache checkout is used as it stands: the caller runs `levelCache`
+  // once the engine answers. One that is not there yet is cloned here either way.
+  asItStands = false,
 ): Layer.Layer<Vcs, GitFailed, Process> =>
   Layer.effect(
     Vcs,
@@ -5419,7 +5436,8 @@ export const GitCliLayer = (
         "--show-toplevel",
       ])
       yield* confirmVersion(proc, started)
-      const repoRoot = cache === undefined ? started : yield* cacheCheckout(proc, started, cache)
+      const repoRoot =
+        cache === undefined ? started : yield* cacheCheckout(proc, started, cache, asItStands)
       const record: RecordedOn = cache === undefined ? "here" : "origin"
       const permits = keyedPermits()
       const checkouts = keyedPermits()
@@ -5501,7 +5519,7 @@ export const GitCliLayer = (
               ),
           }),
         hostStatus: () => hostStatus(proc, repoRoot),
-        fetch: () => fetchOrigin(proc, repoRoot),
+        ...fetchWith(proc, repoRoot, cache),
         pull: () => pull(proc, repoRoot),
         reconcile: () => reconcile(proc, repoRoot),
         stashAnd: (press) => stashAnd(proc, repoRoot, press),

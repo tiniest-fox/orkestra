@@ -29,13 +29,14 @@ import * as NodeContext from "@effect/platform-node/NodeContext"
 import { ScriptedQueuesLayer, type ScriptedTurn } from "./agent/adapters/scripted.js"
 import { mintToken, USER_HEADER } from "./app/access.js"
 import { startConditionSweep } from "./app/conditions.js"
-import { canonical, PROJECT_DIR_ENV } from "./app/discovery.js"
+import { canonical } from "./app/discovery.js"
 import { Drives } from "./app/drive.js"
 import { startGoal, startGoalWatching } from "./app/goals.js"
 import { makeGuard, sessionsFile } from "./app/guard.js"
 import { engineLayers } from "./app/layers.js"
 import { SHIPPED_AGENTS } from "./app/packaged.js"
 import { Reports } from "./app/reports.js"
+import { apiRouter } from "./app/server.js"
 import { loadLibrary } from "./library/adapters/library-fs.js"
 import { Vcs } from "./vcs/ports/vcs.js"
 import { worktreePathFor } from "./vcs/logic/paths.js"
@@ -101,10 +102,6 @@ const SimReportsLayer = Layer.succeed(Reports, {
 })
 
 const ROOT = writeProject()
-// What the routes take for the project, read once when `app/server.ts` loads — which is
-// why that module is imported below this line rather than above it.
-process.env[PROJECT_DIR_ENV] = ROOT
-const { apiRouter } = await import("./app/server.js")
 
 const LIB = await Effect.runPromise(loadLibrary(ROOT, SHIPPED_AGENTS))
 const QUEUES = new Map<string, readonly ScriptedTurn[]>([

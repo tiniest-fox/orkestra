@@ -43,8 +43,17 @@ import { basename, isAbsolute, join } from "node:path"
 import { promisify } from "node:util"
 import { type Cause, Context, Effect, Layer, Schema } from "effect"
 import { environmentBlock } from "../agent/logic/spawn-env.js"
+import { engineEnv, type Env, homeOf } from "../agent/ports/engine-env.js"
 
-const run = promisify(execFile)
+const execute = promisify(execFile)
+
+/** One command run to its end, in the environment of the engine that asked for it. */
+type Run = (command: string, args: readonly string[]) => Promise<{ readonly stdout: string }>
+
+const runIn =
+  (engine: () => Env): Run =>
+  (command, args) =>
+    execute(command, [...args], { env: { ...engine() } })
 
 /** What an opener opens a checkout as: a shell in it, or a window on it. */
 export type OpenerKind = "terminal" | "editor"
@@ -174,7 +183,7 @@ const bundlesIn = async (dir: string): Promise<readonly string[]> => {
 }
 
 /** `plutil` converts the plist — XML or binary — to JSON; rejects where it cannot. */
-const plistJson = async (bundle: string): Promise<unknown> => {
+const plistJson = async (run: Run, bundle: string): Promise<unknown> => {
   const { stdout } = await run("plutil", [
     "-convert",
     "json",
@@ -189,12 +198,12 @@ const plistJson = async (bundle: string): Promise<unknown> => {
  * Every opener in the standard folders, sorted by name so the dropdown is stable.
  * A bundle whose plist will not read is skipped for `bundlesIn`'s reason.
  */
-const scan = async (): Promise<readonly OpenerApp[]> => {
+const scan = async (run: Run): Promise<readonly OpenerApp[]> => {
   const bundles = (await Promise.all(applicationDirs().map(bundlesIn))).flat()
   const apps = await Promise.all(
     bundles.map(async (bundle) => {
       try {
-        return openerFromPlist(bundle, await plistJson(bundle))
+        return openerFromPlist(bundle, await plistJson(run, bundle))
       } catch {
         return undefined
       }
@@ -218,7 +227,7 @@ const ofKind = (apps: readonly OpenerApp[], kind: OpenerKind): readonly OpenerAp
  * app shipping its artwork only inside a compiled asset catalogue looks like. The
  * surface draws a plain glyph and the name for those, so absent is an answer.
  */
-const iconDataUrl = async (app: OpenerApp): Promise<string | undefined> => {
+const iconDataUrl = async (run: Run, app: OpenerApp): Promise<string | undefined> => {
   if (app.iconFile === undefined) return undefined
   // The plist may name the icon with or without its extension; on disk it has one.
   const named = app.iconFile.includes(".") ? app.iconFile : `${app.iconFile}.icns`
@@ -265,7 +274,11 @@ export const psLine = (line: string): { ppid: number; command: string } | undefi
  * output that will not parse, ends the walk with no answer — the guess has more rules
  * behind this one.
  */
-const startedFromBundle = async (pid: number, left: number): Promise<string | undefined> => {
+const startedFromBundle = async (
+  run: Run,
+  pid: number,
+  left: number,
+): Promise<string | undefined> => {
   if (left === 0 || pid <= 1) return undefined
   let line: string
   try {
@@ -275,7 +288,7 @@ const startedFromBundle = async (pid: number, left: number): Promise<string | un
   }
   const parsed = psLine(line)
   if (parsed === undefined) return undefined
-  return bundleOf(parsed.command) ?? startedFromBundle(parsed.ppid, left - 1)
+  return bundleOf(parsed.command) ?? startedFromBundle(run, parsed.ppid, left - 1)
 }
 
 const APPLE_TERMINAL = "com.apple.Terminal"
@@ -324,9 +337,9 @@ export const preferenceDirOn = (
   return join(xdg !== undefined && isAbsolute(xdg) ? xdg : join(home, ".config"), "orkestra")
 }
 
-const preferenceDir = (): string => preferenceDirOn(process.platform, process.env, homedir())
+const preferenceDir = (env: Env): string => preferenceDirOn(process.platform, env, homeOf(env))
 
-const preferencePath = (): string => join(preferenceDir(), "openers.json")
+const preferencePath = (env: Env): string => join(preferenceDir(env), "openers.json")
 
 const StoredChoices = Schema.Struct({
   terminal: Schema.optional(Schema.String),
@@ -340,9 +353,9 @@ type StoredChoices = Schema.Schema.Type<typeof StoredChoices>
  * regenerates this file behind the person's back, so a wrong read costs one guessed
  * open rather than anything durable.
  */
-const storedChoices = async (): Promise<StoredChoices> => {
+const storedChoices = async (env: Env): Promise<StoredChoices> => {
   try {
-    const parsed: unknown = JSON.parse(await readFile(preferencePath(), "utf8"))
+    const parsed: unknown = JSON.parse(await readFile(preferencePath(env), "utf8"))
     const decoded = Schema.decodeUnknownEither(StoredChoices)(parsed)
     return decoded._tag === "Right" ? decoded.right : {}
   } catch {
@@ -351,10 +364,10 @@ const storedChoices = async (): Promise<StoredChoices> => {
 }
 
 /** Writes one kind's pick and keeps the other's — the file is one record of both. */
-const writeChoice = async (kind: OpenerKind, id: string): Promise<void> => {
-  const next: StoredChoices = { ...(await storedChoices()), [kind]: id }
-  await mkdir(preferenceDir(), { recursive: true })
-  await writeFile(preferencePath(), `${JSON.stringify(next)}\n`, "utf8")
+const writeChoice = async (env: Env, kind: OpenerKind, id: string): Promise<void> => {
+  const next: StoredChoices = { ...(await storedChoices(env)), [kind]: id }
+  await mkdir(preferenceDir(env), { recursive: true })
+  await writeFile(preferencePath(env), `${JSON.stringify(next)}\n`, "utf8")
 }
 
 /**
@@ -369,11 +382,12 @@ interface Machine {
   readonly startedFrom: string | undefined
 }
 
-const machine = async (): Promise<Machine> => {
+const machine = async (engine: () => Env): Promise<Machine> => {
+  const run = runIn(engine)
   const [apps, stored, startedFrom] = await Promise.all([
-    scan(),
-    storedChoices(),
-    startedFromBundle(process.pid, WALK_DEPTH),
+    scan(run),
+    storedChoices(engine()),
+    startedFromBundle(run, process.pid, WALK_DEPTH),
   ])
   return { apps, stored, startedFrom }
 }
@@ -425,7 +439,8 @@ const LAUNCH_WAIT_MS = 120_000
  * named pipe sit in a fresh `0700` directory, a writer blocks on the pipe until the
  * launcher opens it, and the launcher deletes the directory once it has read it. A
  * terminal that never runs the launcher has `waitMs` to, and then the writer is killed and
- * the directory removed. Answers once `open` has, and leaves the writer running.
+ * the directory removed. Answers once `open` has, and leaves the writer running. `engine` is
+ * what the two commands run here inherit.
  */
 export const launchInTerminal = async (
   open: (launcher: string) => Promise<void>,
@@ -433,16 +448,18 @@ export const launchInTerminal = async (
   env: Readonly<Record<string, string>>,
   cwd: string,
   waitMs: number = LAUNCH_WAIT_MS,
+  engine: () => Env = () => process.env,
 ): Promise<void> => {
   const dir = await mkdtemp(join(tmpdir(), "orkestra-shell-"))
   const removed = (): Promise<void> => rm(dir, { recursive: true, force: true })
   try {
-    await run("mkfifo", ["-m", "600", join(dir, "env")])
+    await runIn(engine)("mkfifo", ["-m", "600", join(dir, "env")])
     const launcher = join(dir, "launch")
     await writeFile(launcher, launcherScript(dir, cwd, command), { mode: 0o700 })
     await chmod(launcher, 0o700)
     // `cat` opens the pipe for writing, which blocks until the launcher opens it to read.
     const writer = spawn("sh", ["-c", 'exec cat >"$1"', "sh", join(dir, "env")], {
+      env: { ...engine() },
       stdio: ["pipe", "ignore", "ignore"],
       timeout: waitMs,
     })
@@ -512,14 +529,15 @@ export interface OpenersShape {
 
 export class Openers extends Context.Tag("app/Openers")<Openers, OpenersShape>() {}
 
-const list = async (): Promise<OpenersListing> => {
-  const m = await machine()
+const list = async (engine: () => Env): Promise<OpenersListing> => {
+  const run = runIn(engine)
+  const m = await machine(engine)
   // Icons once per bundle, not per kind: an app claiming both is one `sips`.
   const icons = new Map(
     await Promise.all(
       m.apps.map(async (app): Promise<[string, string | undefined]> => [
         app.id,
-        await iconDataUrl(app),
+        await iconDataUrl(run, app),
       ]),
     ),
   )
@@ -534,13 +552,17 @@ const list = async (): Promise<OpenersListing> => {
   return { terminal: listingOf("terminal"), editor: listingOf("editor") }
 }
 
-const choose = async (kind: OpenerKind, id: string): Promise<ChooseOutcome> => {
-  if (!ofKind(await scan(), kind).some((app) => app.id === id)) return "unknown"
-  await writeChoice(kind, id)
+const choose = async (engine: () => Env, kind: OpenerKind, id: string): Promise<ChooseOutcome> => {
+  if (!ofKind(await scan(runIn(engine)), kind).some((app) => app.id === id)) return "unknown"
+  await writeChoice(engine(), kind, id)
   return "stored"
 }
 
-const openAt = async (kind: OpenerKind, directory: string): Promise<OpenOutcome> => {
+const openAt = async (
+  engine: () => Env,
+  kind: OpenerKind,
+  directory: string,
+): Promise<OpenOutcome> => {
   // A directory the engine cannot stat is one `open` cannot open; the refusal is the
   // same either way, so the two failures share an answer.
   const present = await stat(directory).then(
@@ -548,28 +570,31 @@ const openAt = async (kind: OpenerKind, directory: string): Promise<OpenOutcome>
     () => false,
   )
   if (!present) return "no-directory"
-  const opener = effectiveOf(kind, await machine())
+  const opener = effectiveOf(kind, await machine(engine))
   if (opener === undefined) return "no-opener"
-  await run("open", ["-b", opener.id, directory])
+  await runIn(engine)("open", ["-b", opener.id, directory])
   return "opened"
 }
 
 const runInTerminal = async (
+  engine: () => Env,
   command: readonly [string, ...string[]],
   env: Readonly<Record<string, string>>,
   cwd: string,
 ): Promise<RunOutcome> => {
-  const terminal = effectiveOf("terminal", await machine())
+  const terminal = effectiveOf("terminal", await machine(engine))
   if (terminal === undefined) return "no-opener"
   // A terminal claims `public.unix-executable` as a shell, so `open` hands it the
   // launcher to run — the same claim the scan kept it for.
   await launchInTerminal(
     async (launcher) => {
-      await run("open", ["-b", terminal.id, launcher])
+      await runIn(engine)("open", ["-b", terminal.id, launcher])
     },
     command,
     env,
     cwd,
+    LAUNCH_WAIT_MS,
+    engine,
   )
   return "opened"
 }
@@ -579,15 +604,19 @@ const runInTerminal = async (
  * a scan is a handful of `plutil` reads on a route a person presses, and per request is
  * what makes a newly installed opener appear with nothing restarted. Off macOS every
  * answer is a refusal that runs nothing: `plutil`, `sips` and `open -b` are not there.
+ * `engine` is the environment each command inherits and the picks are found by.
  */
-export const openersOn = (platform: NodeJS.Platform): OpenersShape =>
+export const openersOn = (
+  platform: NodeJS.Platform,
+  engine: () => Env = () => process.env,
+): OpenersShape =>
   platform === "darwin"
     ? {
-        list: Effect.tryPromise(list),
-        choose: (kind, id) => Effect.tryPromise(() => choose(kind, id)),
-        openAt: (kind, directory) => Effect.tryPromise(() => openAt(kind, directory)),
+        list: Effect.tryPromise(() => list(engine)),
+        choose: (kind, id) => Effect.tryPromise(() => choose(engine, kind, id)),
+        openAt: (kind, directory) => Effect.tryPromise(() => openAt(engine, kind, directory)),
         runInTerminal: (command, env, cwd) =>
-          Effect.tryPromise(() => runInTerminal(command, env, cwd)),
+          Effect.tryPromise(() => runInTerminal(engine, command, env, cwd)),
       }
     : {
         list: Effect.succeed(undefined),
@@ -597,7 +626,7 @@ export const openersOn = (platform: NodeJS.Platform): OpenersShape =>
       }
 
 /** The layer `pnpm serve` runs on: the service on this machine's platform. */
-export const MachineOpenersLayer: Layer.Layer<Openers> = Layer.succeed(
+export const MachineOpenersLayer: Layer.Layer<Openers> = Layer.effect(
   Openers,
-  openersOn(process.platform),
+  Effect.map(engineEnv, (engine) => openersOn(process.platform, engine)),
 )

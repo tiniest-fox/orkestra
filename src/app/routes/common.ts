@@ -1,5 +1,5 @@
 // What every route group shares: the `:id` segment, the gate in front of it, the refusal
-// body, the bounded reason phrase, the project checkout, and where a trak's checkout is. The one file a group may
+// body, the bounded reason phrase, and where a trak's checkout is. The one file a group may
 // import from `routes/` — `app/server.ts` says how the groups fit together.
 
 import { Effect } from "effect"
@@ -12,7 +12,6 @@ import { Runs } from "../../workflow/ports/runs.js"
 import { Store } from "../../workflow/ports/store.js"
 import { Vcs } from "../../vcs/ports/vcs.js"
 import { Drives } from "../drive.js"
-import { projectDir } from "../discovery.js"
 import { hiddenUnseen } from "../people.js"
 
 export const pathId = Effect.gen(function* () {
@@ -53,21 +52,6 @@ export const reasonPhrase = (reason: string): string =>
  */
 export const refuse = (status: number, refusal: RefusalDto) =>
   ServerResponse.json(refusal, { status, statusText: refusal._tag })
-
-/**
- * Who this daemon is, so a client can tell it is the right one.
- *
- * A port derived from a path is a guess — a project whose pair was taken steps to
- * another, and a worktree of the same repository can be on it. The project root is what
- * a client compares, and it is the only thing standing between one worktree's `ork` and
- * another's traks.
- *
- * **Read from argv here rather than handed in, and both readings have to agree.** The
- * clients on the other side of this comparison — `pnpm ui`, `pnpm ui:stop`, `pnpm ork` —
- * derive their side the same way from their own command line, so the answer is only
- * sound because `projectDir` is the single place either side resolves one.
- */
-export const PROJECT = projectDir(process.argv.slice(2)).root
 
 /**
  * Where a process of this trak runs, or why there is nowhere: 404 for an unknown trak

@@ -22,3 +22,21 @@
   on every push, and the list scrolls in the window, so on a desk the rows jump under the drawer;
   Back restores them. Seen in Chromium at both widths on an ordinary page, with the list scrolled
   400 px. `resetScroll: false` on the moves that open a drawer is the likely fix, untried.
+- **An engine's sweeps are stopped after the store under them has closed.** In `programOf` in
+  `src/app/serve-engine.ts` the boot's actors, a host's own among them, are forked into the
+  outermost scope, which closes after `engineLayers` is released. A stop waits for them, but an
+  append one of them is in the middle of fails with `database is not open`. Reproduced with a
+  host actor whose append could not be interrupted. Closing the actors' scope inside the layers
+  fixes it, and moves when `daemon.json` is removed.
+- **A client that asks to upgrade and then disconnects can end the engine's process.** Node
+  hands an upgraded socket over with no `error` listener, and nothing in
+  `closingEveryConnection` in `src/app/serve-engine.ts` adds one, so a reset connection raises
+  an uncaught `read ECONNRESET`. Reproduced with a request to upgrade that left a 30 MB response
+  unread and disconnected. In a process that holds several engines, one such client can end
+  them all. An `error` listener on each socket the server accepts would fix it.
+- **A WebSocket that a host's own route accepted holds a stop open until its client leaves.** The
+  platform closes its WebSocket server before the HTTP server, and that close waits for every
+  client. `closingEveryConnection` in `src/app/serve-engine.ts` destroys the sockets only once
+  the HTTP server closes, which is never reached. Reproduced with `stop` and with a SIGTERM. No
+  route of the engine's own accepts a WebSocket. Destroying the sockets before the platform's
+  release starts would fix it.

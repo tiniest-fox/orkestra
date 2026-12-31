@@ -27,7 +27,7 @@
 
 import { existsSync } from "node:fs"
 import { createServer, type Server } from "node:http"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import { networkInterfaces } from "node:os"
 import { Cause, Console, Effect, Exit, Fiber, type Layer, Option, type Scope } from "effect"
 import * as HttpServer from "@effect/platform/HttpServer"
@@ -47,12 +47,13 @@ import type { Vcs } from "../vcs/ports/vcs.js"
 import type { Feed } from "../workflow/ports/feed.js"
 import type { Locks } from "../workflow/ports/locks.js"
 import type { Store } from "../workflow/ports/store.js"
-import { loadLibrary, orkestraDir } from "../library/adapters/library-fs.js"
+import { orkestraDir } from "../library/adapters/library-fs.js"
 import { NodeProcessLayer } from "../agent/adapters/process-node.js"
 import { apiRouter, reapStrays } from "./server.js"
 import { rejoinTurns, startExpirySweep } from "./expiry-sweep.js"
 import { startPushForwarding } from "./push.js"
 import { startGoalWatching } from "./goals.js"
+import { startBootUpdate } from "./boot-update.js"
 import { startConditionSweep } from "./conditions.js"
 import { startForgeSweep } from "./forge-sweep.js"
 import { type EngineSeams, engineLayers } from "./layers.js"
@@ -63,7 +64,6 @@ import { NO_RUNNER_REPORT } from "./project-files.js"
 import { bundleReport, bundleState } from "./client-bundle.js"
 import { migrateAtBoot } from "./store-migrate.js"
 import type { OpenStoreSide } from "./store-move.js"
-import { SHIPPED_AGENTS } from "./packaged.js"
 import type { Process } from "../agent/ports/process.js"
 
 type Env = Readonly<Record<string, string | undefined>>
@@ -75,7 +75,7 @@ export interface StoreBoot {
   readonly checkouts?: string | undefined
 }
 
-/** What the boot hands an entry point's own actors. */
+/** What the boot hands an entry point's own actors, and its update. */
 export interface ActorsAt {
   readonly project: string
   /** The cache checkout every trak's checkout is under; `undefined` on SQLite. */
@@ -106,6 +106,15 @@ export interface EngineEntry {
   readonly actors?: (
     at: ActorsAt,
   ) => Effect.Effect<void, never, Sandboxes | Vcs | Store | Locks | Feed | Lib | Scope.Scope>
+  /**
+   * Brings the project's checkout up to date, run once per boot after the engine has begun to
+   * answer; never on a drill. New traks' first checkouts and fresh agent turns wait for it,
+   * then for a fetch of the cache checkout where there is one, then for `.orkestra/` to be read
+   * again — for 60 seconds at most in all, after which what is left is interrupted. A failure is
+   * logged and the engine goes on with the files on disk. Where this is given, a cache checkout
+   * already there is not fetched before the engine answers.
+   */
+  readonly update?: (at: ActorsAt) => Effect.Effect<void, Error>
   /** Routes of the entry point's own, beside the engine's, over any service the engine offers. */
   readonly routes?: Router.HttpRouter<unknown, Layer.Layer.Success<ReturnType<typeof engineLayers>>>
   /** The adapters, once the boot has answered which cache checkout the traks are under. */
@@ -185,17 +194,14 @@ export const leftStoreFile = (root: string): string | undefined =>
  * it names.
  */
 const sqliteBoot = (project: string): Effect.Effect<StoreBoot, Error> =>
-  Effect.map(
-    loadLibrary(project, SHIPPED_AGENTS).pipe(Effect.mapError((e) => new Error(e.message))),
-    (lib) => {
-      const left = leftStoreFile(lib.root)
-      return left === undefined
-        ? { checkouts: undefined }
-        : {
-            refused: `refused: ${left} is a store file, which no engine reads any more — this engine runs on SQLite. Delete the file to boot.`,
-          }
-    },
-  )
+  Effect.map(orkestraDir(project).pipe(Effect.mapError((e) => new Error(e.message))), (dir) => {
+    const left = leftStoreFile(dirname(dir))
+    return left === undefined
+      ? { checkouts: undefined }
+      : {
+          refused: `refused: ${left} is a store file, which no engine reads any more — this engine runs on SQLite. Delete the file to boot.`,
+        }
+  })
 
 /** What the boot settled before anything is built, which the program reads. */
 interface Booted {
@@ -206,6 +212,19 @@ interface Booted {
   readonly token: string
   readonly drill: boolean
   readonly checkouts: string | undefined
+}
+
+const actorsAt = ({ project, checkouts, entry }: Booted): ActorsAt => ({
+  project,
+  checkouts,
+  env: entry.env,
+})
+
+/** The host's update, where this boot runs one: a drill never does. */
+const updateOf = (booted: Booted): Effect.Effect<void, Error> | undefined => {
+  const { entry, drill } = booted
+  const { update } = entry
+  return drill || update === undefined ? undefined : Effect.suspend(() => update(actorsAt(booted)))
 }
 
 /** The runner line an engine with no runner prints: a public engine reads no runner file. */
@@ -243,8 +262,8 @@ const startActors = (booted: Booted, reaped: readonly Reaped[]) =>
     // goal's own pull request too, which is what ends a goal awaiting its merge.
     yield* startForgeSweep
     // And the entry point's own.
-    const { entry, project, checkouts } = booted
-    if (entry.actors !== undefined) yield* entry.actors({ project, checkouts, env: entry.env })
+    const { entry } = booted
+    if (entry.actors !== undefined) yield* entry.actors(actorsAt(booted))
     // And each turn a dead engine left running detached in its sandbox, read to its end.
     yield* rejoinTurns(reaped)
     // And the holders this boot's reap skipped, or another engine copy left by letting its
@@ -280,7 +299,7 @@ const reportReach = (booted: Booted, port: number) =>
 // shut down before the first request arrived. Node's listener keeps the process alive; the
 // Effect's `never` keeps the Effect's scope intact so the Layer-provided `HttpServer` outlives
 // each individual request.
-const programOf = (booted: Booted) =>
+export const programOf = (booted: Booted) =>
   Effect.gen(function* () {
     const { entry, project, drill } = booted
     if (drill) {
@@ -325,6 +344,8 @@ const programOf = (booted: Booted) =>
     const port = bound._tag === "TcpAddress" ? bound.port : booted.port
     yield* announce(project, port, booted.token)
     yield* reportReach(booted, port)
+    const update = updateOf(booted)
+    if (update !== undefined) yield* startBootUpdate(update)
     // Under an external store, until its process exits: the engine then fails and exits 1, so its
     // supervisor starts both again rather than this copy serving on with no store.
     const store = yield* Effect.serviceOption(StoreHealth)
@@ -342,6 +363,7 @@ const programOf = (booted: Booted) =>
         ...booted.entry.seams?.(booted.checkouts),
         hosting: { engine: `http://127.0.0.1:${String(booted.port)}`, token: booted.token },
         ...(booted.checkouts === undefined ? {} : { checkouts: booted.checkouts }),
+        updating: updateOf(booted) !== undefined,
       }),
     ),
     Effect.provide(NodeContext.layer),
@@ -349,7 +371,9 @@ const programOf = (booted: Booted) =>
   )
 
 /** Everything settled before a layer is built, or the one sentence the boot refuses with. */
-const bootOf = async (entry: EngineEntry): Promise<Booted | { readonly refused: string }> => {
+export const bootOf = async (
+  entry: EngineEntry,
+): Promise<Booted | { readonly refused: string }> => {
   const args = projectDir([...entry.argv])
   // The repository this daemon drives — every path it reads and writes hangs off it, and it
   // is what the port pair is derived from and what `/api/health` reports.

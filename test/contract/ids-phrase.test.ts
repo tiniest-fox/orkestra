@@ -87,6 +87,7 @@ const gitHolding = (answer: (trakId: string) => Effect.Effect<boolean, GitFailed
     changes: notAsked,
     hostStatus: notAsked,
     fetch: notAsked,
+    levelCache: notAsked,
     pull: notAsked,
     reconcile: notAsked,
     stashAnd: notAsked,

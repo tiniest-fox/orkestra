@@ -52,6 +52,13 @@ export interface ProjectFilesShape {
    * branch. Never fails: a read that will not load is logged and kept as `refused`.
    */
   readonly refresh: Effect.Effect<void>
+  /**
+   * `reload`, for the boot's update: under an external store it reads nothing where the
+   * default branch names the commit already served, and fails with the reason kept where that
+   * commit was already refused. A refusal is kept as `refused` and not logged — the caller
+   * says it.
+   */
+  readonly renew: Effect.Effect<void, ReloadFailed>
   /** Under an external store, what `ServedConfig` says; `undefined` where there is none. */
   readonly served: Effect.Effect<ServedConfig | undefined>
 }

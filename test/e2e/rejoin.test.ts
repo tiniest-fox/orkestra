@@ -2,17 +2,22 @@
 // lines the dead engine wrote not written twice, and a re-ask after it a fresh spawn. And
 // one whose command its sandbox no longer holds, which leaves the trak stopped.
 
-import { Effect } from "effect"
+import { Context, Effect, Fiber, Layer } from "effect"
 import { describe, expect, it } from "vitest"
 import { SessionId } from "../../src/agent/types/session.js"
 import { SessionEntry, SpawnedEntry } from "../../src/agent/types/transcript-entry.js"
+import { stageTimesToLog } from "../../src/app/layers.js"
 import { Events } from "../../src/workflow/domain/event.js"
+import { record } from "../../src/workflow/domain/record.js"
+import { MemoryBootHoldLayer } from "../../src/workflow/adapters/boot-hold-memory.js"
+import { BootHold } from "../../src/workflow/ports/boot-hold.js"
 import { advance } from "../../src/workflow/runtime.js"
 import { Runs } from "../../src/workflow/ports/runs.js"
 import { Store } from "../../src/workflow/ports/store.js"
 import { composer, runFlowWithAgentLog } from "../support/flow.js"
-import { createAndStart } from "../support/scenario.js"
-import { type AgentLog, crashesOn, reply, type Turn } from "../support/scripted-agent.js"
+import { act, createAndStart, human, logged } from "../support/scenario.js"
+import { settableClock } from "../support/clock.js"
+import { type AgentLog, crashesOn, onPrompt, reply, type Turn } from "../support/scripted-agent.js"
 import type { TrakId } from "../../src/workflow/domain/trak.js"
 
 /** The session the dead engine's command announced, which its replay announces again. */
@@ -42,8 +47,14 @@ const goneFromSandbox: Turn = {
   crash: { reason: "no longer holds the turn's command", sessionStarted: false, gone: true },
 }
 
-/** A step crashed, its command left running, and the restart that rejoins it — the trak it reaches. */
-const restartedOver = (id: TrakId) =>
+/**
+ * A step crashed, its command left running, and the restart that rejoins it — the trak it
+ * reaches. `under` wraps the restart alone.
+ */
+const restartedOver = (
+  id: TrakId,
+  under: <A, E, R>(work: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R> = (work) => work,
+) =>
   Effect.gen(function* () {
     const failed = yield* createAndStart(id, "x")
     expect(failed.failedFrom?._tag).toBe("AgentWorking")
@@ -63,7 +74,7 @@ const restartedOver = (id: TrakId) =>
           estimate: undefined,
           rejoin: EXEC,
         })
-        return yield* advance(id, Events.restarted(LIVE))
+        return yield* under(advance(id, Events.restarted(LIVE)))
       }),
     )
   })
@@ -92,6 +103,47 @@ const goneLeavesStopped = (id: TrakId, agentLog: Effect.Effect<AgentLog>) =>
     // stopped, with Resume — rather than `Failed` on a `TurnFailed`.
     expect(after.state._tag).toBe("AgentWorking")
     expect((yield* (yield* Store).events(id)).at(-1)?._tag).toBe("Restarted")
+  })
+
+/** How long the boot's hold lasts below, on a clock the test moves. */
+const HELD_MS = 40_000
+
+/** While the boot's hold stands, the restart rejoins; the trak's next turn waits for its end. */
+const rejoinsWhileHeld = (id: TrakId, agentLog: Effect.Effect<AgentLog>) =>
+  Effect.gen(function* () {
+    const { hold, context } = yield* Effect.scoped(
+      Effect.map(Layer.build(MemoryBootHoldLayer(true)), (built) => ({
+        hold: Context.get(built, BootHold),
+        context: built,
+      })),
+    )
+    yield* stageTimesToLog
+    const time = settableClock(Date.now())
+    const underHold = <A, E, R>(work: Effect.Effect<A, E, R>) =>
+      work.pipe(Effect.provide(context), Effect.withClock(time.clock))
+    const after = yield* restartedOver(id, underHold)
+    expect(after.state._tag).toBe("AwaitingHuman")
+    const before = (yield* agentLog).matched
+    expect(before.at(-1)).toBe("rejoined")
+
+    const next = yield* Effect.fork(underHold(act(id, 1, human.chat("Now the other half."))))
+    yield* logged(id, (tags) => tags.at(-1) === "HumanActed")
+    // Time enough for the turn to have started, had it not been held.
+    yield* Effect.repeatN(Effect.yieldNow(), 200)
+    expect((yield* agentLog).matched).toEqual(before)
+    time.advance(HELD_MS)
+    yield* hold.release
+    yield* Fiber.join(next)
+    expect((yield* agentLog).matched).toEqual([...before, "next"])
+
+    // The wait is on the log before the turn's ending, so none of it is the step's.
+    const events = yield* (yield* Store).events(id)
+    expect(events.slice(-3)).toMatchObject([
+      { _tag: "StageTimed", stage: "Held", ms: HELD_MS },
+      { _tag: "AgentReturned" },
+      { _tag: "ChecksPassed" },
+    ])
+    expect(record(id, events).steps[1]?.elapsed.working).toBeLessThan(HELD_MS)
   })
 
 /**
@@ -129,6 +181,19 @@ describe("a rejoined turn", () => {
     await runFlowWithAgentLog(
       [composer("work"), crashesOn(/Do the work/, "the engine went away"), rejoined, reasked],
       rejoinsThenReasks,
+    )
+  })
+
+  it("is rejoined while the boot's hold stands, and the trak's next turn waits for its end", async () => {
+    expect.hasAssertions()
+    await runFlowWithAgentLog(
+      [
+        composer("work"),
+        crashesOn(/Do the work/, "the engine went away"),
+        { ...rejoined, reply: reply.artifact("the work, rejoined") },
+        onPrompt(/Now the other half/, reply.artifact("the other half"), "next"),
+      ],
+      rejoinsWhileHeld,
     )
   })
 

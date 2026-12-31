@@ -30,3 +30,9 @@
   an uncaught `read ECONNRESET`. Reproduced with a request to upgrade that left a 30 MB response
   unread and disconnected. In a process that holds several engines, one such client can end
   them all. An `error` listener on each socket the server accepts would fix it.
+- **A WebSocket that a host's own route accepted holds a stop open until its client leaves.** The
+  platform closes its WebSocket server before the HTTP server, and that close waits for every
+  client. `closingEveryConnection` in `src/app/serve-engine.ts` destroys the sockets only once
+  the HTTP server closes, which is never reached. Reproduced with `stop` and with a SIGTERM. No
+  route of the engine's own accepts a WebSocket. Destroying the sockets before the platform's
+  release starts would fix it.

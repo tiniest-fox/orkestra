@@ -3,6 +3,7 @@ import type { AnchorHTMLAttributes, ButtonHTMLAttributes, ReactNode, Ref } from 
 import { Loader2 } from "lucide-react"
 import type { LinkComponentProps } from "@tanstack/react-router"
 import { Link } from "@tanstack/react-router"
+import { type Early, earlyLook } from "../format/early"
 
 /**
  * One button, three elements.
@@ -105,6 +106,8 @@ type Shared = {
   /** A shortcut, shown inset: `⌘N`. */
   kbd?: string
   block?: boolean
+  /** On a page drawn before its engine answers: `waiting` disables it, a link included. */
+  early?: Early | undefined
   children?: ReactNode
 }
 
@@ -156,6 +159,7 @@ const elementProps = <P extends Shared>({
   trailing: _t,
   kbd: _k,
   block: _b,
+  early: _e,
   children: _c,
   ...rest
 }: P): Omit<P, keyof Shared> => rest
@@ -168,6 +172,7 @@ export default function Button(props: AsButton | AsLink | AsAnchor) {
     trailing: Trailing,
     kbd,
     block = false,
+    early,
     children,
   } = props
 
@@ -197,6 +202,7 @@ export default function Button(props: AsButton | AsLink | AsAnchor) {
     kbd === undefined ? "" : BOX_KBD[size],
     LOOK[variant],
     block ? "flex w-full" : "",
+    earlyLook(early),
   ].join(" ")
 
   const inner = (
@@ -222,7 +228,11 @@ export default function Button(props: AsButton | AsLink | AsAnchor) {
 
   if ("to" in props) {
     return (
-      <Link className={className} {...elementProps(props)}>
+      <Link
+        className={className}
+        {...elementProps(props)}
+        {...(early === "waiting" ? { disabled: true } : {})}
+      >
         {inner}
       </Link>
     )
@@ -243,6 +253,7 @@ export default function Button(props: AsButton | AsLink | AsAnchor) {
     trailing: _t,
     kbd: _k,
     block: _b,
+    early: _e,
     children: _c,
     busy: _busy,
     disabled,
@@ -258,7 +269,7 @@ export default function Button(props: AsButton | AsLink | AsAnchor) {
       type={type}
       // `disabled` rather than a spinner alone: the server cannot tell a deliberate click
       // from a double one, and an action here spends real money.
-      disabled={disabled === true || busy}
+      disabled={disabled === true || busy || early === "waiting"}
       className={className}
       {...rest}
     >

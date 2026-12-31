@@ -6,17 +6,24 @@
  * `api/seen.ts`, `quietQueries.ts`), so only the composition can show that nothing leaves.
  */
 
-import { MutationObserver, QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { act, cleanup, render, screen, within } from "@testing-library/react"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import App from "./App"
-import { pageSeen, watchPageSeen } from "./api/seen"
-import type { TrakListDto } from "./api/types"
-import { makeCliUsage, makeHostGit, makeModels, makeOpeners, makeTrak } from "./fixtures"
+import { MutationObserver, type QueryClient } from "@tanstack/react-query"
+import { act, screen, within } from "@testing-library/react"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  asked,
+  HANDED,
+  holdAnswer,
+  installStart,
+  mount,
+  pass,
+  phoneWide,
+  release,
+  stands,
+  statuses,
+} from "./App.start.support"
 import { useAnswered } from "./hooks/useEarlyPage"
 import { setProjectStart } from "./projectStart.support"
 import { POLL_MS, queryKeys } from "./queryCache"
-import { holdQueriesUnseen } from "./quietQueries"
 import { router } from "./routes"
 import type * as Slots from "./slots"
 
@@ -26,140 +33,19 @@ vi.mock("./slots", async (real) => ({
   useSignedInPerson: () => "ada",
 }))
 
-const HANDED: TrakListDto = {
-  traks: [makeTrak({ id: "one", title: "Remembered row" })],
-  archived: 0,
-}
-const LIVE: TrakListDto = { traks: [makeTrak({ id: "one", title: "Live row" })], archived: 0 }
-
-const ANSWERS: Readonly<Record<string, unknown>> = {
-  "/api/git": makeHostGit(),
-  "/api/usage": { clis: [makeCliUsage()] },
-  "/api/goals": { goals: [] },
-  "/api/traks": LIVE,
-  "/api/openers": makeOpeners(),
-  "/api/health": { cwd: "/repo/harbor", version: "0.0.0" },
-  "/api/agents": [],
-  "/api/models": makeModels(),
-  "/api/processes": { processes: [] },
-}
-
-/** Everything the engine would receive, in order: request paths, `stream` and `worker`. */
-const asked: string[] = []
-/** The paths whose answer waits for `release`, and the ones refused with a status. */
-const waiting = new Map<string, (() => void)[]>()
-const statuses = new Map<string, number>()
-
-const answer = async (input: string): Promise<Response> => {
-  const path = new URL(input).pathname
-  asked.push(path)
-  const queue = waiting.get(path)
-  if (queue !== undefined) await new Promise<void>((resolve) => queue.push(resolve))
-  const status = statuses.get(path)
-  if (status !== undefined) return new Response(null, { status })
-  if (path === "/api/session") return new Response(null, { status: 204 })
-  return Response.json(ANSWERS[path])
-}
-
-class Source {
-  readyState = 0
-  constructor() {
-    asked.push("stream")
-  }
-  addEventListener(): void {}
-  close(): void {
-    this.readyState = 2
-  }
-}
-
-const pass = (ms: number): Promise<void> =>
-  act(async () => {
-    await vi.advanceTimersByTimeAsync(ms)
-  })
-
-const holdAnswer = (path: string): void => {
-  waiting.set(path, [])
-}
-
-const release = async (path: string): Promise<void> => {
-  const queue = waiting.get(path) ?? []
-  waiting.delete(path)
-  for (const go of queue) go()
-  await pass(10)
-}
-
-const stands = async (
-  stand: Slots.ProjectStart["stand"],
-  lists: Slots.HandedLists | undefined = { list: HANDED },
-): Promise<void> => {
-  act(() => setProjectStart({ stand, name: "harbor", lists }))
-  await pass(10)
-}
-
 /** Whether the engine has answered with the list, as a control would ask. */
 const Probe = () => <output>{useAnswered("list") ? "on" : "off"}</output>
 
-const mount = async (): Promise<QueryClient> => {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  render(
-    <QueryClientProvider client={client}>
-      <App />
-      <div data-probe>
-        <Probe />
-      </div>
-    </QueryClientProvider>,
-  )
-  await pass(10)
-  return client
-}
+const probed = (
+  <div data-probe>
+    <Probe />
+  </div>
+)
 
 const probe = (): string | null | undefined =>
   document.querySelector("[data-probe] output")?.textContent
 
-const phoneWide = (): void => {
-  vi.stubGlobal("matchMedia", (query: string) => ({
-    matches: query.startsWith("(max-width"),
-    media: query,
-    onchange: null,
-    addEventListener: () => {},
-    removeEventListener: () => {},
-    dispatchEvent: () => false,
-  }))
-}
-
-beforeEach(() => {
-  // Before each mount, as `main.tsx` calls it: TanStack drops both listeners when a test's last
-  // client unmounts, and takes them up again only after the next one's queries have asked.
-  holdQueriesUnseen(pageSeen, watchPageSeen)
-  vi.useFakeTimers()
-  vi.stubGlobal("fetch", answer)
-  vi.stubGlobal("EventSource", Source)
-  Object.defineProperty(navigator, "serviceWorker", {
-    configurable: true,
-    value: {
-      addEventListener: () => {},
-      removeEventListener: () => {},
-      startMessages: () => {},
-      ready: new Promise(() => {}),
-      register: () => {
-        asked.push("worker")
-        return Promise.resolve()
-      },
-    },
-  })
-})
-afterEach(async () => {
-  await act(() => router.navigate({ to: "/" }))
-  cleanup()
-  setProjectStart(undefined)
-  vi.useRealTimers()
-  vi.unstubAllGlobals()
-  Reflect.deleteProperty(navigator, "serviceWorker")
-  window.localStorage.clear()
-  waiting.clear()
-  statuses.clear()
-  asked.length = 0
-})
+installStart()
 
 describe("an ordinary page", () => {
   it.each([
@@ -168,7 +54,7 @@ describe("an ordinary page", () => {
     ["with an answer that has no lists", { stand: "starting", name: "harbor", lists: undefined }],
   ] as const)("sends its first requests as it always has, %s", async (_, start) => {
     setProjectStart(start)
-    await mount()
+    await mount(probed)
     expect(asked).toEqual([
       "worker",
       "/api/session",
@@ -188,7 +74,7 @@ describe("an ordinary page", () => {
   })
 
   it("stays ordinary when lists arrive after its first render", async () => {
-    await mount()
+    await mount(probed)
     asked.length = 0
     await stands("starting")
     await pass(POLL_MS)
@@ -204,7 +90,7 @@ describe.each(["desk", "phone"] as const)("a page whose engine is starting, on a
 
   it("draws the handed rows and sends nothing, whatever asks", async () => {
     setProjectStart({ stand: "starting", name: "harbor", lists: { list: HANDED } })
-    const client = await mount()
+    const client = await mount(probed)
     expect(screen.getByText("Remembered row")).toBeInTheDocument()
 
     await pass(POLL_MS * 5)
@@ -224,7 +110,7 @@ describe.each(["desk", "phone"] as const)("a page whose engine is starting, on a
 
   it("says so in the bar, and stops once ready", async () => {
     setProjectStart({ stand: "starting", name: "harbor", lists: { list: HANDED } })
-    await mount()
+    await mount(probed)
     const bar = within(screen.getByRole("banner"))
     expect(bar.getByRole("status")).toHaveTextContent("Starting…")
     await stands("failed")
@@ -239,7 +125,7 @@ describe.each(["desk", "phone"] as const)("a page whose engine is starting, on a
 
 const starting = async (): Promise<QueryClient> => {
   setProjectStart({ stand: "starting", name: "harbor", lists: { list: HANDED } })
-  return mount()
+  return mount(probed)
 }
 
 describe("the handover to the engine", () => {
@@ -313,7 +199,7 @@ describe("the handover to the engine", () => {
   it("asks at once where the first answer is ready, with the rows already drawn", async () => {
     holdAnswer("/api/traks")
     setProjectStart({ stand: "ready", name: "harbor", lists: { list: HANDED } })
-    await mount()
+    await mount(probed)
     expect(asked).toContain("/api/traks")
     expect(screen.getByText("Remembered row")).toBeInTheDocument()
     expect(screen.queryByText("Starting…")).toBeNull()

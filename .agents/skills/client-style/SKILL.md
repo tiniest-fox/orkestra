@@ -1193,7 +1193,9 @@ with the same props. No registry and no lookup at runtime.
   - A handed part is a fallback beside the query's own answer, never put in the query cache.
     A part the list gains is added to `HandedLists` and to `partOf`.
   - A control that acts on a part waits for `useAnswered`; one that acts on an opened trak, for
-    that trak's own query to have data.
+    that trak's own query to have data. `useEarly` is that answer as the control draws it:
+    `Button` takes it as `early`, and a control drawn by hand takes `earlyLook` with `disabled`.
+    A new control on the list page takes one too, or it is on while the engine starts.
 - **`useSignedInPerson` answers the same id in a project's client and on the rail page**, and
   `undefined` while it is not known, when no trak list is saved or drawn. A host's sign-out calls
   `clearTrakListCopies` once it has been answered.

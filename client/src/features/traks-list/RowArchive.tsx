@@ -33,6 +33,7 @@ import Button from "../../components/Button"
 import Confirmation from "../../components/Confirmation"
 import type { TrakSummaryDto } from "../../api/types"
 import { archiveScope } from "../trak-detail/finished/finished"
+import { useEarly } from "../../hooks/useEarlyPage"
 import { useArchive } from "../trak-detail/useArchive"
 import { anchorTo, type Anchor } from "./anchor"
 
@@ -49,6 +50,8 @@ const RowArchive = ({
   readonly merged: boolean | undefined
 }): ReactNode => {
   const archiving = useArchive(trak.id, trak.running)
+  // Every screen's rows, the palette's included, wait for the live list.
+  const early = useEarly("list")
   const [anchor, setAnchor] = useState<Anchor | undefined>(undefined)
   const press = useRef<HTMLSpanElement>(null)
   const shut = (): void => {
@@ -66,8 +69,10 @@ const RowArchive = ({
       <Button
         variant="primary"
         size="sm"
+        early={early}
         aria-label={`Archive — ${name}`}
         onClick={() => {
+          if (early === "waiting") return
           const box = press.current?.getBoundingClientRect()
           if (box !== undefined) setAnchor(anchorTo(box))
         }}

@@ -71,7 +71,7 @@ import { useTraks } from "./useTraks"
 import { useGoals } from "./useGoals"
 import { useDismissGoal } from "./useDismissGoal"
 import { useAgents } from "../../hooks/useAgents"
-import { useEarlyPage } from "../../hooks/useEarlyPage"
+import { useEarlyControls, useEarlyPage } from "../../hooks/useEarlyPage"
 import { useForgeMemory } from "../../hooks/useForgeMemory"
 import { useStartDoors } from "../../hooks/useStartDoors"
 import { useDrawerOnly, useOpenTrak } from "../../hooks/useHostFrame"
@@ -160,7 +160,9 @@ const TraksList = ({ opened }: { readonly opened: string | undefined }): ReactNo
   )
 
   // What the page draws, which is the answers above wherever there is one.
-  const handed = useEarlyPage()?.handed
+  const early = useEarlyPage()
+  const handed = early?.handed
+  const unready = early === undefined || early.stand === "ready" ? undefined : early.name
   const drawn = drawnFrom({ list: data, forge: forge.data, memory, files }, handed)
   const list = drawn.list
   const marks = agents.data ?? handed?.agents ?? []
@@ -182,12 +184,20 @@ const TraksList = ({ opened }: { readonly opened: string | undefined }): ReactNo
       usage={usage ?? handed?.usage}
       browser={tools.browser}
       off={off}
+      early={useEarlyControls()}
+      // With a trak open the failure is said over that trak instead.
+      failed={
+        early?.stand !== "failed" || opened !== undefined
+          ? undefined
+          : { name: early.name, reason: early.failure?.reason, output: early.failure?.output }
+      }
       stacked={stacked}
       rail={rail}
       openTrak={opened}
       openGoal={open}
-      // It decides for itself whether there is anything to ask.
-      offer={<PushOffer />}
+      // It decides for itself whether there is anything to ask, once there is an engine to
+      // subscribe with.
+      offer={unready === undefined && <PushOffer />}
       drawer={<Outlet />}
       tools={
         <ProjectTools
@@ -197,6 +207,7 @@ const TraksList = ({ opened }: { readonly opened: string | undefined }): ReactNo
           archived={list?.archived ?? 0}
           agents={marks}
           branch={view?.head}
+          unready={unready}
         />
       }
     />

@@ -20,13 +20,19 @@ interface Drawn {
   readonly files: ReadonlyMap<string, number>
 }
 
-/** Both memories, the newer word on each branch. */
-const newest = (live: ForgeMemory, pulls: HandedLists["pulls"]): ForgeMemory => {
-  if (pulls === undefined) return live
-  const both = new Map<string, Remembered>(live)
-  for (const { branch, pull, at } of pulls)
-    if (at > (live.get(branch)?.at ?? 0)) both.set(branch, { pull, at })
-  return both
+/**
+ * The newest word on each branch: the page's own memory, over what was remembered, over the
+ * handed listing, whose entries carry no time and so are the oldest.
+ */
+const newest = (live: ForgeMemory, handed: Partial<HandedLists> | undefined): ForgeMemory => {
+  const { forge, pulls } = handed ?? {}
+  if (forge === undefined && pulls === undefined) return live
+  const said = new Map<string, Remembered>()
+  if (forge?._tag === "PullRequests")
+    for (const { branch, pull } of forge.entries) said.set(branch, { pull, at: 0 })
+  for (const { branch, pull, at } of pulls ?? []) said.set(branch, { pull, at })
+  for (const [branch, own] of live) if (own.at >= (said.get(branch)?.at ?? 0)) said.set(branch, own)
+  return said
 }
 
 /** `live` where the engine has answered, and `handed` where it has not. */
@@ -42,7 +48,7 @@ export const drawnFrom = (
   return {
     list,
     forge: live.forge ?? handed?.forge,
-    memory: newest(live.memory, handed?.pulls),
+    memory: newest(live.memory, handed),
     files: kept.length === 0 ? live.files : new Map([...kept, ...live.files]),
     asked: askedBranches(forgeBranches(traks)),
   }

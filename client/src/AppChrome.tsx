@@ -58,7 +58,7 @@ import { type OpenerChoosing, useChooseOpener } from "./hooks/useChooseOpener"
 import { type OpenersListing, useOpenerListing } from "./hooks/useOpenerListing"
 import { type CheckoutOpening, useOpenProjectCheckout } from "./hooks/useOpenProjectCheckout"
 import { setPaletteOpen } from "./hooks/usePalette"
-import { useEarlyPage, useStartingPage, useStartSaid } from "./hooks/useEarlyPage"
+import { useEarly, useEarlyPage, useStartingPage, useStartSaid } from "./hooks/useEarlyPage"
 import { useEngineName } from "./hooks/useEngineName"
 import { useHostFrame, useOpenTrak } from "./hooks/useHostFrame"
 import { useNotificationOpens } from "./hooks/useNotificationOpens"
@@ -128,6 +128,7 @@ const ChromeDoors = (): ReactNode => (
     onSearch={openPalette}
     openers={<ProjectOpeners />}
     off={useStartDoors().trak.off}
+    early={useEarly("list")}
   />
 )
 

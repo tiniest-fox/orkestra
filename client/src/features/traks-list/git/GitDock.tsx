@@ -45,6 +45,7 @@ import ProcessList from "../processes/ProcessList"
 import ProcessesTab from "../processes/ProcessesTab"
 import type { ProjectProcesses } from "../processes/useProjectProcesses"
 import type { CliUsageDto } from "../../../api/types"
+import type { EarlyControls } from "../../../format/early"
 import type { DoorsOff } from "../../../hooks/useStartDoors"
 import UsageSheet from "./UsageSheet"
 import UsageTab from "./UsageTab"
@@ -56,7 +57,7 @@ const SheetPresses = ({ view, bar }: { readonly view: GitView; readonly bar: Git
   view.cell._tag === "Press" && (
     // Edge to edge under the card and ruled off from it, as the bar's cells are.
     <div className="-mx-4 flex flex-col border-t border-border">
-      <GitAction view={view} press={bar.press} tap />
+      <GitAction view={view} press={bar.press} tap early={undefined} />
       {view.menu && (
         <button
           type="button"
@@ -91,6 +92,7 @@ const GitDock = ({
   usage,
   onFiles,
   off,
+  early,
 }: {
   readonly bar: GitBar
   readonly processes: ProjectProcesses
@@ -100,6 +102,8 @@ const GitDock = ({
   readonly onFiles: () => void
   /** Whether a host turned the dock's door off, which turns off Resolve in a Trak too. */
   readonly off: DoorsOff
+  /** Which tabs still wait for the engine's own answer; the usage tab never does. */
+  readonly early: EarlyControls | undefined
 }): ReactNode => {
   const [sheet, setSheet] = useState<Open | undefined>(undefined)
   const [log, setLog] = useState<string | undefined>(undefined)
@@ -115,6 +119,7 @@ const GitDock = ({
     <>
       <Dock
         off={off}
+        early={early?.list}
         above={
           view !== undefined &&
           risen !== undefined && (
@@ -128,6 +133,7 @@ const GitDock = ({
             ) : (
               <ProcessesTab
                 processes={processes}
+                early={early?.processes}
                 onClick={() => {
                   setSheet("processes")
                 }}
@@ -138,6 +144,7 @@ const GitDock = ({
               glyph={<FileText size={SIZE} aria-hidden />}
               badge={undefined}
               muted={false}
+              early={early?.list}
               onClick={onFiles}
             />
           </>
@@ -145,7 +152,11 @@ const GitDock = ({
         right={
           <>
             {usage === undefined ? <Held /> : <UsageTab usage={usage} onClick={show("usage")} />}
-            {view === undefined ? <Held /> : <ActionTab view={view} onClick={show("git")} />}
+            {view === undefined ? (
+              <Held />
+            ) : (
+              <ActionTab view={view} early={early?.git} onClick={show("git")} />
+            )}
           </>
         }
       />

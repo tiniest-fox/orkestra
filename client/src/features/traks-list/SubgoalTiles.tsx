@@ -9,6 +9,7 @@
 
 import type { ReactNode } from "react"
 import type { GoalDto } from "../../api/types"
+import type { Early } from "../../format/early"
 import { liveSubgoals, pendingSubgoals } from "../../format/subgoals"
 import SubgoalTile from "./SubgoalTile"
 
@@ -16,11 +17,14 @@ const SubgoalTiles = ({
   parent,
   goals,
   phone,
+  early,
 }: {
   readonly parent: GoalDto
   /** Every goal the list holds, the parent's sub-goals among them. */
   readonly goals: readonly GoalDto[]
   readonly phone: boolean
+  /** Passed through to each tile. */
+  readonly early: Early | undefined
 }): ReactNode => {
   const live = liveSubgoals(parent, goals)
   // A plan waiting on the person proposes its sub-goals; none of them is coming yet.
@@ -34,12 +38,12 @@ const SubgoalTiles = ({
     >
       {live.map((g) => (
         <li key={g.id} className="contents">
-          <SubgoalTile tile={{ _tag: "Opened", goal: g }} fixed={phone} />
+          <SubgoalTile tile={{ _tag: "Opened", goal: g }} fixed={phone} early={early} />
         </li>
       ))}
       {pending.map((p) => (
         <li key={p.title} className="contents">
-          <SubgoalTile tile={{ _tag: "Pending", planned: p }} fixed={phone} />
+          <SubgoalTile tile={{ _tag: "Pending", planned: p }} fixed={phone} early={early} />
         </li>
       ))}
     </ul>

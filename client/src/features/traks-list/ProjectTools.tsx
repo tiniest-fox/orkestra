@@ -21,6 +21,7 @@ const ProjectTools = ({
   archived,
   agents,
   branch,
+  unready,
 }: {
   readonly tools: Tools
   readonly phone: boolean
@@ -30,6 +31,8 @@ const ProjectTools = ({
   readonly agents: readonly AgentMark[]
   /** The project checkout's branch, as the git strip names it, for the Files header. */
   readonly branch: string | undefined
+  /** The project's name while its engine is not ready, for the palette. */
+  readonly unready: string | undefined
 }): ReactNode => {
   const { browser, files, reading } = tools
   return (
@@ -57,6 +60,7 @@ const ProjectTools = ({
           paths={files.data?.paths ?? []}
           agents={agents}
           phone={phone}
+          unready={unready}
           onClose={tools.closePalette}
           onFile={tools.openFound}
         />

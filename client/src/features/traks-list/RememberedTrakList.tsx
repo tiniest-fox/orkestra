@@ -64,7 +64,11 @@ const RememberedTrakList = ({
   return (
     <QueryClientProvider client={client}>
       <RouterContextProvider router={router}>
-        {!phone && <AppBar action={<BarDoors phone={false} onSearch={still} off={undefined} />} />}
+        {!phone && (
+          <AppBar
+            action={<BarDoors phone={false} onSearch={still} off={undefined} early={undefined} />}
+          />
+        )}
         <TraksListView
           phone={phone}
           list={copy.list}
@@ -80,6 +84,8 @@ const RememberedTrakList = ({
           usage={copy.usage}
           browser={{ open: false, toggle: still }}
           off={{ trak: undefined }}
+          early={undefined}
+          failed={undefined}
           stacked={false}
           rail={false}
           openTrak={undefined}

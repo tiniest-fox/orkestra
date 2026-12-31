@@ -8,12 +8,14 @@
 import { Link } from "@tanstack/react-router"
 import { ArrowRight } from "lucide-react"
 import type { ReactNode } from "react"
+import { type Early, earlyLook } from "../../format/early"
 import GoalRing from "./GoalRing"
 
-const GoalDoor = (): ReactNode => (
+const GoalDoor = ({ early }: { readonly early: Early | undefined }): ReactNode => (
   <Link
     to="/goals/new"
-    className="group relative mx-gutter flex flex-col overflow-hidden rounded-t-surface bg-surface text-left"
+    disabled={early === "waiting"}
+    className={`group relative mx-gutter flex flex-col overflow-hidden rounded-t-surface bg-surface text-left ${earlyLook(early)}`}
   >
     <span className="flex flex-col gap-0.5 px-3 py-2.5">
       <span className="flex h-5 items-center gap-2">
@@ -38,7 +40,7 @@ const GoalDoor = (): ReactNode => (
     <span aria-hidden className="h-1 bg-border" />
     <span
       aria-hidden
-      className="pointer-events-none absolute inset-0 rounded-t-surface border border-border group-hover:border-accent/60"
+      className={`pointer-events-none absolute inset-0 rounded-t-surface border border-border ${early === "waiting" ? "" : "group-hover:border-accent/60"}`}
     />
   </Link>
 )

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { makeTrak } from "../../fixtures"
+import { makeListing, makeTrak } from "../../fixtures"
 import { drawnFrom } from "./handed"
 
 const NOTHING = { list: undefined, forge: undefined, memory: new Map(), files: new Map() }
@@ -35,6 +35,15 @@ describe("what the list draws", () => {
       ["a", 5],
       ["b", 4],
       ["c", 2],
+    ])
+  })
+
+  it("reads a handed listing's entries as the oldest word", () => {
+    const forge = makeListing({ entries: [{ branch: "a" }, { branch: "b" }] })
+    const drawn = drawnFrom(NOTHING, { forge, pulls: [{ branch: "a", at: 3 }] })
+    expect([...drawn.memory].map(([branch, { at }]) => [branch, at])).toEqual([
+      ["a", 3],
+      ["b", 0],
     ])
   })
 

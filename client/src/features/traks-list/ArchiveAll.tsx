@@ -26,6 +26,8 @@ import ConfirmSheet from "../../components/ConfirmSheet"
 import { anchorTo, type Anchor } from "./anchor"
 import { archiveAllMembers, archiveAllScope } from "./archiveMembers"
 import type { TrakRow } from "./tree"
+import { earlyLook } from "../../format/early"
+import { useEarly } from "../../hooks/useEarlyPage"
 import { useArchiveAll } from "./useArchiveAll"
 
 /** Open on a phone has no anchor: the sheet rises from the foot. */
@@ -40,6 +42,7 @@ const ArchiveAll = ({
   readonly phone: boolean
 }): ReactNode => {
   const archiving = useArchiveAll()
+  const early = useEarly("list")
   const [open, setOpen] = useState<Open | undefined>(undefined)
   const press = useRef<HTMLSpanElement>(null)
   const run = archiveAllMembers(rows)
@@ -96,11 +99,11 @@ const ArchiveAll = ({
           press on a desk, and the 44px touch floor below the breakpoint. */}
       <button
         type="button"
-        disabled={archiving.isPending}
+        disabled={archiving.isPending || early === "waiting"}
         aria-label={archiving.isPending ? undefined : "Archive all merged traks"}
-        className="flex h-6 items-center rounded-control px-2 font-mono text-2xs uppercase tracking-wider text-fg-muted transition-colors hover:bg-hover-bare hover:text-fg disabled:cursor-not-allowed disabled:opacity-60 max-sm:h-11 max-sm:px-3"
+        className={`flex h-6 items-center rounded-control px-2 font-mono text-2xs uppercase tracking-wider text-fg-muted transition-colors hover:bg-hover-bare hover:text-fg disabled:cursor-not-allowed max-sm:h-11 max-sm:px-3 ${early === "waiting" ? "" : "disabled:opacity-60"} ${earlyLook(early)}`}
         onClick={() => {
-          setOpen(opened())
+          if (early !== "waiting") setOpen(opened())
         }}
       >
         {archiving.isPending

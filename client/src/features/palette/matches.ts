@@ -77,6 +77,22 @@ export interface Found {
   readonly linesCut: boolean
 }
 
+/**
+ * What a page whose engine is not ready can find: the traks it was handed, by the title each
+ * row draws, and nothing else.
+ */
+export const findTitles = (query: string, traks: readonly TrakSummaryDto[]): Found => {
+  const needle = query.toLowerCase()
+  return {
+    live: traks.filter((t) => holds(t.title ?? t.description, needle)),
+    archived: [],
+    paths: [],
+    pathsCut: false,
+    lines: [],
+    linesCut: false,
+  }
+}
+
 /** Every section for `query`, from what the page holds and what the engine answered. */
 export const findAll = (
   query: string,

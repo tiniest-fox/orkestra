@@ -22,6 +22,7 @@ import { useFileContent, type FileReading } from "../files/useFileContent"
 import { useProjectFiles, type FilesRead } from "../files/useProjectFiles"
 import { usePaletteKey } from "../palette/usePaletteKey"
 import { usePaletteSearch, type PaletteSearch } from "../palette/usePaletteSearch"
+import { useAnswered } from "../../hooks/useEarlyPage"
 import { paletteChord, setPaletteOpen, usePalette } from "../../hooks/usePalette"
 
 export interface ProjectTools {
@@ -40,6 +41,7 @@ export interface ProjectTools {
 
 export const useProjectTools = (): ProjectTools => {
   const held = useFileBrowser()
+  const answered = useAnswered("list")
   const palette = usePalette()
   usePaletteKey()
   const pathname = useRouterState({ select: (s) => s.location.pathname })
@@ -56,6 +58,7 @@ export const useProjectTools = (): ProjectTools => {
   const browser: FileBrowser = {
     ...held,
     toggle: () => {
+      if (!answered) return
       if (!held.open) leave()
       held.toggle()
     },

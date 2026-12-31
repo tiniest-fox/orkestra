@@ -54,6 +54,7 @@
 
 import { useState, type ReactNode } from "react"
 import type { PersonDto, TrakSummaryDto } from "../../api/types"
+import type { Early } from "../../format/early"
 import type { AgentMark } from "../../format/glyph"
 import ArchiveAll from "./ArchiveAll"
 import ArchivedHeader from "./ArchivedHeader"
@@ -78,6 +79,7 @@ const TrakSections = ({
   stacked,
   rail,
   trakOff,
+  early,
   people,
   files,
   open: opened,
@@ -100,6 +102,8 @@ const TrakSections = ({
   readonly rail: boolean
   /** Passed through to `NothingOpen`: the host's answer where New Trak's door is off. */
   readonly trakOff: StartBlock | undefined
+  /** Passed through to `NothingOpen`; the presses on the rows read it for themselves. */
+  readonly early?: Early | undefined
   /** Passed through to every row — who a shared root's faces are. */
   readonly people: readonly PersonDto[] | undefined
   /** Passed through to every row — each checkout's uncommitted file count. */
@@ -195,7 +199,9 @@ const TrakSections = ({
       {/* Nothing is filed, so without this the page opens as the archived header over
           nothing. Not while the hold stands: the held groups are live work the forge has
           yet to file, and the block below already says so. */}
-      {held === 0 && drawn.sections.length === 0 ? <NothingOpen trakOff={trakOff} /> : null}
+      {held === 0 && drawn.sections.length === 0 ? (
+        <NothingOpen trakOff={trakOff} early={early} />
+      ) : null}
       {draw(0, cut)}
       {held > 0 ? <ForgeHold count={held} rail={rail} /> : null}
       {draw(cut, sections.length)}

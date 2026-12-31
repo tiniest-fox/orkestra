@@ -13,6 +13,7 @@ import { X } from "lucide-react"
 import type { ReactNode } from "react"
 import type { GoalDto } from "../../api/types"
 import Button from "../../components/Button"
+import type { Early } from "../../format/early"
 import { goalInk, goalTitle, goalWords } from "../../format/goal"
 import { ringMark } from "./ringMark"
 import GoalRing from "./GoalRing"
@@ -24,6 +25,7 @@ const GoalRestRow = ({
   phone,
   onDismiss,
   dismissing,
+  early,
 }: {
   readonly goal: GoalDto
   /** The goal is open in the drawer beside the list. */
@@ -33,6 +35,8 @@ const GoalRestRow = ({
   readonly phone: boolean
   readonly onDismiss: () => void
   readonly dismissing: boolean
+  /** `waiting` until the live goals arrive: it opens nothing, and its text keeps full color. */
+  readonly early: Early | undefined
 }): ReactNode => {
   const { label, ink } = goalWords(goal)
   const title = goalTitle(goal)
@@ -47,8 +51,9 @@ const GoalRestRow = ({
       <Link
         to="/goals/$id"
         params={{ id: goal.id }}
+        disabled={early === "waiting"}
         aria-label={`Goal: ${title}`}
-        className="min-w-0 flex-1 truncate text-sm font-medium text-fg outline-none after:absolute after:inset-0"
+        className={`min-w-0 flex-1 truncate text-sm font-medium text-fg outline-none after:absolute after:inset-0 ${early === "waiting" ? "cursor-default" : ""}`}
       >
         {title}
       </Link>
@@ -57,6 +62,7 @@ const GoalRestRow = ({
         <Button
           variant="ghost"
           size="sm"
+          early={early}
           icon={phone ? X : undefined}
           aria-label={`Dismiss ${title}`}
           disabled={dismissing}
@@ -67,7 +73,7 @@ const GoalRestRow = ({
       </span>
       <span
         aria-hidden
-        className={`pointer-events-none absolute inset-0 border ${corners} ${open ? "border-accent/60" : "border-border group-hover:border-accent/60 group-has-[a:focus-visible]:border-accent"}`}
+        className={`pointer-events-none absolute inset-0 border ${corners} ${early === "waiting" ? "border-border" : open ? "border-accent/60" : "border-border group-hover:border-accent/60 group-has-[a:focus-visible]:border-accent"}`}
       />
     </div>
   )

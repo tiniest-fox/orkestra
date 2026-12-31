@@ -12,6 +12,7 @@
 import { Link } from "@tanstack/react-router"
 import type { ReactNode } from "react"
 import type { GoalDto, PlannedSubgoalDto } from "../../api/types"
+import type { Early } from "../../format/early"
 import { goalSolid, goalTitle, goalWords } from "../../format/goal"
 import GoalRing from "./GoalRing"
 import { ringMark } from "./ringMark"
@@ -23,9 +24,12 @@ export type SubgoalTileOf =
 const SubgoalTile = ({
   tile,
   fixed,
+  early,
 }: {
   readonly tile: SubgoalTileOf
   readonly fixed: boolean
+  /** `waiting` until the live goals arrive: it opens nothing, and its text keeps full color. */
+  readonly early: Early | undefined
 }): ReactNode => {
   const width = fixed ? "w-40 shrink-0" : "min-w-0"
   if (tile._tag === "Pending")
@@ -48,7 +52,7 @@ const SubgoalTile = ({
   const { label, ink } = goalWords(goal)
   return (
     <div
-      className={`relative flex flex-col overflow-hidden rounded-t-control border border-border bg-surface hover:border-accent/60 has-[a:focus-visible]:border-accent ${width}`}
+      className={`relative flex flex-col overflow-hidden rounded-t-control border border-border bg-surface ${early === "waiting" ? "" : "hover:border-accent/60 has-[a:focus-visible]:border-accent"} ${width}`}
     >
       {/* `flex-1`, so the rail sits on the tile's foot whatever the title's line count. */}
       <span className="flex flex-1 flex-col gap-1 px-2.5 pt-2 pb-2">
@@ -65,8 +69,9 @@ const SubgoalTile = ({
         <Link
           to="/goals/$id"
           params={{ id: goal.id }}
+          disabled={early === "waiting"}
           aria-label={`Sub-goal: ${goalTitle(goal)}, ${label}`}
-          className="line-clamp-2 text-sm font-medium text-fg outline-none after:absolute after:inset-0"
+          className={`line-clamp-2 text-sm font-medium text-fg outline-none after:absolute after:inset-0 ${early === "waiting" ? "cursor-default" : ""}`}
         >
           {goalTitle(goal)}
         </Link>

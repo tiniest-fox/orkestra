@@ -16,15 +16,18 @@ import { GitBranch, TriangleAlert } from "lucide-react"
 import { toneInk } from "../../../format/tone"
 import { useTapOutside } from "../../../hooks/useTapOutside"
 import GitCard from "./GitCard"
+import { type Early, earlyCell } from "../../../format/early"
 import type { GitView } from "./gitView"
 import type { GitPress } from "./useGitBar"
 
 const GitBranchCell = ({
   view,
   press,
+  early,
 }: {
   readonly view: GitView
   readonly press: (press: GitPress) => void
+  readonly early: Early | undefined
 }): ReactNode => {
   const mark = view.originHead
   const [card, setCard] = useState(false)
@@ -51,10 +54,11 @@ const GitBranchCell = ({
         aria-label={`Project checkout: ${view.head}${mark === undefined ? "" : `, ${mark.title}`}`}
         aria-expanded={card}
         aria-haspopup="dialog"
+        disabled={early === "waiting"}
         onClick={() => {
           setCard(!card)
         }}
-        className="flex min-w-0 items-center gap-1.5 px-3 text-sm text-fg transition-colors hover:bg-hover-bare"
+        className={`flex min-w-0 items-center gap-1.5 px-3 text-sm text-fg transition-colors hover:bg-hover-bare ${earlyCell(early)}`}
       >
         <GitBranch size={13} aria-hidden className="shrink-0 text-fg-muted" />
         <span

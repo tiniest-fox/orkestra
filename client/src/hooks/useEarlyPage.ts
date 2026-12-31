@@ -13,7 +13,7 @@
  * the handed part here for good, so a later eviction from the cache cannot bring it back.
  *
  * **`useAnswered` is what turns a control on**: whether the engine itself has answered for the
- * part the control acts on. An opened trak needs no such question, since nothing is handed
+ * part the control acts on. `useEarly` is the same answer as a control draws it. An opened trak needs no such question, since nothing is handed
  * over for its detail: its own query having data is the answer.
  *
  * **A module store rather than state in a component**, for `usePalette`'s reason: the bar, the
@@ -28,6 +28,7 @@ import { notifyManager, useQueryClient } from "@tanstack/react-query"
 import type { Query, QueryCacheNotifyEvent, QueryKey } from "@tanstack/react-query"
 import { holdForStart } from "../api/seen"
 import { registerWorker } from "../api/worker"
+import type { Early, EarlyControls } from "../format/early"
 import { queryKeys } from "../queryCache"
 import { type HandedLists, type ProjectStart, useProjectStart } from "../slots"
 
@@ -145,6 +146,27 @@ export const useEarlyPage = (): EarlyPage | undefined => useSyncExternalStore(su
 export const useAnswered = (part: HandedPart): boolean => {
   const early = useEarlyPage()
   return early === undefined || early.answered.has(part)
+}
+
+const earlyOf = (early: EarlyPage, part: HandedPart): Early =>
+  early.answered.has(part) ? "live" : "waiting"
+
+/** How a control that acts on `part` stands on an early page; `undefined` on an ordinary one. */
+export const useEarly = (part: HandedPart): Early | undefined => {
+  const early = useEarlyPage()
+  return early === undefined ? undefined : earlyOf(early, part)
+}
+
+/** The same for every part the list page's views act on, to hand down as one prop. */
+export const useEarlyControls = (): EarlyControls | undefined => {
+  const early = useEarlyPage()
+  if (early === undefined) return undefined
+  return {
+    list: earlyOf(early, "list"),
+    goals: earlyOf(early, "goals"),
+    git: earlyOf(early, "git"),
+    processes: earlyOf(early, "processes"),
+  }
 }
 
 /** How long the bar's line and word take to go: `--animate-leave` in `styles.css`. */

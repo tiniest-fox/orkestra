@@ -3,6 +3,7 @@ import { Archive } from "lucide-react"
 import BlockedDoor, { MUTED } from "../../components/BlockedDoor"
 import Button from "../../components/Button"
 import EmptyState from "../../components/EmptyState"
+import type { Early } from "../../format/early"
 import type { StartBlock } from "../../slots"
 
 /**
@@ -21,13 +22,20 @@ import type { StartBlock } from "../../slots"
  * itself — the form it opens is where a trak is started. Where a host has turned that door
  * off, it is muted the way the app bar's is, and opens the host's answer under it.
  */
-const NothingOpen = ({ trakOff }: { readonly trakOff: StartBlock | undefined }): ReactNode => (
+const NothingOpen = ({
+  trakOff,
+  early,
+}: {
+  readonly trakOff: StartBlock | undefined
+  /** Whether the door still waits for the live list, on a page drawn before its engine answers. */
+  readonly early: Early | undefined
+}): ReactNode => (
   <EmptyState
     icon={Archive}
     title="Nothing in hand"
     action={
-      trakOff === undefined ? (
-        <Button to="/traks/new" size="sm">
+      trakOff === undefined || early === "waiting" ? (
+        <Button to="/traks/new" size="sm" early={early}>
           New Trak
         </Button>
       ) : (

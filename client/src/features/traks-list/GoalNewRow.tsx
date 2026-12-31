@@ -11,12 +11,14 @@
 import { Link } from "@tanstack/react-router"
 import { ArrowRight } from "lucide-react"
 import type { ReactNode } from "react"
+import { type Early, earlyLook } from "../../format/early"
 import GoalRing from "./GoalRing"
 
-const GoalNewRow = (): ReactNode => (
+const GoalNewRow = ({ early }: { readonly early: Early | undefined }): ReactNode => (
   <Link
     to="/goals/new"
-    className="group relative mx-gutter flex h-11 items-center gap-2 overflow-hidden rounded-b-surface bg-surface px-3"
+    disabled={early === "waiting"}
+    className={`group relative mx-gutter flex h-11 items-center gap-2 overflow-hidden rounded-b-surface bg-surface px-3 ${earlyLook(early)}`}
   >
     <span className="flex h-5 w-7 shrink-0 items-center justify-center">
       <GoalRing ink={undefined} mark="door" landed={0} planned={0} />
@@ -25,7 +27,7 @@ const GoalNewRow = (): ReactNode => (
     <ArrowRight size={14} aria-hidden className="shrink-0 text-accent" />
     <span
       aria-hidden
-      className="pointer-events-none absolute inset-0 rounded-b-surface border border-dashed border-border group-hover:border-accent/60 group-focus-visible:border-accent"
+      className={`pointer-events-none absolute inset-0 rounded-b-surface border border-dashed border-border ${early === "waiting" ? "" : "group-hover:border-accent/60 group-focus-visible:border-accent"}`}
     />
   </Link>
 )

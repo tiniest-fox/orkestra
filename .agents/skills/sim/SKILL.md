@@ -84,6 +84,10 @@ that loads after the page does. Each shot loads the page afresh, so it reaches a
 state the engine holds — press it first, through the page or `/api/` — and never one
 that lives only in the page, such as an open menu.
 
+**`sim` never draws a page before its engine answers**, because no host fills
+`useProjectStart` there. `client/e2e/start.ts` stands in for that host, alone and in the
+rail's frame: `pnpm --filter @orkestra/client e2e start` runs its specs.
+
 ## Adding a state
 
 Add an entry to `SIM_TRAKS`: its id, its queue, and the presses that reach it. A state

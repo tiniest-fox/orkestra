@@ -256,7 +256,10 @@ export interface HandedLists {
   readonly goals?: GoalListDto | undefined
   /** Each agent's name and icon, which is all the list draws of one. */
   readonly agents?: readonly AgentMark[] | undefined
-  /** What the forge says about the branches of `list`'s finished traks. */
+  /**
+   * What the forge says about the branches of `list`'s finished traks. Its entries carry no
+   * time, so an answer this browser stored outranks them; hand over `pulls` with it, which do.
+   */
   readonly forge?: ForgeListingDto | undefined
   /** What the forge last said about each branch, and when. */
   readonly pulls?: TrakListCopy["pulls"] | undefined

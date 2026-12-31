@@ -368,7 +368,7 @@ under a page its host drew early. `quietQueries.ts` holds every
 query by it through TanStack's focus and online managers, and `followEngineStream` closes
 the stream by it. On return the stream reopens and everything on screen is re-read. **So a
 request nobody pressed is a query, or asks `pageSeen` itself** — `useViewHost` does. Never
-set `refetchIntervalInBackground`, or `networkMode` on a query: each lets it out.
+set `refetchIntervalInBackground`, or `networkMode` on a query or a mutation: each lets it out.
 
 **A clock that only displays is the exception, and it has to earn both properties back.**
 `useSecond` is the one: it ticks the seconds `useCountdown` counts down to a wait's next
@@ -1191,11 +1191,23 @@ with the same props. No registry and no lookup at runtime.
   - TanStack holds a mutation pressed under the gate and sends it on release, so a control that
     must not act early refuses in its callback as well as in its markup.
   - A handed part is a fallback beside the query's own answer, never put in the query cache.
-    A part the list gains is added to `HandedLists` and to `partOf`.
-  - A control that acts on a part waits for `useAnswered`; one that acts on an opened trak, for
+    A part the list gains is added to `HandedLists` and to `partOf`. It is optional there, since a
+    required one breaks every host's build, and one left out draws as before its first answer.
+  - A query about the list's rows takes its ids from the live list, never the drawn one, which
+    may name traks that are gone. `useSaveTrakList` takes only the engine's answers too.
+  - **Only a request this page sent and saw succeed is the engine's answer.** A restore from
+    `localStorage` or a `setQueryData`, a stream frame's included, turns nothing on and drops no
+    handed part. So a part the persister restores draws the handed one before the query's own,
+    as `forge` does in `traks-list/handed.ts`; every other part draws the query's own first.
+  - A control that acts on a part waits for `useAnswered`, never for `stand` to be `ready`, which
+    comes before any answer; one that acts on an opened trak, for
     that trak's own query to have data. `useEarly` is that answer as the control draws it:
     `Button` takes it as `early`, and a control drawn by hand takes `earlyLook` with `disabled`.
-    A new control on the list page takes one too, or it is on while the engine starts.
+    A new control on the list page takes one too, or it is on while the engine starts, and joins
+    `DESK` and `PHONE` in `App.startList.test.tsx` under the path whose answer turns it on. One in
+    an opened trak's drawer joins the `isOff` cases in `App.startTrak.test.tsx`.
+  - What nothing handed over can tell, as the notification offer, is left out until `ready`
+    rather than drawn disabled.
   - An opened trak is `trak-detail/useEarlyTrak`: it holds what the lists say of that trak until
     its detail answers, since the live list usually answers first. `loadingFor` and the loaded
     page put the drawer, its header and its navigator at the same place in the tree, so Back
@@ -1242,7 +1254,9 @@ drawer route whose first read is a query is added there**, or it is uncovered on
 **A project the host marks `remembered` has no waiting screen and no failure pane while it is
 selected**: its own page, filled by `useProjectStart`, is framed while `asleep`, `starting` or
 `failed`, and stays the same element once started. `startsEarly` in `features/rail/tile.ts` is
-the one test of it, and the drawer a host shows alone never passes it. On a phone the rail's
+the one test of it, and the drawer a host shows alone never passes it. **The host sets it only
+where that page's first answer from the slot carries lists**: nothing covers the frame, so without
+them the person watches an ordinary page load against a stopped engine. On a phone the rail's
 header says where the start stands, from the rail's own state, and the frame says nothing.
 
 **The seam is stated in three places and nothing checks that they agree** — `usePhone`'s

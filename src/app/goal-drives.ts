@@ -28,6 +28,7 @@ import { atRest, type GoalId } from "../workflow/domain/trak.js"
 import { GoalStore, type GoalStoreShape } from "../workflow/ports/goal-store.js"
 import { Ids } from "../workflow/ports/ids.js"
 import { Locks } from "../workflow/ports/locks.js"
+import { afterBootHold } from "../workflow/ports/boot-hold.js"
 import { withProjectFiles } from "../workflow/ports/project-files.js"
 import { Store } from "../workflow/ports/store.js"
 import { readAgainOnConflict } from "../workflow/ports/store-errors.js"
@@ -253,9 +254,15 @@ export const goalDrivesLayer = (tools: ((goal: GoalId) => GoalServers) | undefin
             if (goal === undefined || !owesTurn(goal)) return undefined
             const session = goal.session ?? (yield* (yield* Ids).newSessionId)
             const announced = yield* Ref.make<SessionId | undefined>(undefined)
-            // The driver runs in the layer's scope, so each turn takes the held pair itself.
+            // Held on the turn's own fiber, so a stop or a drop halts it there and the goal's
+            // permit is free — and read again after, for what was said to it meanwhile. The
+            // driver runs in the layer's scope, so each turn takes the held pair itself.
             const fiber = yield* Effect.fork(
-              withProjectFiles(ComposeGoal(goal, tools?.(id), session, announced)),
+              afterBootHold(
+                Effect.flatMap(goalOf(goals, id), (now) =>
+                  withProjectFiles(ComposeGoal(now ?? goal, tools?.(id), session, announced)),
+                ),
+              ),
             )
             yield* set(id, (d) => ({ ...d, turn: { fiber, session, announced } }))
             return fiber

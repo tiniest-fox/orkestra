@@ -641,6 +641,12 @@ export interface VcsShape {
    */
   readonly fetch: () => Effect.Effect<SyncRefusal | undefined, GitFailed>
   /**
+   * Fetch the cache checkout and fast-forward its branch to `origin`'s, which is what a new
+   * trak starts from — nothing where there is no cache checkout. For a boot whose host
+   * updates the project: its layer leaves an existing cache checkout as it stands.
+   */
+  readonly levelCache: () => Effect.Effect<void, GitFailed>
+  /**
    * Fast-forward the host's branch to its upstream, as of the last `fetch` — a caller
    * that wants the remote's latest fetches first.
    *

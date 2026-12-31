@@ -29,7 +29,7 @@ There is no `cli/` directory.
 **A behavior a host adds reaches the engine as an `EngineSeams` field, never as a `process.env`
 read** — or, for what the boot settles before any layer is built, the store's cache checkout
 and the store the first-boot migration writes, and for what the boot adds — the drill, the
-runner's lines, actors and routes of the entry point's own — as an `EngineEntry` field in
+runner's lines, actors, routes and an update of the project of the entry point's own — as an `EngineEntry` field in
 `src/app/serve-engine.ts`. `engineLayers` in `src/app/layers.ts` takes its adapters as options: `serve.ts`
 passes none and gets `PUBLIC_SEAMS`, and a host's entry point passes its own. A switch read inside
 `engineLayers`, or inside an adapter it builds by default, turns on in `pnpm ui` wherever
@@ -51,7 +51,13 @@ the cache checkout, never the directory the engine was started in**, which nothi
 Read it from the library `ProjectFiles` holds, never from disk. `ProjectFiles.refresh`
 reads it again whenever that branch moves, so a new `Vcs` call that can move it — a
 fetch, a pull, a push, a merge — goes into `refreshingVcs` in `src/app/project-files.ts`;
-one left out serves the old config until the next call that is in it.
+one left out serves the old config until the next call that is in it. `Vcs.levelCache` is the
+one exception: `src/app/boot-update.ts` calls it and reads the files itself, to say why a read failed.
+
+**Where a host hands over an update, new work that an agent does waits for it** — the
+**boot hold**, `src/workflow/ports/boot-hold.ts`. A new kind of agent turn waits through
+`afterBootHold`, on a fiber a person can stop and under no permit a press takes, then reads its
+log and the project files again. A read, a press or a rejoined turn never waits.
 
 **Who sees, presses or reads a trak or a goal is asked of `People`** (`src/app/people.ts`).
 A new question of that kind is a method on `PeopleShape`, and `PublicPeopleLayer` answers

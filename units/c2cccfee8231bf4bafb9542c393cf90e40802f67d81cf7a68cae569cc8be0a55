@@ -1,0 +1,5 @@
+test/contract/provider-claude-fixtures.test.ts
+test/e2e/attachments.test.ts
+test/e2e/login.test.ts
+test/e2e/seed-beside.test.ts
+test/e2e/stage-times.test.ts

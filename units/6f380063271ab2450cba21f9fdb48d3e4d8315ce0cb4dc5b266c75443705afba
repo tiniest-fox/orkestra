@@ -1,2 +1,11 @@
 test/contract/runs-file.test.ts
 test/e2e/engine-tools.test.ts
+test/e2e/http-api.test.ts
+test/e2e/reentry-move.test.ts
+test/e2e/rest-report.test.ts
+test/e2e/run-mode.test.ts
+test/e2e/runner-codex.test.ts
+test/e2e/seed-beside.test.ts
+test/e2e/session-routes.test.ts
+test/e2e/sim.test.ts
+test/e2e/worktrees.test.ts

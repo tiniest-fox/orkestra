@@ -2,6 +2,8 @@ src/app/conditions.test.ts
 src/app/push.test.ts
 src/app/report.test.ts
 test/contract/vcs-git-land.test.ts
+test/contract/vcs-git-only.test.ts
+test/contract/vcs-git-push.test.ts
 test/contract/vcs-git-remote.test.ts
 test/contract/vcs-git-sha256.test.ts
 test/contract/vcs-git-silent-origin.test.ts

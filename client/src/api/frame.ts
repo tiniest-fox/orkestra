@@ -32,7 +32,7 @@
  * which owns the order a person steps in. Each is inert on a page that never asks.
  *
  * **The page may be covering the frame until it has something to show.** While a project
- * starts, the page draws a waiting screen over the frame, and lifts it when the frame's
+ * starts, unless its own page can be drawn early, the page draws a waiting screen over the frame, and lifts it when the frame's
  * report says it has `drawn` the screen it was opened at. A client from before that field is
  * read as drawn on its first report, so the cover never stays for a frame that cannot say.
  * A covered frame is still told it is shown, or it would send nothing and never draw.
@@ -106,6 +106,16 @@ export type Step = typeof StepMessage.Type.step
 
 /** Whether this page is drawn inside another — a host's frame. */
 export const framed = (): boolean => window.parent !== window
+
+/**
+ * The name the host's page gives a frame it mounts under its phone header before the project's
+ * engine answers. Nothing covers such a frame, so its first paint must already draw no bar:
+ * a frame that waited for `orkestra:header` would show two headers, and then jump up by one.
+ */
+export const UNDER_HEADER = "orkestra-under-header"
+
+/** Whether this frame opened under the page's header; what the page says after it decides. */
+export const openedUnderHeader = (): boolean => framed() && window.name === UNDER_HEADER
 
 /**
  * Whether the host's page shows this frame. `true` until the page says otherwise, which is

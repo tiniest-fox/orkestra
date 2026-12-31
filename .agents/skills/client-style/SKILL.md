@@ -1133,8 +1133,8 @@ only for a project that is starting, failed or refused, or for a window holding 
 
 **A host may serve `rail.html` with no bridge on it**, and both seams then read the host's
 HTTP API through the `hostTransport` slot. The state says what differs, so no hook or view
-asks which transport answered: a host's project carries an `href`, which the page, once it is started,
-frames itself — one frame per project shown, hidden and `inert` rather than unmounted so
+asks which transport answered: a host's project carries an `href`, which the page, once it is started
+or as soon as it is selected where the host marks it `remembered`, frames itself — one frame per project shown, hidden and `inert` rather than unmounted so
 each keeps its place, and dropped when its engine stops until it is next shown — and a host's list is `host`. The open project is `?project=<id>` in
 the page's address.
 
@@ -1238,6 +1238,12 @@ has drawn** (`features/rail/WaitingScreen`, `useWaits`). The frame says so throu
 from `hooks/useScreenDrawn`, which reads the first query of the screen on the route: **a new
 drawer route whose first read is a query is added there**, or it is uncovered on its loading state.
 `WaitingScreen` is also a host's to render alone, so it may need no provider and no rail.
+
+**A project the host marks `remembered` has no waiting screen and no failure pane while it is
+selected**: its own page, filled by `useProjectStart`, is framed while `asleep`, `starting` or
+`failed`, and stays the same element once started. `startsEarly` in `features/rail/tile.ts` is
+the one test of it, and the drawer a host shows alone never passes it. On a phone the rail's
+header says where the start stands, from the rail's own state, and the frame says nothing.
 
 **The seam is stated in three places and nothing checks that they agree** — `usePhone`'s
 `(max-width: 639.98px)`, Tailwind's own `sm` boundary behind every `max-sm:` variant, and
@@ -1443,9 +1449,9 @@ the fix: it mounts the composition and asserts something drew.
 checkout's real `.orkestra/.database/`, so a spec that clicked a control which spends
 would run a composer and bill for it. Read, navigate and type; never submit. It needs a
 browser on the machine — `playwright install chromium`. Two projects split by file:
-`app.spec.ts` at the default desktop viewport, `phone.spec.ts` and `rail.phone.spec.ts` at 375×667 with a
+`app.spec.ts` and `start.spec.ts` at the default desktop viewport, every `*phone.spec.ts` at 375×667 with a
 coarse pointer. A part only a slot draws draws nothing under this config, so no spec here can
-measure it — except the rail page while a project starts, where `rail.phone.spec.ts` stands
+measure it — except a project that is starting, where `rail.phone.spec.ts` and `start.ts` stand
 in for the host.
 
 **A phone tier-2 test stubs `matchMedia`, and the stub must answer one query at a time.**

@@ -26,7 +26,8 @@ import type { PageBounds } from "./page.js"
  * `engine` is where the project's engine stands for this app: `off` until its tile is
  * first selected, `starting` from that press until the engine answers, then `started`.
  * `asleep` is a host project whose engine is stopped on purpose, which only a host sends: its
- * tile reads as a started one's, it has no frame, and selecting it draws the waiting screen.
+ * tile reads as a started one's, and selecting it draws the waiting screen, or its own page
+ * where it is `remembered`.
  * The page starts nothing — the host does, once it is told of the selection.
  * `failed` is an engine that exited or never answered; `refused` is a folder the shell
  * will not start one in. `failure` is present on those two, and its `output` — the last
@@ -49,9 +50,16 @@ import type { PageBounds } from "./page.js"
  *
  * `href` is where the page itself frames the project's client, relative to the page. The
  * shell never sends it, since it lays a native view over the pane instead; a host's page
- * sets it on every project, whatever its `engine`. Only a started one is framed, but the
- * page finds a project's remembered trak list by it, and while any project has none the
- * lists of projects taken off the rail are not deleted.
+ * sets it on every project, whatever its `engine`. Only a started or a `remembered` one is
+ * framed, but the page finds a project's remembered trak list by it, and while any project has
+ * none the lists of projects taken off the rail are not deleted.
+ *
+ * `remembered` is a host saying that `href` answers with the project's own page now, whatever
+ * its engine is doing, and that the page has lists to draw — the client's `useProjectStart`
+ * slot. Such a project is framed as soon as it is selected, while `asleep`, `starting` or
+ * `failed`, with no waiting screen over it and no failure in its place, and the same frame
+ * stays once it is `started`. It changes nothing for a clone, a project with no `.orkestra/`,
+ * or the drawer a host shows alone. The shell never sends it.
  *
  * `team` is the id of the host team the project belongs to — `host` for the original team.
  * A host's page sets it on every project; the shell never does.
@@ -74,6 +82,7 @@ export const RailProjectDto = Schema.Struct({
   owned: Schema.optional(Schema.Boolean),
   noOrkestra: Schema.optional(Schema.Struct({ added: Schema.Boolean })),
   href: Schema.optional(Schema.String),
+  remembered: Schema.optional(Schema.Boolean),
   team: Schema.optional(Schema.String),
 })
 export type RailProjectDto = Schema.Schema.Type<typeof RailProjectDto>

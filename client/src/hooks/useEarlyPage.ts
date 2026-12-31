@@ -175,22 +175,34 @@ const FADE_MS = 200
 /** What the bar says of the start: `started` for as long as it fades. */
 export type StartSaid = "starting" | "failed" | "started"
 
-/** What the bar says of this page's start; `undefined` once there is nothing to say. */
-export const useStartSaid = (): StartSaid | undefined => {
-  const stand = useEarlyPage()?.stand
-  // A page that opens `ready` never said it was starting, so nothing fades.
-  const [said, setSaid] = useState(stand !== undefined && stand !== "ready")
-  const leaving = said && stand === "ready"
+/**
+ * What a bar says of the start of `of`; `undefined` once there is nothing to say. One that is
+ * `ready` when the bar first names it never said it was starting, so nothing fades.
+ */
+export const useSaid = (
+  stand: ProjectStart["stand"] | undefined,
+  /** What the bar names, for one that may name another project next. */
+  of = "",
+): StartSaid | undefined => {
+  const starting = stand !== undefined && stand !== "ready"
+  // What the bar last said was starting or failed, until that has faded.
+  const [said, setSaid] = useState(starting ? of : undefined)
+  const next = starting ? of : said === of ? said : undefined
+  if (next !== said) setSaid(next)
+  const leaving = stand === "ready" && next !== undefined
   useEffect(() => {
     if (!leaving) return
-    const timer = window.setTimeout(() => setSaid(false), FADE_MS)
+    const timer = window.setTimeout(() => setSaid(undefined), FADE_MS)
     return () => {
       window.clearTimeout(timer)
     }
   }, [leaving])
-  if (!said || stand === undefined) return undefined
+  if (next === undefined || stand === undefined) return undefined
   return stand === "ready" ? "started" : stand
 }
+
+/** What the bar says of this page's start. */
+export const useStartSaid = (): StartSaid | undefined => useSaid(useEarlyPage()?.stand)
 
 /**
  * Open the page from the host's answer and keep it current: hold every request until `ready`,

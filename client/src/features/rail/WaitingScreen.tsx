@@ -1,5 +1,6 @@
 /**
- * What a host draws where a project's client will be, while the project's engine starts: the
+ * What a host draws where a project's client will be, while the project's engine starts, for a
+ * project whose own page it cannot serve yet — one it marks `remembered` is framed instead: the
  * project's remembered trak list, greyed and still, or placeholder rows where there is no
  * copy to draw — and over either, one band saying the project is starting.
  *

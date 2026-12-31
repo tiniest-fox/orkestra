@@ -17,7 +17,7 @@ and rendered the app blank in a browser.
 pnpm --filter @orkestra/client e2e
 ```
 
-**Two projects, split by file.** `app.spec.ts` runs at the default desktop viewport;
+**Two projects, split by file.** `app.spec.ts` and `start.spec.ts` run at the default desktop viewport;
 `phone.spec.ts` runs under the `phone` project — 375×667 with a coarse pointer — and is
 the standing check on the phone layout. Its cases _measure_: touch targets against the
 44px floor, the trak page against the viewport, the safe-area padding as computed style.
@@ -27,6 +27,10 @@ happy-dom can see none of that, which is why those claims live here and not in a
 **`rail.phone.spec.ts` stands in for a host**, under the same project, to measure the rail
 page while a project's engine starts: a fake bridge brings the rail, and the module that
 names the signed-in person is rewritten as Vite serves it.
+
+**`start.spec.ts` and `start.phone.spec.ts` stand in for one too**, through `start.ts`: it hands
+the page its lists, holds the engine's answers for the trak list and the opened trak back, and
+releases each one, with the page alone and in the rail's frame.
 
 **Nothing else that only a host's build draws is measured here.** A host's rail comes from slots
 whose public defaults draw nothing, so a case about it fails here;

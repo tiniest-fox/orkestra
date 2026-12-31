@@ -13,10 +13,18 @@ import { ProjectFiles } from "../../workflow/ports/project-files.js"
 import { Push } from "../push.js"
 import { pressedBy } from "../guard.js"
 import { bundleId } from "../client-bundle.js"
-import { health } from "../discovery.js"
-import { PROJECT } from "./common.js"
+import { EngineProject, health } from "../discovery.js"
 
-/** `client` is the built client the engine serves, whose build id the answer carries. */
+/**
+ * Who this engine is, so a client can tell it is the right one.
+ *
+ * A port derived from a path is a guess — a project whose pair was taken steps to
+ * another, and a worktree of the same repository can be on it. The project root is what
+ * a client compares, and it is the only thing standing between one worktree's `ork` and
+ * another's traks.
+ *
+ * `client` is the built client the engine serves, whose build id the answer carries.
+ */
 const healthRoute = (client?: string) =>
   Router.get(
     "/api/health",
@@ -26,7 +34,7 @@ const healthRoute = (client?: string) =>
       const status = Option.isSome(store) ? yield* store.value.status : undefined
       const files = yield* Effect.serviceOption(ProjectFiles)
       const config = Option.isSome(files) ? yield* files.value.served : undefined
-      return yield* ServerResponse.json(health(PROJECT, id, status, config))
+      return yield* ServerResponse.json(health(yield* EngineProject, id, status, config))
     }),
   )
 

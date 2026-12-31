@@ -14,6 +14,7 @@ import type { GoalStore } from "../../src/workflow/ports/goal-store.js"
 import type { Locks } from "../../src/workflow/ports/locks.js"
 import type { Store } from "../../src/workflow/ports/store.js"
 import type { StoreFailed } from "../../src/workflow/ports/store-errors.js"
+import type { EngineProject } from "../../src/app/discovery.js"
 import type { Drives } from "../../src/app/drive.js"
 import type { Conditions } from "../../src/app/conditions.js"
 import type { Deploys } from "../../src/app/deploys.js"
@@ -59,6 +60,7 @@ import type { Uploads } from "../../src/workflow/ports/uploads.js"
 export type FlowDeps =
   | RuntimeDeps
   | Drives
+  | EngineProject
   | Conditions
   | Deploys
   | Details

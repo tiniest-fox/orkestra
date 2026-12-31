@@ -54,6 +54,7 @@ import { DeploysLayer } from "../../src/app/deploys.js"
 import { HostGitLayer } from "../../src/app/host-git.js"
 import { UsageMemoryLayer } from "../../src/app/plan-usage.js"
 import { DetailsLayer } from "../../src/app/details.js"
+import { canonical, EngineProject } from "../../src/app/discovery.js"
 import { ChangesMemoryLayer } from "../../src/app/changes-memory.js"
 import { PublicPeopleLayer } from "../../src/app/people.js"
 import { Drives, DrivesLayer } from "../../src/app/drive.js"
@@ -220,6 +221,9 @@ export const scenario = (
     const layers = Layer.mergeAll(
       BuiltinPromptsLayer(TEMPLATES),
       Layer.succeed(EngineVersion, ENGINE_VERSION),
+      // The checkout the tests run in, which holds no flow's work: a press on the project
+      // checkout is told from one on a trak's by its path.
+      Layer.succeed(EngineProject, canonical(process.cwd())),
       diagramsRefusing(),
       // Wrapped exactly as `src/app/layers.ts` wraps the file store, so a flow test
       // exercises the store the daemon actually runs on — and so anything asserting

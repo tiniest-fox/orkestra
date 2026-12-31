@@ -32,7 +32,8 @@ import { existsSync, realpathSync } from "node:fs"
 import { readFile, rm } from "node:fs/promises"
 import { createServer } from "node:net"
 import { join, resolve } from "node:path"
-import { Effect, Schema, type Scope } from "effect"
+import { Context, Effect, Schema, type Scope } from "effect"
+import type { Env } from "../agent/ports/engine-env.js"
 import { orkestraDir } from "../library/adapters/library-fs.js"
 import { writePrivate } from "./access.js"
 import { version } from "./packaged.js"
@@ -61,6 +62,13 @@ export interface ProjectDir {
 }
 
 /**
+ * The project root this engine was started for, as `projectDir` resolves one: what
+ * `/api/health` answers and where a press on the project checkout runs. A service each engine
+ * provides rather than a constant, because one process may hold several engines.
+ */
+export class EngineProject extends Context.Tag("app/EngineProject")<EngineProject, string>() {}
+
+/**
  * One canonical absolute path for a project root, because that string is hashed into a
  * port pair and compared against what `/api/health` reports.
  *
@@ -87,8 +95,10 @@ export const canonical = (dir: string): string => {
  * Throws when `--dir` is given without a path. A boot that quietly fell back to the
  * current directory would drive the wrong repository, which is the one failure here
  * nothing downstream could detect.
+ *
+ * `env` is where the variable is looked for: this process's own, unless the caller was handed one.
  */
-export const projectDir = (args: readonly string[]): ProjectDir => {
+export const projectDir = (args: readonly string[], env: Env = process.env): ProjectDir => {
   const rest: string[] = []
   let given: string | undefined
   let sawFlag = false
@@ -108,7 +118,7 @@ export const projectDir = (args: readonly string[]): ProjectDir => {
   if (sawFlag && (given === undefined || given.trim() === "")) {
     throw new Error(`${DIR_FLAG} needs a path — the repository to run against.`)
   }
-  const named = process.env[PROJECT_DIR_ENV]
+  const named = env[PROJECT_DIR_ENV]
   const raw = given ?? (named === undefined || named === "" ? process.cwd() : named)
   return { root: canonical(raw), rest }
 }

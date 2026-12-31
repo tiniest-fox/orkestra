@@ -18,6 +18,7 @@
 
 import { Duration, Effect, Either, Layer, Option, Stream } from "effect"
 import { capturedEnv } from "../../agent/logic/spawn-env.js"
+import { engineEnv, type Env } from "../../agent/ports/engine-env.js"
 import { Process, type ProcessShape, type ProcessSpec } from "../../agent/ports/process.js"
 import type { SpawnStage } from "../../agent/types/spawn-stage.js"
 import type { Check } from "../../library/types/check.js"
@@ -132,14 +133,16 @@ export const NO_CONNECTIONS: Connections = {
     Effect.fail(new ConnectionUnavailable({ reason: unhosted(connection), asked: false })),
 }
 
-/** `engine` is the engine's own environment, read on each ask — a test hands its own. */
-export const ShellEnvironmentLayer = (
-  engine: () => Readonly<Record<string, string | undefined>> = () => process.env,
-) =>
+/**
+ * `handed` is the engine's own environment, read on each ask; where left out, the one the
+ * engine this is built for was handed — see `agent/ports/engine-env.ts`.
+ */
+export const ShellEnvironmentLayer = (handed?: () => Env) =>
   Layer.effect(
     Environment,
     Effect.gen(function* () {
       const proc = yield* Process
+      const engine = handed ?? (yield* engineEnv)
       const sandboxes = yield* Effect.serviceOption(Sandboxes)
       // Asked as the Process port routes the spawn: the project's place for one naming the
       // project, and the checkout's sandbox, if any, for `cwd` otherwise.

@@ -4,12 +4,14 @@
 import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Effect, Either, Stream } from "effect"
-import { describe, expect, it } from "vitest"
+import { Effect, Either, Layer, Stream } from "effect"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   NodeProcessLayer,
+  nodeProcessLayerOf,
   nodeProcessLayerWithGrace,
 } from "../../src/agent/adapters/process-node.js"
+import { EngineEnv } from "../../src/agent/ports/engine-env.js"
 import { Process } from "../../src/agent/ports/process.js"
 import { processContract } from "./process.js"
 
@@ -77,4 +79,58 @@ describe("Process: node", () => {
     const gone = await Effect.runPromise(spawnIn("sh", join(here, "gone")))
     expect(Either.isLeft(gone) ? gone.left.missing : "spawned").toBeUndefined()
   }, 20_000)
+})
+
+/** The variables of these tests that a child of `layer` is given, sorted. */
+const givenBy = (layer: Layer.Layer<Process>) =>
+  Effect.gen(function* () {
+    const spawned = yield* (yield* Process).spawn({
+      command: "env",
+      args: [],
+      cwd: mkdtempSync(join(tmpdir(), "process-env-")),
+      env: { FROM_SPEC: "spec" },
+      stdin: undefined,
+      holdStdin: false,
+      inherits: { INHERITED: "fetched" },
+    })
+    const lines = [...(yield* Stream.runCollect(spawned.lines))]
+    return lines
+      .filter((l) =>
+        /^(?:SHARED|ONLY_PROCESS|FROM_SPEC|INHERITED|ORKESTRA_X|OPENAI_API_KEY)=/u.test(l),
+      )
+      .toSorted()
+  }).pipe(Effect.scoped, Effect.provide(layer), Effect.runPromise)
+
+describe("the environment a child is given", () => {
+  const handed = {
+    PATH: process.env["PATH"],
+    NODE_OPTIONS: process.env["NODE_OPTIONS"],
+    SHARED: "handed",
+    ORKESTRA_X: "stripped",
+    OPENAI_API_KEY: "stripped",
+  }
+  const HANDED = ["FROM_SPEC=spec", "INHERITED=fetched", "SHARED=handed"]
+
+  beforeEach(() => {
+    vi.stubEnv("SHARED", "process")
+    vi.stubEnv("ONLY_PROCESS", "process")
+  })
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it("is the one handed as a value, stripped as the process's is, with nothing from the process", async () => {
+    expect(await givenBy(nodeProcessLayerOf(handed))).toEqual(HANDED)
+  })
+
+  it("is the engine's own where the layer is built under one, and the process's elsewhere", async () => {
+    const under = NodeProcessLayer.pipe(Layer.provide(Layer.succeed(EngineEnv, handed)))
+    expect(await givenBy(under)).toEqual(HANDED)
+    expect(await givenBy(NodeProcessLayer)).toEqual([
+      "FROM_SPEC=spec",
+      "INHERITED=fetched",
+      "ONLY_PROCESS=process",
+      "SHARED=process",
+    ])
+  })
 })

@@ -3,7 +3,7 @@
 // delivery, or exit handling.
 
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises"
-import { homedir, tmpdir } from "node:os"
+import { tmpdir } from "node:os"
 import { basename, dirname, join } from "node:path"
 import { Deferred, Effect, type Layer, Ref, type Scope, Stream } from "effect"
 import {
@@ -13,6 +13,7 @@ import {
   type ProcessSpec,
   type Spawned,
 } from "../ports/process.js"
+import { engineEnv, type Env, homeOf } from "../ports/engine-env.js"
 import type {
   CliProviderSpec,
   McpWire,
@@ -897,10 +898,11 @@ const briefInBody = (spec: CliProviderSpec, req: SessionRequest): string | undef
 const sessionLogEvents = (
   log: SessionLog,
   sessionId: SessionId | undefined,
-  env: Readonly<Record<string, string | undefined>>,
+  env: Env,
+  home: string,
 ): Effect.Effect<readonly ProviderEvent[]> => {
   if (log._tag === "None" || sessionId === undefined) return Effect.succeed([])
-  const dir = log.under(env, homedir())
+  const dir = log.under(env, home)
   return Effect.tryPromise(async () => {
     const names = await readdir(dir, { recursive: true })
     const own = names.filter((name) => log.isFor(sessionId, basename(name)))
@@ -918,15 +920,21 @@ const sessionLogEvents = (
   )
 }
 
-/** `sessionLogEvents` as a stream, read by the id announced by the time it runs. */
+/**
+ * `sessionLogEvents` as a stream, read by the id announced by the time it runs. `turn` is what
+ * the turn's own spawn laid over the `engine`'s environment.
+ */
 const sessionLogStream = (
   log: SessionLog,
   announced: Ref.Ref<SessionId | undefined>,
-  env: Readonly<Record<string, string | undefined>>,
+  engine: Env,
+  turn: Env | undefined,
 ): Stream.Stream<ProviderEvent> =>
   Stream.unwrap(
     Effect.map(
-      Effect.flatMap(Ref.get(announced), (id) => sessionLogEvents(log, id, env)),
+      Effect.flatMap(Ref.get(announced), (id) =>
+        sessionLogEvents(log, id, { ...engine, ...turn }, homeOf(engine)),
+      ),
       Stream.fromIterable,
     ),
   )
@@ -1238,6 +1246,7 @@ export const makeCliProvider = (
 ): Effect.Effect<ProviderAdapter, never, Process> =>
   Effect.gen(function* () {
     const proc = yield* Process
+    const engine = yield* engineEnv
     // The held-open pipes, keyed by the session each turn runs in. This is what
     // the per-task stop and a steered message are written down, and an entry lives
     // exactly as long as its turn's scope — a pipe that is gone answers `false`.
@@ -1336,10 +1345,7 @@ export const makeCliProvider = (
 
           // The side file after the exit, so it is whole — and after a clean one, since
           // a failed stream ends there and a reading for a failed turn has no meter.
-          const sideFile = sessionLogStream(spec.sessionLog, announced, {
-            ...process.env,
-            ...req.env,
-          })
+          const sideFile = sessionLogStream(spec.sessionLog, announced, engine(), req.env)
 
           return Stream.concat(
             Stream.make(spawnedEvent(spawned)),

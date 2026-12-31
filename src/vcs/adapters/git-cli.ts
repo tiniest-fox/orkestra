@@ -26,6 +26,7 @@ import {
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { isUnreached } from "../../agent/logic/runner-failure.js"
+import { engineEnv } from "../../agent/ports/engine-env.js"
 import { type Exited, Process, type ProcessShape } from "../../agent/ports/process.js"
 import type { ProcessFailed } from "../../agent/types/errors.js"
 import { FILE_CAP, parseUnifiedDiff } from "../logic/diff.js"
@@ -2845,12 +2846,13 @@ const grepProject = (
 }
 
 /**
- * Whether this process has already seen a git new enough. The binary does not
+ * Each `PATH` this process has already found a git new enough on. The binary does not
  * change under a running engine, so asking once is enough — and a layer is built
- * per flow test, so asking per layer was a spawn per test. Only a pass is kept: a
+ * per flow test, so asking per layer was a spawn per test. By `PATH`, because engines in one
+ * process may each be handed their own, and so find different gits. Only a pass is kept: a
  * git too old is asked again, and refused again, every time.
  */
-let versionConfirmed = false
+const confirmedOn = new Set<string | undefined>()
 
 // ---------------------------------------------------------------------------
 // Checkouts in a sandbox
@@ -5316,7 +5318,8 @@ const workingTreeWith =
  */
 const confirmVersion = (proc: ProcessShape, cwd: string): Effect.Effect<void, GitFailed> =>
   Effect.gen(function* () {
-    if (versionConfirmed) return
+    const path = (yield* engineEnv)()["PATH"]
+    if (confirmedOn.has(path)) return
     const line = yield* git(proc, cwd, "read git version", ["--version"])
     if (gitTooOld(line)) {
       return yield* Effect.fail(
@@ -5326,7 +5329,7 @@ const confirmVersion = (proc: ProcessShape, cwd: string): Effect.Effect<void, Gi
         }),
       )
     }
-    versionConfirmed = true
+    confirmedOn.add(path)
   })
 
 /**

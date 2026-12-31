@@ -226,3 +226,26 @@ describe("a parser that never answers", () => {
     )
   })
 })
+
+describe("the environment of the parser", () => {
+  it("holds nothing the engine's process does", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "orkestra-diagrams-env-"))
+    const entry = join(dir, "parser.mjs")
+    writeFileSync(
+      entry,
+      `process.on("message", ({ id }) => process.send({ id, reason: Object.keys(process.env).join(" ") }))`,
+    )
+    vi.stubEnv("ONLY_PROCESS", "process")
+    try {
+      const names = await Effect.runPromise(
+        refusal(VALID).pipe(Effect.provide(MermaidDiagramsLayer(entry))),
+      )
+      expect(names).toBeDefined()
+      expect(names).not.toContain("ONLY_PROCESS")
+      expect(names).not.toContain("PATH")
+      expect(names).not.toContain("HOME")
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+})

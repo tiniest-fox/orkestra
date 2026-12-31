@@ -3473,8 +3473,10 @@ describe("handing a sandboxed trak's session to a person", () => {
 
   it("runs the runner's shell in the terminal with the CLI's token, and refuses the editor", async () => {
     const root = projectDir(process.argv.slice(2)).root
-    vi.stubEnv("SCRIPTED_TOKEN", "token-value")
-    vi.stubEnv("RUNNER_KEY", "runner-key")
+    // The engine's own environment answers, never the process's, which another engine shares.
+    vi.stubEnv("SCRIPTED_TOKEN", "of-the-process")
+    vi.stubEnv("RUNNER_KEY", "of-the-process")
+    const held = { SCRIPTED_TOKEN: "token-value", RUNNER_KEY: "runner-key" }
     await runFlow([], (id) =>
       Effect.gen(function* () {
         const store = yield* Store
@@ -3486,6 +3488,7 @@ describe("handing a sandboxed trak's session to a person", () => {
           post(id, "open", { kind }).pipe(
             Effect.provideService(Openers, runningInto(ran)),
             Effect.provideService(Sandboxes, sandboxing),
+            Effect.provide(hostListing(Either.right([]), held)),
           )
         expect((yield* press("terminal")).status).toBe(204)
         const editor = yield* press("editor")

@@ -48,7 +48,7 @@ import type { Feed } from "../workflow/ports/feed.js"
 import type { Locks } from "../workflow/ports/locks.js"
 import type { Store } from "../workflow/ports/store.js"
 import { loadLibrary, orkestraDir } from "../library/adapters/library-fs.js"
-import { NodeProcessLayer } from "../agent/adapters/process-node.js"
+import { NodeProcessLayer, nodeProcessLayerOf } from "../agent/adapters/process-node.js"
 import { apiRouter, reapStrays } from "./server.js"
 import { rejoinTurns, startExpirySweep } from "./expiry-sweep.js"
 import { startPushForwarding } from "./push.js"
@@ -64,9 +64,8 @@ import { bundleReport, bundleState } from "./client-bundle.js"
 import { migrateAtBoot } from "./store-migrate.js"
 import type { OpenStoreSide } from "./store-move.js"
 import { SHIPPED_AGENTS } from "./packaged.js"
+import type { Env } from "../agent/ports/engine-env.js"
 import type { Process } from "../agent/ports/process.js"
-
-type Env = Readonly<Record<string, string | undefined>>
 
 /** What the boot settles about the store before anything is built: the sentence it refuses with, or the cache checkout. */
 export interface StoreBoot {
@@ -206,6 +205,8 @@ interface Booted {
   readonly token: string
   readonly drill: boolean
   readonly checkouts: string | undefined
+  /** The whole environment this engine was handed; `undefined` where it runs on `process.env`. */
+  readonly handed: Env | undefined
 }
 
 /** The runner line an engine with no runner prints: a public engine reads no runner file. */
@@ -342,15 +343,22 @@ const programOf = (booted: Booted) =>
         ...booted.entry.seams?.(booted.checkouts),
         hosting: { engine: `http://127.0.0.1:${String(booted.port)}`, token: booted.token },
         ...(booted.checkouts === undefined ? {} : { checkouts: booted.checkouts }),
+        ...(booted.handed === undefined ? {} : { env: booted.handed }),
       }),
     ),
     Effect.provide(NodeContext.layer),
     Effect.scoped,
   )
 
-/** Everything settled before a layer is built, or the one sentence the boot refuses with. */
-const bootOf = async (entry: EngineEntry): Promise<Booted | { readonly refused: string }> => {
-  const args = projectDir([...entry.argv])
+/**
+ * Everything settled before a layer is built, or the one sentence the boot refuses with.
+ * `handed` is the whole environment of an engine that must read nothing of `process.env`.
+ */
+const bootOf = async (
+  entry: EngineEntry,
+  handed?: Env,
+): Promise<Booted | { readonly refused: string }> => {
+  const args = projectDir([...entry.argv], handed)
   // The repository this daemon drives — every path it reads and writes hangs off it, and it
   // is what the port pair is derived from and what `/api/health` reports.
   const project = args.root
@@ -367,7 +375,9 @@ const bootOf = async (entry: EngineEntry): Promise<Booted | { readonly refused: 
   // Refused, with one sentence, before anything is built — or the cache checkout every trak's
   // checkout is under, where the entry point's store has one. Under SQLite, `undefined`.
   const boot = await Effect.runPromise(
-    (entry.store ?? sqliteBoot)(project).pipe(Effect.provide(NodeProcessLayer)),
+    (entry.store ?? sqliteBoot)(project).pipe(
+      Effect.provide(handed === undefined ? NodeProcessLayer : nodeProcessLayerOf(handed)),
+    ),
   )
   if (boot.refused !== undefined) return { refused: boot.refused }
   const drill = entry.drill ?? false
@@ -388,7 +398,7 @@ const bootOf = async (entry: EngineEntry): Promise<Booted | { readonly refused: 
   // login on a command line. A new one every boot, so a record a dead daemon left behind
   // authorises nothing against the next.
   const token = mintToken()
-  return { entry, project, port, plan, token, drill, checkouts: boot.checkouts }
+  return { entry, project, port, plan, token, drill, checkouts: boot.checkouts, handed }
 }
 
 /**

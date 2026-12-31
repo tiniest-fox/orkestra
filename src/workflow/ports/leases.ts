@@ -26,7 +26,10 @@ export interface LeaseRow {
  * refused as `StoreFenced`, in the same transaction as the insert.
  */
 export interface LeasesShape {
-  /** This engine copy's name as a holder: unique to the process. */
+  /**
+   * This engine copy's name as a holder: unique to the engine, not only to its process. One
+   * that starts again in the same process under its old name reads the lease it left as its own.
+   */
   readonly holder: string
   /** The lease and the record its last holder left, or `undefined` while another holder's is unexpired. */
   readonly take: (

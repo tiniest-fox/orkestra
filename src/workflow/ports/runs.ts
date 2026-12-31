@@ -34,6 +34,9 @@ import type { StoreFailed } from "./store-errors.js"
  * tells the engine that wrote the record from a later process given the same pid — the
  * usual case after a redeploy, which leaves the holder standing for a detached turn.
  * Absent on a record written before it was kept, which is judged by its pid alone.
+ * `holder.engine` names the engine inside that process, since one process may stop an engine
+ * and start another under the same pid and start. Absent on a record written before it was
+ * kept, which no engine of the reading process wrote.
  *
  * `turn.execId` is the runner's id for a turn running in a sandbox, where `agentPid` is
  * the local `runner.sh`. It is how `reap` stops the remote command once that script is
@@ -47,6 +50,7 @@ export const RunRecord = Schema.Struct({
       pid: Schema.Number,
       startedAt: Schema.Number,
       start: Schema.optional(Schema.String),
+      engine: Schema.optional(Schema.String),
     }),
   ),
   turn: Schema.optional(

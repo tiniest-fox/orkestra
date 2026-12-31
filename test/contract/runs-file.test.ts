@@ -464,8 +464,11 @@ const detachedStray = (scratchDir: string, id: TrakId, execId: string): void =>
  * One turn recorded and spawned detached, then its scope and the trak's closed — with the
  * engine leaving, staying, or staying with the command kept for the trak's Resume.
  */
-const ranDetached = async (leaving: boolean | "kept", id: TrakId) => {
-  const scratchDir = newScratch()
+const ranDetached = async (
+  leaving: boolean | "kept",
+  id: TrakId,
+  scratchDir: string = newScratch(),
+) => {
   const layer = FileRunsLayer(scratchDir).pipe(
     Layer.provide(
       Layer.merge(
@@ -684,6 +687,80 @@ describe("Runs contract: file — a holder whose pid was given to another proces
     )
     expect(await Effect.runPromise(adopted)).toMatchObject({
       holder: { pid: process.pid, start: STARTED },
+    })
+  })
+})
+
+/** This process as `ps` reads it for every engine it holds: one pid, one start. */
+const THIS_PROCESS = {
+  alive: new Set([process.pid]),
+  startTimes: new Map([[process.pid, STARTED]]),
+}
+
+/** Who another engine in this process says holds `id`, and what its sweep then does. */
+const seenByAnother = async (scratchDir: string, id: TrakId) => {
+  const held = await Effect.runPromise(
+    Effect.flatMap(Runs, (runs) => runs.holder(id)).pipe(
+      Effect.provide(
+        FileRunsLayer(scratchDir).pipe(Layer.provide(scriptedProcess(THIS_PROCESS, []))),
+      ),
+    ),
+  )
+  return { held: held?.pid, ...(await reapWith(scratchDir, THIS_PROCESS)) }
+}
+
+describe("Runs contract: file — several engines in one process", () => {
+  it("reads a record an engine stopped in this process left as nobody's, and rejoins its detached turn", async () => {
+    const scratchDir = newScratch()
+    const id = TrakId.make("engine-stopped")
+    await ranDetached(true, id, scratchDir)
+    expect(await seenByAnother(scratchDir, id)).toEqual({
+      held: undefined,
+      results: [
+        Reaped.AlreadyGone({ id, pid: 999_032 }),
+        Reaped.Rejoining({ id, execId: "exec-8" }),
+      ],
+      killed: [],
+      stopped: [],
+    })
+  })
+
+  it("leaves a live drive to its own engine's sweep and to another engine's", async () => {
+    const scratchDir = newScratch()
+    const id = TrakId.make("engine-live")
+    const outcome = Effect.gen(function* () {
+      const runs = yield* Runs
+      yield* runs.adopt(id)
+      const own = { held: (yield* runs.holder(id))?.pid, results: yield* runs.reap() }
+      return { own, other: yield* Effect.promise(() => seenByAnother(scratchDir, id)) }
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        FileRunsLayer(scratchDir).pipe(Layer.provide(scriptedProcess(THIS_PROCESS, []))),
+      ),
+    )
+    expect(await Effect.runPromise(outcome)).toEqual({
+      own: { held: process.pid, results: [] },
+      other: { held: process.pid, results: [], killed: [], stopped: [] },
+    })
+  })
+
+  // Written before the engine was kept: another process wrote it, under the pid this one has now.
+  it.each([
+    ["with this process's start", { start: STARTED }],
+    ["with no start", {}],
+  ])("reads a record naming this pid and no engine, %s, as nobody's", async (_label, start) => {
+    const scratchDir = newScratch()
+    const id = TrakId.make("engine-unnamed")
+    seedRun(scratchDir, id, {
+      holder: { pid: process.pid, startedAt: 0, ...start },
+      turn: { step: 2, sessionId: sid, execId: "exec-11", detached: true },
+    })
+    expect(await seenByAnother(scratchDir, id)).toEqual({
+      held: undefined,
+      results: [Reaped.Rejoining({ id, execId: "exec-11" })],
+      killed: [],
+      stopped: [],
     })
   })
 })

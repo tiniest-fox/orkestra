@@ -90,7 +90,7 @@ const nodeConsoleTo = (log: (line: string) => void): NodeConsole => {
     write: (chunk: Buffer, _encoding, done) => {
       const lines = (rest + decoder.write(chunk)).split("\n")
       rest = lines.pop() ?? ""
-      // A `log` that throws loses its line and no later one.
+      // A `log` that throws loses the rest of this write and no later one.
       try {
         for (const line of lines) log(line)
       } finally {

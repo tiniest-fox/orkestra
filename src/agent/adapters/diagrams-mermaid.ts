@@ -15,7 +15,9 @@
 
 // oxlint-disable-next-line eslint/no-restricted-imports -- the diagram parser, the engine's own code, which runs no project work
 import { type ChildProcess, fork } from "node:child_process"
-import { Duration, Effect, Layer, Schema } from "effect"
+import { Socket } from "node:net"
+import { createInterface } from "node:readline"
+import { Console, Duration, Effect, Layer, Schema } from "effect"
 import { Diagrams } from "../ports/diagrams.js"
 
 /** What `diagram-parser.ts` sends back. */
@@ -35,8 +37,13 @@ interface Parser {
   readonly waiting: Map<number, (answered: Effect.Effect<string | undefined>) => void>
 }
 
-/** One parser at a time, and which checks wait on it. */
-const parserAt = (entry: string, idleFor: Duration.Duration, checkLimit: Duration.Duration) => {
+/** One parser at a time, and which checks wait on it. Each line it prints goes to `print`. */
+const parserAt = (
+  entry: string,
+  idleFor: Duration.Duration,
+  checkLimit: Duration.Duration,
+  print: (line: string) => void,
+) => {
   let current: Parser | undefined
   let idle: NodeJS.Timeout | undefined
   let lastId = 0
@@ -73,8 +80,13 @@ const parserAt = (entry: string, idleFor: Duration.Duration, checkLimit: Duratio
       execArgv: [],
       // Electron's binary boots the app rather than running a script without this.
       env: process.versions["electron"] === undefined ? {} : { ELECTRON_RUN_AS_NODE: "1" },
-      stdio: ["ignore", "ignore", "inherit", "ipc"],
+      stdio: ["ignore", "ignore", "pipe", "ipc"],
     })
+    if (child.stderr !== null) {
+      createInterface({ input: child.stderr, crlfDelay: Infinity }).on("line", print)
+      // Never what holds the engine open: see `rest`.
+      if (child.stderr instanceof Socket) child.stderr.unref()
+    }
     const parser: Parser = { child, waiting: new Map() }
     child.on("message", (message: unknown) => {
       if (!isAnswer(message)) return
@@ -138,7 +150,10 @@ export const MermaidDiagramsLayer = (
   Layer.scoped(
     Diagrams,
     Effect.acquireRelease(
-      Effect.sync(() => parserAt(entry, idleFor, checkLimit)),
+      // On the console of the engine this is built in, since a process may hold several.
+      Console.consoleWith(({ unsafe }) =>
+        Effect.sync(() => parserAt(entry, idleFor, checkLimit, (line) => unsafe.error(line))),
+      ),
       (parser) => parser.close,
     ).pipe(Effect.map((parser) => ({ refusal: parser.check }))),
   )

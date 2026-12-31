@@ -13,6 +13,7 @@
 import { Context, Effect, Layer, Option, type Scope } from "effect"
 import { NodeProcessLayer } from "../agent/adapters/process-node.js"
 import { MermaidDiagramsLayer } from "../agent/adapters/diagrams-mermaid.js"
+import { EngineEnv, type Env } from "../agent/ports/engine-env.js"
 import type { Process } from "../agent/ports/process.js"
 import type { Provider } from "../agent/ports/provider.js"
 import { cliProviderLayer } from "../agent/adapters/cli-provider.js"
@@ -76,6 +77,7 @@ import { EngineActionsLayer } from "./engine-actions.js"
 import { ConditionsLayer } from "./conditions.js"
 import { HostProject } from "./handoff.js"
 import { type People, PublicPeopleLayer } from "./people.js"
+import { EngineProject } from "./discovery.js"
 import { DeploysLayer } from "./deploys.js"
 import { DetailsLayer } from "./details.js"
 import { ChangesMemoryLayer } from "./changes-memory.js"
@@ -436,6 +438,14 @@ export interface EngineOptions extends Partial<EngineSeams> {
    */
   readonly checkouts?: string
   /**
+   * The whole environment of this engine, `PATH` and `HOME` included: what every spawn
+   * inherits and every read of a variable answers, with nothing of `process.env` beside it.
+   * Left out, `process.env`. A `machine` over `NodeProcessLayer` and an `environment` over
+   * `ShellEnvironmentLayer()` take it with nothing said; an adapter that is handed an
+   * environment by its own caller has to be handed this one.
+   */
+  readonly env?: Env
+  /**
    * Whether the host updates the project as this engine boots: agent work is held from the
    * moment these layers are built until `startBootUpdate` ends it, and a cache checkout
    * already there is used as it stands until then.
@@ -506,6 +516,7 @@ export const engineLayers = (cwd: string, options: EngineOptions = {}) => {
   const engineVersion = Layer.succeed(EngineVersion, version())
   const engine = Layer.mergeAll(
     engineVersion,
+    Layer.succeed(EngineProject, cwd),
     MermaidDiagramsLayer(DIAGRAM_PARSER),
     hostTraks,
     store,
@@ -625,5 +636,8 @@ export const engineLayers = (cwd: string, options: EngineOptions = {}) => {
   const goals = Layer.unwrapEffect(
     Effect.map(goalToolsServer(cwd, hosting), (tools) => goalDrivesLayer(tools)),
   ).pipe(Layer.provideMerge(composing))
-  return watched(ConditionsLayer.pipe(Layer.provideMerge(goals)), seams.watch)
+  // Beneath every layer above, the ones a host built included, so none can miss it.
+  return watched(ConditionsLayer.pipe(Layer.provideMerge(goals)), seams.watch).pipe(
+    Layer.provide(options.env === undefined ? Layer.empty : Layer.succeed(EngineEnv, options.env)),
+  )
 }

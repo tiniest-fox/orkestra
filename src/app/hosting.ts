@@ -10,12 +10,12 @@
 // it through a login shell of its own.
 
 import { chmod, mkdir, writeFile } from "node:fs/promises"
-import { homedir } from "node:os"
 import { join } from "node:path"
 import { Duration, Effect, Either, Layer, Ref } from "effect"
 import { orkestraDir } from "../library/adapters/library-fs.js"
 import { type PagesAt, ShellHostedProcessesLayer } from "../workflow/adapters/processes-shell.js"
 import { ShellUnitsLayer } from "../workflow/adapters/units-shell.js"
+import { engineEnv, homeOf } from "../agent/ports/engine-env.js"
 import { McpServer } from "../agent/types/session.js"
 import type { GoalId, TrakId } from "../workflow/domain/trak.js"
 import { PROJECT_SANDBOX } from "../vcs/logic/paths.js"
@@ -278,13 +278,17 @@ export const hostedProcessesLayer = (cwd: string, hosting: Hosting | undefined, 
  * listening, a shim has nobody to ask, and every unit starts as its checkout is prepared.
  */
 export const unitsLayer = (hosting: Hosting | undefined) =>
-  ShellUnitsLayer({
-    engine:
-      hosting === undefined
-        ? undefined
-        : (trak) => ({
-            url: `${hosting.engine}/api/traks/${encodeURIComponent(trak)}/units`,
-            token: trakToken(hosting.token, trak),
-          }),
-    toolsRoot: join(preferenceDirOn(process.platform, process.env, homedir()), "tools"),
-  })
+  Layer.unwrapEffect(
+    Effect.map(engineEnv, (env) =>
+      ShellUnitsLayer({
+        engine:
+          hosting === undefined
+            ? undefined
+            : (trak) => ({
+                url: `${hosting.engine}/api/traks/${encodeURIComponent(trak)}/units`,
+                token: trakToken(hosting.token, trak),
+              }),
+        toolsRoot: join(preferenceDirOn(process.platform, env(), homeOf(env())), "tools"),
+      }),
+    ),
+  )

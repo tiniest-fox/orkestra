@@ -91,6 +91,7 @@ test/
   support/
     scripted-agent.ts   a provider fake matching on the REQUEST, not call order
     scenario.ts         the harness: memory store, fixed ids, expect* helpers
+    in-process.ts       real engines started as values, each with its own project, env and lines
     library.ts          the fixture `Library` every flow runs against
     flow.ts             turn builders — composer(), step() — and runFlow()
     vcs-snapshots.ts    the fake Vcs: history in memory, checkouts on disk

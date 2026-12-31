@@ -16,6 +16,8 @@
 // minutes. The holder is verified by its start too — see `holderAlive` — because a
 // shutdown leaving a detached turn leaves its holder on the record, and the next
 // process to get that pid is often the next engine; there an unreadable start is dead.
+// A process may hold several engines, one after another or at once, so a holder with this
+// process's own pid is judged by the engine it names instead — see `running`.
 //
 // Same directory layout as `store-file.ts` by convention, not by dependency:
 // this file resolves its own root via `orkestraDir` and lists traks by
@@ -247,7 +249,7 @@ const adopt =
   (
     root: string,
     proc: ProcessShape,
-    own: Own,
+    engine: string,
     leaving: LeavingShape | undefined,
     owns: Owns | undefined,
   ): RunsShape["adopt"] =>
@@ -257,12 +259,12 @@ const adopt =
         const rec = yield* readRecord(root, id)
         // Read back from the source `holderAlive` reads, for `spawned`'s reason.
         const start = yield* proc.startTime(process.pid)
-        if (start !== undefined) own.start = start
         yield* updateOwn(owns, root, id, (r) =>
           withHolder(r, {
             pid: process.pid,
             startedAt: Date.now(),
             ...(start === undefined ? {} : { start }),
+            engine,
           }),
         )
         return asInFlight(rec.turn)
@@ -277,34 +279,51 @@ const adopt =
     )
 
 /**
- * Whether the process that wrote `held` is still alive: its pid is, and it started when the
- * record says. A live pid that started at another time is a later process given the same
- * number — after a redeploy, which leaves a holder standing on purpose, the likely one.
- * **A start that cannot be read now counts as dead.** It is what `ps` answers for a number
- * that is no process — a thread id, which `kill` passes and which a restarted container's
- * dense pids make the likely reissue — and reading that as alive left ten detached turns
- * undriven after the 2026-11-07 restart. The holder this process wrote itself is
- * recognised by `own` without asking `ps`, so a `ps` that fails once never clears a
- * live drive's record. A record with no start is judged by its pid alone.
+ * The engines running in this process, each by the id it writes on its records: added as its
+ * `Runs` is built and removed as that layer's scope closes, which is after its drives let go.
+ * One set for the process rather than an id per layer, so an engine never reaps the live
+ * drive of another engine beside it on the same project.
+ */
+const running = new Set<string>()
+
+/** This engine's id, in `running` for as long as the scope is open. */
+const engineId = Effect.acquireRelease(
+  Effect.sync(() => {
+    const id = randomUUID()
+    running.add(id)
+    return id
+  }),
+  (id) => Effect.sync(() => running.delete(id)),
+)
+
+/**
+ * Whether the engine that wrote `held` is still running.
+ *
+ * **Under this process's own pid, `running` answers**: the pid and the start are the same
+ * for every engine the process has held, so they cannot tell a stopped one from this one. A
+ * record with this pid and no engine was written before the engine was kept, so by another
+ * process, which is gone. Nothing asks `ps`, so a `ps` that fails once never clears a live
+ * drive's record.
+ *
+ * **Any other pid is alive if it started when the record says.** A live pid that started at
+ * another time is a later process given the same number — after a redeploy, which leaves a
+ * holder standing on purpose, the likely one. A start that cannot be read now counts as
+ * dead. It is what `ps` answers for a number that is no process — a thread id, which `kill`
+ * passes and which a restarted container's dense pids make the likely reissue — and reading
+ * that as alive left ten detached turns undriven after the 2026-11-07 restart. A record
+ * with no start is judged by its pid alone. An engine stopped inside another process that
+ * runs on still reads as alive here: only that process knows.
  */
 const holderAlive = (
   proc: ProcessShape,
-  own: Own,
   held: NonNullable<RunRecord["holder"]>,
 ): Effect.Effect<boolean> =>
   Effect.gen(function* () {
-    if (held.pid === process.pid && held.start !== undefined && held.start === own.start) {
-      return true
-    }
+    if (held.pid === process.pid) return held.engine !== undefined && running.has(held.engine)
     if (!(yield* proc.isAlive(held.pid))) return false
     if (held.start === undefined) return true
     return (yield* proc.startTime(held.pid)) === held.start
   })
-
-/** This process's start as `adopt` last read and wrote it. */
-interface Own {
-  start: string | undefined
-}
 
 /**
  * Read-only for the reason `holder` is, and the record `adopt` leaves alone: taking
@@ -327,12 +346,12 @@ const inFlight =
  * and has not restarted, so the answer *nobody* is the true one.
  */
 const holder =
-  (root: string, proc: ProcessShape, own: Own): RunsShape["holder"] =>
+  (root: string, proc: ProcessShape): RunsShape["holder"] =>
   (id) =>
     Effect.gen(function* () {
       const rec = yield* readRecord(root, id)
       if (rec.holder === undefined) return undefined
-      const live = yield* holderAlive(proc, own, rec.holder)
+      const live = yield* holderAlive(proc, rec.holder)
       const held: Holder | undefined = live
         ? { pid: rec.holder.pid, startedAt: rec.holder.startedAt }
         : undefined
@@ -417,7 +436,7 @@ const spent =
  * for the trak's next drive to rejoin it by.
  */
 const reap =
-  (root: string, proc: ProcessShape, own: Own): RunsShape["reap"] =>
+  (root: string, proc: ProcessShape): RunsShape["reap"] =>
   () =>
     Effect.gen(function* () {
       const ids = yield* listTrakIds(root)
@@ -425,12 +444,14 @@ const reap =
       for (const id of ids) {
         const rec = yield* readRecord(root, id)
         const held = rec.holder
-        if (held === undefined || (yield* holderAlive(proc, own, held))) continue
+        if (held === undefined || (yield* holderAlive(proc, held))) continue
 
         // Cleared only while it is still the holder read dead: the sweep runs this beside
         // live drives, and one that adopted the trak in between holds it now.
         const same = (r: RunRecord) =>
-          r.holder?.pid === held.pid && r.holder.startedAt === held.startedAt
+          r.holder?.pid === held.pid &&
+          r.holder.startedAt === held.startedAt &&
+          r.holder.engine === held.engine
         if (!same(yield* readRecord(root, id))) continue
         yield* update(root, id, (r) => (same(r) ? withHolder(r, undefined) : r))
 
@@ -481,7 +502,7 @@ export const FileRunsLayer = (
   startDir: string,
   owns?: Owns,
 ): Layer.Layer<Runs, StoreFailed, Process> =>
-  Layer.effect(
+  Layer.scoped(
     Runs,
     Effect.gen(function* () {
       const proc = yield* Process
@@ -490,16 +511,16 @@ export const FileRunsLayer = (
       )
       // Optional, as it is for the runner's Process layer: with none, a release always clears.
       const leaving = Option.getOrUndefined(yield* Effect.serviceOption(Leaving))
-      const own: Own = { start: undefined }
+      const engine = yield* engineId
       const shape: RunsShape = {
-        adopt: adopt(root, proc, own, leaving, owns),
+        adopt: adopt(root, proc, engine, leaving, owns),
         inFlight: inFlight(root),
-        holder: holder(root, proc, own),
+        holder: holder(root, proc),
         turn: turn(root, proc, leaving, owns),
         spawned: spawned(root, proc, owns),
         announced: announced(root, owns),
         spent: spent(root, owns),
-        reap: reap(root, proc, own),
+        reap: reap(root, proc),
         // `run.json` is this machine's alone: a copy elsewhere leaves its exec on a lease
         // row, which `LeaseRunsLayer` stops.
         stopLeft: () => Effect.void,

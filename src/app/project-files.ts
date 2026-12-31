@@ -20,6 +20,7 @@
 
 import { existsSync } from "node:fs"
 import { Clock, Effect, Layer, Ref } from "effect"
+import type { ProcessShape } from "../agent/ports/process.js"
 import { Lib } from "../library/ports/library.js"
 import type { Library } from "../library/types/library.js"
 import { loadLibrary } from "../library/adapters/library-fs.js"
@@ -27,7 +28,7 @@ import { SKILL_DIRS } from "../library/logic/agent-file.js"
 import { loadTemplates } from "../prompts/adapters/builtin.js"
 import { Prompts, type TemplateMissing } from "../prompts/ports/prompts.js"
 import { LoadFailed } from "../library/types/errors.js"
-import { makeNodeProcess } from "../agent/adapters/process-node.js"
+import { engineNodeProcess } from "../agent/adapters/process-node.js"
 import { committedFiles, defaultBranchTip } from "../vcs/adapters/git-cli.js"
 import type { GitFailed } from "../vcs/types/errors.js"
 import type { CommitSha } from "../vcs/types/worktree.js"
@@ -114,14 +115,19 @@ interface Source {
 }
 
 /**
- * Reads of the cache checkout at `cache`, with local git alone: `makeNodeProcess` carries no
- * credential, and nothing here asks `origin` for anything.
+ * Reads of the cache checkout at `cache`, with local git alone: `proc` is this machine's,
+ * which no host's credential is added to, and nothing here asks `origin` for anything.
  */
-const committedSource = (reading: Reading, project: string, cache: string): Source => ({
-  tip: defaultBranchTip(makeNodeProcess, cache),
+const committedSource = (
+  proc: ProcessShape,
+  reading: Reading,
+  project: string,
+  cache: string,
+): Source => ({
+  tip: defaultBranchTip(proc, cache),
   read: (commit) =>
     Effect.flatMap(
-      committedFiles(makeNodeProcess, cache, commit, [".orkestra", ...SKILL_DIRS]),
+      committedFiles(proc, cache, commit, [".orkestra", ...SKILL_DIRS]),
       // Served as the project's, so `deploy.sh` and a goal's composer run in the project
       // rather than in the copy. `deploy.sh` is the project's own file wherever the project
       // has a place of its own, which holds no copy; on this machine it is the copy's file.
@@ -165,7 +171,7 @@ export const ProjectFilesLayer = (
         const boot = yield* readAt(reading, cwd, undefined, undefined)
         return yield* holding(boot, readAt(reading, cwd, undefined, undefined))
       }
-      const source = committedSource(reading, cwd, cache)
+      const source = committedSource(yield* engineNodeProcess, reading, cwd, cache)
       const refused = yield* Ref.make<RefusedConfig | undefined>(undefined)
       if (!existsSync(cache)) {
         return yield* holding(yield* readAt(reading, cwd, undefined, undefined), {

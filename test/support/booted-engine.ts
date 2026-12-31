@@ -102,15 +102,16 @@ export interface BootedEngine {
 /** Boot an engine on `p` and answer once it has announced its port. A boot that fails rejects. */
 export const bootEngine = async (p: BootProject, o: BootOptions = {}): Promise<BootedEngine> => {
   const agent = await Effect.runPromise(scriptedAgent(o.turns ?? []))
-  const booted = await bootOf({
-    argv: ["--dir", p.start],
-    env: { ORKESTRA_API_PORT: "0" },
-    seams: () => ({ provider: () => agent.layer }),
-    ...(o.cached === true ? { store: () => Effect.succeed({ checkouts: p.cache }) } : {}),
-    ...(o.update === undefined ? {} : { update: o.update }),
-    ...(o.drill === undefined ? {} : { drill: o.drill }),
-  })
-  if ("refused" in booted) throw new Error(booted.refused)
+  const booted = await Effect.runPromise(
+    bootOf({
+      argv: ["--dir", p.start],
+      env: { ORKESTRA_API_PORT: "0" },
+      seams: () => ({ provider: () => agent.layer }),
+      ...(o.cached === true ? { store: () => Effect.succeed({ checkouts: p.cache }) } : {}),
+      ...(o.update === undefined ? {} : { update: o.update }),
+      ...(o.drill === undefined ? {} : { drill: o.drill }),
+    }),
+  )
   const lines: string[] = []
   const keeping = Logger.replace(
     Logger.defaultLogger,
@@ -120,7 +121,10 @@ export const bootEngine = async (p: BootProject, o: BootOptions = {}): Promise<B
     }),
   )
   const fiber = Effect.runFork(
-    programOf(booted).pipe(Effect.provide(keeping), Effect.withClock(o.clock ?? Clock.make())),
+    programOf(booted, () => {}).pipe(
+      Effect.provide(keeping),
+      Effect.withClock(o.clock ?? Clock.make()),
+    ),
   )
   const record = await until("the engine announced its port", async () => {
     const ended = fiber.unsafePoll()

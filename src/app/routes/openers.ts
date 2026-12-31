@@ -17,6 +17,7 @@ import {
 } from "@orkestra/shared/dto/openers"
 import type { CheckoutPlace } from "../../vcs/index.js"
 import { replayHistory } from "../../workflow/domain/replay.js"
+import { Environment } from "../../workflow/ports/environment.js"
 import { Store } from "../../workflow/ports/store.js"
 import { Vcs } from "../../vcs/ports/vcs.js"
 import {
@@ -27,7 +28,8 @@ import {
   shellEnv,
 } from "../handoff.js"
 import { type OpenerListing, Openers } from "../openers.js"
-import { pathId, PROJECT } from "./common.js"
+import { EngineProject } from "../discovery.js"
+import { pathId } from "./common.js"
 import { needs } from "../people.js"
 
 /** One kind's half of the listing, as the wire carries it. */
@@ -141,8 +143,8 @@ const openSandboxed = (kind: OpenerKindDto, place: CheckoutPlace) =>
     if (shell === undefined) return ServerResponse.empty({ status: 404 })
     const outcome = yield* (yield* Openers).runInTerminal(
       shell.command,
-      shellEnv(shell, process.env),
-      PROJECT,
+      shellEnv(shell, yield* (yield* Environment).engine),
+      yield* EngineProject,
     )
     if (outcome !== "opened") return ServerResponse.empty({ status: 404, statusText: outcome })
     return ServerResponse.empty({ status: 204 })
@@ -219,7 +221,7 @@ const openProjectRoute = Router.post(
   "/api/open",
   Effect.gen(function* () {
     const request = yield* ServerRequest.schemaBodyJson(OpenCheckoutRequestDto)
-    const outcome = yield* (yield* Openers).openAt(request.kind, PROJECT)
+    const outcome = yield* (yield* Openers).openAt(request.kind, yield* EngineProject)
     if (outcome !== "opened") return ServerResponse.empty({ status: 404, statusText: outcome })
     return ServerResponse.empty({ status: 204 })
   }),

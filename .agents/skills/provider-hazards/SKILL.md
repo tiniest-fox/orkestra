@@ -615,12 +615,17 @@ another time is dead. **So is one whose start cannot be read now**: that is what
 answers for a thread id, which `kill(tid, 0)` passes on Linux, and a restarted container's
 dense pids make a thread the likely reissue — read as alive, ten detached turns sat
 undriven after a restart. The Node `isAlive` reads a thread id as dead from `/proc` for
-the same reason. The engine's own holder is matched against the start it wrote without
-asking `ps`, so one failed `ps` never clears a live drive's record.
+the same reason.
+
+**A holder with this process's own pid is judged by the engine it names, not by pid and
+start.** One process may stop an engine and start another, and both have the same pid and
+start. `adopt` writes the engine's id as `holder.engine`, and the record is held while that
+engine's `Runs` layer is open in this process. No `ps` is asked, so one failed `ps` never
+clears a live drive's record.
 
 **Whatever replaces the holder keeps both of its jobs.** First, the record of a detached
 turn — its `execId` and `detached` — outlives the engine that wrote it, so the next
-engine to take the trak rejoins from it. Second, one process at most attaches to an exec, because `attach` joins the
+engine to take the trak rejoins from it. Second, one engine at most attaches to an exec, because `attach` joins the
 command's stdin: two engines attached to one turn both write the agent's input and both
 record its transcript. The holder is a pid on this machine, so it says nothing about an
 engine on another: a `run.json` copied to a second machine reads its holder as dead, and

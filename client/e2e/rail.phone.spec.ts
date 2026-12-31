@@ -49,7 +49,10 @@ const rail = (engine: RailProjectDto["engine"]): RailStateDto => ({
 /** Open the rail page on `harbor` starting, with its list remembered or not. */
 const open = async (page: Page, remembered: boolean): Promise<void> => {
   await page.route(/\/src\/slots\.tsx/u, async (route) => {
-    const response = await route.fetch()
+    // The frame asks for this module again, and where the browser has cached it the request is
+    // conditional: Vite answers that with a 304, whose empty body leaves nothing to rewrite.
+    const { "if-none-match": _, ...headers } = await route.request().allHeaders()
+    const response = await route.fetch({ headers })
     const source = await response.text()
     const named = source.replace(
       "useSignedInPerson = () => undefined",

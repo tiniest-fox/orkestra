@@ -1,2 +1,4 @@
+test/e2e/composer-conversation.test.ts
 test/e2e/deploy.test.ts
+test/e2e/engine-tools.test.ts
 test/e2e/pull-request.test.ts

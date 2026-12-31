@@ -1,0 +1,12 @@
+client/src/App.base.test.tsx
+client/src/App.startList.test.tsx
+client/src/App.startTrak.test.tsx
+client/src/features/goal/GoalPage.test.tsx
+client/src/features/trak-detail/TrakDetailPage.controls.test.tsx
+client/src/features/trak-detail/TrakDetailPage.endings.test.tsx
+client/src/features/trak-detail/TrakDetailPage.header.test.tsx
+client/src/features/trak-detail/TrakDetailPage.phone.test.tsx
+client/src/features/trak-detail/TrakDetailPage.pieces.test.tsx
+client/src/features/trak-detail/TrakDetailPage.test.tsx
+client/src/features/trak-detail/processes/SidePanel.test.tsx
+client/src/features/traks-list/TraksListPage.test.tsx

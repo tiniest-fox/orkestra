@@ -1,2 +1,8 @@
+test/e2e/auto-merge.test.ts
+test/e2e/composer-conversation.test.ts
+test/e2e/deploy.test.ts
+test/e2e/engine-tools.test.ts
+test/e2e/http-api.test.ts
+test/e2e/seed-beside.test.ts
 test/e2e/sim.test.ts
 test/e2e/worktrees.test.ts

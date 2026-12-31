@@ -1063,19 +1063,22 @@ const hasOrigin = (proc: ProcessShape, repoRoot: string): Effect.Effect<boolean,
  * discrimination, like `show-ref`'s, so a network that is down or a remote that
  * refuses stays a `GitFailed` rather than reading as "nothing to delete". That
  * direction matters: the wrong reading here leaves a remote branch behind
- * silently, which a person who confirmed the deletion has no way to notice.
+ * silently, which a person who confirmed the deletion has no way to notice. An `origin`
+ * that never answers is `withinPatience`'s failure for the same reason. Not `gitRemote`,
+ * which fails exit 2.
  */
 const originHolds = (
   proc: ProcessShape,
   repoRoot: string,
   branch: BranchName,
 ): Effect.Effect<boolean, GitFailed> => {
+  const op = "read origin branch"
   const args = ["ls-remote", "--exit-code", "origin", `refs/heads/${branch}`]
-  return runGit(proc, repoRoot, "read origin branch", args).pipe(
+  return withinPatience(op, args, runGit(proc, repoRoot, op, args, NO_PROMPT)).pipe(
     Effect.flatMap((exit) => {
       if (exit.code === 0) return Effect.succeed(true)
       if (exit.code === 2) return Effect.succeed(false)
-      return Effect.fail(gitFailed("read origin branch", args, exit))
+      return Effect.fail(gitFailed(op, args, exit))
     }),
   )
 }
@@ -2342,26 +2345,32 @@ const NO_PROMPT = {
 const REMOTE_PATIENCE = Duration.minutes(2)
 
 /**
- * A git command that talks to a remote. A remote that never answers — a host that
- * drops packets rather than refusing them — is killed at `REMOTE_PATIENCE` with its
- * process group, which `runGit`'s scope does on interruption.
+ * `command`, which talks to a remote. A remote that never answers — a host that drops
+ * packets rather than refusing them — is killed at `REMOTE_PATIENCE` with its process
+ * group, which `runGit`'s scope does on interruption.
  */
+const withinPatience = <A>(
+  op: string,
+  args: readonly string[],
+  command: Effect.Effect<A, GitFailed>,
+): Effect.Effect<A, GitFailed> =>
+  Effect.timeoutFail(command, {
+    duration: REMOTE_PATIENCE,
+    onTimeout: () =>
+      new GitFailed({
+        op,
+        reason: `git ${args.join(" ")} had no answer from the remote after ${Duration.format(REMOTE_PATIENCE)}`,
+      }),
+  })
+
+/** A git command that talks to a remote, held to `withinPatience`. Returns what `git` does. */
 const gitRemote = (
   proc: ProcessShape,
   repoRoot: string,
   op: string,
   args: readonly string[],
 ): Effect.Effect<string, GitFailed> =>
-  git(proc, repoRoot, op, args, NO_PROMPT).pipe(
-    Effect.timeoutFail({
-      duration: REMOTE_PATIENCE,
-      onTimeout: () =>
-        new GitFailed({
-          op,
-          reason: `git ${args.join(" ")} had no answer from the remote after ${Duration.format(REMOTE_PATIENCE)}`,
-        }),
-    }),
-  )
+  withinPatience(op, args, git(proc, repoRoot, op, args, NO_PROMPT))
 
 const hostStatus = (proc: ProcessShape, repoRoot: string): Effect.Effect<HostStatus, GitFailed> =>
   Effect.gen(function* () {

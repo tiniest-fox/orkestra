@@ -1,7 +1,8 @@
 // A new sandbox's seed beside the trak's first turn: the turn starts once the sandbox's
 // `create` answers, a call that reads or writes the checkout waits for the clone, and a seed
 // that fails stops the trak with the step that failed and git's account. Then what an archive
-// makes of a checkout that failed seed left, the files of the turn it killed included.
+// makes of a checkout that failed seed left, the files of the turn it killed included. And a
+// trak recorded on an `origin` that never answers, whose start has to end in that failure.
 //
 // The sandbox is a scripted runner on this machine's own disk — `create` makes the directory
 // and `transfer` runs git here — so the seed is real git. Its first exec is held until the
@@ -14,7 +15,7 @@ import { spawn } from "node:child_process"
 import { execFileSync } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import { Deferred, Effect, Fiber, Layer, Logger, Ref, Schedule } from "effect"
 import { describe, expect, it } from "vitest"
 import { NodeProcessLayer } from "../../src/agent/adapters/process-node.js"
@@ -35,10 +36,13 @@ import { Store } from "../../src/workflow/ports/store.js"
 import { TurnTools } from "../../src/workflow/ports/turn-tools.js"
 import { Workspace, WorkspaceFailed } from "../../src/workflow/ports/workspace.js"
 import { Vcs } from "../../src/vcs/ports/vcs.js"
-import { composer, composerHangs, composerRuns, onGit } from "../support/flow.js"
+import { composer, composerHangs, composerRuns, type FlowDeps, onGit } from "../support/flow.js"
 import { type AgentLog, onPromptAfter, reply } from "../support/scripted-agent.js"
 import { library } from "../support/library.js"
 import { seedLog } from "../support/seed.js"
+import { gatedClock } from "../support/clock.js"
+import { addOrigin, git } from "../support/git.js"
+import { type SilentOrigin, silentOrigin } from "../support/silent-origin.js"
 import { act, create, expectAwaitingProposal, human, logged, logTags } from "../support/scenario.js"
 import { type Event, Events } from "../../src/workflow/domain/event.js"
 import { advance, remakeSandbox } from "../../src/workflow/runtime.js"
@@ -182,6 +186,17 @@ const holdingCalls = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     Provider,
     Effect.map(Provider, (provider) => ({ ...provider, gatesCommandsFor: () => true })),
   )
+
+/** `effect`, and what the engine logged while it ran. */
+const withLog = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.gen(function* () {
+    const lines: string[] = []
+    const logger = Logger.make(({ logLevel, message }) => {
+      lines.push(`${logLevel.label} ${String(message)}`)
+    })
+    const answer = yield* Effect.provide(effect, Logger.replace(Logger.defaultLogger, logger))
+    return { answer, lines }
+  })
 
 /** The log's tags, without the stage times between them. */
 const untimed = (tags: readonly string[]): readonly string[] =>
@@ -386,6 +401,132 @@ describe("a seed that fails beside the first turn", () => {
   }, 30_000)
 })
 
+/** What a case over an `origin` that never answers is handed. */
+interface SilentCase {
+  readonly id: TrakId
+  readonly agentLog: Effect.Effect<AgentLog>
+  readonly silent: SilentOrigin
+  /** Point the cache checkout at an `origin` that answers. */
+  readonly answer: () => void
+}
+
+/**
+ * The real `Process`, with git in a checkout kept from walking up to the cache checkout
+ * around it: in a sandbox there is no repository above the checkout.
+ */
+const nothingAbove = Layer.effect(
+  Process,
+  Effect.map(Process, (real) => ({
+    ...real,
+    spawn: (spec: ProcessSpec) =>
+      real.spawn({ ...spec, env: { ...spec.env, GIT_CEILING_DIRECTORIES: dirname(spec.cwd) } }),
+  })),
+).pipe(Layer.provide(NodeProcessLayer))
+
+/**
+ * `body` over a trak recorded on `origin`, its sandbox at `state`, with the cache checkout's
+ * `origin` one that accepts the connection and never answers.
+ */
+const onSilentOrigin = (
+  turns: Parameters<typeof onGit.runFlowWithAgentLog>[0],
+  state: SandboxState,
+  body: (at: SilentCase) => Effect.Effect<void, unknown, FlowDeps>,
+): Promise<void> =>
+  onGit.runFlowWithAgentLog(
+    turns,
+    (id, agentLog, _checks, repoDir) =>
+      Effect.gen(function* () {
+        const { origin } = addOrigin(repoDir)
+        const cache = join(mkdtempSync(join(tmpdir(), "orkestra-cache-")), "cache")
+        const silent = yield* silentOrigin
+        const held = yield* Ref.make(state)
+        const vcs = GitCliLayer(repoDir, cache).pipe(
+          Layer.provide(
+            Layer.merge(nothingAbove, Layer.succeed(Sandboxes, runnerHere(cache, held))),
+          ),
+        )
+        const pointAt = (url: string) => git(cache, "remote", "set-url", "origin", url)
+        yield* Effect.gen(function* () {
+          pointAt(silent.url)
+          yield* body({ id, agentLog, silent, answer: () => pointAt(origin) })
+        }).pipe(Effect.provide(vcs))
+      }).pipe(Effect.scoped, Effect.orDie),
+    library(),
+  )
+
+/** What the trak and the engine's log say once `origin` has not answered for 2 minutes. */
+const noAnswer = (id: TrakId) =>
+  `read origin branch: git ls-remote --exit-code origin refs/heads/trak/${id} had no answer from the remote after 2m`
+
+/**
+ * The trak created, and the 2 minutes over once `origin` has been asked and `then` has
+ * happened: it stops failed with the reason, logged once, and `origin` was sent nothing but
+ * the one question.
+ */
+const failsOnSilence = (
+  { id, silent }: SilentCase,
+  start: ReturnType<typeof create>,
+  then: Effect.Effect<unknown> = Effect.void,
+) =>
+  Effect.gen(function* () {
+    const clock = gatedClock(120_000)
+    const created = yield* Effect.fork(withLog(Effect.withClock(start, clock.clock)))
+    yield* silent.reached
+    yield* then
+    expect((yield* logTags(id)).filter((tag) => tag.endsWith("Failed"))).toEqual([])
+    clock.elapse()
+    const { answer: trak, lines } = yield* Fiber.join(created)
+    expect(trak.state).toMatchObject({ _tag: "Failed", kind: "worktree", error: noAnswer(id) })
+    expect(lines.filter((line) => line.includes(noAnswer(id)))).toEqual([
+      `WARN ${id}: its checkout was not made: ${noAnswer(id)}`,
+    ])
+    expect(silent.connections()).toBe(1)
+  })
+
+describe("a trak recorded on an origin that never answers", () => {
+  it("fails at 2 minutes, the reason logged, no agent started and nothing pushed, and a retry starts its agent", async () => {
+    expect.hasAssertions()
+    await onSilentOrigin([composer("work")], "absent", (at) =>
+      Effect.gen(function* () {
+        yield* failsOnSilence(at, create(at.id, "Add a --json flag"))
+        expect(untimed(yield* logTags(at.id))).toEqual([
+          "TrakCreated",
+          "SeedStarted",
+          "WorktreeReady",
+          "SeedFailed",
+        ])
+        expect(composerRuns(yield* at.agentLog)).toHaveLength(0)
+
+        at.answer()
+        expectAwaitingProposal(yield* advance(at.id, Events.restarted(undefined)))
+        expect(composerRuns(yield* at.agentLog)).toHaveLength(1)
+      }),
+    )
+  }, 30_000)
+
+  it("fails the same beside a turn already started, on a CLI that holds its calls", async () => {
+    expect.hasAssertions()
+    await onSilentOrigin([composerHangs()], "absent", (at) =>
+      failsOnSilence(
+        at,
+        holdingCalls(create(at.id, "Add a --json flag")),
+        composerAsked(at.agentLog, 1),
+      ),
+    )
+  }, 30_000)
+
+  it("fails the same in a sandbox found already there, before the checkout is ready", async () => {
+    expect.hasAssertions()
+    await onSilentOrigin([], "stopped", (at) =>
+      Effect.gen(function* () {
+        yield* failsOnSilence(at, create(at.id, "Add a --json flag"))
+        expect(untimed(yield* logTags(at.id))).toEqual(["TrakCreated", "WorktreeFailed"])
+        expect(composerRuns(yield* at.agentLog)).toHaveLength(0)
+      }),
+    )
+  }, 30_000)
+})
+
 const noRepositoryIn = (checkout: string): boolean =>
   existsSync(checkout) && !existsSync(join(checkout, ".git"))
 
@@ -509,17 +650,6 @@ describe("a checkout directory left with no repository by its seed", () => {
 const announcedSession = SessionId.make("01a1170a-032b-7a91-90b4-d2cab7772db1")
 
 const NO_SPACE = "start sandbox checkout: no space left on device"
-
-/** `effect`, and what the engine logged while it ran. */
-const withLog = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  Effect.gen(function* () {
-    const lines: string[] = []
-    const logger = Logger.make(({ logLevel, message }) => {
-      lines.push(`${logLevel.label} ${String(message)}`)
-    })
-    const answer = yield* Effect.provide(effect, Logger.replace(Logger.defaultLogger, logger))
-    return { answer, lines }
-  })
 
 /** A trak whose first seed failed under a composer whose CLI had announced its session. */
 const composerKilled = (

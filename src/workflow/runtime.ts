@@ -2116,6 +2116,13 @@ const SEED_WAIT_SECONDS = 600
 const seedReason = (e: GitFailed): string => `${e.op}: ${e.reason}`
 
 /**
+ * A checkout a start could not make, on the engine's log. The trak's own log holds the reason
+ * too, but only for whoever opens the trak.
+ */
+const checkoutNotMade = (id: TrakId, e: GitFailed): Effect.Effect<void> =>
+  Effect.logWarning(`${id}: its checkout was not made: ${seedReason(e)}`)
+
+/**
  * What the seed hook reads, replaced whole, and whether it was written. The engine writes it
  * only for a failure, and for a seed started again, which starts it at `running`: the seed's
  * own exec writes `passed`, the moment the checkout is there. A write that fails is logged,
@@ -2190,6 +2197,7 @@ const seedRun = (
       yield* seeds.settle(id, Either.right(undefined))
       return yield* ended.right
     }
+    yield* checkoutNotMade(id, ended.left)
     const refusal = render(yield* Prompts, "seed-failed", { reason: seedReason(ended.left) })
     yield* seedStatusWritten(worktree, `failed\n${refusal}`)
     if (!(yield* seeds.settle(id, Either.left(ended.left)))) {
@@ -2490,7 +2498,10 @@ const SetupWorktree = Effect.fn("SetupWorktree")(function* (trak: Trak) {
     // a seed, the seed's run makes them ready once the checkout is there.
     if (seed === undefined) yield* unitsReady(trak.id, worktree, logged)
     return Events.worktreeReady(worktree, yield* checkoutPlace(trak.id))
-  }).pipe(Effect.catchTag("GitFailed", gaveUp))
+  }).pipe(
+    Effect.tapErrorTag("GitFailed", (e) => checkoutNotMade(trak.id, e)),
+    Effect.catchTag("GitFailed", gaveUp),
+  )
 })
 
 /**

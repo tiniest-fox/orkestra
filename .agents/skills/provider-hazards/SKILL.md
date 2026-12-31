@@ -625,7 +625,7 @@ clears a live drive's record.
 
 **Whatever replaces the holder keeps both of its jobs.** First, the record of a detached
 turn — its `execId` and `detached` — outlives the engine that wrote it, so the next
-engine to take the trak rejoins from it. Second, one process at most attaches to an exec, because `attach` joins the
+engine to take the trak rejoins from it. Second, one engine at most attaches to an exec, because `attach` joins the
 command's stdin: two engines attached to one turn both write the agent's input and both
 record its transcript. The holder is a pid on this machine, so it says nothing about an
 engine on another: a `run.json` copied to a second machine reads its holder as dead, and

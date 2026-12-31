@@ -1,6 +1,6 @@
 ---
 name: where-code-goes
-description: Decide where a new file belongs in orkestra and what it may import. Read before creating any file under src/, before moving code between modules, before adding a provider, before adding a route to the engine, before starting engine work that outlives its request or turn, before calling a macOS-only tool or writing state about the machine, and whenever a lint error mentions no-restricted-imports.
+description: Decide where a new file belongs in orkestra and what it may import. Read before creating any file under src/, before moving code between modules, before adding a provider, before adding a route to the engine, before starting engine work that outlives its request or turn, before engine code reads an environment variable, prints or keeps state at module level, before calling a macOS-only tool or writing state about the machine, and whenever a lint error mentions no-restricted-imports.
 ---
 
 # Where code goes
@@ -46,6 +46,8 @@ started outside the `Process` port is given its `env` by name. `EngineOptions.en
 environment one engine is handed, whole; with none, `engineEnv` answers `process.env`. A read
 that goes around it hands one project's agent another's token, and nothing fails.
 `nodeProcessLayerOf(env)` is the node Process over an environment outside `engineLayers`.
+A file a child keeps under its home is found with `homeOf(env)`, never `homedir()`: the handed
+`HOME` is where the child wrote it.
 
 **`startEngineInProcess` in `src/app/serve-engine.ts` starts one of those engines** and answers
 with an `EngineHandle`; `serveEngine` is the same boot as the whole of a process. So below
@@ -55,6 +57,11 @@ but through the fiber — `Console` or `Effect.log*`, or for a plain callback th
 `Console.consoleWith` hands out as the layer is built. A bare `console.log` or a child's inherited
 stderr reaches the host's output in place of that engine's `log`, and nothing fails. A
 fiber forked as a daemon outlives a stop unless its forker waits for it, as `advanceAfter` does.
+
+**A stop waits for every request handler to end, with no time limit**, before it releases the
+layers those handlers use. A handler is interrupted when its connection closes, so one that
+cannot be interrupted has to be bounded, or it holds `stop` and a SIGTERM open. A route that
+accepts a WebSocket holds them open until its client leaves.
 
 **A host reads the engine's memory figures from three services `engineLayers` offers**, in a
 route it passes as `EngineEntry.routes`: `Details.held` and `ChangesMemory.held` for what each

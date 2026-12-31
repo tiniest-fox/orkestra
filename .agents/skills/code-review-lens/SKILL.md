@@ -42,7 +42,10 @@ catches it. A test passes over code that never ran.
 
 **4 · Boundary erosion.** Does `workflow/domain/` still import nothing — and if the
 change wants it to, is the answer a `Command`? Did I/O appear outside `adapters/`? Did
-`agent/`, `library/` or `vcs/` grow an import from `workflow/`?
+`agent/`, `library/` or `vcs/` grow an import from `workflow/`? Does engine code read
+`process.env`, print past the fiber's console, or keep one project's state at module level?
+One process may hold several projects' engines, so each of those crosses between them, and
+nothing fails — `where-code-goes`.
 
 **4a · A mechanism field on the wire.** `failedFrom` and `composerSession` exist because
 `decide` is context-free; they are scaffolding, not facts about a trak. **Does the diff

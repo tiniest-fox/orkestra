@@ -1,7 +1,16 @@
 test/contract/provider-claude-fixtures.test.ts
 test/contract/provider-codex-fixtures.test.ts
 test/e2e/auto-merge.test.ts
+test/e2e/boot-refusal.test.ts
+test/e2e/build.test.ts
+test/e2e/child-auto-merge.test.ts
 test/e2e/composer-conversation.test.ts
 test/e2e/deploy.test.ts
+test/e2e/engine-in-process.test.ts
+test/e2e/engine-tools.test.ts
+test/e2e/goals.test.ts
 test/e2e/http-api.test.ts
+test/e2e/rest-report.test.ts
+test/e2e/seed-beside.test.ts
+test/e2e/sim.test.ts
 test/e2e/worktrees.test.ts

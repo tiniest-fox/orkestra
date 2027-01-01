@@ -128,6 +128,7 @@ import {
 } from "./drive.js"
 import { placeUploads } from "./attachments.js"
 import { pressedBy } from "./guard.js"
+import { standingOf } from "./archive.js"
 import { GoalDrives, goalOf, goingTraks, releaseHolds } from "./goal-drives.js"
 import {
   goalBranchOf,
@@ -1088,12 +1089,10 @@ const openProposedGoals = (id: TrakId) =>
     )
   })
 
-/** `openProposedGoals`, with a failure kept to a log line about the one trak. */
-const openProposedGoalsOf = (id: TrakId) =>
-  openProposedGoals(id).pipe(
-    Effect.catchAllCause((cause) =>
-      Effect.logError(`trak ${id}: its proposed goal is not started`, cause),
-    ),
+/** `opening` the goals `id` proposed, with a failure kept to a log line about the one trak. */
+const reportingFailure = <A, E, R>(id: TrakId, opening: Effect.Effect<A, E, R>) =>
+  Effect.catchAllCause(opening, (cause) =>
+    Effect.logError(`trak ${id}: its proposed goal is not started`, cause),
   )
 
 /**
@@ -1105,21 +1104,40 @@ const openProposedGoalsOf = (id: TrakId) =>
  * shows the watcher a gap, so a landing published just before the engine stopped, or a
  * frame the sliding feed shed, still reaches the goal. One goal's unreadable log does not
  * stop the others'.
+ *
+ * **A trak's log is opened only where there is something to do about it.** `standingOf` says
+ * whether there is, and what then acts reads the log again.
  */
 export const reconcileGoals = Effect.gen(function* () {
   const goals = yield* GoalStore
   const drives = yield* GoalDrives
   // A goal a trak proposed and that never started — the engine stopped between the trak
   // finishing and the watcher reading it. Every trak, since nothing else lists them.
-  yield* Effect.forEach(yield* (yield* Store).list(), openProposedGoalsOf, { discard: true })
+  yield* Effect.forEach(
+    yield* (yield* Store).list(),
+    (id) =>
+      reportingFailure(
+        id,
+        Effect.flatMap(standingOf(id), ({ owed }) =>
+          owed.proposal ? openProposedGoals(id) : Effect.void,
+        ),
+      ),
+    { discard: true },
+  )
   yield* Effect.forEach(
     yield* goals.list(),
     (id) =>
       Effect.gen(function* () {
         const goal = yield* goalOf(goals, id)
         if (goal === undefined || goalAtRest(goal.state)) return
-        yield* Effect.forEach(goal.traks, (t) => settleHandOffs(id, t.id), { discard: true })
-        yield* Effect.forEach(liveTraks(goal), (t) => settleTrak(id, t.id), { discard: true })
+        for (const t of goal.traks) {
+          const { owed } = yield* standingOf(t.id)
+          if (handOffsUnfiled(goal, t.id, owed.handOffs).length > 0) yield* settleHandOffs(id, t.id)
+        }
+        for (const t of liveTraks(goal)) {
+          const { owed } = yield* standingOf(t.id)
+          if (outcomeUnfiled(goal, t.id, owed.outcome)) yield* settleTrak(id, t.id)
+        }
         yield* Effect.forEach(goal.subgoals, (s) => drives.settleSubgoal(s.id), { discard: true })
         yield* drives.kick(id)
       }).pipe(
@@ -1149,7 +1167,8 @@ export const watchGoalTraks = (frames: Stream.Stream<Framed>) =>
         if (frame._tag !== "Appended") return
         const goal = frame.trak.goal
         if (goal === undefined) {
-          if (goalOwed(frame.trak).length > 0) yield* openProposedGoalsOf(frame.id)
+          if (goalOwed(frame.trak).length > 0)
+            yield* reportingFailure(frame.id, openProposedGoals(frame.id))
           return
         }
         if (frame.event._tag === "HandedOff") {

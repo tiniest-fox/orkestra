@@ -1,7 +1,8 @@
 // The one way a surface reads a trak it might not want: past the `Archive` first, and
-// classifying what it reads. The list, the sweeps and the rest report go through here, so a
-// put-away trak is never opened by any of them. **While the engine starts they share one read
-// of each log** (`StartReads`), the one `archive-fill.ts` made where it had to read.
+// classifying what it reads. The list, the sweeps, the rest report, the conversations owed at
+// boot and the goals' reconcile pass go through here, so none of them opens a put-away trak
+// to learn that it has no work. **While the engine starts they share one read of each log**
+// (`StartReads`), the one `archive-fill.ts` made where it had to read.
 //
 // **Under the trak's log permit**, because a read that classified after an append had
 // moved the trak would land the older answer on top of the newer one: a trak closed
@@ -15,6 +16,7 @@
 // whether it may go idle and when it was last active.
 
 import { Effect } from "effect"
+import { type Owed, owedOf, owedPutAway } from "../workflow/domain/owed.js"
 import { replayHistory } from "../workflow/domain/replay.js"
 import { archived, type TrakId } from "../workflow/domain/trak.js"
 import { Archive } from "../workflow/ports/archive.js"
@@ -64,4 +66,37 @@ export const liveTrak = (
       id,
       Effect.map(readLog(id), (read) => (archived(read.trak.state) ? undefined : read)),
     )
+  })
+
+/** What a trak's log leaves for the engine, with the read it came from where that is a live one. */
+interface Standing {
+  readonly owed: Owed
+  readonly live: Live | undefined
+}
+
+/**
+ * What the trak is owed: off the `Archive` for one that is put away, its log shut, and off
+ * `liveTrak` for any other. It decides only whether there is work, as `liveTrak` does.
+ */
+export const standingOf = (
+  id: TrakId,
+): Effect.Effect<
+  Standing,
+  StoreFailed | StoreUndecodable,
+  Store | Archive | Idle | Locks | StartReads
+> =>
+  Effect.gen(function* () {
+    const archive = yield* Archive
+    const putAway = yield* archive.owed(id)
+    if (putAway !== undefined) return { owed: putAway, live: undefined }
+    const live = yield* liveTrak(id)
+    if (live !== undefined) return { owed: owedOf(live.trak, live.events), live }
+    // Put away, as the read has just learned.
+    const learned = yield* archive.owed(id)
+    if (learned !== undefined) return { owed: learned, live: undefined }
+    // Its log moved between the two, so neither answer is of it as it is.
+    const read = yield* readLog(id)
+    return archived(read.trak.state)
+      ? { owed: owedPutAway(read.trak), live: undefined }
+      : { owed: owedOf(read.trak, read.events), live: read }
   })

@@ -11,6 +11,7 @@ import { TrakListDto } from "@orkestra/shared/dto/trak"
 import { toWeb, type HttpServerResponse } from "@effect/platform/HttpServerResponse"
 import { SessionId } from "../../src/agent/types/session.js"
 import { Conditions } from "../../src/app/conditions.js"
+import { reconcileGoals } from "../../src/app/goals.js"
 import { trakRoutes } from "../../src/app/routes/trak.js"
 import { BranchName, CommitSha, WorktreePath } from "../../src/vcs/index.js"
 import { IDLE_AFTER_MS } from "../../src/workflow/domain/activity.js"
@@ -91,6 +92,24 @@ describe("an idle trak", () => {
           expect(timesRead(reads.events, id)).toBe(opened + 1)
           expect(woken).toMatchObject({ mode: "manual" })
           expect(woken).not.toHaveProperty("idle")
+        }),
+      undefined,
+      countingStore(reads),
+    )
+  })
+
+  it("keeps its row when the goals' reconcile pass reads its log", async () => {
+    const reads = noReads()
+    await runFlow(
+      [],
+      (id) =>
+        Effect.gen(function* () {
+          yield* seedLog(yield* Store, id, parkedSince(IDLE_AFTER_MS + DAY))
+          const first = yield* rowOf(id)
+          yield* reconcileGoals
+          const opened = timesRead(reads.events, id)
+          expect(yield* rowOf(id)).toStrictEqual(first)
+          expect(timesRead(reads.events, id)).toBe(opened)
         }),
       undefined,
       countingStore(reads),

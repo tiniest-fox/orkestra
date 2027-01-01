@@ -61,6 +61,7 @@ import { StartReadsLayer } from "./start-reads.js"
 import { archiveFillLayer } from "./archive-fill.js"
 import type { Archive } from "../workflow/ports/archive.js"
 import type { Idle } from "../workflow/ports/idle.js"
+import type { StartReads } from "../workflow/ports/start-reads.js"
 import { withProjectFiles } from "../workflow/ports/project-files.js"
 import type { Runs } from "../workflow/ports/runs.js"
 import { Store } from "../workflow/ports/store.js"
@@ -393,18 +394,30 @@ export interface EngineSeams {
   readonly push: (cwd: string) => Layer.Layer<Push, Error>
   /** Where a problem report goes, and the signed send — the host's; none where left out. */
   readonly reports: Layer.Layer<Reports>
-  /** Who sees, presses and reads each item — over the stores and the feed it follows. */
-  readonly people: Layer.Layer<People, never, Store | GoalStore | Feed>
+  /**
+   * Who sees, presses and reads each item — over the stores and the feed it follows. It is
+   * built once the `Archive` is filled, so it learns who may see each trak without opening a
+   * put-away one's log: `Archive.access` answers for that one, and `liveTrak` (`archive.ts`),
+   * which shares the start's reads, for any other. `sharedLevel` opens every log it climbs.
+   */
+  readonly people: Layer.Layer<People, never, Store | GoalStore | Feed | TrakReading>
   /**
    * What follows the store's own news of writes other engine copies made, forked into the
    * engine's scope as its layers are built. Nothing, where one engine is the only writer.
+   *
+   * On news of a trak's log it owes what the publishing store does for an append: the start's
+   * read dropped (`StartReads.drop`), the trak classified again (`readLog`), and its summary
+   * saved where that leaves it archived (`keepSummary`).
    */
   readonly watch: Effect.Effect<
     void,
     StoreFailed,
-    Store | Feed | Archive | Idle | Drives | Scope.Scope
+    Store | Feed | TrakReading | Drives | Scope.Scope
   >
 }
+
+/** What `liveTrak` and `readLog` need beside the store. */
+type TrakReading = Archive | Idle | Locks | StartReads
 
 /**
  * The seams of an engine nobody hosts: SQLite, its own push keys, nobody else's users, no

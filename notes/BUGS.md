@@ -40,3 +40,8 @@
   the HTTP server closes, which is never reached. Reproduced with `stop` and with a SIGTERM. No
   route of the engine's own accepts a WebSocket. Destroying the sockets before the platform's
   release starts would fix it.
+- **One trak whose log cannot be read keeps every conversation owed at boot from starting.**
+  `kickOwed` in `src/app/composer-drives.ts` catches a failure around its whole loop, so the
+  traks listed after the unreadable one are never asked, and their waiting messages stay unread
+  until somebody writes to them again. Found by reading. Catching the failure per trak, as
+  `reconcileGoals` does for a proposed goal, fixes it.

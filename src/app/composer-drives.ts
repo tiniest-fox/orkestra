@@ -14,7 +14,6 @@ import { Provider } from "../agent/ports/provider.js"
 import { Prompts } from "../prompts/ports/prompts.js"
 import type { Attachment } from "../workflow/domain/attachment.js"
 import { type Event, Events } from "../workflow/domain/event.js"
-import { conversationOwed } from "../workflow/domain/owed.js"
 import { replayHistory } from "../workflow/domain/replay.js"
 import { owesConversation, type TrakId, type UserId } from "../workflow/domain/trak.js"
 import { Ids } from "../workflow/ports/ids.js"
@@ -24,6 +23,7 @@ import { withProjectFiles } from "../workflow/ports/project-files.js"
 import { StartReads } from "../workflow/ports/start-reads.js"
 import { Store } from "../workflow/ports/store.js"
 import { TurnTools } from "../workflow/ports/turn-tools.js"
+import { standingOf } from "./archive.js"
 import { asEngineAction } from "./engine-actions.js"
 import { ConverseComposer, driveEnded, noteComposer, steeredMessage, writerLogin } from "./drive.js"
 
@@ -75,15 +75,15 @@ const leaving = (driving: Ref.Ref<DrivingMap>, id: TrakId) =>
     all.get(id)?.again === true ? [false, all] : [true, without(all, id)],
   )
 
-/** A restart owes every turn a person's message was kept for and no turn read. */
+/**
+ * A restart owes every turn a person's message was kept for and no turn read. Decided without
+ * opening a put-away trak's log; `begin` reads the log again before it starts a turn.
+ */
 const kickOwed = (kick: ComposerDrivesShape["kick"]) =>
   Effect.gen(function* () {
     const store = yield* Store
     for (const id of yield* store.list()) {
-      const events = yield* store.events(id)
-      if (events.length === 0) continue
-      const trak = replayHistory(id, events)
-      if (conversationOwed(trak)) yield* kick(id)
+      if ((yield* standingOf(id)).owed.conversation) yield* kick(id)
     }
   }).pipe(
     Effect.catchAllCause((cause) =>

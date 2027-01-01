@@ -45,9 +45,7 @@ describe("the parts an answer replaces", () => {
 
   it("drops one trak's file count at a time, and none for one file's diff", () => {
     const page = opened()
-    expect(afterAnswer(page, queryKeys.uncommittedAt("one", "s")).handed.files).toEqual([
-      ["two", 3],
-    ])
+    expect(afterAnswer(page, queryKeys.uncommittedAt("one", 1)).handed.files).toEqual([["two", 3]])
     expect(afterAnswer(page, queryKeys.changedFile("one", "uncommitted", "a.ts"))).toBe(page)
   })
 

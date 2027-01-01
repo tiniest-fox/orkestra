@@ -21,8 +21,12 @@
 //
 // The timers are fibers in the layer's scope, so they end with the engine. They are not
 // work: the rest report does not count them, and a host may stop an engine that has some.
+//
+// **Uncommitted reads of one checkout run one at a time, and asks that wait share the next
+// one** — `sharedReads`. Two open pages ask for the same slice together, and each whole read
+// costs memory.
 
-import { Context, Effect, FiberMap, Layer, Ref } from "effect"
+import { Context, Deferred, Effect, Fiber, FiberId, FiberMap, Layer, Ref, type Scope } from "effect"
 import { ChangeRange, type Changes } from "../vcs/index.js"
 import type { GitFailed } from "../vcs/types/errors.js"
 import { Vcs } from "../vcs/ports/vcs.js"
@@ -61,7 +65,8 @@ export interface HeldChanges {
 export interface ChangesMemoryShape {
   /**
    * The slice whole, as `Vcs.changes` answers it. `reuse` says the caller may be answered
-   * from a kept read; a range between two commits always may.
+   * from a kept read; a range between two commits always may. An uncommitted slice that is
+   * read may be read once for several callers, never by a read that began before the call.
    */
   readonly slice: (range: ChangeRange, reuse: boolean) => Effect.Effect<Changes, GitFailed>
   /**
@@ -94,10 +99,10 @@ const keyOf = (range: ChangeRange): string =>
 /**
  * The slice with every string copied, and the heap the copy is estimated to take.
  *
- * **Copied because the parser's strings are slices of the patch**, and V8 keeps the whole
- * patch alive behind any one of them. Kept as parsed, a slice of a few lines would also hold
- * the text of every file whose lines were left out of it, which no estimate made from its
- * lines could see.
+ * **Copied because the parser's strings are slices of the output git's patch arrived in**,
+ * and V8 keeps a whole piece of that output alive behind any one of them. Kept as parsed, a
+ * slice of a few lines would also hold text of files whose lines were left out of it, which
+ * no estimate made from its lines could see.
  */
 const detached = (parsed: Changes): Held => {
   let bytes = 0
@@ -156,12 +161,111 @@ const releasing = (all: ReadonlyMap<string, Held>, key: string): ReadonlyMap<str
   return next
 }
 
+/** One read, and how many asks wait on its answer. */
+interface SharedRead {
+  readonly answer: Deferred.Deferred<Changes, GitFailed>
+  callers: number
+  /** Set by the ask that started the read, which counts as a caller until it has. */
+  fiber: Fiber.Fiber<Changes, GitFailed> | undefined
+}
+
+/** The reads of one key that have not ended: one running, and at most one others may join. */
+interface ReadLine {
+  /** Held by the read that is running. */
+  readonly permit: Effect.Semaphore
+  /** The read an ask may join: it has not begun, and somebody waits on it. */
+  joinable: SharedRead | undefined
+  unended: number
+}
+
+/**
+ * Runs `work` for an ask, sharing one run between the asks for `key` that wait together.
+ *
+ * **An ask joins only a run that has not begun.** One already running may have passed a file
+ * that changed since, so its answer can be older than the ask. So two asks at once are two
+ * runs, one after the other, and further asks made during the first share the second.
+ *
+ * A run is a fiber in `scope` and not in the ask that started it, so that ask may leave while
+ * others wait. The last to leave ends it, and waits until it has ended: a stop releases what
+ * git runs on once every request has ended. A run that ends, however it ends, answers the
+ * asks that were waiting on it and no later one.
+ */
+const sharedReads = (scope: Scope.Scope) => {
+  const lines = new Map<string, ReadLine>()
+
+  const begin = (
+    key: string,
+    line: ReadLine,
+    work: Effect.Effect<Changes, GitFailed>,
+  ): Effect.Effect<SharedRead> =>
+    Effect.suspend(() => {
+      const read: SharedRead = {
+        answer: Deferred.unsafeMake(FiberId.none),
+        callers: 1,
+        fiber: undefined,
+      }
+      line.joinable = read
+      line.unended += 1
+      lines.set(key, line)
+      const run = Effect.suspend(() => {
+        if (line.joinable === read) line.joinable = undefined
+        return work
+      }).pipe(
+        line.permit.withPermits(1),
+        // Inside `onExit`, which is then in place before the fiber can be interrupted: it
+        // starts uninterruptible, as the ask that forks it is.
+        Effect.interruptible,
+        Effect.onExit((exit) => {
+          line.unended -= 1
+          if (line.unended === 0) lines.delete(key)
+          return Deferred.done(read.answer, exit)
+        }),
+      )
+      return Effect.map(Effect.forkIn(run, scope), (fiber) => {
+        read.fiber = fiber
+        return read
+      })
+    })
+
+  const joined = (key: string, work: Effect.Effect<Changes, GitFailed>) =>
+    Effect.suspend(() => {
+      const line = lines.get(key) ?? {
+        permit: Effect.unsafeMakeSemaphore(1),
+        joinable: undefined,
+        unended: 0,
+      }
+      if (line.joinable === undefined) return begin(key, line, work)
+      line.joinable.callers += 1
+      return Effect.succeed(line.joinable)
+    })
+
+  const leave = (key: string, read: SharedRead): Effect.Effect<void> =>
+    Effect.suspend(() => {
+      read.callers -= 1
+      if (read.callers > 0 || read.fiber === undefined) return Effect.void
+      const line = lines.get(key)
+      if (line?.joinable === read) line.joinable = undefined
+      return Effect.asVoid(Fiber.interrupt(read.fiber))
+    })
+
+  return (
+    key: string,
+    work: Effect.Effect<Changes, GitFailed>,
+  ): Effect.Effect<Changes, GitFailed> =>
+    Effect.acquireUseRelease(
+      joined(key, work),
+      (read) => Deferred.await(read.answer),
+      (read) => leave(key, read),
+    )
+}
+
 export const ChangesMemoryLayer: Layer.Layer<ChangesMemory, never, Vcs> = Layer.scoped(
   ChangesMemory,
   Effect.gen(function* () {
     const vcs = yield* Vcs
     const held = yield* Ref.make<ReadonlyMap<string, Held>>(new Map())
     const timers = yield* FiberMap.make<string>()
+    const shared = sharedReads(yield* Effect.scope)
 
     /** Starts the time of what is under `key`, ending the timer already running there. The
      *  timer names the key alone, so one whose entry was dropped for space keeps no slice. */
@@ -197,9 +301,12 @@ export const ChangesMemoryLayer: Layer.Layer<ChangesMemory, never, Vcs> = Layer.
           if (fixed) yield* releaseAfter(key, FIXED_IDLE_MS)
           return kept.changes
         }
-        const entry = detached(yield* vcs.changes(range))
-        yield* keep(key, entry, fixed ? FIXED_IDLE_MS : MOVING_MS)
-        return entry.changes
+        const fresh = Effect.gen(function* () {
+          const entry = detached(yield* vcs.changes(range))
+          yield* keep(key, entry, fixed ? FIXED_IDLE_MS : MOVING_MS)
+          return entry.changes
+        })
+        return yield* range._tag === "Uncommitted" ? shared(key, fresh) : fresh
       })
 
     return {

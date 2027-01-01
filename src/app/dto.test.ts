@@ -1480,6 +1480,24 @@ describe("a request_server call", () => {
   })
 })
 
+describe("toSummaryDto — when anything was last written about the trak", () => {
+  const log = [
+    stamped(Events.trakCreated("d"), 1000),
+    stamped(Events.agentReturned(0, sid, artifact({ S: "v1" })), 3000),
+  ]
+
+  it("reports the newest event of any kind, and the running turn's newest line where later", () => {
+    expect(summaryOf(log).moved).toBe(3000)
+    const lines = [{ ...said("one"), at: 4000 }, said("two")]
+    const trak = { ...emptyTrak(TrakId.make("t1")), description: "d" }
+    expect(toSummaryDto({ trak, history: log, running: true, activity: lines }).moved).toBe(4000)
+  })
+
+  it("is absent on a log that never recorded a time", () => {
+    expect("moved" in summaryOf([Events.trakCreated("d")])).toBe(false)
+  })
+})
+
 const envelope = '```json\n{"type":"artifact","sections":{"Summary":"done"}}\n```'
 const said = (text: string): TranscriptEntry => ({ _tag: "Text", text })
 

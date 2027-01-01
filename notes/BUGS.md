@@ -46,3 +46,7 @@
   traks listed after the unreadable one are never asked, and their waiting messages stay unread
   until somebody writes to them again. Found by reading. Catching the failure per trak, as
   `reconcileGoals` does for a proposed goal, fixes it.
+- **An untracked file whose name holds a `"`, a backslash or a control character is missing from
+  the uncommitted changes.** `untrackedIn` in `src/vcs/adapters/git-cli.ts` reads `git ls-files` by
+  line, where git writes such a name quoted, so the diff of the quoted name finds no file and
+  prints nothing. Reproduced. Listing with `-z` and handing the names over NUL-separated fixes it.

@@ -13,6 +13,7 @@ import type { TrakDetailDto } from "../../../api/types"
 import { useUncommittedFiles } from "../../../hooks/useUncommittedFiles"
 import type { MapRow } from "../family/rows"
 import { changedFiles } from "../../../format/changedFiles"
+import { detailStamp } from "../../../format/checkoutStamp"
 import { UNCOMMITTED } from "./slices"
 import { type Changes, useChanges } from "./useChanges"
 import { type Landing, useLanding } from "./useLanding"
@@ -49,12 +50,11 @@ export const useChangeSurfaces = (
   const landing = useLanding(tab.pick, () => {
     setLevel("changes")
   })
-  // The tab's count, at every altitude, asked again when the owner's state or transcript
-  // moves rather than on a clock — `useUncommittedFiles`. While the tab itself is showing
+  // The tab's count, at every altitude, asked again when the owner's log or transcript moves
+  // rather than on a clock, and not before its detail is in — `useUncommittedFiles`. While the tab itself is showing
   // Uncommitted it polls that slice, and the count reads its answer, so the two never
   // disagree on screen.
-  const stamp = `${owner?.state._tag ?? ""}:${String(owner?.transcript.length ?? 0)}`
-  const asked = useUncommittedFiles(at, stamp)
+  const asked = useUncommittedFiles(at, owner === undefined ? undefined : detailStamp(owner))
   const files = tab.at === UNCOMMITTED && tab.data !== undefined ? changedFiles(tab.data) : asked
   // **A press on the tab goes straight to what its count counts.** Arriving from another
   // surface with uncommitted work, the tab opens on that diff rather than on All changes,

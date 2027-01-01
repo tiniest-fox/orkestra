@@ -86,12 +86,14 @@ export const queryKeys = {
   changedFile: (id: string, at: string, path: string) =>
     [...queryKeys.changes(id, at), "file", path] as const,
   /**
-   * The uncommitted slice as the list asks for it, once per `stamp` — `useStepFiles`. Under
-   * the slice, so a commit sweeps it with the drawer's, and its own entry, so the list's
-   * answer and the drawer's poll never overwrite each other's refresh rules.
+   * The uncommitted slice as a count reads it, once per `stamp` — `useUncommittedFiles`. The
+   * list and an open trak share the entry. Under the slice, so a commit sweeps it too, and
+   * apart from the Changes tab's own entry, which polls.
    */
-  uncommittedAt: (id: string, stamp: string) =>
-    [...queryKeys.changes(id, "uncommitted"), "stamp", stamp] as const,
+  uncommittedAt: (id: string, stamp: number) =>
+    [...queryKeys.uncommittedStamps(id), stamp] as const,
+  /** Every stamp's count of one trak — the prefix the newest one asked for is found by. */
+  uncommittedStamps: (id: string) => [...queryKeys.changes(id, "uncommitted"), "stamp"] as const,
   /**
    * What the forge says about this trak's branch. Its own key rather than a suffix on
    * `trak`, for `mergePreview`'s prefix reason and for the same second one: it describes

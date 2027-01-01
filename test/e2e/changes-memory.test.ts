@@ -1,7 +1,8 @@
 // What `ChangesMemory` holds, for how long, and when it reads git: the real layer over a
-// `Vcs` that counts its reads, on Effect's `TestClock`.
+// `Vcs` that counts its reads, on Effect's `TestClock`. And which asks share one read: the
+// same layer over a `Vcs` whose reads a test ends by hand.
 
-import { Effect, Layer, Ref, TestClock, TestContext } from "effect"
+import { Deferred, Effect, Exit, Fiber, Layer, Option, Ref, TestClock, TestContext } from "effect"
 import { describe, expect, it } from "vitest"
 import { ChangesMemory, ChangesMemoryLayer } from "../../src/app/changes-memory.js"
 import {
@@ -13,6 +14,7 @@ import {
 } from "../../src/vcs/index.js"
 import { NoVcsLayer } from "../../src/vcs/adapters/none.js"
 import { Vcs } from "../../src/vcs/ports/vcs.js"
+import { GitFailed } from "../../src/vcs/types/errors.js"
 
 const MIB = 1024 * 1024
 
@@ -303,5 +305,192 @@ describe("when a slice is released", () => {
           yield* TestClock.adjust("10 seconds")
           expect(yield* slices).toBe(0)
         }),
+    ))
+})
+
+/** What the held `Vcs` saw, and the ends a test gives its reads, by the order they began. */
+interface Reads {
+  /** How many reads have begun. */
+  readonly begun: () => number
+  /** The most that ran at once. */
+  readonly most: () => number
+  /** Which reads were interrupted, in the order their cleanup ended. */
+  readonly interrupted: readonly number[]
+  readonly end: (at: number, exit: Exit.Exit<Changes, GitFailed>) => Effect.Effect<void>
+}
+
+/** Over the memory, with every read of git waiting until the test ends it. */
+const holding = <A, E>(
+  body: (reads: Reads) => Effect.Effect<A, E, ChangesMemory>,
+  cleanup: Effect.Effect<void> = Effect.void,
+): Promise<A> => {
+  const ends: Deferred.Deferred<Changes, GitFailed>[] = []
+  const interrupted: number[] = []
+  let running = 0
+  let most = 0
+  const changes = () =>
+    Effect.gen(function* () {
+      const end = yield* Deferred.make<Changes, GitFailed>()
+      const at = ends.push(end) - 1
+      running += 1
+      most = Math.max(most, running)
+      return yield* Deferred.await(end).pipe(
+        Effect.onInterrupt(() =>
+          Effect.zipRight(
+            cleanup,
+            Effect.sync(() => interrupted.push(at)),
+          ),
+        ),
+        Effect.ensuring(Effect.sync(() => (running -= 1))),
+      )
+    })
+  const byHand = Layer.effect(
+    Vcs,
+    Effect.map(Vcs, (vcs) => ({ ...vcs, changes })),
+  ).pipe(Layer.provide(NoVcsLayer))
+  return body({
+    begun: () => ends.length,
+    most: () => most,
+    interrupted,
+    end: (at, exit) => {
+      const end = ends[at]
+      return end === undefined
+        ? Effect.dieMessage(`read ${at} has not begun`)
+        : Effect.asVoid(Deferred.done(end, exit))
+    },
+  }).pipe(
+    Effect.provide(ChangesMemoryLayer.pipe(Layer.provide(byHand))),
+    Effect.provide(TestContext.TestContext),
+    Effect.runPromise,
+  )
+}
+
+/** Lets every fiber run until it waits. */
+const settled = Effect.repeatN(Effect.yieldNow(), 50)
+
+/** An ask for a fresh read, left waiting. */
+const asking = (range: ChangeRange = uncommitted) =>
+  Effect.zipLeft(Effect.fork(read(range, false)), settled)
+
+/** Whether an ask has no answer yet. */
+const waits = (ask: Fiber.Fiber<unknown, unknown>) => Effect.map(Fiber.poll(ask), Option.isNone)
+
+const numbered = (n: number) => sliceOf(1, `read ${n}`)
+
+describe("which asks share one uncommitted read", () => {
+  it("answers asks that arrive during a read from one later read, run after it", () =>
+    holding((reads) =>
+      Effect.gen(function* () {
+        const first = yield* asking()
+        const later = [yield* asking(), yield* asking(), yield* asking()]
+        expect(reads.begun()).toBe(1)
+        yield* reads.end(0, Exit.succeed(numbered(0)))
+        expect(yield* Fiber.join(first)).toEqual(numbered(0))
+        yield* settled
+        for (const ask of later) expect(yield* waits(ask)).toBe(true)
+        expect(reads.begun()).toBe(2)
+        // This one may not take the second read, which has begun.
+        const last = yield* asking()
+        yield* reads.end(1, Exit.succeed(numbered(1)))
+        for (const ask of later) expect(yield* Fiber.join(ask)).toEqual(numbered(1))
+        yield* settled
+        yield* reads.end(2, Exit.succeed(numbered(2)))
+        expect(yield* Fiber.join(last)).toEqual(numbered(2))
+        expect(reads.begun()).toBe(3)
+        expect(reads.most()).toBe(1)
+        expect(yield* read(uncommitted)).toEqual(numbered(2))
+      }),
+    ))
+
+  it("does not make one checkout wait on another", () =>
+    holding((reads) =>
+      Effect.gen(function* () {
+        yield* asking()
+        const path = WorktreePath.make("/other")
+        yield* asking(ChangeRange.Uncommitted({ worktree: { ...worktree, path } }))
+        expect(reads.begun()).toBe(2)
+      }),
+    ))
+
+  it("fails every caller of a read that failed, and no later ask", () =>
+    holding((reads) =>
+      Effect.gen(function* () {
+        const failure = new GitFailed({ op: "read diff", reason: "git exited 128" })
+        const first = yield* asking()
+        const both = [yield* asking(), yield* asking()]
+        yield* reads.end(0, Exit.fail(failure))
+        expect(yield* Effect.flip(Fiber.join(first))).toBe(failure)
+        yield* settled
+        // Waiting already when the second read fails.
+        const during = yield* asking()
+        yield* reads.end(1, Exit.fail(failure))
+        for (const ask of both) expect(yield* Effect.flip(Fiber.join(ask))).toBe(failure)
+        yield* settled
+        yield* reads.end(2, Exit.succeed(numbered(2)))
+        expect(yield* Fiber.join(during)).toEqual(numbered(2))
+        const after = yield* asking()
+        yield* reads.end(3, Exit.succeed(numbered(3)))
+        expect(yield* Fiber.join(after)).toEqual(numbered(3))
+      }),
+    ))
+})
+
+describe("when a caller of an uncommitted read leaves", () => {
+  it("keeps a read going while any caller waits on it, whichever leaves", () =>
+    holding((reads) =>
+      Effect.gen(function* () {
+        const first = yield* asking()
+        const starter = yield* asking()
+        const joiner = yield* asking()
+        const stayer = yield* asking()
+        // One leaves before the shared read begins, and one after.
+        yield* Fiber.interrupt(starter)
+        yield* reads.end(0, Exit.succeed(numbered(0)))
+        yield* Fiber.join(first)
+        yield* settled
+        yield* Fiber.interrupt(joiner)
+        expect(reads.interrupted).toEqual([])
+        yield* reads.end(1, Exit.succeed(numbered(1)))
+        expect(yield* Fiber.join(stayer)).toEqual(numbered(1))
+        expect(reads.begun()).toBe(2)
+      }),
+    ))
+
+  it("ends a read nobody waits on before its last caller has left, and then runs the next", () =>
+    holding(
+      (reads) =>
+        Effect.gen(function* () {
+          const first = yield* asking()
+          const second = yield* asking()
+          const leaving = yield* Effect.fork(Fiber.interrupt(first))
+          yield* settled
+          // The read is still cleaning up, as git is while it is being killed.
+          expect(yield* waits(leaving)).toBe(true)
+          expect(reads.begun()).toBe(1)
+          yield* TestClock.adjust("1 second")
+          yield* Fiber.join(leaving)
+          expect(reads.interrupted).toEqual([0])
+          yield* settled
+          yield* reads.end(1, Exit.succeed(numbered(1)))
+          expect(yield* Fiber.join(second)).toEqual(numbered(1))
+          expect(reads.most()).toBe(1)
+        }),
+      Effect.sleep("1 second"),
+    ))
+
+  it("never begins a read whose callers all left while it waited, and lets no ask join it", () =>
+    holding((reads) =>
+      Effect.gen(function* () {
+        const first = yield* asking()
+        yield* Fiber.interrupt(yield* asking())
+        const next = yield* asking()
+        yield* reads.end(0, Exit.succeed(numbered(0)))
+        yield* Fiber.join(first)
+        yield* settled
+        yield* reads.end(1, Exit.succeed(numbered(1)))
+        expect(yield* Fiber.join(next)).toEqual(numbered(1))
+        expect(reads.begun()).toBe(2)
+        expect(reads.interrupted).toEqual([])
+      }),
     ))
 })

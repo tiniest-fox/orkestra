@@ -35,7 +35,8 @@ user's attention, and none of it is bought back by the designs being good.
 
 1. **Ask.** Read what the repo already answers, then ask about everything left — what
    kind of thing you are making, the job, the boundaries of the round, and what the user
-   wants to see differ. No design has a name yet.
+   wants to see differ. For a greenfield project or large new UI, offer to gather references
+   too. No design has a name yet.
 2. **Propose the directions.** State the settled brief, then name each direction, explain
    the idea behind it, and ask about it. Then ask what else they want in.
 3. **Build.** `## Workflow`, below.
@@ -86,6 +87,16 @@ settle *page or widget*; the kind above and interest together settle *choosing, 
 showing, prototyping or fitting*. Answering that table by inference is how a round comes
 out well made and off-target.
 
+**For a greenfield project or large new UI not rooted in what exists, one of the questions is
+always an offer to gather references**: websites you find and capture, which they approve in
+the gallery before anything is designed. Make it a question of its own. Gather when they ask
+or accept, never otherwise.
+
+**Before you gather, ask where to look, which sites they already like and what to avoid**,
+even when they asked for the gathering outright. Skip only what the request has made obvious.
+Put these beside the offer, so one reply settles both. `references/inspiration.md` is how to
+ask and how to gather, and it ends with you waiting for them: part two starts after they answer.
+
 **Ask in closed choices — three or four, each carrying the default you would pick.** The
 default is the proposal: answering is altering it rather than composing one from nothing,
 which is why the answer is allowed to be a shrug. An open field gets skipped or gets an
@@ -102,11 +113,6 @@ Four things decide what the answers are worth:
   whether a design is *inviting* until it is on screen, so never treat one as an
   acceptance test. Ask for comps as links or images; if none come, name the world yourself
   — "Stripe-sober rather than Linear-dark" — and let them reject the name.
-- **For a greenfield project or large new UI not rooted in what exists, offer to gather
-  references**: websites you find and capture, which they approve in the gallery before
-  anything is designed. Gather when they ask or accept, never otherwise.
-  `references/inspiration.md` is how, and it ends with you waiting for them: part two starts
-  after they answer.
 - **Survival is answered in `specimens`, not designs.** *Which surfaces must this hold up
   on* is an inventory; turning it into three tiles to choose between is the groove rather
   than the decision.

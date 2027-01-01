@@ -4,7 +4,7 @@
 import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Effect, Either, Layer, Stream } from "effect"
+import { Chunk, Effect, Either, Layer, Stream } from "effect"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   NodeProcessLayer,
@@ -69,6 +69,32 @@ describe("Process: node", () => {
       readAfterExit.pipe(Effect.provide(NodeProcessLayer), Effect.orDie),
     )
     expect(lines).toEqual(["one", "two", "three"])
+  }, 20_000)
+
+  it("hands a reader that fell behind every line, in order, as chunks of what was waiting", async () => {
+    // More than the unread limit, so stdout is paused and resumed on the way through.
+    const script = "for (let i = 0; i < 20000; i++) console.log(i)"
+    const chunks = await Effect.runPromise(
+      Effect.flatMap(Process, (p) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const spawned = yield* p.spawn({
+              command: process.execPath,
+              args: ["-e", script],
+              cwd: mkdtempSync(join(tmpdir(), "process-node-")),
+              env: {},
+              stdin: undefined,
+              holdStdin: false,
+            })
+            return [...(yield* Stream.runCollect(Stream.chunks(spawned.lines)))]
+          }),
+        ),
+      ).pipe(Effect.provide(NodeProcessLayer)),
+    )
+    const lines = chunks.flatMap(Chunk.toReadonlyArray)
+    expect(lines).toEqual(Array.from({ length: 20000 }, (_, i) => String(i)))
+    // A step per line is what made reading a long patch cost megabytes of garbage.
+    expect(chunks.length).toBeLessThan(lines.length / 10)
   }, 20_000)
 
   it("says a command that is not installed is missing, and a checkout that went is not", async () => {

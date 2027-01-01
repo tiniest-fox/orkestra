@@ -2,20 +2,37 @@
 
 A **reference** is a website or picture a study draws on. The person approves the ones they
 like in the gallery, and the first round is designed from those. The set belongs to the study,
-not to a round, and can exist before any design does: gather, stop, then design.
+not to a round, and can exist before any design does: ask, gather, stop, then design.
 
 ## When
 
-- **Asked for** — *find some inspiration*, *show me sites like this*: gather.
+- **Asked for** — *find some inspiration*, *show me sites like this*: gather, once you
+  have asked what is below.
 - **Offer it** for a greenfield project, or large new UI not rooted in what exists, such as a
-  major new component or a new marketing page. Offer once, among part one's questions, and take
-  no for an answer. It is an option, never a step the work waits on.
+  major new component or a new marketing page. Offer once, as a question of its own in part
+  one, and take no for an answer. It is an option, never a step the work waits on.
 - **Otherwise leave it out.** A pass over an existing screen has its reference already.
 
 Settle the job first. Until you know what the screen has to do, you can only search for its
 category.
 
+## Ask where to look
+
+**Ask before the first search, even when they asked you to gather.** They approve from what you
+bring back, so a wrong guess about where to look costs them the whole set. When you are offering,
+ask in the same message.
+
+- **Where to look:** the kinds of site or trades worth searching, as a few choices drawn from the
+  job, with the ones you would start from marked.
+- **What they already like:** sites or products, and what they like about each.
+- **What to avoid:** competitors they must not resemble, or a look they are tired of.
+
+Skip only what the request has made obvious: *sites like Linear and Stripe* answers the second and
+leaves the other two. *No preference* is an answer; go and look.
+
 ## Look wide
+
+Their answers say where to start and what to leave out. Look wide within them.
 
 Searching for the category returns the sites everyone has seen, and a round designed from those
 looks like them. Search for **the job and what makes it hard** instead: *choosing between forty

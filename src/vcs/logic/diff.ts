@@ -24,8 +24,8 @@ import type { ChangeHunk, ChangeKind, ChangeLine, Changes, FileChange } from "..
  * remove them.
  *
  * `FILE_CAP` is exported because the adapter has to stop before the cut as well:
- * an untracked file costs a `git` process each, so a thousand of them would be a
- * thousand spawns to produce a list this then throws most of away.
+ * git runs once per untracked file, so a thousand of them would be a thousand runs
+ * to produce a list this then throws most of away.
  */
 export const FILE_CAP = 200
 const LINE_CAP = 1200
@@ -41,7 +41,7 @@ interface Draft {
   binary: boolean
   additions: number
   deletions: number
-  /** Body lines seen, against `LINE_CAP` — counted even once they stop being kept. */
+  /** Body lines seen, against `LINE_CAP` — counted even once none are kept. */
   bodyLines: number
   hunks: ChangeHunk[]
 }
@@ -141,22 +141,39 @@ const hunkOf = (open: OpenHunk): ChangeHunk => ({
 })
 
 /**
+ * Counts a body line against `LINE_CAP`, and says whether to keep it.
+ *
+ * The line that takes the file over the cap drops every row kept so far, since an
+ * over-cap file is answered with none: from there the file costs its counts alone,
+ * however long its patch is.
+ */
+const countLine = (hunk: OpenHunk, draft: Draft): boolean => {
+  draft.bodyLines += 1
+  if (draft.bodyLines <= LINE_CAP) return true
+  if (draft.hunks.length > 0) {
+    draft.hunks = []
+    hunk.lines.length = 0
+  }
+  return false
+}
+
+/** A body line as a row, numbered where the hunk's walk has got to. */
+const rowOf = (hunk: OpenHunk, marker: string, raw: string): ChangeLine => {
+  const text = raw.slice(1)
+  if (marker === "+") return { kind: "add", text, newLine: hunk.newLine }
+  if (marker === "-") return { kind: "del", text, oldLine: hunk.oldLine }
+  return { kind: "context", text, oldLine: hunk.oldLine, newLine: hunk.newLine }
+}
+
+/**
  * One body line, onto the hunk and onto the file's counts.
  *
- * `keep` is false once the file is over `LINE_CAP`: the walk carries on so the
- * counts and the hunk boundaries stay right, and only the rows stop being
- * stored.
+ * Past `LINE_CAP` the walk carries on, so the counts and the hunk boundaries stay
+ * right, and nothing is made of the line.
  */
-const takeBody = (hunk: OpenHunk, draft: Draft, raw: string, keep: boolean): void => {
+const takeBody = (hunk: OpenHunk, draft: Draft, raw: string): void => {
   const marker = raw.charAt(0)
-  draft.bodyLines += 1
-  const text = raw.slice(1)
-  const line: ChangeLine =
-    marker === "+"
-      ? { kind: "add", text, newLine: hunk.newLine }
-      : marker === "-"
-        ? { kind: "del", text, oldLine: hunk.oldLine }
-        : { kind: "context", text, oldLine: hunk.oldLine, newLine: hunk.newLine }
+  if (countLine(hunk, draft)) hunk.lines.push(rowOf(hunk, marker, raw))
   if (marker === "+") {
     draft.additions += 1
     hunk.newLine += 1
@@ -171,7 +188,6 @@ const takeBody = (hunk: OpenHunk, draft: Draft, raw: string, keep: boolean): voi
     hunk.remainingOld -= 1
     hunk.remainingNew -= 1
   }
-  if (keep) hunk.lines.push(line)
 }
 
 /**
@@ -192,9 +208,8 @@ const takeBody = (hunk: OpenHunk, draft: Draft, raw: string, keep: boolean): voi
  * body line always carries a `+`, `-` or space marker, so a leading backslash
  * can only be this.
  */
-const takeMarker = (hunk: OpenHunk, draft: Draft, raw: string, keep: boolean): void => {
-  draft.bodyLines += 1
-  if (keep) hunk.lines.push({ kind: "context", text: raw })
+const takeMarker = (hunk: OpenHunk, draft: Draft, raw: string): void => {
+  if (countLine(hunk, draft)) hunk.lines.push({ kind: "context", text: raw })
 }
 
 /** Is this line still inside the hunk, by git's own count rather than by shape? */
@@ -206,7 +221,7 @@ const inBody = (hunk: OpenHunk): boolean => hunk.remainingOld > 0 || hunk.remain
  *
  * `--- /dev/null` is how a `--no-index` diff of an untracked file says *added*,
  * where a tracked one says it with `new file mode` — both are here because the
- * uncommitted slice is the two kinds concatenated.
+ * uncommitted slice is the two kinds, one after the other.
  *
  * **`+++` is what settles the path, and `rename to` overrides it.** The
  * `diff --git` line already agrees with `+++` for everything that is not a
@@ -254,64 +269,87 @@ const finish = (draft: Draft): FileChange => {
   }
 }
 
+const byPath = (a: FileChange, b: FileChange): number =>
+  a.path < b.path ? -1 : a.path > b.path ? 1 : 0
+
+/** A patch being read a line at a time. */
+export interface PatchReader {
+  /** The next line, without its line ending. */
+  readonly take: (line: string) => void
+  /** The answer, once every line has been taken. */
+  readonly changes: () => Changes
+}
+
 /**
- * Every file in a patch, in the order git printed them.
+ * Reads a patch — or several, one after the other — as its lines arrive, into one
+ * answer, sorted and capped.
+ *
+ * **It holds the answer and never the patch**: what the caps drop is let go as the
+ * line that passes the cap arrives, so a caller that hands over each line as git
+ * prints it needs memory for the answer alone.
  *
  * **A hunk is left by git's own line counts, never by what a line looks like.**
  * A removed line whose content starts with `--` reads as `---` once its marker
  * is on the front, and a shape test would take it for the next file's header and
  * lose the rest of the hunk. The `@@` header says how many lines of each side to
  * expect, and that is what decides where the body ends.
- */
-const parseFiles = (patch: string): readonly FileChange[] => {
-  const out: FileChange[] = []
-  let draft: Draft | undefined
-  let hunk: OpenHunk | undefined
-  for (const line of patch.split("\n")) {
-    if (hunk !== undefined && draft !== undefined && line.startsWith("\\")) {
-      takeMarker(hunk, draft, line, draft.bodyLines < LINE_CAP)
-      continue
-    }
-    if (hunk !== undefined && draft !== undefined && inBody(hunk)) {
-      takeBody(hunk, draft, line, draft.bodyLines < LINE_CAP)
-      continue
-    }
-    if (line.startsWith("diff --git ")) {
-      if (draft !== undefined) out.push(finish(draft))
-      draft = startDraft(line)
-      hunk = undefined
-      continue
-    }
-    if (draft === undefined) continue
-    const found = HUNK.exec(line)
-    if (found === null) {
-      takeHeader(draft, line)
-      continue
-    }
-    hunk = openHunk(found)
-    draft.hunks.push(hunkOf(hunk))
-  }
-  if (draft !== undefined) out.push(finish(draft))
-  return out
-}
-
-/**
- * A patch — or several concatenated — as one answer, sorted and capped.
  *
  * **Sorted by path**, because the uncommitted slice is git's tracked diff with a
- * `--no-index` diff per untracked file appended, and an answer where every new
+ * `--no-index` diff per untracked file after it, and an answer where every new
  * file lands in a clump at the bottom reads as two lists rather than one.
  *
- * The cap is applied after the sort, so which files a truncated answer holds is
- * a fact about the paths rather than about the order git happened to print them.
+ * The file cap is applied to the sorted list, so which files a truncated answer
+ * holds is a fact about the paths rather than about the order git happened to
+ * print them. Sorting and cutting early, each time twice the cap is held, leaves
+ * the same files: one past the cap among some of the paths is past it among all.
  */
-export const parseUnifiedDiff = (patch: string): Changes => {
-  const files = [...parseFiles(patch)].sort((a, b) =>
-    a.path < b.path ? -1 : a.path > b.path ? 1 : 0,
-  )
-  const dropped = files.length - FILE_CAP
-  return {
-    files: dropped > 0 ? files.slice(0, FILE_CAP) : files,
-    ...(dropped > 0 ? { omittedFiles: dropped } : {}),
+export const patchReader = (): PatchReader => {
+  const files: FileChange[] = []
+  let dropped = 0
+  let draft: Draft | undefined
+  let hunk: OpenHunk | undefined
+
+  const cut = (): void => {
+    files.sort(byPath)
+    dropped += files.splice(FILE_CAP).length
   }
+  const close = (): void => {
+    if (draft !== undefined) files.push(finish(draft))
+    draft = undefined
+    hunk = undefined
+    if (files.length >= FILE_CAP * 2) cut()
+  }
+
+  const take = (line: string): void => {
+    if (hunk !== undefined && draft !== undefined) {
+      if (line.startsWith("\\")) return takeMarker(hunk, draft, line)
+      if (inBody(hunk)) return takeBody(hunk, draft, line)
+    }
+    if (line.startsWith("diff --git ")) {
+      close()
+      draft = startDraft(line)
+      return
+    }
+    if (draft === undefined) return
+    const found = HUNK.exec(line)
+    if (found === null) return takeHeader(draft, line)
+    hunk = openHunk(found)
+    // An over-cap file is answered with no hunks, so a later one is only walked.
+    if (draft.bodyLines <= LINE_CAP) draft.hunks.push(hunkOf(hunk))
+  }
+
+  const changes = (): Changes => {
+    close()
+    cut()
+    return { files: [...files], ...(dropped > 0 ? { omittedFiles: dropped } : {}) }
+  }
+
+  return { take, changes }
+}
+
+/** `patchReader` over a patch already held whole. */
+export const parseUnifiedDiff = (patch: string): Changes => {
+  const reader = patchReader()
+  for (const line of patch.split("\n")) reader.take(line)
+  return reader.changes()
 }

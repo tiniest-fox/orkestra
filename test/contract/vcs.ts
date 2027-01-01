@@ -16,7 +16,15 @@
 // and runs against git alone.
 
 import { execFileSync, spawnSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs"
 import { createServer } from "node:http"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -1788,6 +1796,94 @@ const changesOnGit = (inRepo: InRepo): void => {
   })
 }
 
+/** The uncommitted slice over the checkouts that cost the most to read, or to read wrong. */
+const uncommittedOnGit = (inRepo: InRepo): void => {
+  it("reads tracked and untracked changes together, under awkward names, and leaves the index alone", async () => {
+    await inRepo(async ({ vcs, run }) => {
+      const worktree = await run(vcs.createWorktree("t1"))
+      writeFileSync(join(worktree.path, "README.md"), "edited\n")
+      // Leading and trailing spaces, a backslash and a dash are what a shell reading a list of
+      // paths would change.
+      const names = ["-dash.ts", " led.ts", "back\\slash.ts", "my notes.md", "trailed ", "één.ts"]
+      for (const name of names) writeFileSync(join(worktree.path, name), `${name}\n`)
+      writeFileSync(join(worktree.path, "shot.png"), Buffer.from([0x89, 0x50, 0x00, 0x01]))
+      // A repository of its own, which git lists and no diff reads.
+      mkdirSync(join(worktree.path, "nested"))
+      git(join(worktree.path, "nested"), "init", "--quiet")
+      const index = git(worktree.path, "rev-parse", "--path-format=absolute", "--git-path", "index")
+      // Written again with the same content, as a formatter or a branch switch leaves a file:
+      // the state that makes a plain `git diff` rewrite the index.
+      utimesSync(join(worktree.path, ".gitignore"), new Date(0), new Date(0))
+      const before = readFileSync(index)
+
+      const { files } = await run(vcs.changes(ChangeRange.Uncommitted({ worktree })))
+
+      expect(files.map((f) => f.path)).not.toContain(".gitignore")
+      expect(readFileSync(index).equals(before)).toBe(true)
+      const readAs = (path: string) =>
+        files.find((f) => f.path === path)?.hunks[0]?.lines.map((l) => [l.kind, l.text])
+      // A backslash makes git quote the path in the list, so no diff finds that file.
+      for (const name of names.filter((n) => !n.includes("\\"))) {
+        expect(readAs(name)).toEqual([["add", name]])
+      }
+      expect(readAs("README.md")).toContainEqual(["add", "edited"])
+      expect(files.find((f) => f.path === "shot.png")).toMatchObject({
+        change: "added",
+        omitted: "binary",
+      })
+      expect(files).toHaveLength(names.length + 1)
+    })
+  })
+
+  it("counts a large untracked file without its lines, and reads the file after it", async () => {
+    await inRepo(async ({ vcs, run }) => {
+      const worktree = await run(vcs.createWorktree("t1"))
+      writeFileSync(join(worktree.path, "big.txt"), "a line of a large file\n".repeat(50_000))
+      writeFileSync(join(worktree.path, "small.ts"), "export const a = 1\n")
+
+      const { files } = await run(vcs.changes(ChangeRange.Uncommitted({ worktree })))
+
+      expect(files).toMatchObject([
+        { path: "big.txt", additions: 50_000, omitted: "too-large", hunks: [] },
+        { path: "small.ts", additions: 1, hunks: [{ newCount: 1 }] },
+      ])
+    })
+  })
+
+  it("answers the first two hundred untracked files and counts the rest", async () => {
+    await inRepo(async ({ vcs, run }) => {
+      const worktree = await run(vcs.createWorktree("t1"))
+      const names = Array.from({ length: 230 }, (_, i) => `f${String(i).padStart(3, "0")}.ts`)
+      for (const name of names) writeFileSync(join(worktree.path, name), `${name}\n`)
+      const uncommitted = ChangeRange.Uncommitted({ worktree })
+
+      const changes = await run(vcs.changes(uncommitted))
+
+      expect(changes.files.map((f) => f.path)).toEqual(names.slice(0, 200))
+      expect(changes.files.every((f) => f.hunks[0]?.lines[0]?.text === f.path)).toBe(true)
+      expect(changes.omittedFiles).toBe(30)
+      // Asked for by path, a file past the cap is still read.
+      expect((await run(vcs.changes(uncommitted, "f229.ts"))).files).toHaveLength(1)
+    })
+  })
+
+  it("fails naming the command and the path where git cannot read an untracked file", async () => {
+    await inRepo(async ({ repo, vcs, run }) => {
+      const worktree = await run(vcs.createWorktree("t1"))
+      // A required filter that fails, which git dies on whoever runs it — where a file
+      // with no read permission is still read by root.
+      git(repo, "config", "filter.refuses.clean", "false")
+      git(repo, "config", "filter.refuses.required", "true")
+      writeFileSync(join(worktree.path, ".gitattributes"), "sealed.ts filter=refuses\n")
+      writeFileSync(join(worktree.path, "sealed.ts"), "secret\n")
+
+      const refused = run(vcs.changes(ChangeRange.Uncommitted({ worktree })))
+
+      await expect(refused).rejects.toThrow(/--no-index -- \/dev\/null exited 128[^]*sealed\.ts/)
+    })
+  })
+}
+
 /** What a check that ignores generated files has its pass kept against. */
 const workingTreeOnGit = (inRepo: InRepo): void => {
   it("leaves generated files out, committed or not, and keeps the rest in", async () => {
@@ -2529,6 +2625,7 @@ export const vcsGitContract = (c: VcsUnderTest): void => {
     predictionOnGit(inRepo)
     containmentOnGit(inRepo)
     changesOnGit(inRepo)
+    uncommittedOnGit(inRepo)
     workingTreeOnGit(inRepo)
     forkPointOnGit(inRepo)
     patchTextOnGit(inRepo)

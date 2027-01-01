@@ -9,12 +9,13 @@ import { connect } from "node:net"
 import { join } from "node:path"
 import * as HttpRouter from "@effect/platform/HttpRouter"
 import * as ServerResponse from "@effect/platform/HttpServerResponse"
-import { Deferred, Effect, Layer } from "effect"
+import { Deferred, Effect, FiberMap, Layer } from "effect"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { EngineHandle } from "../../src/app/engine-handle.js"
 import { MIGRATING } from "../../src/app/discovery.js"
 import { Drives } from "../../src/app/drive.js"
 import { type EngineSeams, PUBLIC_SEAMS } from "../../src/app/layers.js"
+import { Vcs } from "../../src/vcs/ports/vcs.js"
 import { Events } from "../../src/workflow/domain/event.js"
 import { TrakId } from "../../src/workflow/domain/trak.js"
 import { Store } from "../../src/workflow/ports/store.js"
@@ -284,6 +285,80 @@ sleep 1
 
     const again = await started({ project })
     expect(JSON.stringify(await again.get("/api/traks"))).toContain("late")
+  })
+})
+
+/** A host's layer holding a map of fibers, a long timer a route starts in it, and what ended. */
+const hostTimer = () => {
+  const made = Effect.runSync(Deferred.make<FiberMap.FiberMap<string>>())
+  const ended: string[] = []
+  const layer = Layer.scopedDiscard(
+    Effect.flatMap(FiberMap.make<string>(), (map) => Deferred.succeed(made, map)),
+  )
+  const timer = Effect.sleep("10 minutes").pipe(
+    Effect.onInterrupt(() => Effect.sync(() => ended.push("timer"))),
+  )
+  const startTimer = Effect.flatMap(Deferred.await(made), (map) => FiberMap.run(map, "idle", timer))
+  const seams = (): Partial<EngineSeams> => ({
+    stores: (cwd, lib, proc) => Layer.merge(PUBLIC_SEAMS.stores(cwd, lib, proc), layer),
+  })
+  return { startTimer, seams, ended }
+}
+
+// The time limit is the assertion: a stop that waited for one of these timers, the shortest of
+// them 30 seconds, would outlast it.
+describe("stopping an engine with a timer that a request started", { timeout: 10_000 }, () => {
+  it("does not wait for the one that keeps a trak's changes", async () => {
+    const id = TrakId.make("read")
+    const checkout = Effect.gen(function* () {
+      const worktree = yield* (yield* Vcs).createWorktree(id)
+      const born = [Events.trakCreated("A trak"), Events.worktreeReady(worktree)]
+      yield* seedLog(yield* Store, id, born)
+      writeFileSync(join(worktree.path, "new.ts"), "export const a = 1\n")
+      return "made"
+    })
+    const engine = await started({ project: emptyProject("changes"), routes: probe(checkout) })
+    expect(await engine.get("/api/probe")).toBe("made")
+    expect(await engine.get(`/api/traks/${id}/changes?at=uncommitted&view=counts`)).toMatchObject({
+      files: [{ path: "new.ts" }],
+    })
+    await engine.handle.stop()
+    expect(await engine.handle.ended).toEqual({ _tag: "Stopped" })
+  })
+
+  it("does not wait for one in a host's own layer, and interrupts it", async () => {
+    const { startTimer, seams, ended } = hostTimer()
+    const routes = probe(Effect.as(startTimer, "answered"))
+    const engine = await started({ project: emptyProject("timer"), seams, routes })
+    expect(await engine.get("/api/probe")).toBe("answered")
+    expect(ended).toEqual([])
+    await engine.handle.stop()
+    expect(ended).toEqual(["timer"])
+  })
+
+  it("waits for the finalizers of the request that started it, and not for the timer", async () => {
+    const { startTimer, seams, ended } = hostTimer()
+    const release = Effect.runSync(Deferred.make<void>())
+    const finishing = Effect.map(Deferred.await(release), () => ended.push("request"))
+    const work = Effect.gen(function* () {
+      yield* Effect.addFinalizer(() => finishing)
+      yield* startTimer
+      return "answered"
+    })
+    const engine = await started({ project: emptyProject("both"), seams, routes: probe(work) })
+    const request = heldOpen(engine.at.port, asked("GET", "/api/probe"))
+    expect(await request.answered).toContain("200 OK")
+
+    const over = vi.fn<() => void>()
+    void engine.handle.ended.then(over)
+    const stopped = engine.handle.stop()
+    await request.closed
+    expect(await portIsFree(engine.at.port)).toBe(true)
+    expect(over).not.toHaveBeenCalled()
+    expect(ended).toEqual([])
+    await Effect.runPromise(Deferred.succeed(release, undefined))
+    await stopped
+    expect(ended).toEqual(["request", "timer"])
   })
 })
 

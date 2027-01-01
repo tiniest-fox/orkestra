@@ -7,35 +7,17 @@
 //
 // So a handler has to end once its connection has closed, or that wait has no end: see
 // `endingOnClose`. No time limit stands in for it, since a handler may be doing real work.
+//
+// A fiber a handler starts, such as a timer in a layer's `FiberMap`, is not a handler. It belongs
+// to the scope that holds it, which ends it on release, and the engine's layers are released only
+// after this wait: counted here, it would hold the stop for as long as it runs.
 
 import * as HttpApp from "@effect/platform/HttpApp"
 import * as HttpServer from "@effect/platform/HttpServer"
 import * as HttpServerError from "@effect/platform/HttpServerError"
 import type * as HttpServerRequest from "@effect/platform/HttpServerRequest"
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest"
-import { type Context, Effect, Fiber, Option, type Scope, Supervisor } from "effect"
-
-/**
- * Every fiber the server starts for a request. Only those: a fiber a handler forks has a parent,
- * and one that outlives its handler belongs to a layer, which ends it when it is released.
- */
-class Handlers extends Supervisor.AbstractSupervisor<void> {
-  readonly value = Effect.void
-  readonly running = new Set<Fiber.RuntimeFiber<unknown, unknown>>()
-
-  override onStart<A, E, R>(
-    _context: Context.Context<R>,
-    _effect: Effect.Effect<A, E, R>,
-    parent: Option.Option<Fiber.RuntimeFiber<unknown, unknown>>,
-    fiber: Fiber.RuntimeFiber<A, E>,
-  ): void {
-    if (Option.isNone(parent)) this.running.add(fiber)
-  }
-
-  override onEnd<A, E>(_exit: unknown, fiber: Fiber.RuntimeFiber<A, E>): void {
-    this.running.delete(fiber)
-  }
-}
+import { Effect, Fiber, type Scope } from "effect"
 
 const isCallback = (value: unknown): value is () => void => typeof value === "function"
 
@@ -92,14 +74,21 @@ export interface RequestHandlers {
 }
 
 export const requestHandlers = (): RequestHandlers => {
-  const handlers = new Handlers()
+  const running = new Set<Fiber.RuntimeFiber<unknown, unknown>>()
+  // Each handler counts its own fiber, since the fiber the server starts is the one that runs
+  // the app. A supervisor cannot tell it from a timer: a fiber started by `FiberMap.run` has no
+  // parent either, and inherits the supervisor of the handler that started it. The server runs
+  // a handler past here before it returns from the request's event, so a stop misses none.
+  const counted = Effect.withFiberRuntime<void>((fiber) => {
+    running.add(fiber)
+    // Called once the fiber has ended, its finalizers included.
+    fiber.addObserver(() => void running.delete(fiber))
+    return HttpApp.appendPreResponseHandler(endingOnClose)
+  })
   return {
-    serve: (app) =>
-      HttpServer.serveEffect()(
-        Effect.zipRight(HttpApp.appendPreResponseHandler(endingOnClose), app),
-      ).pipe(Effect.supervised(handlers)),
+    serve: (app) => HttpServer.serveEffect()(Effect.zipRight(counted, app)),
     // Waited for and not interrupted: the platform interrupts each one whose answer was cut off,
     // and one that has answered is only finishing.
-    awaited: Effect.addFinalizer(() => Effect.suspend(() => Fiber.awaitAll([...handlers.running]))),
+    awaited: Effect.addFinalizer(() => Effect.suspend(() => Fiber.awaitAll([...running]))),
   }
 }

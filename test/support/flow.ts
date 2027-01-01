@@ -5,6 +5,7 @@ import { Effect, type Layer } from "effect"
 import type { Child } from "../../src/workflow/domain/outputs/proposal.js"
 import type { TrakId } from "../../src/workflow/domain/trak.js"
 import type { RuntimeDeps, RuntimeError } from "../../src/workflow/runtime.js"
+import type { StartReads } from "../../src/workflow/ports/start-reads.js"
 import type { Archive } from "../../src/workflow/ports/archive.js"
 import type { Idle } from "../../src/workflow/ports/idle.js"
 import type { EngineLog } from "../../src/workflow/ports/engine-log.js"
@@ -82,6 +83,7 @@ export type FlowDeps =
   | GoalDrives
   | ComposerDrives
   | BootPasses
+  | StartReads
   | EngineActions
   | EngineLog
   | People

@@ -5,10 +5,17 @@
 // `conversationOwed` does, and `Idle` and `Archive` keep an `Owed` per trak, so the report
 // asks about one left alone or put away without opening its log.
 
+import { Schema } from "effect"
 import { autoMerging } from "./attention.js"
 import type { Event } from "./event.js"
-import { goalHandOffs, type GoalHandOff, goalOwed, outcomeOf, outcomeSince } from "./goal.js"
-import type { TrakOutcome } from "./goal.js"
+import {
+  GoalHandOff,
+  goalHandOffs,
+  goalOwed,
+  outcomeOf,
+  outcomeSince,
+  TrakOutcome,
+} from "./goal.js"
 import {
   archived,
   atRest,
@@ -51,24 +58,28 @@ export const watched = (trak: Trak): boolean => archivable(trak) || stillMerging
 export const conversationOwed = (trak: Trak): boolean =>
   !atRest(trak.state) && owesConversation(trak)
 
-/** What one trak's log leaves for the engine. */
-export interface Owed {
+/**
+ * What one trak's log leaves for the engine. A schema because a put-away trak's is saved in
+ * its `TrakSummary`: a field added here needs a new `SUMMARY_FORMAT`.
+ */
+export const Owed = Schema.Struct({
   /**
    * In the middle of its work: neither at rest, nor waiting on a person, nor put away. What
    * tells a detached turn waiting to be rejoined from one a failed trak's Resume picks up.
    */
-  readonly underway: boolean
+  underway: Schema.Boolean,
   /** `watched`, by the forge sweep. */
-  readonly watched: boolean
+  watched: Schema.Boolean,
   /** `conversationOwed`. */
-  readonly conversation: boolean
+  conversation: Schema.Boolean,
   /** Its finish proposed a goal nothing has started — `goalOwed`. */
-  readonly proposal: boolean
+  proposal: Schema.Boolean,
   /** What it stands at to its goal, which `outcomeUnfiled` compares with the goal's log. */
-  readonly outcome: TrakOutcome
+  outcome: TrakOutcome,
   /** The hand-offs that went to its goal, which `handOffsUnfiled` compares. */
-  readonly handOffs: readonly GoalHandOff[]
-}
+  handOffs: Schema.Array(GoalHandOff),
+})
+export type Owed = Schema.Schema.Type<typeof Owed>
 
 const owedWith = (trak: Trak, outcome: TrakOutcome): Owed => ({
   underway: !atRest(trak.state) && !waitsOnPerson(trak.state) && !archived(trak.state),

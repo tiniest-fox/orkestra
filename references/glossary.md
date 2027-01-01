@@ -187,7 +187,7 @@ Where a word is ordinary English used narrowly, the narrowing is the definition.
 
 | | |
 |---|---|
-| **event** | a fact, appended to a trak's or a goal's log in the store. The log is the only durable thing; state is replayed from it |
+| **event** | a fact, appended to a trak's or a goal's log in the store. The log is the only authority; state is replayed from it |
 | **`after`** | how many events a trak's or a goal's log held when the appender read it, passed on every append. A log of any other length refuses the append as `StoreConflict`, which names a second writer and is never retried where it is raised — `AppendAt` in `src/workflow/ports/store-errors.ts` |
 | **lease** | a store's record of which engine copy drives a trak (`<id>`), a goal (`goal/<id>`) or runs a sweep (`job/<name>`, a **job lease**), renewed while held and free once it expires. Its record carries a turn's session and exec id for the next holder. `Leases` and `Locks` in `workflow/ports/leases.ts` and `locks.ts`; on SQLite, permits inside one process instead |
 | **fence** | a lease's fencing token, passed on an append beside `after`. An adapter that checks it refuses a stale one as `StoreFenced`; the SQLite, file and memory adapters accept it and ignore it |

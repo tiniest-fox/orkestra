@@ -62,6 +62,7 @@ import { startBootUpdate } from "./boot-update.js"
 import { startConditionSweep } from "./conditions.js"
 import { startForgeSweep } from "./forge-sweep.js"
 import { type EngineSeams, engineLayers } from "./layers.js"
+import { StartReads } from "../workflow/ports/start-reads.js"
 import { announce, basePort, canonical, projectDir } from "./discovery.js"
 import { BootRefused, type EngineAddress, type EngineHandle, holdEngine } from "./engine-handle.js"
 import { bindPlan, makeGuard, PASSPHRASE_ENV, readOnly, sessionsFile } from "./guard.js"
@@ -382,6 +383,7 @@ export const programOf = (booted: Booted, answering: (at: EngineAddress) => void
     yield* announce(project, port, booted.token)
     yield* reportReach(booted, port)
     answering({ host: booted.plan.host, port, token: booted.token })
+    yield* (yield* StartReads).answering
     const update = updateOf(booted)
     if (update !== undefined) yield* startBootUpdate(update)
     // Under an external store, until its process exits: the engine then fails, so whoever
@@ -417,6 +419,7 @@ export const programOf = (booted: Booted, answering: (at: EngineAddress) => void
         ...(booted.checkouts === undefined ? {} : { checkouts: booted.checkouts }),
         ...(booted.handed === undefined ? {} : { env: booted.handed }),
         updating: updateOf(booted) !== undefined,
+        drill: booted.drill,
       }),
     ),
     Effect.provide(NodeContext.layer),

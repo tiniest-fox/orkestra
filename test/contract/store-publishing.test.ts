@@ -14,6 +14,7 @@ import { Effect, Layer, Stream } from "effect"
 import { describe, expect, it } from "vitest"
 import { MemoryRunsLayer } from "../../src/workflow/adapters/runs-memory.js"
 import { MemoryArchiveLayer } from "../../src/workflow/adapters/archive-memory.js"
+import { StartReadsLayer } from "../../src/app/start-reads.js"
 import { MemoryIdleLayer } from "../../src/workflow/adapters/idle-memory.js"
 import { MemoryStoreLayer } from "../../src/workflow/adapters/store-memory.js"
 import { PubSubFeedLayer } from "../../src/workflow/adapters/feed-pubsub.js"
@@ -30,6 +31,7 @@ const watched = publishingStore(MemoryStoreLayer).pipe(
   Layer.provideMerge(PubSubFeedLayer),
   Layer.provideMerge(MemoryArchiveLayer),
   Layer.provideMerge(MemoryIdleLayer),
+  Layer.provideMerge(StartReadsLayer),
 )
 
 storeContract({
@@ -38,6 +40,7 @@ storeContract({
   // memory store — and the feed is rebuilt with it, so frames do not leak either.
   layer: () => watched,
   runs: () => MemoryRunsLayer,
+  savesOwnSummaries: true,
 })
 
 const ID = TrakId.make("trak-1")
@@ -145,6 +148,7 @@ describe("publishing store", () => {
             Layer.provideMerge(PubSubFeedLayer),
             Layer.provideMerge(MemoryArchiveLayer),
             Layer.provideMerge(MemoryIdleLayer),
+            Layer.provideMerge(StartReadsLayer),
           )
           return yield* collect(over, restart, 1)
         }),

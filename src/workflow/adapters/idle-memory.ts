@@ -1,9 +1,9 @@
 // The idle memory: per live trak, when something last happened to it, whether its log lets
 // it go idle, what that log still owes, and the list row last built from that log.
 //
-// Nothing durable, for `archive-memory.ts`'s reason — every fact here is derived from the
-// log, and a restart derives it again. A put-away trak holds no entry: `Archive` already
-// keeps its log shut, and a row nobody draws is not worth the memory.
+// Nothing durable: every fact here is derived from the log, and a restart derives it again.
+// A put-away trak holds no entry: `Archive` already keeps its log shut, and a row nobody
+// draws is not worth the memory.
 
 import type { TrakSummaryDto } from "@orkestra/shared/dto/trak"
 import { Effect, HashMap, Layer, Option, Ref } from "effect"
@@ -48,7 +48,11 @@ export const MemoryIdleLayer = Layer.effect(
                 active: activeAt(history),
                 mayIdle: mayIdle(trak),
                 owed: owedOf(trak, history),
-                row: undefined,
+                // A second read of the same log says nothing new of the row built from it.
+                row: Option.match(HashMap.get(all, trak.id), {
+                  onNone: () => undefined,
+                  onSome: (k) => (k.length === history.length ? k.row : undefined),
+                }),
               }),
         ),
       keep: (id, length, row) =>

@@ -20,8 +20,10 @@ import { artifact } from "../../src/workflow/domain/outputs/artifact.js"
 import { askPlainly } from "../../src/workflow/domain/outputs/questions.js"
 import { proposal } from "../../src/workflow/domain/outputs/proposal.js"
 import { Actions } from "../../src/workflow/domain/human-action.js"
-import { Events, stamped } from "../../src/workflow/domain/event.js"
-import { TrakId } from "../../src/workflow/domain/trak.js"
+import { type Event, Events, stamped } from "../../src/workflow/domain/event.js"
+import { replayHistory } from "../../src/workflow/domain/replay.js"
+import { summaryOf, type TrakSummary } from "../../src/workflow/domain/summary.js"
+import { GoalId, TrakId, UserId } from "../../src/workflow/domain/trak.js"
 import { Runs, type RunsShape } from "../../src/workflow/ports/runs.js"
 import { Store, type StoreShape } from "../../src/workflow/ports/store.js"
 import type { StoreFailed } from "../../src/workflow/ports/store-errors.js"
@@ -35,10 +37,16 @@ export interface StoreUnderTest {
    * reads it: that rule is about what a caller may rely on across the two ports.
    */
   readonly runs: (scratchDir: string) => Layer.Layer<Runs, StoreFailed>
+  /**
+   * Set for a store that saves a summary itself after an append, as the publishing store does
+   * over the adapter it wraps. The summary cases then say nothing: each starts from a log with
+   * none saved. Every adapter leaves it out.
+   */
+  readonly savesOwnSummaries?: true
 }
 
 /**
- * File only: mangle one line of `id`'s log on disk so decoding fails. Kept as
+ * Add one line to `id`'s log on disk that will not decode. Kept as
  * a second, separately-called contract (`storeCorruptionContract`) rather than
  * an optional field checked at runtime — a test suite that only exists for
  * some implementations is a static fact about the file, not a branch inside it.
@@ -46,11 +54,13 @@ export interface StoreUnderTest {
 export interface StoreCorruptionUnderTest extends StoreUnderTest {
   readonly corrupt: (scratchDir: string, id: TrakId) => void
   /**
-   * File only: make `id`'s log unreadable *as bytes*, without writing a line
+   * Make `id`'s log unreadable *as bytes*, without writing a line
    * into it. The other half of the pair — a store that cannot answer must not
    * be reported the way a store that answered with the wrong thing is.
    */
   readonly unreadable: (scratchDir: string, id: TrakId) => void
+  /** Replace `id`'s saved summary with text that does not decode. */
+  readonly corruptSummary: (scratchDir: string, id: TrakId) => void
 }
 
 const freshId = (label: string): TrakId =>
@@ -284,12 +294,136 @@ const conflictCases = (c: StoreUnderTest): void => {
   })
 }
 
+/** A log that leaves its trak archived, two events long whatever `why` says. */
+const putAway = (why: string) => [Events.trakCreated("a"), Events.abandoned(why)]
+
+const summaryFrom = (id: TrakId, log: readonly Event[]): TrakSummary => {
+  const made = summaryOf(replayHistory(id, log), log.length)
+  if (made === undefined) throw new Error("the log is not of an archived trak")
+  return made
+}
+
+/** Append `log` to a trak with none, and answer its version and the summary it gives. */
+const archivedIn = async (store: StoreShape, id: TrakId, log: readonly Event[]) => {
+  await Effect.runPromise(store.append(id, log, { after: 0 }))
+  const version = (await Effect.runPromise(store.versions(id))).log
+  return { version, summary: summaryFrom(id, log) }
+}
+
+/** Every field filled, the optional ones included, so the round trip covers the whole shape. */
+const fullSummary = (events: number): TrakSummary => ({
+  format: 7,
+  events,
+  title: "a title\nof two lines",
+  parentless: false,
+  owed: {
+    underway: false,
+    watched: true,
+    conversation: true,
+    proposal: true,
+    outcome: { outcome: "landed", since: undefined },
+    handOffs: [{ step: 2, handOff: ["one", "two"] }],
+  },
+  owner: UserId.make("gh:1"),
+  shares: new Map([
+    [UserId.make("gh:2"), "drive"],
+    [UserId.make("gh:3"), "watch"],
+  ]),
+  above: { goal: GoalId.make("g-1") },
+})
+
+/**
+ * `summaries` and `saveSummary`: what is saved reads back beside the log's length now, and
+ * nothing is saved for a log that is not the one the summary was made from.
+ */
+const summaryCases = (c: StoreUnderTest): void => {
+  it("reads every saved summary back whole, beside its log's length now", async () => {
+    const a = freshId("summary-a")
+    const b = freshId("summary-b")
+    const unsaved = freshId("summary-none")
+    await inStore(c.layer, async (store) => {
+      const load = () => Effect.runPromise(store.summaries())
+      expect(await load()).toEqual([])
+      const inA = await archivedIn(store, a, putAway("no"))
+      const inB = await archivedIn(store, b, putAway("no"))
+      await archivedIn(store, unsaved, putAway("no"))
+      await Effect.runPromise(store.saveSummary(a, fullSummary(2), inA.version))
+      await Effect.runPromise(store.saveSummary(b, inB.summary, inB.version))
+      const saved = await load()
+      expect(saved).toHaveLength(2)
+      expect(saved.find((s) => s.id === a)).toStrictEqual({
+        id: a,
+        summary: fullSummary(2),
+        logged: 2,
+      })
+      expect(saved.find((s) => s.id === b)).toStrictEqual({
+        id: b,
+        summary: inB.summary,
+        logged: 2,
+      })
+    })
+  })
+
+  it("shows a summary short of its log after an append, and takes a new one in its place", async () => {
+    const id = freshId("summary-behind")
+    await inStore(c.layer, async (store) => {
+      const { summary, version } = await archivedIn(store, id, putAway("no"))
+      await Effect.runPromise(store.saveSummary(id, summary, version))
+      await Effect.runPromise(store.append(id, [Events.worktreeRemoved()], { after: 2 }))
+      expect(await Effect.runPromise(store.summaries())).toMatchObject([
+        { summary: { events: 2 }, logged: 3 },
+      ])
+      const now = (await Effect.runPromise(store.versions(id))).log
+      await Effect.runPromise(store.saveSummary(id, { ...summary, events: 3 }, now))
+      expect(await Effect.runPromise(store.summaries())).toMatchObject([
+        { summary: { events: 3 }, logged: 3 },
+      ])
+    })
+  })
+
+  it("saves nothing for a log that moved since it was read, or one of another length", async () => {
+    const id = freshId("summary-moved")
+    await inStore(c.layer, async (store) => {
+      const { summary, version } = await archivedIn(store, id, putAway("no"))
+      // Saved as if made from a later log: it would look current once the log grew to it.
+      await Effect.runPromise(store.saveSummary(id, { ...summary, events: 3 }, version))
+      expect(await Effect.runPromise(store.summaries())).toEqual([])
+      await Effect.runPromise(store.append(id, [Events.worktreeRemoved()], { after: 2 }))
+      await Effect.runPromise(store.saveSummary(id, { ...summary, events: 3 }, version))
+      expect(await Effect.runPromise(store.summaries())).toEqual([])
+    })
+  })
+
+  it("removes the summary with its trak, and saves none of the old log for one made again", async () => {
+    const id = freshId("summary-remade")
+    const other = freshId("summary-kept")
+    await inStore(c.layer, async (store) => {
+      const old = await archivedIn(store, id, putAway("no"))
+      const kept = await archivedIn(store, other, putAway("no"))
+      await Effect.runPromise(store.saveSummary(id, old.summary, old.version))
+      await Effect.runPromise(store.saveSummary(other, kept.summary, kept.version))
+      const ids = async () => (await Effect.runPromise(store.summaries())).map((s) => s.id)
+      await Effect.runPromise(store.remove(id))
+      expect(await ids()).toEqual([other])
+      // A save that was under way across the remove brings nothing back.
+      await Effect.runPromise(store.saveSummary(id, old.summary, old.version))
+      expect(await Effect.runPromise(store.list())).toEqual([other])
+      // As many events as the old log, so the length alone could not tell the two apart.
+      await archivedIn(store, id, putAway("for another reason"))
+      expect(await ids()).toEqual([other])
+      await Effect.runPromise(store.saveSummary(id, old.summary, old.version))
+      expect(await ids()).toEqual([other])
+    })
+  })
+}
+
 /** Run this against any Store implementation. */
 export const storeContract = (c: StoreUnderTest): void => {
   describe(`Store contract: ${c.label}`, () => {
     viewCases(c)
     removeCases(c)
     conflictCases(c)
+    if (c.savesOwnSummaries !== true) summaryCases(c)
 
     it("round-trips every event variant, in order", async () => {
       const id = freshId("roundtrip")
@@ -432,6 +566,29 @@ export const storeCorruptionContract = (c: StoreCorruptionUnderTest): void => {
         }
 
         expect(await Effect.runPromise(store.events(good))).toHaveLength(1)
+      })
+    })
+
+    it("leaves out a summary that will not decode, and still loads the rest", async () => {
+      const bad = freshId("summary-bad")
+      const good = freshId("summary-good")
+      await inStore(c.layer, async (store, scratchDir) => {
+        const inBad = await archivedIn(store, bad, putAway("no"))
+        const inGood = await archivedIn(store, good, putAway("no"))
+        await Effect.runPromise(store.saveSummary(bad, inBad.summary, inBad.version))
+        await Effect.runPromise(store.saveSummary(good, inGood.summary, inGood.version))
+        c.corruptSummary(scratchDir, bad)
+        expect((await Effect.runPromise(store.summaries())).map((s) => s.id)).toEqual([good])
+      })
+    })
+
+    it("counts a log beside its summary without decoding any line of it", async () => {
+      const id = freshId("summary-undecoded")
+      await inStore(c.layer, async (store, scratchDir) => {
+        const { summary, version } = await archivedIn(store, id, putAway("no"))
+        await Effect.runPromise(store.saveSummary(id, summary, version))
+        c.corrupt(scratchDir, id)
+        expect(await Effect.runPromise(store.summaries())).toMatchObject([{ id, logged: 3 }])
       })
     })
 

@@ -14,10 +14,9 @@
 // simply stops being found. That is also what re-arms every wait on boot — the first
 // sweep finds them, and the interval is read off the log's own record of the last answer.
 //
-// **The first sweep is also the pass that fills the `Archive`.** Every read goes
-// through `liveTrak`, which classifies what it reads and skips what is already
-// classified — so at boot every log is opened once, and from the second tick on a
-// put-away trak costs nothing. An archived trak is never waiting, so nothing is missed.
+// **A put-away trak costs nothing.** Every read goes through `liveTrak`, which skips what
+// the `Archive` holds, and that is filled before the first sweep. An archived trak is never
+// waiting, so nothing is missed. The first sweep shares the reads of the rest of the start.
 // **An idle trak is skipped the same way**, off the `Idle` memory: idle means no wait the
 // sweep asks, so its log is not opened until an append makes the memory read it again.
 //
@@ -49,6 +48,7 @@ import { Idle } from "../workflow/ports/idle.js"
 import { heldJob, type Locks } from "../workflow/ports/locks.js"
 import { libraryNow } from "../workflow/ports/project-files.js"
 import { Store } from "../workflow/ports/store.js"
+import { StartReads } from "../workflow/ports/start-reads.js"
 import type { StoreFailed } from "../workflow/ports/store-errors.js"
 import { liveTrak } from "./archive.js"
 import { BootPasses } from "./boot-passes.js"
@@ -177,7 +177,7 @@ export const ConditionsLayer = Layer.effect(
     const library = yield* libraryNow
     /** What `liveTrak` reads with — the store, the set and the permits — taken here so
      *  the sweep is an Effect with nothing left to ask for. */
-    const reading = yield* Effect.context<Store | Archive | Idle | Locks>()
+    const reading = yield* Effect.context<Store | Archive | Idle | Locks | StartReads>()
     /** When each waiting trak was last asked, by this process. See the module header. */
     const askedAt = yield* Ref.make(HashMap.empty<TrakId, number>())
 
@@ -256,10 +256,11 @@ export const ConditionsLayer = Layer.effect(
 export const startConditionSweep: Effect.Effect<
   void,
   never,
-  Conditions | BootPasses | Locks | Scope.Scope
+  Conditions | BootPasses | Locks | StartReads | Scope.Scope
 > = Effect.gen(function* () {
   const conditions = yield* Conditions
   const passes = yield* BootPasses
+  const reads = yield* StartReads
   yield* Effect.forkScoped(
     heldJob(
       "conditions",
@@ -268,6 +269,7 @@ export const startConditionSweep: Effect.Effect<
           conditions.sweep.pipe(
             Effect.zipRight(passes.finished("conditions")),
             Effect.catchAll((e) => Effect.logWarning(`conditions: a sweep failed: ${e.reason}`)),
+            Effect.ensuring(reads.passed("conditions")),
           ),
           Schedule.spaced(SWEEP_EVERY),
         ),

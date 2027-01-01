@@ -19,7 +19,7 @@ import type { Trak, TrakId } from "../domain/trak.js"
  * first read after one reads the log and classifies it again — under the log permit, as
  * `Archive` is, by `src/app/archive.ts`. A row is kept only against the log length it was
  * classified at, so a row built from a read an append has overtaken is dropped rather
- * than served. A daemon restart forgets it all, and the first sweep fills it again.
+ * than served. A daemon restart forgets it all, and the reads of the next start fill it again.
  */
 export interface IdleShape {
   /** Whether the trak is idle at `now`. `false` for one nothing has classified since its last append. */

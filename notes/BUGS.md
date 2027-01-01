@@ -41,3 +41,8 @@
   never reached and the reason says `starting its script` rather than naming `env.sh`. Turns and
   checks have no stage limits and wait the whole timeout. Found by reading; not reproduced. A
   stage for the script's own run, or a pause of the limit while it runs, would fix it.
+- **One trak whose log cannot be read keeps every conversation owed at boot from starting.**
+  `kickOwed` in `src/app/composer-drives.ts` catches a failure around its whole loop, so the
+  traks listed after the unreadable one are never asked, and their waiting messages stay unread
+  until somebody writes to them again. Found by reading. Catching the failure per trak, as
+  `reconcileGoals` does for a proposed goal, fixes it.

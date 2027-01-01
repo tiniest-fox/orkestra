@@ -21,13 +21,15 @@
 // classified here, after the write, from what the whole append left. The `Idle` memory
 // is told only that the log moved: the store stamps each event's time as it writes it, so
 // the events in hand carry none, and the next read classifies from the log as written.
+// An append that leaves the trak archived also saves its summary, which the next start fills
+// the `Archive` from, and every append and remove drops the read a start shares (`StartReads`).
 //
 // It assumes exactly what `store-file.ts` already assumes: one writer per trak at a
 // time, which `Locks.withLog` holds up. Two concurrent appends to one id would
 // interleave the read and the write of its cursor, and the seq numbers would then
 // disagree with the file they claim to count.
 //
-// **Under an external store it publishes nothing**, and the store is handed through unchanged.
+// **Under an external store it publishes nothing**, and only drops the shared read.
 // Several engine copies write there, so no copy sees every append made, and the store's
 // own news of each write is what the store watch (`EngineSeams.watch`) publishes from — every copy the
 // same frames, its own appends included.
@@ -36,10 +38,12 @@ import { Effect, HashMap, Layer, Option, Ref } from "effect"
 import type { TranscriptEntry } from "../../agent/types/transcript-entry.js"
 import type { Event } from "../domain/event.js"
 import { applyEvent, replayHistory } from "../domain/replay.js"
-import type { Trak, TrakId } from "../domain/trak.js"
+import { archived, type Trak, type TrakId } from "../domain/trak.js"
 import { Archive } from "../ports/archive.js"
 import { Idle } from "../ports/idle.js"
 import { Feed, Frame } from "../ports/feed.js"
+import { keepSummary } from "../ports/keep-summary.js"
+import { StartReads } from "../ports/start-reads.js"
 import { Store, type StoreShape } from "../ports/store.js"
 import { type AppendAt, type AppendFailed, StoreFailed } from "../ports/store-errors.js"
 import { StoreWatch } from "../ports/store-watch.js"
@@ -54,10 +58,21 @@ interface Cursor {
   readonly trak: Trak
 }
 
+/**
+ * `inner`, each append and remove dropping the trak's shared read however it ends: one that
+ * failed or was interrupted may have written.
+ */
+const droppingReads = (inner: StoreShape, drop: (id: TrakId) => Effect.Effect<void>) =>
+  ({
+    ...inner,
+    append: (id, events, at) => Effect.ensuring(inner.append(id, events, at), drop(id)),
+    remove: (id) => Effect.ensuring(inner.remove(id), drop(id)),
+  }) satisfies StoreShape
+
 const decorator = Layer.effect(
   Store,
   Effect.gen(function* () {
-    const inner = yield* Store
+    const inner = droppingReads(yield* Store, (yield* StartReads).drop)
     if (Option.isSome(yield* Effect.serviceOption(StoreWatch))) return inner
     const feed = yield* Feed
     const archive = yield* Archive
@@ -129,6 +144,7 @@ const decorator = Layer.effect(
         // From what the whole append left, not per event: a close is `Closed` then
         // `WorktreeRemoved` in one append, and only the end state is a fact anyone reads.
         yield* archive.classify(trak)
+        if (archived(trak.state)) yield* keepSummary(inner, id)
       })
 
     const appendTranscript = (
@@ -162,7 +178,8 @@ const decorator = Layer.effect(
 )
 
 /**
- * Wrap a Store so its appends reach the `Feed` and keep the `Archive` and `Idle` current.
+ * Wrap a Store so its appends reach the `Feed`, keep the `Archive` and `Idle` current and
+ * drop the shared read of a start.
  *
  * Takes the inner layer rather than naming `FileStoreLayer`, so a test can watch a
  * memory store — the decorator is about the port, and tying it to one adapter would
@@ -170,4 +187,5 @@ const decorator = Layer.effect(
  */
 export const publishingStore = <E, R>(
   inner: Layer.Layer<Store, E, R>,
-): Layer.Layer<Store, E, R | Feed | Archive | Idle> => decorator.pipe(Layer.provide(inner))
+): Layer.Layer<Store, E, R | Feed | Archive | Idle | StartReads> =>
+  decorator.pipe(Layer.provide(inner))

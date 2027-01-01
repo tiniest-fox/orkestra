@@ -67,9 +67,9 @@ const seamOf = (id: TrakId) =>
  * which `summaryFor` sets on it.
  *
  * **A trak that is put away is nothing to show, and its log is not opened for it.**
- * `liveTrak` answers off the `Archive` first, and classifies what it does read — so the
- * first list after a boot reads every log the sweep has not yet reached, and no list
- * after that opens an archived one.
+ * `liveTrak` answers off the `Archive` first, which is filled before the first list, so no
+ * list opens an archived one; and while the engine starts a list shares the reads the
+ * engine's own checks make.
  *
  * **An idle trak is its kept row, and its log is not opened for it either.** `Idle` holds
  * the row the last read built, until an append moves the log; a trak nothing drives that

@@ -2,6 +2,7 @@ import { Context, type Effect } from "effect"
 import type { McpView } from "../../agent/types/mcp.js"
 import type { TranscriptEntry } from "../../agent/types/transcript-entry.js"
 import type { Event } from "../domain/event.js"
+import type { TrakSummary } from "../domain/summary.js"
 import type { TrakId } from "../domain/trak.js"
 import type { AppendAt, AppendFailed, StoreFailed, StoreUndecodable } from "./store-errors.js"
 
@@ -15,6 +16,17 @@ import type { AppendAt, AppendFailed, StoreFailed, StoreUndecodable } from "./st
 export interface StoreVersions {
   readonly log: string
   readonly transcript: string
+}
+
+/** One saved summary, and how many events its trak's log holds now. */
+export interface SavedSummary {
+  readonly id: TrakId
+  readonly summary: TrakSummary
+  /**
+   * The log's length as of this load, which is not always `summary.events`: the log may have
+   * grown since the save, and the reader is the one that compares the two.
+   */
+  readonly logged: number
 }
 
 /**
@@ -52,8 +64,40 @@ export interface StoreShape {
     call: string,
   ) => Effect.Effect<McpView | undefined, StoreFailed | StoreUndecodable>
   /**
-   * Wipe one trak — the event log, the transcript and every view kept. Unknown id: a
-   * no-op. `FileStoreLayer` implements this by removing the whole trak
+   * Every summary saved, each with its trak's log length now. One call for the whole store,
+   * since a start makes it before anything else: an adapter counts a log without parsing any
+   * line of it, and a database answers in one query.
+   *
+   * **A summary that will not decode is left out, never a failure** — the same answer as one
+   * never saved, for which the reader reads the log. `StoreFailed` is only a store that could
+   * not answer. One of another `format` that does decode is returned, for the reader to refuse.
+   *
+   * **A summary must not survive its log, whoever removed the trak.** An older release can
+   * share the store, and its `remove` knows no summaries: one it left behind would look
+   * current for a trak made again under the same id with as many events, and could show it to
+   * the wrong person. So a database ties the two together itself, by a trigger or a foreign
+   * key, rather than in this release's `remove` alone.
+   */
+  readonly summaries: () => Effect.Effect<readonly SavedSummary[], StoreFailed>
+  /**
+   * Keep `summary` for `id`, replacing the one before it. `version` is the `versions(id).log`
+   * the caller read **before** it read the events the summary was made from.
+   *
+   * **Writes nothing, and does not fail, unless the log's version is still `version` and its
+   * length is `summary.events`**, both checked in the transaction that writes. The length
+   * alone is not enough: a trak removed and made again under the same id reaches the same
+   * length with another log. Held to both, a summary can only ever be of the log as it stood,
+   * so any later append leaves it visibly short — on a store several engines write to, where
+   * no permit covers them all, as much as on one.
+   */
+  readonly saveSummary: (
+    id: TrakId,
+    summary: TrakSummary,
+    version: string,
+  ) => Effect.Effect<void, StoreFailed>
+  /**
+   * Wipe one trak — the event log, the transcript, every view kept and its summary. Unknown
+   * id: a no-op. `FileStoreLayer` implements this by removing the whole trak
    * directory, which also deletes any `run.json` a `Runs` implementation
    * keeps beside it — a cross-port dependency this contract does not
    * otherwise know about. A caller that wants custody cleared too must close

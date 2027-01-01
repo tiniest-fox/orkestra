@@ -32,9 +32,8 @@ import {
   subgoalOutcome,
   subgoalUnfiled,
 } from "../workflow/domain/goal.js"
-import { type Owed, owedOf } from "../workflow/domain/owed.js"
+import type { Owed } from "../workflow/domain/owed.js"
 import type { GoalId, TrakId } from "../workflow/domain/trak.js"
-import { Archive } from "../workflow/ports/archive.js"
 import { GoalStore } from "../workflow/ports/goal-store.js"
 import { HostedProcesses } from "../workflow/ports/hosted-processes.js"
 import { Idle } from "../workflow/ports/idle.js"
@@ -44,10 +43,11 @@ import { Runs } from "../workflow/ports/runs.js"
 import { SeamStatuses } from "../workflow/ports/seam-status.js"
 import { Seeds } from "../workflow/ports/seeds.js"
 import { Setups } from "../workflow/ports/setups.js"
+import type { Live } from "../workflow/ports/start-reads.js"
 import { Store } from "../workflow/ports/store.js"
 import type { StoreUndecodable } from "../workflow/ports/store-errors.js"
 import { Units } from "../workflow/ports/units.js"
-import { type Live, liveTrak } from "./archive.js"
+import { standingOf } from "./archive.js"
 import { BootPasses } from "./boot-passes.js"
 import { ComposerDrives } from "./composer-drives.js"
 import { foundWait } from "./conditions.js"
@@ -133,20 +133,13 @@ const waitPart = (lib: Library, live: Live, now: number): Part => {
 /** What is known of a trak: what its log owes, and the log itself where it had to be opened. */
 const knownOf = (id: TrakId, moving: boolean, now: number) =>
   Effect.gen(function* () {
-    const archive = yield* Archive
     const idle = yield* Idle
-    const putAway = yield* archive.owed(id)
-    if (putAway !== undefined) return { owed: putAway, live: undefined }
     // The caller's to ask before `idleAt`: a trak something drives is never idle.
     if (!moving && (yield* idle.idleAt(id, now))) {
       const owed = yield* idle.owed(id)
       if (owed !== undefined) return { owed, live: undefined }
     }
-    const live = yield* liveTrak(id)
-    if (live !== undefined) return { owed: owedOf(live.trak, live.events), live }
-    // Put away, as the read has just learned.
-    const learned = yield* archive.owed(id)
-    return learned === undefined ? undefined : { owed: learned, live: undefined }
+    return yield* standingOf(id)
   }).pipe(Effect.catchTag("StoreUndecodable", leftOut))
 
 /** One trak: what it adds to the report, and what its goal compares its own log with. */

@@ -315,8 +315,10 @@ and the wait is never asked again with nothing on screen saying so.
 **New work a log leaves for the engine is a field of `Owed`**, in `domain/owed.ts`, or for a
 goal an arm of `goalActedOn` in `src/app/rest-report.ts`. The rest report never opens an idle
 or archived trak's log, so work missing from `Owed` reads as none, and a host stops the engine
-over it. `waitPart` there reads every engine condition as a wait on GitHub, which does not hold
-the engine awake, so a condition that waits on anything else is told apart there.
+over it. A new `Owed` field, or a changed answer in an old one, raises `SUMMARY_FORMAT`, or an
+archived trak keeps the answer an older build saved. `waitPart` in `rest-report.ts` reads every
+engine condition as a wait on GitHub, which does not hold the engine awake, so a condition that
+waits on anything else is told apart there.
 
 **A person's `SkipChecksChanged` is honoured in the `RunChecks` handler, for the same
 reason** — it is the one place the list is read. `Trak.skippingChecks` is `holding`'s
@@ -813,10 +815,26 @@ second source for one.**
   and the file and memory adapters accept it and ignore it. Pass `locks.fenced(id, after)`
   rather than building `{after}` at a site a drive appends from, or that append carries no
   fence and a copy that lost the lease writes over the one that took it.
+- **`Store.summaries` and `saveSummary` keep a `TrakSummary` per archived trak**, derived
+  from its log and usable only past two checks: its `events` equals the log's length now,
+  and its `format` is this build's `SUMMARY_FORMAT` (`domain/summary.ts`). **Raise that
+  number whenever the same log would give a different summary**: a changed field of
+  `TrakSummary` or `Owed`, or a change to replay or to anything `summaryOf` calls. Without
+  it a start trusts the old owner and shares, which can show a trak to the wrong person.
+  `summary.test.ts` catches only what its fixed logs reach, so a change they miss adds a
+  log there. Save with the `versions(id).log` read *before* the events: a trak removed and
+  made again can reach the same length with another log.
+- **A `Store` adapter deletes a summary with its log in the database itself**, by a trigger
+  or a foreign key. An older release's `remove` knows no summaries, and one left behind
+  looks current for a trak made again at the same length. `storeContract` does not test
+  this, so the adapter tests it itself, as `test/contract/store-sqlite.test.ts` does. The
+  rest of what an adapter owes is on `summaries` and `saveSummary` in `ports/store.ts`.
 - **`Archive` is derived state the daemon keeps rather than replays, and every append
   maintains it.** It holds the ids `archived` answers true for, so the list and the
-  condition sweep skip a put-away trak without opening its log: one full pass at boot
-  fills it, and `publishingStore` classifies what each append left the trak as. **A
+  condition sweep skip a put-away trak without opening its log. A start fills it from
+  the summaries, and from the log of each trak whose summary is missing or stale
+  (`src/app/archive-fill.ts`), and `publishingStore` classifies what each append left the
+  trak as and saves the summary of one it left archived. **A
   second way into the log freezes it** — an inner `append` called directly, a `Store`
   layer built without that decorator — and a trak that ended stays on the list until the
   daemon restarts. Nothing fails, which is why the rule is written down rather than

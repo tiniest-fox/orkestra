@@ -44,6 +44,7 @@ import { ShellHostedProcessesLayer } from "../../src/workflow/adapters/processes
 import { publishingRuns } from "../../src/workflow/adapters/runs-publishing.js"
 import { MemoryStoreLayer } from "../../src/workflow/adapters/store-memory.js"
 import { MemoryArchiveLayer } from "../../src/workflow/adapters/archive-memory.js"
+import { StartReadsLayer } from "../../src/app/start-reads.js"
 import { MemoryIdleLayer } from "../../src/workflow/adapters/idle-memory.js"
 import { PubSubFeedLayer } from "../../src/workflow/adapters/feed-pubsub.js"
 import { publishingGoalStore } from "../../src/workflow/adapters/goal-store-publishing.js"
@@ -279,6 +280,7 @@ export const scenario = (
       Layer.provideMerge(PubSubFeedLayer),
       Layer.provideMerge(MemoryArchiveLayer),
       Layer.provideMerge(MemoryIdleLayer),
+      Layer.provideMerge(StartReadsLayer),
     )
 
     // The permits every `advance` takes, and the map a forked drive lives in. Here

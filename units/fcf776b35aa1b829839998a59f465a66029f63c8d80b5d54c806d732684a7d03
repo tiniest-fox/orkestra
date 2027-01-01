@@ -1,3 +1,14 @@
+client/src/features/goal/GoalPage.test.tsx
+client/src/features/trak-detail/TrakDetailPage.endings.test.tsx
+client/src/features/trak-detail/TrakDetailPage.test.tsx
+src/app/conditions.test.ts
+src/app/dto.test.ts
+src/app/push.test.ts
+src/app/report.test.ts
+src/cli/logic/render.test.ts
+src/supervisor/engine.test.ts
+src/supervisor/notice.test.ts
+src/supervisor/watch.test.ts
 test/contract/checks-shell.test.ts
 test/contract/environment-shell.test.ts
 test/contract/provider-mcp-config.test.ts
@@ -86,6 +97,7 @@ test/e2e/snapshot-logs.test.ts
 test/e2e/spawn-inherits.test.ts
 test/e2e/spawn-landing.test.ts
 test/e2e/spawn.test.ts
+test/e2e/spawned-record.test.ts
 test/e2e/stage-memory.test.ts
 test/e2e/stage-times.test.ts
 test/e2e/steering.test.ts

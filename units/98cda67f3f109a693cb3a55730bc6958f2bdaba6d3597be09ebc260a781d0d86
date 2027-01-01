@@ -1,0 +1,5 @@
+test/e2e/auto-merge.test.ts
+test/e2e/deploy.test.ts
+test/e2e/http-api.test.ts
+test/e2e/process-tunnel.test.ts
+test/e2e/units.test.ts

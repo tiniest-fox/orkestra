@@ -48,6 +48,11 @@ const BUSY_MS = 5_000
 // `versions` counts the writes to each trak's log and transcript, a remove counting as one
 // to both, so a trak removed and made again never reads as unchanged. Its row outlives the
 // remove for that reason.
+//
+// A trak's summary goes with its log by the trigger, not by a statement in `removeOf`: the
+// trigger is kept in the file, so it also runs where an older release, which knows no
+// summaries, removes the trak. A summary left behind there would match a trak made again
+// under the same id with as many events.
 const SCHEMA = `
   create table if not exists log (of text not null, key text not null, line text not null);
   create index if not exists log_by_key on log (of, key);
@@ -60,6 +65,10 @@ const SCHEMA = `
     key text primary key, log integer not null default 0, transcript integer not null default 0
   );
   create table if not exists summaries (key text primary key, summary text not null);
+  create trigger if not exists summary_goes_with_log after delete on log when old.of = 'trak'
+  begin
+    delete from summaries where key = old.key;
+  end;
   create table if not exists kept (key text primary key, value text not null);
 `
 
@@ -270,7 +279,6 @@ const removeOf =
         sql.prepare("delete from log where of = 'trak' and key = ?").run(id)
         sql.prepare("delete from transcript where of = 'trak' and key = ?").run(id)
         sql.prepare("delete from views where key = ?").run(id)
-        sql.prepare("delete from summaries where key = ?").run(id)
         bump(sql, id, "log")
         bump(sql, id, "transcript")
       }),

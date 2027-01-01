@@ -71,6 +71,12 @@ export interface StoreShape {
    * **A summary that will not decode is left out, never a failure** — the same answer as one
    * never saved, for which the reader reads the log. `StoreFailed` is only a store that could
    * not answer. One of another `format` that does decode is returned, for the reader to refuse.
+   *
+   * **A summary must not survive its log, whoever removed the trak.** An older release can
+   * share the store, and its `remove` knows no summaries: one it left behind would look
+   * current for a trak made again under the same id with as many events, and could show it to
+   * the wrong person. So a database ties the two together itself, by a trigger or a foreign
+   * key, rather than in this release's `remove` alone.
    */
   readonly summaries: () => Effect.Effect<readonly SavedSummary[], StoreFailed>
   /**

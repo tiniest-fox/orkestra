@@ -294,6 +294,69 @@ describe("an engine started on a store of archived traks", () => {
   })
 })
 
+/** Enough that saving them one after another outlasts the requests made meanwhile. */
+const MANY = Array.from({ length: 40 }, (_, i) => `old-${String(i)}`)
+
+/** The engine's own stores, each read of a log and each finished save noted. */
+const notedStores =
+  (reads: TrakId[], saves: TrakId[]): EngineSeams["stores"] =>
+  (cwd, _lib, proc) =>
+    Layer.effect(
+      Store,
+      Effect.map(Store, (inner) => ({
+        ...inner,
+        events: (trak: TrakId) => {
+          reads.push(trak)
+          return inner.events(trak)
+        },
+        saveSummary: (...args: Parameters<typeof inner.saveSummary>) =>
+          Effect.tap(inner.saveSummary(...args), () => Effect.sync(() => saves.push(args[0]))),
+      })),
+    ).pipe(Layer.provideMerge(sqliteStoresOf(cwd, proc)))
+
+/** A store of `MANY` archived traks with no summaries. */
+const firstStart = async (name: string) => {
+  const project = emptyProject(name)
+  const putAway = [Events.trakCreated("old"), Events.abandoned("no"), Events.worktreeRemoved()]
+  await seeded(project, Object.fromEntries(MANY.map((t) => [t, putAway])), running([]))
+  return project
+}
+
+/** An engine on it, with what it reads and saves. */
+const noted = async (project: string) => {
+  const [reads, saves]: [TrakId[], TrakId[]] = [[], []]
+  const engine = await boot({ project, seams: () => ({ stores: notedStores(reads, saves) }) })
+  return { engine, reads, saves }
+}
+
+describe("the saves of a first start", () => {
+  it("begin after the engine is ready and has answered its first list", async () => {
+    const { engine, saves } = await noted(await firstStart("archive-ready"))
+    expect(saves).toEqual([])
+    expect(decodeList(await engine.get("/api/traks"))).toMatchObject({ archived: MANY.length })
+    expect(saves).toEqual([])
+  })
+
+  it("leave room for a request, and end part way at a stop, for the next start to go on", async () => {
+    const project = await firstStart("archive-stopped")
+    const { engine, saves } = await noted(project)
+    await Effect.runPromise(until(Effect.sync(() => saves.length > 0)))
+    expect(decodeList(await engine.get("/api/traks"))).toMatchObject({ archived: MANY.length })
+    expect(saves.length).toBeLessThan(MANY.length)
+    await engine.handle.stop()
+    const saved = [...saves]
+    expect(saved.length).toBeLessThan(MANY.length)
+    expect(await onFile(project, savedCount(saved.length))).toBe(true)
+
+    const next = await noted(project)
+    const left = MANY.filter((t) => !saved.includes(id(t)))
+    expect(next.reads.toSorted()).toEqual(left.toSorted())
+    expect(decodeList(await next.engine.get("/api/traks"))).toMatchObject({
+      archived: MANY.length,
+    })
+  })
+})
+
 const TALKS = "And the config file?"
 /** Work a stopped engine left: a conversation, and what three archived traks owe a goal. */
 const OWING: Logs = {

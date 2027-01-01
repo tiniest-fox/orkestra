@@ -7,6 +7,7 @@ import { join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import {
   Deferred,
+  Duration,
   Effect,
   Exit,
   Fiber,
@@ -19,7 +20,7 @@ import {
 } from "effect"
 import { afterEach, describe, expect, it } from "vitest"
 import { liveTrak } from "../../src/app/archive.js"
-import { archiveFillLayer, START_LIMIT } from "../../src/app/archive-fill.js"
+import { archiveFillLayer, SAVES_AFTER, START_LIMIT } from "../../src/app/archive-fill.js"
 import { type EngineActions, EngineActionsLayer } from "../../src/app/engine-actions.js"
 import type { EngineHandle } from "../../src/app/engine-handle.js"
 import { PublicPeopleLayer } from "../../src/app/people.js"
@@ -40,7 +41,7 @@ import { type StartPass, StartReads } from "../../src/workflow/ports/start-reads
 import { Store, type StoreShape } from "../../src/workflow/ports/store.js"
 import { StoreFailed, StoreUndecodable } from "../../src/workflow/ports/store-errors.js"
 import { type StoreChange, StoreWatch } from "../../src/workflow/ports/store-watch.js"
-import { gatedClock } from "../support/clock.js"
+import { gatedClock, skippingClock } from "../support/clock.js"
 import { timesRead } from "../support/counting-store.js"
 import { emptyProject, type Given, probe, started } from "../support/in-process.js"
 import { seedLog } from "../support/seed.js"
@@ -155,7 +156,10 @@ const start = <A, E>(
     return Effect.scoped(Effect.provide(body, watched))
   })
 
-const passAll = Effect.flatMap(StartReads, (reads) => Effect.forEach(PASSES, reads.passed))
+/** Every first pass ended, and the engine answering: what the saves wait for. */
+const passAll = Effect.flatMap(StartReads, (reads) =>
+  Effect.zipRight(Effect.forEach(PASSES, reads.passed), reads.answering),
+)
 
 const until = <E, R>(asked: Effect.Effect<boolean, E, R>) =>
   Effect.repeat(asked, { until: (yes) => yes, schedule: Schedule.spaced("1 millis") }).pipe(
@@ -195,6 +199,7 @@ const run = <A, E>(body: (kept: Kept) => Effect.Effect<A, E, Scope.Scope>): Prom
   Effect.runPromise(
     Effect.scoped(Effect.flatMap(keptStore, body)).pipe(
       Effect.provide(MemoryStoreLayer),
+      Effect.withClock(skippingClock(Duration.toMillis(SAVES_AFTER))),
       Effect.orDie,
     ),
   )
@@ -302,6 +307,24 @@ it("a start from summaries saves nothing before the start is over, and nothing a
     }),
   ))
 
+it("a start from summaries saves nothing until the engine answers, though its passes have ended", () =>
+  run(
+    Effect.fn(function* (kept: Kept) {
+      yield* start(
+        kept,
+        Effect.gen(function* () {
+          const reads = yield* StartReads
+          yield* Effect.forEach(PASSES, reads.passed)
+          yield* reads.ended
+          yield* Effect.repeatN(Effect.yieldNow(), 100)
+          expect(kept.asked).toEqual([])
+          yield* reads.answering
+          yield* until(savedCount(kept, ARCHIVED.length))
+        }),
+      )
+    }),
+  ))
+
 it("a start from summaries starts, appends and reads where no summary can be saved", () =>
   run(
     Effect.fn(function* (kept: Kept) {
@@ -391,6 +414,7 @@ it("the shared read of a start is let go of at the time limit where a first pass
       Effect.gen(function* () {
         const reads = yield* StartReads
         yield* Effect.forEach(PASSES.slice(1), reads.passed)
+        yield* reads.answering
         yield* lengthOf(LIVE)
         expect(timesRead(kept.reads, LIVE)).toBe(1)
         // Elapsed again each time round: the limit's sleep may not have begun yet.

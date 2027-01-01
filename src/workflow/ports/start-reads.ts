@@ -44,6 +44,10 @@ export interface StartReadsShape {
   readonly release: Effect.Effect<void>
   /** Waits for the start to end. */
   readonly ended: Effect.Effect<void>
+  /** The engine has begun to answer requests, which may be before or after the start ends. */
+  readonly answering: Effect.Effect<void>
+  /** Waits for `answering`: what the boot and the first list should not share the process with. */
+  readonly answered: Effect.Effect<void>
 }
 
 export class StartReads extends Context.Tag("workflow/StartReads")<StartReads, StartReadsShape>() {}

@@ -4,7 +4,7 @@
 // A trak whose saved summary is still of its log goes in the archived set with its log shut.
 // Every other log is read here, once, through the shared reads, so what follows finds the
 // live ones already read. A store no release saved a summary in has every log read, and the
-// summaries that gives are saved only once the start is over.
+// summaries that gives are saved only once the start is over and the engine answers.
 
 import { Duration, Effect, ExecutionStrategy, Exit, Layer, Option, Scope, Stream } from "effect"
 import { SUMMARY_FORMAT, summaryOf, type TrakSummary } from "../workflow/domain/summary.js"
@@ -23,6 +23,12 @@ import { asEngineAction } from "./engine-actions.js"
  * its job, a drill runs none, and the forge can be slow to answer.
  */
 export const START_LIMIT = Duration.minutes(1)
+
+/** How long after the engine answers the saves begin, which leaves the first list to itself. */
+export const SAVES_AFTER = Duration.seconds(1)
+
+/** The shortest pause after a save. */
+const BETWEEN_SAVES = Duration.millis(10)
 
 /** A summary made from a log this start read, still to be saved. */
 interface Unsaved {
@@ -88,18 +94,27 @@ const fillArchive = Effect.gen(function* () {
 )
 
 /**
- * Save what the fill made. One warning for all that fail, since a store that refuses one save
- * refuses every one; the next start makes them again.
+ * Save what the fill made, once the engine answers. One warning for all that fail, since a
+ * store that refuses one save refuses every one; the next start makes them again.
+ *
+ * **The sleeps are what let anything else run.** A SQLite save holds the event loop for a whole
+ * transaction, and an Effect that only yields between two can go on without the loop ever
+ * turning: no request is read, and no stop is heard, until the last is done. Each pause is as
+ * long as the save before it, so a slow disk leaves half the loop free. A stop interrupts one,
+ * and the next start makes what is left.
  */
 const saveAll = (unsaved: readonly Unsaved[]) =>
   Effect.gen(function* () {
     const store = yield* Store
-    const refused = (yield* Effect.forEach(unsaved, ({ id, summary, version }) =>
-      store.saveSummary(id, summary, version).pipe(
-        Effect.as<string | undefined>(undefined),
-        Effect.catchTag("StoreFailed", (e) => Effect.succeed(e.reason)),
-      ),
-    )).flatMap((reason) => (reason === undefined ? [] : [reason]))
+    yield* Effect.sleep(SAVES_AFTER)
+    const refused: string[] = []
+    for (const { id, summary, version } of unsaved) {
+      const [took] = yield* store.saveSummary(id, summary, version).pipe(
+        Effect.catchTag("StoreFailed", (e) => Effect.sync(() => void refused.push(e.reason))),
+        Effect.timed,
+      )
+      yield* Effect.sleep(Duration.max(took, BETWEEN_SAVES))
+    }
     if (refused[0] !== undefined) {
       yield* Effect.logWarning(
         `archive: ${String(refused.length)} of ${String(unsaved.length)} summaries not saved: ${refused[0]}`,
@@ -162,7 +177,8 @@ const followWrites = Effect.gen(function* () {
 /**
  * Begin the start and fill the `Archive`, before any layer over this one is built; then end
  * the start in the background, and save the summaries the fill made where `saves`. A drill
- * saves none, since it writes nothing.
+ * saves none, since it writes nothing, and neither does an engine whose entry point never says
+ * that it answers (`StartReads.answering`).
  */
 export const archiveFillLayer = (saves: boolean) =>
   Layer.scopedDiscard(
@@ -178,8 +194,10 @@ export const archiveFillLayer = (saves: boolean) =>
           yield* Effect.timeoutOption(reads.ended, START_LIMIT)
           yield* reads.release
           yield* Scope.close(following, Exit.void)
-          // Counted as the engine's own work, so a host does not stop the engine halfway.
-          if (saves && unsaved.length > 0) yield* asEngineAction(saveAll(unsaved))
+          if (!saves || unsaved.length === 0) return
+          yield* reads.answered
+          // Counted as the engine's own work, so a host does not take it for one at rest.
+          yield* asEngineAction(saveAll(unsaved))
         }),
       )
     }),

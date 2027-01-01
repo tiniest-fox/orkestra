@@ -54,6 +54,19 @@ export const instantClock: Clock.Clock = (() => {
   }
 })()
 
+/** The live clock with a sleep of exactly `ms` over at once, and every other as long as it is. */
+export const skippingClock = (ms: number): Clock.Clock => {
+  const live = Clock.make()
+  return {
+    [Clock.ClockTypeId]: Clock.ClockTypeId,
+    unsafeCurrentTimeMillis: () => live.unsafeCurrentTimeMillis(),
+    currentTimeMillis: live.currentTimeMillis,
+    unsafeCurrentTimeNanos: () => live.unsafeCurrentTimeNanos(),
+    currentTimeNanos: live.currentTimeNanos,
+    sleep: (duration) => (Duration.toMillis(duration) === ms ? Effect.void : live.sleep(duration)),
+  }
+}
+
 export interface GatedClock {
   readonly clock: Clock.Clock
   /** End every sleep of `ms` already begun. One begun after lasts until the next call. */

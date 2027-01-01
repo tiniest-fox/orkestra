@@ -27,6 +27,7 @@ export const StartReadsLayer = Layer.effect(
       awaited: PASSES,
     })
     const over = yield* Deferred.make<void>()
+    const open = yield* Deferred.make<void>()
 
     const drop = (id: TrakId) =>
       Ref.update(start, (s) => ({ ...s, readings: HashMap.remove(s.readings, id) }))
@@ -95,6 +96,8 @@ export const StartReadsLayer = Layer.effect(
       passed,
       release,
       ended: Deferred.await(over),
+      answering: Effect.asVoid(Deferred.succeed(open, undefined)),
+      answered: Deferred.await(open),
     })
   }),
 )

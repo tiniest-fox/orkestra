@@ -1,0 +1,4 @@
+test/e2e/boot-refusal.test.ts
+test/e2e/http-api.test.ts
+test/e2e/seed-beside.test.ts
+test/e2e/worktrees.test.ts

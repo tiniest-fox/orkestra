@@ -107,6 +107,8 @@ const storeThatCannotAnswer = Layer.succeed(Store, {
   transcript: notAsked,
   saveView: notAsked,
   view: notAsked,
+  summaries: notAsked,
+  saveSummary: notAsked,
   remove: notAsked,
 } satisfies StoreShape)
 

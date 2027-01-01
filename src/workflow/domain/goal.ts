@@ -2128,10 +2128,11 @@ export const handsOffToGoal = (goal: Goal | undefined): boolean =>
   goal !== undefined && !goalAtRest(goal.state)
 
 /** One compose entry's hand-off that went to the goal: the entry, and what it handed off. */
-export interface GoalHandOff {
-  readonly step: number
-  readonly handOff: readonly [string, ...string[]]
-}
+export const GoalHandOff = Schema.Struct({
+  step: Schema.Number,
+  handOff: Schema.NonEmptyArray(Schema.String),
+})
+export type GoalHandOff = Schema.Schema.Type<typeof GoalHandOff>
 
 /**
  * Every hand-off of a goal's trak whose gate went past, oldest entry first — what the
@@ -2196,10 +2197,11 @@ export const goalOwed = (t: Trak): readonly OwedGoal[] => {
 }
 
 /** The outcome a trak stands at, and the line it reached it at — `undefined` where nobody read which. */
-export interface TrakOutcome {
-  readonly outcome: WakeKind | "ended" | undefined
-  readonly since: number | undefined
-}
+export const TrakOutcome = Schema.Struct({
+  outcome: Schema.UndefinedOr(Schema.Literal(...WakeKind.literals, "ended")),
+  since: Schema.UndefinedOr(Schema.Number),
+})
+export type TrakOutcome = Schema.Schema.Type<typeof TrakOutcome>
 
 /**
  * Whether the goal has still to file the outcome its trak stands at: a going goal, a trak it

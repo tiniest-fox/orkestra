@@ -27,15 +27,16 @@
 import { mkdirSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
-import { Clock, Context, Effect, Layer, Schema, type Scope } from "effect"
+import { Clock, Context, Effect, Layer, Option, Schema, type Scope } from "effect"
 import { decodeTranscriptEntry, encodeTranscriptEntry } from "../../agent/types/transcript-entry.js"
 import { McpView } from "../../agent/types/mcp.js"
 import { orkestraDir } from "../../library/adapters/library-fs.js"
 import { decodeEvent, encodeEvent, stamped } from "../domain/event.js"
 import { decodeGoalEvent, encodeGoalEvent, stampedGoal } from "../domain/goal.js"
+import { decodeSummary, encodeSummary } from "../domain/summary.js"
 import { GoalId, TrakId } from "../domain/trak.js"
 import { GoalStore, type GoalStoreShape } from "../ports/goal-store.js"
-import { Store, type StoreShape } from "../ports/store.js"
+import { Store, type StoreShape, type StoreVersions } from "../ports/store.js"
 import { StoreConflict, StoreFailed, StoreUndecodable } from "../ports/store-errors.js"
 
 /** The two kinds of log one file holds, keyed apart. */
@@ -58,6 +59,7 @@ const SCHEMA = `
   create table if not exists versions (
     key text primary key, log integer not null default 0, transcript integer not null default 0
   );
+  create table if not exists summaries (key text primary key, summary text not null);
   create table if not exists kept (key text primary key, value text not null);
 `
 
@@ -184,13 +186,55 @@ const addTranscriptLine = (db: Db, of: LogKind, key: string, line: string) =>
 const conflictOr = (id: string, after: number) => (found: number | undefined) =>
   found === undefined ? Effect.void : Effect.fail(new StoreConflict({ id, after, found }))
 
+const versionsIn = (sql: DatabaseSync, id: string): StoreVersions => {
+  const row = sql.prepare("select log, transcript from versions where key = ?").get(id)
+  return { log: String(row?.["log"] ?? 0), transcript: String(row?.["transcript"] ?? 0) }
+}
+
 const versionsOf =
   (db: Db): StoreShape["versions"] =>
   (id) =>
-    db.run(`read ${id}'s versions`, (sql) => {
-      const row = sql.prepare("select log, transcript from versions where key = ?").get(id)
-      return { log: String(row?.["log"] ?? 0), transcript: String(row?.["transcript"] ?? 0) }
-    })
+    db.run(`read ${id}'s versions`, (sql) => versionsIn(sql, id))
+
+const summariesOf = (db: Db): Pick<StoreShape, "summaries" | "saveSummary"> => ({
+  // The count is answered from `log_by_key` alone, so no log line is read.
+  summaries: () =>
+    Effect.map(
+      db.run("read every summary", (sql) =>
+        sql
+          .prepare(
+            `select key, summary,
+               (select count(*) from log where log.of = 'trak' and log.key = summaries.key) as logged
+             from summaries`,
+          )
+          .all(),
+      ),
+      (rows) =>
+        rows.flatMap((row) =>
+          Option.match(decodeSummary(row["summary"]), {
+            onNone: () => [],
+            onSome: (summary) => [
+              { id: TrakId.make(String(row["key"])), summary, logged: Number(row["logged"]) },
+            ],
+          }),
+        ),
+    ),
+  saveSummary: (id, summary, version) =>
+    Effect.flatMap(Effect.mapError(encodeSummary(summary), encodeFailed), (text) =>
+      db.run(`save ${id}'s summary`, (sql) =>
+        inTransaction(sql, () => {
+          if (versionsIn(sql, id).log !== version) return
+          if (countOf(sql, "trak", id) !== summary.events) return
+          sql
+            .prepare(
+              `insert into summaries (key, summary) values (?, ?)
+               on conflict (key) do update set summary = excluded.summary`,
+            )
+            .run(id, text)
+        }),
+      ),
+    ),
+})
 
 const viewsOf = (db: Db): Pick<StoreShape, "saveView" | "view"> => ({
   saveView: (id, call, kept) =>
@@ -226,6 +270,7 @@ const removeOf =
         sql.prepare("delete from log where of = 'trak' and key = ?").run(id)
         sql.prepare("delete from transcript where of = 'trak' and key = ?").run(id)
         sql.prepare("delete from views where key = ?").run(id)
+        sql.prepare("delete from summaries where key = ?").run(id)
         bump(sql, id, "log")
         bump(sql, id, "transcript")
       }),
@@ -258,6 +303,7 @@ const trakStoreOver = (db: Db): StoreShape => ({
       decodedLines(lines, `trak ${id}: transcript`, (u) => decodeTranscriptEntry(u)),
     ),
   ...viewsOf(db),
+  ...summariesOf(db),
   remove: removeOf(db),
 })
 

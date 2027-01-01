@@ -813,6 +813,12 @@ second source for one.**
   and the file and memory adapters accept it and ignore it. Pass `locks.fenced(id, after)`
   rather than building `{after}` at a site a drive appends from, or that append carries no
   fence and a copy that lost the lease writes over the one that took it.
+- **`Store.summaries` and `saveSummary` keep a `TrakSummary` per archived trak**, derived
+  from its log and usable only past two checks: its `events` equals the log's length now,
+  and its `format` is this build's `SUMMARY_FORMAT` (`domain/summary.ts`). **Raise that
+  number whenever replay would give a different summary.** Save with the `versions(id).log`
+  read *before* the events: a trak removed and made again can reach the same length with
+  another log.
 - **`Archive` is derived state the daemon keeps rather than replays, and every append
   maintains it.** It holds the ids `archived` answers true for, so the list and the
   condition sweep skip a put-away trak without opening its log: one full pass at boot

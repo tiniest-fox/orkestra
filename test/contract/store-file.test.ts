@@ -2,7 +2,7 @@
 // than the memory suite and worth it: everything above this file takes lines
 // on disk round-tripping as given.
 
-import { appendFileSync, mkdirSync, rmSync } from "node:fs"
+import { appendFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { Effect, Layer } from "effect"
 import { Process } from "../../src/agent/ports/process.js"
@@ -55,5 +55,8 @@ storeCorruptionContract({
     const path = logIn(scratchDir, id)
     rmSync(path)
     mkdirSync(path)
+  },
+  corruptSummary: (scratchDir, id) => {
+    writeFileSync(join(logIn(scratchDir, id), "..", "summary.json"), '{"format":1,"ev')
   },
 })

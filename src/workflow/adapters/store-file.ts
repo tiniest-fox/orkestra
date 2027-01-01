@@ -30,14 +30,15 @@
 import { mkdirSync } from "node:fs"
 import { appendFile, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { join } from "node:path"
-import { Clock, Effect, Layer, Schema } from "effect"
+import { Clock, Effect, Layer, Option, Schema } from "effect"
 import { decodeTranscriptEntry, encodeTranscriptEntry } from "../../agent/types/transcript-entry.js"
 import { isViewKey } from "../../agent/logic/mcp.js"
 import { McpView } from "../../agent/types/mcp.js"
 import { orkestraDir } from "../../library/adapters/library-fs.js"
 import { decodeEvent, encodeEvent, stamped } from "../domain/event.js"
+import { decodeSummary, encodeSummary } from "../domain/summary.js"
 import { TrakId } from "../domain/trak.js"
-import { Store, type StoreShape } from "../ports/store.js"
+import { type SavedSummary, Store, type StoreShape } from "../ports/store.js"
 import { StoreConflict, StoreFailed, StoreUndecodable } from "../ports/store-errors.js"
 
 const BASE = ".database"
@@ -167,6 +168,49 @@ const viewUnder =
       )
     })
 
+const summaryPath = (root: string, id: TrakId): string => join(trakDir(root, id), "summary.json")
+
+const summariesUnder =
+  (root: string, list: StoreShape["list"]): StoreShape["summaries"] =>
+  () =>
+    Effect.gen(function* () {
+      const saved: SavedSummary[] = []
+      for (const id of yield* list()) {
+        const text = (yield* readLines(summaryPath(root, id))).join("\n")
+        const summary = Option.getOrUndefined(decodeSummary(text))
+        if (summary === undefined) continue
+        saved.push({ id, summary, logged: (yield* readLines(logPath(root, id))).length })
+      }
+      return saved
+    })
+
+// The checks and the write are separate steps here, as `append`'s are, and rest on the same
+// one-writer assumption.
+const saveSummaryUnder =
+  (root: string): StoreShape["saveSummary"] =>
+  (id, summary, version) =>
+    Effect.gen(function* () {
+      const text = yield* encodeSummary(summary).pipe(
+        Effect.mapError((e) => new StoreFailed({ reason: `encode failed: ${e.message}` })),
+      )
+      if ((yield* versionOf(logPath(root, id))) !== version) return
+      if ((yield* readLines(logPath(root, id))).length !== summary.events) return
+      const path = summaryPath(root, id)
+      yield* Effect.tryPromise({
+        try: () => writeFile(path, text),
+        catch: (cause) => new StoreFailed({ reason: `could not write ${path}: ${why(cause)}` }),
+      })
+    })
+
+const removeUnder =
+  (root: string): StoreShape["remove"] =>
+  (id) =>
+    Effect.tryPromise({
+      try: () => rm(trakDir(root, id), { recursive: true, force: true }),
+      catch: (cause) =>
+        new StoreFailed({ reason: `could not remove ${trakDir(root, id)}: ${why(cause)}` }),
+    })
+
 const makeFileStore = (root: string): StoreShape => {
   const append: StoreShape["append"] = (id, events, { after }) =>
     Effect.gen(function* () {
@@ -256,13 +300,6 @@ const makeFileStore = (root: string): StoreShape => {
       )
     })
 
-  const remove: StoreShape["remove"] = (id) =>
-    Effect.tryPromise({
-      try: () => rm(trakDir(root, id), { recursive: true, force: true }),
-      catch: (cause) =>
-        new StoreFailed({ reason: `could not remove ${trakDir(root, id)}: ${why(cause)}` }),
-    })
-
   return {
     append,
     versions,
@@ -272,7 +309,9 @@ const makeFileStore = (root: string): StoreShape => {
     transcript,
     saveView: saveViewUnder(root),
     view: viewUnder(root),
-    remove,
+    summaries: summariesUnder(root, list),
+    saveSummary: saveSummaryUnder(root),
+    remove: removeUnder(root),
   }
 }
 

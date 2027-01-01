@@ -1,10 +1,11 @@
 // In-memory store, for tests. The encode/decode round-trip is exercised here, so a
 // test on this store still proves every event it writes serializes.
 
-import { Clock, Effect, Either, Layer, Ref } from "effect"
+import { Clock, Effect, Either, Layer, Option, Ref } from "effect"
 import { decodeTranscriptEntry, encodeTranscriptEntry } from "../../agent/types/transcript-entry.js"
 import type { McpView } from "../../agent/types/mcp.js"
 import { decodeEvent, encodeEvent, stamped } from "../domain/event.js"
+import { decodeSummary, encodeSummary } from "../domain/summary.js"
 import { Store, type StoreShape, type StoreVersions } from "../ports/store.js"
 import { StoreConflict, StoreFailed, StoreUndecodable } from "../ports/store-errors.js"
 import type { TrakId } from "../domain/trak.js"
@@ -18,6 +19,8 @@ interface State {
    * a line count would say once it reached the same length.
    */
   readonly writes: ReadonlyMap<TrakId, StoreVersions>
+  /** Each trak's saved summary, as the text a store on disk would hold. */
+  readonly summaries: ReadonlyMap<TrakId, string>
 }
 
 const UNWRITTEN: StoreVersions = { log: "0", transcript: "0" }
@@ -32,8 +35,42 @@ const written = (
   return new Map(writes).set(id, { ...before, [file]: String(Number(before[file]) + 1) })
 }
 
+/** The saved summaries, over the same state as the logs so a save checks and writes in one step. */
+const summariesOver = (ref: Ref.Ref<State>): Pick<StoreShape, "summaries" | "saveSummary"> => {
+  const summaries: StoreShape["summaries"] = () =>
+    Effect.map(Ref.get(ref), (s) =>
+      [...s.summaries].flatMap(([id, text]) =>
+        Option.match(decodeSummary(text), {
+          onNone: () => [],
+          onSome: (summary) => [{ id, summary, logged: s.log.get(id)?.length ?? 0 }],
+        }),
+      ),
+    )
+
+  const saveSummary: StoreShape["saveSummary"] = (id, summary, version) =>
+    Effect.gen(function* () {
+      const text = yield* encodeSummary(summary).pipe(
+        Effect.mapError((e) => new StoreFailed({ reason: `encode failed: ${e.message}` })),
+      )
+      // The checks and the write in one `update`, as `append`'s are.
+      yield* Ref.update(ref, (s) =>
+        (s.writes.get(id) ?? UNWRITTEN).log === version &&
+        (s.log.get(id)?.length ?? 0) === summary.events
+          ? { ...s, summaries: new Map(s.summaries).set(id, text) }
+          : s,
+      )
+    })
+
+  return { summaries, saveSummary }
+}
+
 const makeMemoryStore: Effect.Effect<StoreShape> = Effect.gen(function* () {
-  const ref = yield* Ref.make<State>({ log: new Map(), transcripts: new Map(), writes: new Map() })
+  const ref = yield* Ref.make<State>({
+    log: new Map(),
+    transcripts: new Map(),
+    writes: new Map(),
+    summaries: new Map(),
+  })
 
   // `fence` is accepted and ignored: leases exist only under an external store.
   const append: StoreShape["append"] = (id, events, { after }) =>
@@ -116,9 +153,16 @@ const makeMemoryStore: Effect.Effect<StoreShape> = Effect.gen(function* () {
     Ref.update(ref, (s) => {
       const log = new Map(s.log)
       const transcripts = new Map(s.transcripts)
+      const kept = new Map(s.summaries)
       log.delete(id)
       transcripts.delete(id)
-      return { log, transcripts, writes: written(written(s.writes, id, "log"), id, "transcript") }
+      kept.delete(id)
+      return {
+        log,
+        transcripts,
+        writes: written(written(s.writes, id, "log"), id, "transcript"),
+        summaries: kept,
+      }
     }).pipe(
       Effect.zipRight(
         Ref.update(views, (all) => new Map([...all].filter(([key]) => !key.startsWith(`${id}/`)))),
@@ -134,6 +178,7 @@ const makeMemoryStore: Effect.Effect<StoreShape> = Effect.gen(function* () {
     transcript,
     saveView,
     view,
+    ...summariesOver(ref),
     remove,
   }
 })

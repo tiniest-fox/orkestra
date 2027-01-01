@@ -1,3 +1,15 @@
+client/src/api/transport.test.ts
+client/src/features/goal/GoalPage.test.tsx
+client/src/features/trak-detail/DrawerPane.test.tsx
+client/src/features/trak-detail/TrakDetailPage.controls.test.tsx
+client/src/features/trak-detail/TrakDetailPage.endings.test.tsx
+client/src/features/trak-detail/TrakDetailPage.pieces.test.tsx
+client/src/features/trak-detail/TrakDetailPage.test.tsx
+client/src/features/trak-detail/controls.test.ts
+client/src/features/trak-detail/family/rows.test.ts
+client/src/features/trak-detail/finished/FinishedView.test.tsx
+client/src/features/trak-detail/turns/TurnsView.test.tsx
+client/src/features/traks-list/TraksListPage.test.tsx
 src/app/conditions.test.ts
 src/app/dto.test.ts
 src/app/push.test.ts

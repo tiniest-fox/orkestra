@@ -308,7 +308,8 @@ const tunneling = Layer.effect(
   Effect.map(Sandboxes, (none) => ({
     ...none,
     holds: () => Effect.succeed(true),
-    expose: (_id: string, port: number) => Effect.as(listening(port), { pid: 2 }),
+    expose: (_id: string, port: number) =>
+      Effect.as(listening(port), { pid: 2, ended: Effect.never }),
   })),
 ).pipe(Layer.provide(NoSandboxesLayer))
 

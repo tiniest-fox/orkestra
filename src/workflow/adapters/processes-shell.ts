@@ -41,6 +41,11 @@
 // `Sandboxes.project` names it: each spawn names the project as its place, and the port is
 // exposed from there as a trak's is. Their declarations are still the engine's library.
 //
+// **A sandboxed run's tunnel is opened after the process answers inside the sandbox**, never
+// with the spawn: a runner refuses `expose` for a sandbox that is not running, and the
+// spawn's local half returns before its sandbox is awake. One fiber in the run's scope holds
+// the tunnel and opens it again until it answers here, so closing that scope ends both.
+//
 // **A `fixed_port:` process runs only in a sandbox**, on its own port and never tunneled
 // out: on this machine every trak would compete for the one port, and so would a tunnel.
 // Anywhere else its start is refused before anything is spawned.
@@ -170,6 +175,13 @@ const DRAIN_WAIT = Duration.seconds(1)
 /** How often the port is asked whether it answers while a process comes up. */
 const PROBE_EVERY = Duration.millis(250)
 
+/** How often a sandbox still waking is asked again: each ask is one exec through the runner. */
+const AWAKE_EVERY = Duration.seconds(1)
+
+/** The wait before a refused or ended tunnel is opened again: doubled each time, to a limit. */
+const REOPEN_FIRST = Duration.millis(250)
+const REOPEN_LIMIT = Duration.seconds(4)
+
 /**
  * The two addresses a dev server binds. Vite binds `localhost`, which resolves to `::1`
  * alone on macOS and refuses `127.0.0.1`; stillroom binds `127.0.0.1` alone. Whichever
@@ -242,6 +254,7 @@ interface At {
  * every spawn names the project as its place, since routing by `cwd` would keep it here.
  */
 interface Sandboxed {
+  readonly sandboxes: SandboxesShape
   readonly id: string
   readonly cwd: string
   readonly inProject: boolean
@@ -252,6 +265,8 @@ interface Launched extends At {
   readonly port: number
   /** Where the run is in a sandbox and its port is a tunnel. */
   readonly sandboxed: Sandboxed | undefined
+  /** The run's own, which ends everything in it when it closes: the process and its tunnel. */
+  readonly scope: Scope.Scope
   /** Settled once, when the process is gone — `undefined` where its end was unreadable. */
   readonly exit: Deferred.Deferred<Exited | undefined>
   readonly flush: Effect.Effect<void>
@@ -797,19 +812,28 @@ interface Reached {
   readonly inside: string
 }
 
-/**
- * `probe` for a run in a sandbox: the process answering there, then the tunnel answering
- * here — the address everything on this machine dials. A run with no tunnel is decided by
- * the dial in the sandbox alone, and is reached at the address that answered there. A
- * probe that cannot be spawned is nothing answering.
- */
-const probeSandboxed = (
+/** Why a run was not reached, as the start's reason says it. */
+interface Unreached {
+  readonly reason: string
+}
+
+const nothingAnswered = ({ port, decl }: Launched): Unreached => ({
+  reason: `Nothing answered on port ${String(port)} in ${String(decl.readySeconds)}s, so it was stopped.`,
+})
+
+/** What `SANDBOX_PROBE` found: whether the sandbox runs, and the address that answered in it. */
+interface AskedInside {
+  readonly running: boolean
+  readonly inside?: string
+}
+
+/** `SANDBOX_PROBE` run once. A probe that cannot be spawned is nothing answering. */
+const askInside = (
   sv: Supervisor,
   sandboxed: Sandboxed,
   port: number,
   readySeconds: number,
-  tunneled: boolean,
-): Effect.Effect<Reached | undefined> =>
+): Effect.Effect<AskedInside> =>
   Effect.gen(function* () {
     const spawned = yield* sv.proc.spawn({
       command: "bash",
@@ -824,16 +848,135 @@ const probeSandboxed = (
     })
     const printed = yield* Stream.runCollect(spawned.lines)
     const exited = yield* spawned.exited
-    if (exited.code !== 0) return undefined
+    if (exited.stopped === true) return { running: false }
+    if (exited.code !== 0) return { running: true }
     const answered = [...printed].map((line) => line.trim()).findLast((line) => line !== "")
-    const inside = (LOOPBACKS.find((l) => l.host === answered) ?? LOOPBACKS[0]).url(port)
-    if (!tunneled) return { url: inside, inside }
-    const url = yield* probe(port, readySeconds)
-    return url === undefined ? undefined : { url, inside }
+    const address = LOOPBACKS.find((l) => l.host === answered) ?? LOOPBACKS[0]
+    return { running: true, inside: address.url(port) }
   }).pipe(
     Effect.scoped,
-    Effect.orElseSucceed(() => undefined),
+    Effect.orElseSucceed(() => ({ running: true })),
   )
+
+/**
+ * The address the process answers at inside its sandbox. The project's probe is a read, so
+ * it does not wait for the wake the script's own spawn began: it is asked again until the
+ * sandbox runs, for as long as a wake may take, and `ready_seconds` counts from the ask that
+ * found it running.
+ */
+const probeInside = (
+  sv: Supervisor,
+  launched: Launched,
+  sandboxed: Sandboxed,
+): Effect.Effect<string, Unreached> =>
+  Effect.gen(function* () {
+    const limit = sv.config.limits?.Readying ?? LIMITS.Readying
+    const deadline = (yield* Clock.currentTimeMillis) + Duration.toMillis(limit)
+    for (;;) {
+      const asked = yield* askInside(sv, sandboxed, launched.port, launched.decl.readySeconds)
+      if (asked.inside !== undefined) return asked.inside
+      if (asked.running) return yield* Effect.fail(nothingAnswered(launched))
+      if ((yield* Clock.currentTimeMillis) >= deadline) {
+        return yield* Effect.fail({
+          reason: `Its sandbox was not running after ${Duration.format(limit)}, so it was stopped.`,
+        })
+      }
+      yield* Effect.sleep(AWAKE_EVERY)
+    }
+  })
+
+/** The run's tunnel in the pid record, in place of any it had, for the next boot's reap. */
+const recordTunnel = (sv: Supervisor, at: At, pid: number): Effect.Effect<void> =>
+  Effect.flatMap(sv.proc.startTime(pid), (start) =>
+    remember(sv, (entries) =>
+      entries.map((e) =>
+        e.trak === at.trak && e.name === at.decl.name
+          ? { ...e, tunnel: { pid, ...(start === undefined ? {} : { start }) } }
+          : e,
+      ),
+    ),
+  )
+
+/**
+ * Hold the run's tunnel open, settling `answered` with the address its port answers at here,
+ * and open it again each time it is refused or ends before that, leaving what it said in
+ * `said`. Each tunnel has a scope of its own inside this fiber, so interrupting the fiber
+ * ends the open one and no other can follow it. One that ends once `answered` is settled is
+ * not opened again: the start is decided.
+ */
+const holdTunnel = (
+  sv: Supervisor,
+  launched: Launched,
+  sandboxed: Sandboxed,
+  answered: Deferred.Deferred<string>,
+  said: Ref.Ref<string>,
+): Effect.Effect<void> =>
+  Effect.gen(function* () {
+    const { port, decl } = launched
+    let wait = REOPEN_FIRST
+    while (!(yield* Deferred.isDone(answered))) {
+      const why = yield* Effect.gen(function* () {
+        const tunnel = yield* sandboxed.sandboxes.expose(sandboxed.id, port)
+        yield* recordTunnel(sv, launched, tunnel.pid)
+        const heard = Effect.flatMap(probe(port, decl.readySeconds), (url) =>
+          url === undefined ? Effect.void : Deferred.succeed(answered, url),
+        )
+        return yield* Effect.raceFirst(tunnel.ended, Effect.zipRight(heard, Effect.never))
+      }).pipe(
+        Effect.scoped,
+        Effect.catchTag("GitFailed", (e) => Effect.succeed(e.reason)),
+      )
+      yield* Ref.set(said, why.trim() === "" ? "the tunnel ended without saying why." : why.trim())
+      yield* Effect.sleep(wait)
+      wait = Duration.min(Duration.times(wait, 2), REOPEN_LIMIT)
+    }
+  })
+
+/**
+ * The address the run's port answers at on this machine, through its tunnel. The process has
+ * answered inside by now, so the tunnel has `ready_seconds` of its own, and what it fails
+ * for is the tunnel's reason.
+ */
+const throughTunnel = (
+  sv: Supervisor,
+  launched: Launched,
+  sandboxed: Sandboxed,
+): Effect.Effect<string, Unreached> =>
+  Effect.gen(function* () {
+    const { port, decl, scope } = launched
+    const answered = yield* Deferred.make<string>()
+    const said = yield* Ref.make("nothing answered through the tunnel.")
+    yield* Effect.forkIn(holdTunnel(sv, launched, sandboxed, answered, said), scope)
+    const url = yield* Effect.timeoutOption(
+      Deferred.await(answered),
+      Duration.seconds(decl.readySeconds),
+    )
+    if (Option.isSome(url)) return url.value
+    return yield* Effect.fail({
+      reason: `Port ${String(port)} could not be brought out of the sandbox in ${String(decl.readySeconds)}s, so it was stopped: ${yield* Ref.get(said)}`,
+    })
+  })
+
+/**
+ * Where the run answers, or why it was not reached. In a sandbox the process answers there
+ * first, which is what says the sandbox is running, and then its tunnel here — the address
+ * everything on this machine dials. A fixed port has no tunnel, and is reached at the
+ * address that answered inside.
+ */
+const reach = (sv: Supervisor, launched: Launched): Effect.Effect<Reached, Unreached> =>
+  Effect.gen(function* () {
+    const { port, decl, sandboxed } = launched
+    if (sandboxed === undefined) {
+      const url = yield* probe(port, decl.readySeconds)
+      return url === undefined
+        ? yield* Effect.fail(nothingAnswered(launched))
+        : { url, inside: url }
+    }
+    const inside = yield* probeInside(sv, launched, sandboxed)
+    return decl.fixedPort === undefined
+      ? { url: yield* throughTunnel(sv, launched, sandboxed), inside }
+      : { url: inside, inside }
+  })
 
 /** The start is decided: whoever is waiting on it is let go. */
 const readied = (sv: Supervisor, at: At): Effect.Effect<void> =>
@@ -925,31 +1068,25 @@ const cameDown = (sv: Supervisor, launched: Launched, reason: string) =>
  */
 const lifecycle = (sv: Supervisor, launched: Launched): Effect.Effect<void> =>
   Effect.gen(function* () {
-    const { port, decl, sandboxed } = launched
-    const asked: Effect.Effect<Reached | undefined> =
-      sandboxed === undefined
-        ? Effect.map(probe(port, decl.readySeconds), (url) =>
-            url === undefined ? undefined : { url, inside: url },
-          )
-        : probeSandboxed(sv, sandboxed, port, decl.readySeconds, decl.fixedPort === undefined)
     const first = yield* Effect.raceFirst(
       Effect.map(Deferred.await(launched.exit), (exit) => ({ _tag: "Exited" as const, exit })),
-      Effect.map(asked, (reached) => ({ _tag: "Probed" as const, reached })),
+      Effect.map(Effect.either(reach(sv, launched)), (reached) => ({
+        _tag: "Probed" as const,
+        reached,
+      })),
     )
-    if (first._tag === "Probed" && first.reached !== undefined) {
-      yield* cameUp(sv, launched, first.reached)
-    } else {
-      const exited =
-        first._tag === "Exited" && first.exit?.code !== undefined
-          ? ` with code ${String(first.exit.code)}`
-          : ""
+    if (first._tag === "Exited") {
+      const code = first.exit?.code
+      const exited = code === undefined ? "" : ` with code ${String(code)}`
       yield* cameDown(
         sv,
         launched,
-        first._tag === "Probed"
-          ? `Nothing answered on port ${String(port)} in ${String(decl.readySeconds)}s, so it was stopped.`
-          : `It exited${exited} before anything answered on port ${String(port)}.`,
+        `It exited${exited} before anything answered on port ${String(launched.port)}.`,
       )
+    } else if (first.reached._tag === "Right") {
+      yield* cameUp(sv, launched, first.reached.right)
+    } else {
+      yield* cameDown(sv, launched, first.reached.left.reason)
     }
     yield* release(sv, launched)
   })
@@ -1008,12 +1145,14 @@ const sandboxedAt = (
     onSome: (sandboxes) =>
       trak === undefined
         ? Effect.map(sandboxes.project, (at) =>
-            at === undefined ? undefined : { id: at.trak, cwd: at.path, inProject: true },
+            at === undefined
+              ? undefined
+              : { sandboxes, id: at.trak, cwd: at.path, inProject: true },
           )
         : checkoutOf(trak, cwd) === undefined
           ? Effect.succeed(undefined)
           : Effect.map(sandboxes.holds(trak), (inUse) =>
-              inUse ? { id: trak, cwd, inProject: false } : undefined,
+              inUse ? { sandboxes, id: trak, cwd, inProject: false } : undefined,
             ),
   })
 
@@ -1049,10 +1188,9 @@ const addressesOf = (sv: Supervisor, trak: Home, decl: HostedProcess) =>
 /**
  * Spawn the script in the run's scope, with the project's environment, the addresses of
  * what it needs and of its page, `ORKESTRA_SANDBOX` for where it runs, and the port. In a
- * sandbox the port is also brought to this machine's loopback, by a tunnel held in the
- * same scope, so it ends when the run does and the same number answers on both sides —
- * except a fixed port, which a second trak or a local server may hold here already.
- * The caller closes the scope where this fails.
+ * sandbox this answers once the local half is spawned, which may be before the sandbox
+ * runs, so nothing here may ask the sandbox for its port. The caller closes the scope where
+ * this fails.
  */
 const spawnIn = (
   sv: Supervisor,
@@ -1073,7 +1211,7 @@ const spawnIn = (
     const inProject = sandboxed?.inProject === true ? { inProject: true as const } : {}
     const captured = yield* sv.environment.capture(cwd, onStage, inProject)
     const addresses = yield* addressesOf(sv, trak, decl)
-    const spawned = yield* sv.proc
+    return yield* sv.proc
       .spawn({
         command: "bash",
         args: ["-c", RUN_SCRIPT, decl.path],
@@ -1095,17 +1233,6 @@ const spawnIn = (
         Scope.extend(scope),
         Effect.mapError((e) => ({ reason: `It could not be started: ${e.reason}` })),
       )
-    const sandboxes = Option.getOrUndefined(sv.sandboxes)
-    const tunnel =
-      sandboxed === undefined || sandboxes === undefined || decl.fixedPort !== undefined
-        ? undefined
-        : yield* sandboxes.expose(sandboxed.id, port).pipe(
-            Scope.extend(scope),
-            Effect.mapError((e) => ({
-              reason: `Its port could not be brought out of the sandbox: ${e.reason}`,
-            })),
-          )
-    return { spawned, tunnel }
   })
 
 /** What a stage is called in a reason, and how far it got. */
@@ -1237,8 +1364,7 @@ const prepare = (
         yield* Scope.close(scope, Exit.void)
         return yield* preparationFailed(sv, at, started.left.reason)
       }
-      const { spawned, tunnel } = started.right
-      yield* handOver(sv, { ...at, port, sandboxed, cwd, scope }, spawned, tunnel)
+      yield* handOver(sv, { ...at, port, sandboxed, cwd, scope }, started.right)
     }).pipe(Effect.onInterrupt(() => Scope.close(scope, Exit.void))),
   )
 }
@@ -1257,7 +1383,6 @@ const handOver = (
     readonly scope: Scope.CloseableScope
   },
   spawned: Spawned,
-  tunnel: { readonly pid: number } | undefined,
 ) =>
   Effect.gen(function* () {
     const { trak, decl, port, cwd, scope } = run
@@ -1284,7 +1409,7 @@ const handOver = (
       ),
       sv.root,
     )
-    yield* recordRun(sv, trak, decl, cwd, spawned.pid, tunnel)
+    yield* recordRun(sv, trak, decl, cwd, spawned.pid)
     const place = spawned.place ?? Places.local()
     if (!(yield* toStarting(sv, run, scope, { port, place }))) {
       yield* Scope.close(scope, Exit.void)
@@ -1295,18 +1420,10 @@ const handOver = (
     yield* Effect.forkIn(lifecycle(sv, { ...run, exit, flush, drained }), sv.root)
   })
 
-/** The run in the pid record, with its start time and its tunnel's, for the next boot's reap. */
-const recordRun = (
-  sv: Supervisor,
-  trak: Home,
-  decl: HostedProcess,
-  cwd: string,
-  pid: number,
-  tunnel: { readonly pid: number } | undefined,
-) =>
+/** The run in the pid record, with its start time, for the next boot's reap. */
+const recordRun = (sv: Supervisor, trak: Home, decl: HostedProcess, cwd: string, pid: number) =>
   Effect.gen(function* () {
     const start = yield* sv.proc.startTime(pid)
-    const tunnelStart = tunnel === undefined ? undefined : yield* sv.proc.startTime(tunnel.pid)
     yield* remember(sv, (entries) => [
       ...entries.filter((e) => e.trak !== trak || e.name !== decl.name),
       {
@@ -1315,14 +1432,6 @@ const recordRun = (
         pid,
         ...(start === undefined ? {} : { start }),
         ...(checkoutOf(trak, cwd) === undefined ? {} : { cwd }),
-        ...(tunnel === undefined
-          ? {}
-          : {
-              tunnel: {
-                pid: tunnel.pid,
-                ...(tunnelStart === undefined ? {} : { start: tunnelStart }),
-              },
-            }),
       },
     ])
   })

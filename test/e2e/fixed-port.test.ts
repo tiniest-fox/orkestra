@@ -50,7 +50,7 @@ const sandboxes = (holds: boolean, exposed: number[]): SandboxesShape => ({
   kill: () => unused,
   expose: (_id, port) => {
     exposed.push(port)
-    return Effect.succeed({ pid: 1 })
+    return Effect.succeed({ pid: 1, ended: Effect.never })
   },
   reach: () => unused,
   healthThrough: () => unused,

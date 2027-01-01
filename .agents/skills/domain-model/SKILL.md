@@ -821,8 +821,10 @@ second source for one.**
   another log.
 - **`Archive` is derived state the daemon keeps rather than replays, and every append
   maintains it.** It holds the ids `archived` answers true for, so the list and the
-  condition sweep skip a put-away trak without opening its log: one full pass at boot
-  fills it, and `publishingStore` classifies what each append left the trak as. **A
+  condition sweep skip a put-away trak without opening its log. A start fills it from
+  the summaries, and from the log of each trak whose summary is missing or stale
+  (`src/app/archive-fill.ts`), and `publishingStore` classifies what each append left the
+  trak as and saves the summary of one it left archived. **A
   second way into the log freezes it** — an inner `append` called directly, a `Store`
   layer built without that decorator — and a trak that ended stays on the list until the
   daemon restarts. Nothing fails, which is why the rule is written down rather than

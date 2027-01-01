@@ -19,12 +19,7 @@ import { archived, GoalId, ShareLevel, type Trak, TrakId, UserId } from "./trak.
  */
 export const SUMMARY_FORMAT = 1
 
-/** What is kept of one archived trak. */
-export const TrakSummary = Schema.Struct({
-  /** The `SUMMARY_FORMAT` of the build that made it. */
-  format: Schema.Int,
-  /** How many events the log it was made from held. */
-  events: Schema.Int.pipe(Schema.positive()),
+const ArchivedFacts = Schema.Struct({
   /** The title a list row draws: the plan's, or the request where there is no plan. */
   title: Schema.String,
   /** Whether it has no parent trak — the ones a list's archived count is of. */
@@ -38,23 +33,32 @@ export const TrakSummary = Schema.Struct({
     Schema.Union(Schema.Struct({ goal: GoalId }), Schema.Struct({ trak: TrakId })),
   ),
 })
+/** What is known of an archived trak with its log shut. */
+export type ArchivedFacts = Schema.Schema.Type<typeof ArchivedFacts>
+
+/** What is saved of one archived trak: its facts, and what they were made from. */
+export const TrakSummary = Schema.Struct({
+  /** The `SUMMARY_FORMAT` of the build that made it. */
+  format: Schema.Int,
+  /** How many events the log it was made from held. */
+  events: Schema.Int.pipe(Schema.positive()),
+  ...ArchivedFacts.fields,
+})
 export type TrakSummary = Schema.Schema.Type<typeof TrakSummary>
 
-const aboveOf = (trak: Trak): Pick<TrakSummary, "above"> => {
+const aboveOf = (trak: Trak): Pick<ArchivedFacts, "above"> => {
   if (trak.goal !== undefined) return { above: { goal: trak.goal } }
   return trak.parent === undefined ? {} : { above: { trak: trak.parent.id } }
 }
 
 /**
- * The summary of `trak`, replayed from a log of `events` events — `undefined` for one that is
- * not archived. Asked of the replayed state, never of the log's last event: an ending is not
- * the last event on a log, and a later event can have moved the trak past it.
+ * The facts of `trak` — `undefined` for one that is not archived. Asked of the replayed state,
+ * never of the log's last event: an ending is not the last event on a log, and a later event
+ * can have moved the trak past it.
  */
-export const summaryOf = (trak: Trak, events: number): TrakSummary | undefined =>
+export const archivedFacts = (trak: Trak): ArchivedFacts | undefined =>
   archived(trak.state)
     ? {
-        format: SUMMARY_FORMAT,
-        events,
         title: trak.plan?.title ?? trak.description,
         parentless: trak.parent === undefined,
         owed: owedPutAway(trak),
@@ -63,6 +67,12 @@ export const summaryOf = (trak: Trak, events: number): TrakSummary | undefined =
         ...aboveOf(trak),
       }
     : undefined
+
+/** The summary of `trak`, replayed from a log of `events` events — `undefined` as its facts are. */
+export const summaryOf = (trak: Trak, events: number): TrakSummary | undefined => {
+  const facts = archivedFacts(trak)
+  return facts === undefined ? undefined : { format: SUMMARY_FORMAT, events, ...facts }
+}
 
 /** A summary as the text a store keeps, and back. */
 export const encodeSummary = Schema.encode(Schema.parseJson(TrakSummary))

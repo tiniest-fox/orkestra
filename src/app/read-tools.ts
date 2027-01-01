@@ -18,6 +18,7 @@ import { projection } from "../workflow/domain/projection.js"
 import { replayHistory } from "../workflow/domain/replay.js"
 import { GoalId, type Trak, TrakId } from "../workflow/domain/trak.js"
 import { Archive } from "../workflow/ports/archive.js"
+import type { StartReads } from "../workflow/ports/start-reads.js"
 import type { Idle } from "../workflow/ports/idle.js"
 import { EngineLog } from "../workflow/ports/engine-log.js"
 import { GoalStore } from "../workflow/ports/goal-store.js"
@@ -459,7 +460,16 @@ export const readCall = (reader: Reader, name: ReadTool, args: unknown, hide: Hi
   )
 
 /** What a read tool reads through. */
-type ReadDeps = Store | GoalStore | GoalDrives | TurnTools | EngineLog | Archive | Idle | Locks
+type ReadDeps =
+  | Store
+  | GoalStore
+  | GoalDrives
+  | TurnTools
+  | EngineLog
+  | Archive
+  | Idle
+  | Locks
+  | StartReads
 
 const readMove = (
   reader: Reader,

@@ -417,6 +417,7 @@ export const programOf = (booted: Booted, answering: (at: EngineAddress) => void
         ...(booted.checkouts === undefined ? {} : { checkouts: booted.checkouts }),
         ...(booted.handed === undefined ? {} : { env: booted.handed }),
         updating: updateOf(booted) !== undefined,
+        drill: booted.drill,
       }),
     ),
     Effect.provide(NodeContext.layer),

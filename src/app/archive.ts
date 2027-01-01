@@ -1,8 +1,7 @@
 // The one way a surface reads a trak it might not want: past the `Archive` first, and
-// classifying what it reads. The list and the sweep both go through here, which is what
-// makes the sweep's first pass at boot the pass that fills the set — every log is read
-// once, by whichever of the two reaches it first, and a put-away trak is never opened
-// again by either.
+// classifying what it reads. The list, the sweeps and the rest report go through here, so a
+// put-away trak is never opened by any of them. **While the engine starts they share one read
+// of each log** (`StartReads`), the one `archive-fill.ts` made where it had to read.
 //
 // **Under the trak's log permit**, because a read that classified after an append had
 // moved the trak would land the older answer on top of the newer one: a trak closed
@@ -17,45 +16,52 @@
 
 import { Effect } from "effect"
 import { replayHistory } from "../workflow/domain/replay.js"
-import { archived, type Trak, type TrakId } from "../workflow/domain/trak.js"
-import type { Event } from "../workflow/domain/event.js"
+import { archived, type TrakId } from "../workflow/domain/trak.js"
 import { Archive } from "../workflow/ports/archive.js"
 import { Idle } from "../workflow/ports/idle.js"
 import { Locks } from "../workflow/ports/locks.js"
+import { type Live, StartReads } from "../workflow/ports/start-reads.js"
 import { Store } from "../workflow/ports/store.js"
 import type { StoreFailed, StoreUndecodable } from "../workflow/ports/store-errors.js"
 
-/** A trak that is not put away, with the log it was replayed from. */
-export interface Live {
-  readonly trak: Trak
-  readonly events: readonly Event[]
-}
+/** Read and replay one log and classify what it adds up to, put away or not. */
+export const readLog = (
+  id: TrakId,
+): Effect.Effect<Live, StoreFailed | StoreUndecodable, Store | Archive | Idle | Locks> =>
+  Effect.gen(function* () {
+    const store = yield* Store
+    const archive = yield* Archive
+    const idle = yield* Idle
+    return yield* (yield* Locks).withLog(id)(
+      Effect.gen(function* () {
+        const events = yield* store.events(id)
+        const trak = replayHistory(id, events)
+        yield* archive.classify(trak)
+        yield* idle.classify(trak, events)
+        return { trak, events }
+      }),
+    )
+  })
 
 /**
  * The trak and its log, or nothing for one that is put away — without a read where the
  * set already says so. A log this build cannot decode escapes as it does from `Store`,
  * for the caller to leave out on its own terms.
+ *
+ * **While the engine starts, the answer may be a read another caller made**: enough to say
+ * whether there is work. Act only on a log read again under its permit.
  */
 export const liveTrak = (
   id: TrakId,
 ): Effect.Effect<
   Live | undefined,
   StoreFailed | StoreUndecodable,
-  Store | Archive | Idle | Locks
+  Store | Archive | Idle | Locks | StartReads
 > =>
   Effect.gen(function* () {
-    const archive = yield* Archive
-    if (yield* archive.holds(id)) return undefined
-    const store = yield* Store
-    const locks = yield* Locks
-    const idle = yield* Idle
-    return yield* locks.withLog(id)(
-      Effect.gen(function* () {
-        const events = yield* store.events(id)
-        const trak = replayHistory(id, events)
-        yield* archive.classify(trak)
-        yield* idle.classify(trak, events)
-        return archived(trak.state) ? undefined : { trak, events }
-      }),
+    if (yield* (yield* Archive).holds(id)) return undefined
+    return yield* (yield* StartReads).read(
+      id,
+      Effect.map(readLog(id), (read) => (archived(read.trak.state) ? undefined : read)),
     )
   })

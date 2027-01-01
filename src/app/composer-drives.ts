@@ -21,6 +21,7 @@ import { Ids } from "../workflow/ports/ids.js"
 import { Locks } from "../workflow/ports/locks.js"
 import { afterBootHold } from "../workflow/ports/boot-hold.js"
 import { withProjectFiles } from "../workflow/ports/project-files.js"
+import { StartReads } from "../workflow/ports/start-reads.js"
 import { Store } from "../workflow/ports/store.js"
 import { TurnTools } from "../workflow/ports/turn-tools.js"
 import { asEngineAction } from "./engine-actions.js"
@@ -72,6 +73,23 @@ const without = (all: DrivingMap, id: TrakId): DrivingMap => {
 const leaving = (driving: Ref.Ref<DrivingMap>, id: TrakId) =>
   Ref.modify(driving, (all): readonly [boolean, DrivingMap] =>
     all.get(id)?.again === true ? [false, all] : [true, without(all, id)],
+  )
+
+/** A restart owes every turn a person's message was kept for and no turn read. */
+const kickOwed = (kick: ComposerDrivesShape["kick"]) =>
+  Effect.gen(function* () {
+    const store = yield* Store
+    for (const id of yield* store.list()) {
+      const events = yield* store.events(id)
+      if (events.length === 0) continue
+      const trak = replayHistory(id, events)
+      if (conversationOwed(trak)) yield* kick(id)
+    }
+  }).pipe(
+    Effect.catchAllCause((cause) =>
+      Effect.logError("conversations owed at boot not started", cause),
+    ),
+    Effect.ensuring(Effect.flatMap(StartReads, (reads) => reads.passed("conversations"))),
   )
 
 /**
@@ -177,24 +195,7 @@ export const composerDrivesLayer = Layer.scoped(
         }
       })
 
-    // A restart owes every turn a person's message was kept for and no turn read.
-    yield* Effect.forkIn(
-      Effect.interruptible(
-        Effect.gen(function* () {
-          for (const id of yield* store.list()) {
-            const events = yield* store.events(id)
-            if (events.length === 0) continue
-            const trak = replayHistory(id, events)
-            if (conversationOwed(trak)) yield* kick(id)
-          }
-        }).pipe(
-          Effect.catchAllCause((cause) =>
-            Effect.logError("conversations owed at boot not started", cause),
-          ),
-        ),
-      ),
-      scope,
-    )
+    yield* Effect.forkIn(Effect.interruptible(kickOwed(kick)), scope)
 
     return {
       kick,

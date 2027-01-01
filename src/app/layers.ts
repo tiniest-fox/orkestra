@@ -57,6 +57,8 @@ import type { GoalStore } from "../workflow/ports/goal-store.js"
 import { Leases } from "../workflow/ports/leases.js"
 import { Locks } from "../workflow/ports/locks.js"
 import { Observer } from "../workflow/ports/observer.js"
+import { StartReadsLayer } from "./start-reads.js"
+import { archiveFillLayer } from "./archive-fill.js"
 import type { Archive } from "../workflow/ports/archive.js"
 import type { Idle } from "../workflow/ports/idle.js"
 import { withProjectFiles } from "../workflow/ports/project-files.js"
@@ -451,7 +453,15 @@ export interface EngineOptions extends Partial<EngineSeams> {
    * already there is used as it stands until then.
    */
   readonly updating?: boolean
+  /** Whether this engine answers reads only, and so saves no summary of an archived trak. */
+  readonly drill?: boolean
 }
+
+/** Where the host serves the project's process pages, where it says both parts of that. */
+const pagesOf = ({ pageDomain, hostProject }: EngineSeams) =>
+  pageDomain === undefined || hostProject === undefined
+    ? undefined
+    : { ...pageDomain, project: hostProject }
 
 /**
  * The full prod Layer set, minus the CLI-only wiring. Provide this (composed
@@ -465,7 +475,7 @@ export interface EngineOptions extends Partial<EngineSeams> {
  */
 export const engineLayers = (cwd: string, options: EngineOptions = {}) => {
   const seams: EngineSeams = { ...PUBLIC_SEAMS, ...options }
-  const { hosting, scripted, checkouts, updating = false } = options
+  const { hosting, scripted, checkouts, updating = false, drill = false } = options
   // Named for the same reason as the store below: the library and the templates are
   // read once at boot, and every consumer resolves the one pair a reload swaps through
   // this one layer.
@@ -502,11 +512,7 @@ export const engineLayers = (cwd: string, options: EngineOptions = {}) => {
   // The daemon's long-running processes. Its scope is this layer set's, which is the
   // engine's: they outlive every drive, and die with the engine.
   // A trak's run in its sandbox is reached through a tunnel the sandboxes hold open.
-  const pages =
-    seams.pageDomain === undefined || seams.hostProject === undefined
-      ? undefined
-      : { ...seams.pageDomain, project: seams.hostProject }
-  const hosted = hostedProcessesLayer(cwd, hosting, pages).pipe(
+  const hosted = hostedProcessesLayer(cwd, hosting, pagesOf(seams)).pipe(
     Layer.provide(Layer.mergeAll(proc, environment, lib, sandboxes)),
   )
 
@@ -596,6 +602,7 @@ export const engineLayers = (cwd: string, options: EngineOptions = {}) => {
     Layer.provideMerge(PubSubFeedLayer),
     Layer.provideMerge(MemoryArchiveLayer),
     Layer.provideMerge(MemoryIdleLayer),
+    Layer.provideMerge(StartReadsLayer),
     Layer.provideMerge(locks),
     Layer.provideMerge(shared),
     // Beneath the runner's Process and `Runs`, which read it as a turn's scope closes, and
@@ -624,7 +631,12 @@ export const engineLayers = (cwd: string, options: EngineOptions = {}) => {
     HostGitLayer,
     viewsLayer(),
     seams.people,
-  ).pipe(Layer.provideMerge(engine))
+  ).pipe(
+    // Beneath every layer that reads the archived set as it is built: a host's `people`, and the
+    // composers' pass over the conversations owed.
+    Layer.provideMerge(archiveFillLayer(!drill)),
+    Layer.provideMerge(engine),
+  )
   const driving = Layer.effectDiscard(leftBehindToDrives).pipe(
     Layer.provideMerge(DrivesLayer.pipe(Layer.provideMerge(remembering))),
   )

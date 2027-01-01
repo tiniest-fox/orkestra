@@ -37,6 +37,12 @@ export interface StoreUnderTest {
    * reads it: that rule is about what a caller may rely on across the two ports.
    */
   readonly runs: (scratchDir: string) => Layer.Layer<Runs, StoreFailed>
+  /**
+   * Set for a store that saves a summary itself after an append, as the publishing store does
+   * over the adapter it wraps. The summary cases then say nothing: each starts from a log with
+   * none saved. Every adapter leaves it out.
+   */
+  readonly savesOwnSummaries?: true
 }
 
 /**
@@ -417,7 +423,7 @@ export const storeContract = (c: StoreUnderTest): void => {
     viewCases(c)
     removeCases(c)
     conflictCases(c)
-    summaryCases(c)
+    if (c.savesOwnSummaries !== true) summaryCases(c)
 
     it("round-trips every event variant, in order", async () => {
       const id = freshId("roundtrip")

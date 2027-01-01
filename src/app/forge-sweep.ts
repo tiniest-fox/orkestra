@@ -78,6 +78,7 @@ import {
 import { GoalStore } from "../workflow/ports/goal-store.js"
 import { heldJob } from "../workflow/ports/locks.js"
 import { Store } from "../workflow/ports/store.js"
+import { StartReads } from "../workflow/ports/start-reads.js"
 import { liveTrak } from "./archive.js"
 import { BootPasses } from "./boot-passes.js"
 import { ENGINE_ASKED_EVERY } from "./conditions.js"
@@ -549,10 +550,10 @@ export const forgePass = (
 ): Effect.Effect<
   void,
   never,
-  Effect.Effect.Context<ReturnType<typeof forgeSweep>> | BootPasses | EngineActions
+  Effect.Effect.Context<ReturnType<typeof forgeSweep>> | BootPasses | EngineActions | StartReads
 > =>
   Effect.gen(function* () {
-    yield* forgeSweep(memory)
+    yield* Effect.ensuring(forgeSweep(memory), (yield* StartReads).passed("forge"))
     const finished = (yield* BootPasses).finished("forge")
     if (!(yield* Ref.get(memory)).retrying) return yield* finished
     const again = Effect.delay(forgePass(memory, every), every)

@@ -102,6 +102,7 @@ import { GoalStore } from "../workflow/ports/goal-store.js"
 import { heldJob, Locks } from "../workflow/ports/locks.js"
 import { Runs } from "../workflow/ports/runs.js"
 import { TurnTools } from "../workflow/ports/turn-tools.js"
+import { StartReads } from "../workflow/ports/start-reads.js"
 import { Store } from "../workflow/ports/store.js"
 import {
   type AppendFailed,
@@ -1184,11 +1185,12 @@ export const watchGoalTraks = (frames: Stream.Stream<Framed>) =>
 export const startGoalWatching = Effect.gen(function* () {
   const feed = yield* Feed
   const passes = yield* BootPasses
+  const first = Effect.ensuring(reconcileGoals, (yield* StartReads).passed("goals"))
   if ((yield* Locks).expiresAfter !== undefined) {
     const watching = Effect.scoped(
       Effect.gen(function* () {
         const replay = yield* feed.since(0)
-        yield* reconcileGoals
+        yield* first
         yield* passes.finished("goals")
         yield* watchGoalTraks(replay.frames)
       }),
@@ -1197,7 +1199,7 @@ export const startGoalWatching = Effect.gen(function* () {
     return
   }
   const replay = yield* feed.since(0)
-  yield* reconcileGoals
+  yield* first
   yield* passes.finished("goals")
   yield* Effect.forkScoped(watchGoalTraks(replay.frames))
 })

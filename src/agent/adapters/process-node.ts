@@ -27,7 +27,8 @@
 import { spawn as nodeSpawn } from "node:child_process"
 import { existsSync, readFileSync } from "node:fs"
 import { createInterface } from "node:readline"
-import { Deferred, Effect, Layer, Stream } from "effect"
+import type { Readable } from "node:stream"
+import { Chunk, Deferred, Effect, Layer, Option, Stream } from "effect"
 import { pathFirst, spawnEnv } from "../logic/spawn-env.js"
 import { engineEnv, type Env } from "../ports/engine-env.js"
 import { Process, type ProcessShape, type ProcessSpec, type Spawned } from "../ports/process.js"
@@ -88,6 +89,82 @@ const spawnFailed = (spec: ProcessSpec, e: NodeJS.ErrnoException): ProcessFailed
 const childEnv = (spec: ProcessSpec, engine: Env) =>
   pathFirst(spawnEnv({ ...engine, ...spec.inherits }, spec.env, spec.withhold), spec.pathFirst)
 
+/** How many lines nobody has read yet pause the child's stdout. */
+const UNREAD_LINES = 1024
+
+/**
+ * The lines of a child's stdout, listened for from the moment this is called.
+ *
+ * **Called at the spawn, never on the first pull.** The interface reads stdout as soon as
+ * it is made and emits each line once, so a listener added later loses every line, and the
+ * close with them, of a child that printed and exited before anyone pulled — and its
+ * stream waits forever. That was a turn whose agent had answered and gone, stuck in
+ * AgentWorking with nothing after `Spawned`. Past `UNREAD_LINES` stdout is paused, so a
+ * slow reader holds the child back rather than queuing all it prints.
+ *
+ * **Every line waiting is handed over as one chunk.** A stream step allocates far more than
+ * a line does, whatever it carries, so a step per line turns a long output into many times
+ * its own size in garbage.
+ */
+const linesFrom = (stdout: Readable, command: string): Stream.Stream<string, ProcessFailed> => {
+  const reader = createInterface({ input: stdout, crlfDelay: Number.POSITIVE_INFINITY })
+  let unread: string[] = []
+  let paused = false
+  let ended = false
+  let failure: Error | undefined
+  /** The pull waiting for something to happen, where there is one. */
+  let waiting: (() => void) | undefined
+  const wake = (): void => {
+    const pull = waiting
+    waiting = undefined
+    pull?.()
+  }
+  const queue = (line: string): void => {
+    unread.push(line)
+    if (!paused && unread.length > UNREAD_LINES) {
+      paused = true
+      reader.pause()
+    }
+    wake()
+  }
+  reader.on("line", queue)
+  reader.on("error", (e: Error) => {
+    failure ??= e
+    wake()
+  })
+  reader.once("close", () => {
+    ended = true
+    wake()
+  })
+
+  const next = Effect.async<Chunk.Chunk<string>, Option.Option<ProcessFailed>>((resume) => {
+    const pull = (): void => {
+      if (unread.length > 0) {
+        const lines = unread
+        unread = []
+        // A closed interface refuses to be resumed, and has nothing left to read.
+        if (paused && !ended) reader.resume()
+        paused = false
+        resume(Effect.succeed(Chunk.unsafeFromArray(lines)))
+      } else if (failure !== undefined) {
+        resume(Effect.fail(Option.some(new ProcessFailed({ command, reason: failure.message }))))
+      } else if (ended) resume(Effect.fail(Option.none()))
+      else waiting = pull
+    }
+    pull()
+    return Effect.sync(() => {
+      waiting = undefined
+    })
+  })
+  // A reader that stopped early wants no more, so nothing is queued for it.
+  const stop = Effect.sync(() => {
+    reader.off("line", queue)
+    unread = []
+    ended = true
+  })
+  return Stream.ensuring(Stream.repeatEffectChunkOption(next), stop)
+}
+
 const spawnProcess = (spec: ProcessSpec, engine: Env): Effect.Effect<Spawned, ProcessFailed> =>
   Effect.async<Spawned, ProcessFailed>((resume) => {
     const child = nodeSpawn(spec.command, [...spec.args], {
@@ -135,31 +212,8 @@ const spawnProcess = (spec: ProcessSpec, engine: Env): Effect.Effect<Spawned, Pr
         stderr += chunk
       })
 
-      // The iterator is taken now, at the spawn, rather than on the first pull. readline's
-      // iterator queues only the `'line'` and `'close'` events emitted after it exists, and
-      // the interface reads stdout from the moment it is made — so a child that printed and
-      // exited before anyone pulled lost every line and the close with them, and its
-      // stream waited forever. That was a turn whose agent had answered and gone, stuck in
-      // AgentWorking with nothing after `Spawned`. A queue nobody reads pauses stdout past
-      // 1024 lines, which is the backpressure a slow reader already gets.
-      const stdout = child.stdout
-      const pending =
-        stdout === null
-          ? undefined
-          : createInterface({ input: stdout, crlfDelay: Number.POSITIVE_INFINITY })[
-              Symbol.asyncIterator
-            ]()
-      const lines =
-        pending === undefined
-          ? Stream.empty
-          : Stream.fromAsyncIterable(
-              { [Symbol.asyncIterator]: () => pending },
-              (e) =>
-                new ProcessFailed({
-                  command: spec.command,
-                  reason: e instanceof Error ? e.message : String(e),
-                }),
-            )
+      // Read from now, at the spawn, rather than from the first pull — see `linesFrom`.
+      const lines = child.stdout === null ? Stream.empty : linesFrom(child.stdout, spec.command)
 
       // Listened for now, at the spawn, and kept: `'close'` fires once, and a caller that
       // reads the output to its end before asking for the exit can ask after it fired —

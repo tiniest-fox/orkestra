@@ -11,7 +11,7 @@
 // so a formatter cannot eat it.
 
 import { describe, expect, it } from "vitest"
-import { parseUnifiedDiff } from "./diff.js"
+import { parseUnifiedDiff, patchReader } from "./diff.js"
 
 /**
  * One commit against the one before it: a deletion, a rename with an edit, a
@@ -302,13 +302,19 @@ describe("an untracked file, read the way the uncommitted slice reads one", () =
     })
   })
 
-  it("joins onto the tracked diff as one answer", () => {
-    // What the adapter hands over: the tracked patch with one `--no-index` patch
-    // per untracked file appended. A concatenation of records is a valid patch,
-    // which is what lets there be one parse rather than one per file.
-    const files = parseUnifiedDiff([COMMITTED, UNTRACKED_TEXT].join("\n")).files
-    expect(files.map((f) => f.path)).toContain("untracked.ts")
-    expect(files.map((f) => f.path)).toContain("lib/calc.ts")
+  it("follows the tracked diff into one answer, a line at a time", () => {
+    // What the adapter hands over: the tracked patch, then one `--no-index` patch
+    // per untracked file, each line as git prints it and no blank line between.
+    const reader = patchReader()
+    for (const patch of [COMMITTED, UNTRACKED_TEXT, UNTRACKED_BINARY]) {
+      for (const line of patch.split("\n").slice(0, -1)) reader.take(line)
+    }
+    const apart = [COMMITTED, UNTRACKED_TEXT, UNTRACKED_BINARY].flatMap(
+      (patch) => parseUnifiedDiff(patch).files,
+    )
+    const read = reader.changes().files
+    expect(read.map((f) => f.path)).toEqual(apart.map((f) => f.path).toSorted())
+    for (const file of apart) expect(read).toContainEqual(file)
   })
 })
 
@@ -339,8 +345,36 @@ describe("what the caps do to an answer that would not fit", () => {
     expect(file).toMatchObject({ additions: 5000, deletions: 0, omitted: "too-large", hunks: [] })
   })
 
-  it("leaves a file just under the cap whole", () => {
-    expect(fileAt(bigFile("modest.ts", 400), "modest.ts").hunks).toHaveLength(1)
+  it("leaves a file at the cap whole, and one line more with none of its lines", () => {
+    const at = fileAt(bigFile("modest.ts", 1200), "modest.ts")
+    expect(at.omitted).toBeUndefined()
+    expect(at.hunks[0]?.lines).toHaveLength(1200)
+    expect(fileAt(bigFile("modest.ts", 1201), "modest.ts")).toMatchObject({
+      additions: 1201,
+      omitted: "too-large",
+      hunks: [],
+    })
+  })
+
+  it("counts every hunk past the cap, and reads the next file whole", () => {
+    // The lines past the cap still decide where each hunk ends: the removed one here
+    // reads as a `---` header, and is a deletion all the same.
+    const patch = [
+      bigFile("huge.ts", 1300).trimEnd(),
+      "@@ -10,2 +1310,2 @@",
+      "--- looks like a header",
+      "+++ looks like one too",
+      " same",
+      String.raw`\ No newline at end of file`,
+      bigFile("next.ts", 2),
+    ].join("\n")
+    expect(fileAt(patch, "huge.ts")).toMatchObject({
+      additions: 1301,
+      deletions: 1,
+      omitted: "too-large",
+      hunks: [],
+    })
+    expect(fileAt(patch, "next.ts").hunks[0]?.lines).toHaveLength(2)
   })
 
   it("cuts the file list and says how many it cut", () => {
@@ -353,6 +387,14 @@ describe("what the caps do to an answer that would not fit", () => {
     // Cut after the sort, so which files survive is a fact about the paths
     // rather than about the order git happened to print them.
     expect(changes.files[0]?.path).toBe("f000.ts")
+  })
+
+  it("cuts a long list to the same files whatever order they arrive in", () => {
+    // Long enough to be cut more than once on the way, last paths first.
+    const paths = Array.from({ length: 1000 }, (_, i) => `f${String(999 - i).padStart(3, "0")}.ts`)
+    const changes = parseUnifiedDiff(paths.map((path) => bigFile(path, 1)).join(""))
+    expect(changes.files.map((f) => f.path)).toEqual(paths.toReversed().slice(0, 200))
+    expect(changes.omittedFiles).toBe(800)
   })
 
   it("says nothing about omitted files when none were", () => {

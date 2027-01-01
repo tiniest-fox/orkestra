@@ -695,13 +695,13 @@ warning in the log and a note on the trak.
 The provider-bundle shape — three files, nothing in them spawns — is in
 `where-code-goes`.
 
-**`process-node.ts` takes the stdout line iterator at the spawn, never on the first
-pull.** Node's readline iterator queues only the `'line'` and `'close'` events emitted
-after it exists, and the interface reads stdout from the moment it is made. An iterator
-made later loses every line and the close of a child that printed and exited before
+**`process-node.ts` listens for stdout's lines at the spawn, never on the first
+pull.** Node's readline interface reads stdout from the moment it is made and emits each
+`'line'` and the `'close'` once. A listener added later loses every line and the close of
+a child that printed and exited before
 anyone read, so `lines` never ends: a turn whose agent answered and exited stays in
-`AgentWorking` with nothing after `Spawned`. That unread iterator pauses stdout once 1024
-lines are queued, so **a caller reads `lines` before or alongside awaiting `exited`** —
+`AgentWorking` with nothing after `Spawned`. Stdout is paused once 1024
+lines are unread, so **a caller reads `lines` before or alongside awaiting `exited`** —
 one that awaits `exited` first deadlocks on a child with more output than that.
 
 **Real invocations cost tokens.** Use `model: "haiku"` for anything exploratory. An

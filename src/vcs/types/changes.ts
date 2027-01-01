@@ -1,7 +1,7 @@
 // types: what a diff is, once git's patch text has been read.
 //
 // Plain shapes rather than Schemas, like `MergeOutcome`: nothing decodes one.
-// They are produced by `logic/diff.ts` from text the adapter already has and
+// They are produced by `logic/diff.ts` from the lines git prints and
 // consumed by a mapper, so there is no boundary for a Schema to guard.
 
 /** What happened to the file, as git's own patch headers say it. */

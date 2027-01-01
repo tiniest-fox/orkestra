@@ -94,10 +94,10 @@ const keyOf = (range: ChangeRange): string =>
 /**
  * The slice with every string copied, and the heap the copy is estimated to take.
  *
- * **Copied because the parser's strings are slices of the patch**, and V8 keeps the whole
- * patch alive behind any one of them. Kept as parsed, a slice of a few lines would also hold
- * the text of every file whose lines were left out of it, which no estimate made from its
- * lines could see.
+ * **Copied because the parser's strings are slices of the output git's patch arrived in**,
+ * and V8 keeps a whole piece of that output alive behind any one of them. Kept as parsed, a
+ * slice of a few lines would also hold text of files whose lines were left out of it, which
+ * no estimate made from its lines could see.
  */
 const detached = (parsed: Changes): Held => {
   let bytes = 0

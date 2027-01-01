@@ -27,9 +27,14 @@ import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { isUnreached } from "../../agent/logic/runner-failure.js"
 import { engineEnv } from "../../agent/ports/engine-env.js"
-import { type Exited, Process, type ProcessShape } from "../../agent/ports/process.js"
+import {
+  type Exited,
+  Process,
+  type ProcessShape,
+  type ProcessSpec,
+} from "../../agent/ports/process.js"
 import type { ProcessFailed } from "../../agent/types/errors.js"
-import { FILE_CAP, parseUnifiedDiff } from "../logic/diff.js"
+import { FILE_CAP, type PatchReader, patchReader } from "../logic/diff.js"
 import { collapseGenerated, generatedIn } from "../logic/generated.js"
 import {
   conflictedIn,
@@ -107,27 +112,52 @@ import {
   type VcsShape,
 } from "../ports/vcs.js"
 
-interface GitExit {
+/** How a command ended, without its output. */
+interface Ending {
   readonly code: number | undefined
   readonly signal: string | undefined
   readonly stderr: string
-  /**
-   * stdout, exactly as git wrote it. **Untrimmed, and that is load-bearing for
-   * one caller**: a patch's context lines begin with a space and its last line
-   * may be nothing but spaces, so trimming here would silently shorten a hunk
-   * against the length its own `@@` header declares. Everything else reads it
-   * through `git`, which trims.
-   */
+}
+
+interface GitExit extends Ending {
+  /** stdout, exactly as git wrote it. Most callers read it through `git`, which trims. */
   readonly out: string
 }
+
+/**
+ * One command, run to completion, with `take` handed each line of its stdout as it
+ * arrives — so output of any length is held only as far as `take` keeps it. Fails only
+ * when the command could not be run at all, as `runGit` does.
+ *
+ * Scoped per call, for the reason `checks-shell` is: closing the scope kills the
+ * process group, so nothing survives a failure halfway through a sequence.
+ */
+const eachLine = (
+  proc: ProcessShape,
+  op: string,
+  spec: ProcessSpec,
+  take: (line: string) => void,
+): Effect.Effect<Ending, GitFailed> =>
+  Effect.gen(function* () {
+    const spawned = yield* proc.spawn(spec)
+    // Drained before awaiting exit, or a full pipe would deadlock the child —
+    // `git status` in a large repo is easily more than one pipe buffer.
+    yield* Stream.runForEachChunk(spawned.lines, (lines) =>
+      Effect.sync(() => {
+        for (const line of lines) take(line)
+      }),
+    )
+    const { code, signal, stderr } = yield* spawned.exited
+    return { code, signal, stderr }
+  }).pipe(
+    Effect.scoped,
+    Effect.catchTag("ProcessFailed", (e) => Effect.fail(gitFailedFrom(op, e))),
+  )
 
 /**
  * One git command, run to completion. Fails only when git could not be run at
  * all; the exit status comes back as *data*, because two callers here have to
  * tell "git says no" apart from "git did not answer".
- *
- * Scoped per call, for the reason `checks-shell` is: closing the scope kills the
- * process group, so nothing survives a failure halfway through a sequence.
  */
 const runGit = (
   proc: ProcessShape,
@@ -137,29 +167,14 @@ const runGit = (
   env: Readonly<Record<string, string>> = {},
   stdin?: string,
 ): Effect.Effect<GitExit, GitFailed> =>
-  Effect.gen(function* () {
-    const spawned = yield* proc.spawn({
-      command: "git",
-      args,
-      cwd,
-      env,
-      stdin,
-      holdStdin: false,
-    })
-    // Drained before awaiting exit, or a full pipe would deadlock the child —
-    // `git status` in a large repo is easily more than one pipe buffer.
-    const out = yield* Stream.runCollect(spawned.lines)
-    const exited = yield* spawned.exited
-    return {
-      code: exited.code,
-      signal: exited.signal,
-      stderr: exited.stderr,
-      out: [...out].join("\n"),
-    }
-  }).pipe(
-    Effect.scoped,
-    Effect.catchTag("ProcessFailed", (e) => Effect.fail(gitFailedFrom(op, e))),
-  )
+  Effect.suspend(() => {
+    const out: string[] = []
+    const spec = { command: "git", args, cwd, env, stdin, holdStdin: false }
+    return Effect.map(
+      eachLine(proc, op, spec, (line) => void out.push(line)),
+      (ending) => ({ ...ending, out: out.join("\n") }),
+    )
+  })
 
 /**
  * A spawn that failed, under `op` — keeping the runner verb that failed, where git ran in a
@@ -175,7 +190,7 @@ const gitFailedFrom = (op: string, e: ProcessFailed): GitFailed =>
 
 // Without credentials, because git can echo a remote URL with its `user:token@`, and the
 // reason is drawn on screen and kept on the trak's log.
-const gitFailed = (op: string, args: readonly string[], exit: GitExit): GitFailed =>
+const gitFailed = (op: string, args: readonly string[], exit: Ending): GitFailed =>
   new GitFailed({
     op,
     reason: credentialsStripped(
@@ -1845,39 +1860,94 @@ const DIFF: readonly string[] = [
 ]
 
 /**
- * One diff, as text. **Exit 1 is an answer**, not a failure: it is what
- * `--no-index` says when the two paths differ, which is the whole reason an
- * untracked file is asked about that way.
- *
- * Read off `runGit` rather than `git` because the output must not be trimmed —
- * see `GitExit.out`.
+ * One diff, read into `patch` as git prints it. Exit 1 is an answer, as it is for
+ * `UNTRACKED_SCRIPT`: it is git saying that the two sides differ.
  */
-const diffPatch = (
+const readDiff = (
   proc: ProcessShape,
   cwd: string,
   args: readonly string[],
-): Effect.Effect<string, GitFailed> => {
+  patch: PatchReader,
+): Effect.Effect<void, GitFailed> => {
   // The whole invocation, so a failure names the command that ran rather than
   // the tail of it — `git HEAD -- exited 128` sends a reader after a call
   // nobody made.
   const whole = [...DIFF, ...args]
-  return runGit(proc, cwd, "read changes", whole).pipe(
+  const spec = { command: "git", args: whole, cwd, env: {}, stdin: undefined, holdStdin: false }
+  return eachLine(proc, "read changes", spec, patch.take).pipe(
     Effect.flatMap((exit) =>
       exit.code === 0 || exit.code === 1
-        ? Effect.succeed(exit.out)
+        ? Effect.void
         : Effect.fail(gitFailed("read changes", whole, exit)),
     ),
   )
 }
 
-/** Files in the checkout that git is not tracking and is not ignoring. */
+/**
+ * One `--no-index` diff per path on stdin, each a line, with the diff's own arguments as
+ * `$@`. **Exit 1 is an answer**, not a failure: it is what `--no-index` says when the two
+ * sides differ, and for a path that went since it was listed, which then prints nothing.
+ * Any other exit stops the script with it, naming the path on stderr.
+ */
+const UNTRACKED_SCRIPT = `while IFS= read -r path; do
+  code=0
+  git "$@" "$path" </dev/null || code=$?
+  if [ "$code" -gt 1 ]; then
+    printf 'reading %s\\n' "$path" >&2
+    exit "$code"
+  fi
+done`
+
+/**
+ * The patches of `paths`, files git is not tracking, read into `patch`.
+ *
+ * **One process for all of them**, because what a process costs the engine in garbage — the
+ * spawn, its pipes and the fibers that read them — is many times a small file's patch, and
+ * in a sandbox each is a command of its own to send there.
+ */
+const readUntracked = (
+  proc: ProcessShape,
+  cwd: string,
+  paths: readonly string[],
+  patch: PatchReader,
+): Effect.Effect<void, GitFailed> => {
+  if (paths.length === 0) return Effect.void
+  const args = [...DIFF, "--no-index", "--", "/dev/null"]
+  const spec = {
+    command: "sh",
+    args: ["-c", UNTRACKED_SCRIPT, "sh", ...args],
+    cwd,
+    env: {},
+    stdin: `${paths.join("\n")}\n`,
+    holdStdin: false,
+  }
+  return eachLine(proc, "read changes", spec, patch.take).pipe(
+    Effect.flatMap((exit) =>
+      exit.code === 0 ? Effect.void : Effect.fail(gitFailed("read changes", args, exit)),
+    ),
+  )
+}
+
+/**
+ * Files in the checkout that git is not tracking and is not ignoring.
+ *
+ * With `core.quotePath=false` and untrimmed, because each is opened by the name listed: a
+ * quoted non-ASCII name, or one that lost its leading space, is a file no diff finds and
+ * the slice leaves out without a word.
+ */
 const untrackedIn = (
   proc: ProcessShape,
   path: string,
-): Effect.Effect<readonly string[], GitFailed> =>
-  git(proc, path, "list untracked", ["ls-files", "--others", "--exclude-standard"]).pipe(
-    Effect.map((out) => (out === "" ? [] : out.split("\n"))),
+): Effect.Effect<readonly string[], GitFailed> => {
+  const args = ["-c", "core.quotePath=false", "ls-files", "--others", "--exclude-standard"]
+  return runGit(proc, path, "list untracked", args).pipe(
+    Effect.flatMap((exit) =>
+      exit.code === 0
+        ? Effect.succeed(listed(exit.out))
+        : Effect.fail(gitFailed("list untracked", args, exit)),
+    ),
   )
+}
 
 /**
  * Which of `paths` `.gitattributes` marks `linguist-generated`.
@@ -1927,7 +1997,7 @@ const generatedAmong = (
 }
 
 /**
- * The slice as a reader is sent it: whole, with every `linguist-generated` file collapsed;
+ * `whole` as a reader is sent it: all of it, with every `linguist-generated` file collapsed;
  * or the one file `only` names, with its hunks.
  *
  * **One file is cut from the whole patch rather than asked for by pathspec**, because a
@@ -1942,12 +2012,11 @@ const generatedAmong = (
 const sliceOf = (
   proc: ProcessShape,
   cwd: string,
-  patch: string,
+  whole: Changes,
   only: string | undefined,
   source: CommitSha | undefined,
 ): Effect.Effect<Changes> =>
   Effect.gen(function* () {
-    const whole = parseUnifiedDiff(patch)
     if (only !== undefined) return { files: whole.files.filter((file) => file.path === only) }
     if (whole.files.length === 0) return whole
     const generated = yield* generatedAmong(
@@ -2008,13 +2077,9 @@ const committedChanges = (
       { concurrency: "unbounded" },
     )
     if (!held.every(Boolean)) return { files: [] }
-    return yield* sliceOf(
-      proc,
-      repoRoot,
-      yield* diffPatch(proc, repoRoot, [from, to, "--"]),
-      only,
-      to,
-    )
+    const patch = patchReader()
+    yield* readDiff(proc, repoRoot, [from, to, "--"], patch)
+    return yield* sliceOf(proc, repoRoot, patch.changes(), only, to)
   })
 
 /**
@@ -2151,13 +2216,6 @@ const branchChanges = (
   })
 
 /**
- * How many untracked files are diffed at once. Bounded because the list can run to
- * `FILE_CAP`, and that many processes at once is a burst the machine pays for
- * beside every other trak.
- */
-const UNTRACKED_AT_ONCE = 8
-
-/**
  * What is in the checkout and not yet on the branch — the tracked diff against
  * `HEAD`, plus one `--no-index` diff per untracked file.
  *
@@ -2188,26 +2246,18 @@ const uncommittedIn = (
   only: string | undefined,
 ): Effect.Effect<Changes, GitFailed> =>
   Effect.gen(function* () {
-    const [tracked, untracked] = yield* Effect.all(
-      [diffPatch(proc, worktree.path, ["HEAD", "--"]), untrackedIn(proc, worktree.path)],
+    const patch = patchReader()
+    const [, untracked] = yield* Effect.all(
+      [readDiff(proc, worktree.path, ["HEAD", "--"], patch), untrackedIn(proc, worktree.path)],
       { concurrency: "unbounded" },
     )
-    // Cut before the spawns rather than after: past the cap they would be parsed
-    // and thrown away, having cost a process each. One file asked for is one spawn at most.
+    // Cut before git reads them rather than after: past the cap they would be parsed
+    // and thrown away, having cost a run of git each. One file asked for is one at most.
     const asked =
       only === undefined ? untracked.slice(0, FILE_CAP) : untracked.filter((at) => at === only)
-    const fresh = yield* Effect.forEach(
-      asked,
-      (path) => diffPatch(proc, worktree.path, ["--no-index", "--", "/dev/null", path]),
-      { concurrency: UNTRACKED_AT_ONCE },
-    )
-    const answer = yield* sliceOf(
-      proc,
-      worktree.path,
-      [tracked, ...fresh].join("\n"),
-      only,
-      undefined,
-    )
+    // After the tracked diff has ended, since the one reader takes one patch at a time.
+    yield* readUntracked(proc, worktree.path, asked, patch)
+    const answer = yield* sliceOf(proc, worktree.path, patch.changes(), only, undefined)
     const unasked = untracked.length - asked.length
     if (unasked === 0 || only !== undefined) return answer
     // The ones never asked about are dropped files too, and a count that left

@@ -908,8 +908,8 @@ export type CheckRunDto = Schema.Schema.Type<typeof CheckRunDto>
  * passes one ends `DidNotComeUp` with a reason naming the stage.
  *
  * `DidNotComeUp` is a start that failed: nothing answered on `port` within the
- * declaration's `ready_seconds`, the script exited before anything did, or it could not
- * be spawned; `reason` says which, in a sentence, and where the script printed anything,
+ * declaration's `ready_seconds`, the port could not be brought out of the sandbox, the
+ * script exited before anything answered, or it could not be spawned; `reason` says which, in a sentence, and where the script printed anything,
  * its last lines follow on lines of their own. `Exited` is one that came up and later
  * ended on its own — `code` absent when a signal ended it. `Stopped` is a stop press, or
  * the command a turn runs. `StoppedByRestart` is a process the engine found still running

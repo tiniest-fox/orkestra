@@ -12,8 +12,8 @@ import type { TrakId } from "../domain/trak.js"
  * tools installed, the environment captured. `stage` is how far it has got, and each stage has a time
  * limit, so a start that stops moving ends `DidNotComeUp` naming the stage.
  *
- * `DidNotComeUp` is a start that failed — the port never answered in time, the script
- * exited before it did, or it could not be spawned at all — and the process is dead.
+ * `DidNotComeUp` is a start that failed — the port never answered in time, it could not
+ * be brought out of the sandbox, the script exited first, or it could not be spawned at all — and the process is dead.
  * `Exited` is one that came up and later ended on its own. `StoppedByRestart` is one the
  * engine found still running from before it restarted, and killed: its log went with
  * the process that held it.

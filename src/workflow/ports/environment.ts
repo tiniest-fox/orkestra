@@ -14,7 +14,7 @@ import { runnerFilesNow } from "../../vcs/ports/runners.js"
 
 /**
  * The project's env script did not produce an environment: it exited non-zero, it
- * timed out, or it could not be spawned. `reason` names the script and carries its
+ * timed out, it never started, or it could not be spawned. `reason` names the script and carries its
  * stderr, because that is the only account of what went wrong.
  */
 export class EnvironmentFailed extends Data.TaggedError("EnvironmentFailed")<{

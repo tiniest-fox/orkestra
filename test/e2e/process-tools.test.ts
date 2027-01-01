@@ -11,7 +11,8 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { toWeb } from "@effect/platform/HttpServerResponse"
 import { McpToolListDto, McpToolResultDto } from "@orkestra/shared/dto/goals"
-import { Deferred, Effect, type Layer, Schedule, Schema } from "effect"
+import { HostedProcessListDto } from "@orkestra/shared/dto/trak"
+import { Clock, Deferred, Duration, Effect, type Layer, Schedule, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { SpawnStage } from "../../src/agent/types/spawn-stage.js"
 import type { HostedProcess } from "../../src/library/types/process.js"
@@ -24,13 +25,15 @@ import { TurnTools } from "../../src/workflow/ports/turn-tools.js"
 import { composer, type FlowDeps, runFlowWithAgentLog } from "../support/flow.js"
 import { gated, mount } from "../support/http.js"
 import { actionRoutes } from "../../src/app/routes/actions.js"
+import { processRoutes } from "../../src/app/routes/processes.js"
 import { trakToolRoutes } from "../../src/app/trak-tools.js"
+import { settableClock } from "../support/clock.js"
 import { create, idle, READ_TOOL_NAMES, trakToolsServer } from "../support/scenario.js"
 import { library } from "../support/library.js"
 import { type AgentLog, onPromptAfter, reply } from "../support/scripted-agent.js"
 import { environmentHeldAt } from "../support/scripted-environment.js"
 
-const { get, post } = mount(actionRoutes, trakToolRoutes)
+const { get, post } = mount(actionRoutes, trakToolRoutes, processRoutes)
 
 const SCRIPTS = mkdtempSync(join(tmpdir(), "orkestra-process-tools-"))
 
@@ -190,22 +193,84 @@ const refusedAndDown: HeldBody = (id, release) =>
     yield* finish(id, release)
   })
 
-/** Where every start's environment capture waits, so the start stays preparing until it settles. */
-const copied = Effect.runSync(Deferred.make<void>())
+/** Wait until `dev`'s start has installed its run: the fork may not have reached it yet. */
+const preparingStatus = (id: TrakId) =>
+  tool(id, "process_status", { name: "dev" }).pipe(
+    Effect.repeat({
+      until: (status) => !status.text.includes("not started"),
+      schedule: Schedule.spaced("10 millis"),
+    }),
+    Effect.andThen(tool(id, "process_status", { name: "dev" })),
+  )
 
-const reportedPreparing: HeldBody = (id, release) =>
+/** A start whose environment capture waits at `stage` until `copied`, and then comes up. */
+const reportedPreparing =
+  (copied: Deferred.Deferred<void>, line: string): HeldBody =>
+  (id, release) =>
+    Effect.gen(function* () {
+      const starting = yield* Effect.fork(tool(id, "start_process", { name: "dev" }))
+      expect((yield* preparingStatus(id)).text).toContain(`- \`dev\` — starting: ${line}`)
+      yield* Deferred.succeed(copied, undefined)
+      expect((yield* starting.await.pipe(Effect.flatten)).text).toContain("- `dev` — running at")
+      yield* (yield* HostedProcesses).stopAll(id)
+      yield* finish(id, release)
+    }).pipe(Effect.orDie)
+
+/**
+ * A clock moved by hand whose sleeps are over in a moment, and a wait for two more of them
+ * to begin — by when the watchdog, which alone sleeps on it, has looked at the new time.
+ */
+const watchedClock = () => {
+  const { clock, advance } = settableClock(Date.now())
+  const live = Clock.make()
+  let sleeps = 0
+  const looked = Effect.suspend(() => {
+    const from = sleeps
+    return Effect.repeat(Effect.sleep("2 millis"), { until: () => sleeps >= from + 2 })
+  })
+  return {
+    clock: {
+      ...clock,
+      sleep: () =>
+        Effect.suspend(() => {
+          sleeps += 1
+          return live.sleep(Duration.millis(2))
+        }),
+    } satisfies Clock.Clock,
+    advance: (ms: number) =>
+      Effect.andThen(
+        Effect.sync(() => advance(ms)),
+        looked,
+      ),
+    end: (ms: number) => Effect.sync(() => advance(ms)),
+  }
+}
+
+const MINUTE = 60_000
+
+/** Held at `Installing` past `Launching`'s two minutes, then past its own ten. */
+const installingPastItsLimit: HeldBody = (id, release) =>
   Effect.gen(function* () {
-    const starting = yield* Effect.fork(tool(id, "start_process", { name: "dev" }))
-    // Read until the start has installed its run: the fork may not have reached it yet.
-    let status = yield* tool(id, "process_status", { name: "dev" })
-    while (status.text.includes("not started")) {
-      yield* Effect.sleep("10 millis")
-      status = yield* tool(id, "process_status", { name: "dev" })
-    }
-    expect(status.text).toContain("- `dev` — starting: copying files into the sandbox, 0 of 7 sent")
-    yield* Deferred.succeed(copied, undefined)
-    expect((yield* starting.await.pipe(Effect.flatten)).text).toContain("- `dev` — running at")
-    yield* (yield* HostedProcesses).stopAll(id)
+    const hosted = yield* HostedProcesses
+    const checkout = replayHistory(id, yield* (yield* Store).events(id)).worktree?.path ?? ""
+    const time = watchedClock()
+    const starting = yield* Effect.fork(
+      Effect.withClock(hosted.start(id, checkout, "dev"), time.clock),
+    )
+    expect((yield* preparingStatus(id)).text).toContain("starting: installing the sandbox's tools")
+
+    yield* time.advance(9 * MINUTE)
+    const wire = yield* Effect.flatMap(get(`/${id}/processes`), jsonOf)
+    expect(Schema.decodeUnknownSync(HostedProcessListDto)(wire).processes).toMatchObject([
+      { name: "dev", state: { _tag: "Preparing", stage: { _tag: "Installing" } } },
+    ])
+
+    yield* time.end(2 * MINUTE)
+    expect((yield* Effect.flatten(starting.await)).state).toMatchObject({
+      _tag: "DidNotComeUp",
+      reason:
+        "It did not start: installing the sandbox's tools went 10m without moving on, so it was stopped.",
+    })
     yield* finish(id, release)
   }).pipe(Effect.orDie)
 
@@ -251,13 +316,20 @@ describe("a step's process tools", () => {
     await expect(held([silent], refusedAndDown)).resolves.toBeUndefined()
   })
 
-  it("report a start still preparing with its stage", async () => {
+  it.each([
+    [SpawnStage.Copying({ sent: 0, total: 7 }), "copying files into the sandbox, 0 of 7 sent"],
+    [SpawnStage.Installing(), "installing the sandbox's tools"],
+  ] as const)("report a start still preparing with its stage: %o", async (stage, line) => {
+    const until = Effect.runSync(Deferred.make<void>())
     await expect(
-      held(
-        [dev],
-        reportedPreparing,
-        environmentHeldAt(SpawnStage.Copying({ sent: 0, total: 7 }), copied),
-      ),
+      held([dev], reportedPreparing(until, line), environmentHeldAt(stage, until)),
+    ).resolves.toBeUndefined()
+  })
+
+  it("end a start held installing tools past that stage's own limit, and no sooner", async () => {
+    const never = Effect.runSync(Deferred.make<void>())
+    await expect(
+      held([dev], installingPastItsLimit, environmentHeldAt(SpawnStage.Installing(), never)),
     ).resolves.toBeUndefined()
   })
 

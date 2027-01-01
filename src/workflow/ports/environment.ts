@@ -14,7 +14,7 @@ import { runnerFilesNow } from "../../vcs/ports/runners.js"
 
 /**
  * The project's env script did not produce an environment: it exited non-zero, it
- * timed out, or it could not be spawned. `reason` names the script and carries its
+ * timed out, it never started, or it could not be spawned. `reason` names the script and carries its
  * stderr, because that is the only account of what went wrong.
  */
 export class EnvironmentFailed extends Data.TaggedError("EnvironmentFailed")<{
@@ -38,7 +38,10 @@ export interface EnvironmentShape {
   /**
    * Sources the script in `cwd` and answers what it left exported, already stripped of
    * the engine's own variables. Empty, and nothing spawned, for a project without one.
-   * `onStage` hears how far the script's spawn has got — see `ProcessSpec.onStage`.
+   * `onStage` hears how far the script's spawn has got — see `ProcessSpec.onStage`. The
+   * script's `timeout_seconds` counts from when the script itself starts. One that never
+   * starts is ended after 10 minutes, except for a caller that passes `onStage`: that caller
+   * limits the stages itself.
    * `placed` is laid on the script's spawn, so it runs where the spawn it serves will.
    * The script is handed `sandboxFlag` for where that is, and what it exports of it is
    * stripped with the rest of the engine's own.

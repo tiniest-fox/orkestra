@@ -25,6 +25,7 @@ import { http, HttpResponse } from "msw"
 import type { PullRequestEntryDto, PullRequestSummaryDto } from "@orkestra/shared/dto/forge"
 import type { TrakSummaryDto } from "@orkestra/shared/dto/trak"
 import {
+  makeAgentReturned,
   makeDetail,
   makeDeploy,
   makeListing,
@@ -35,6 +36,7 @@ import {
   makeText,
   makeTool,
   makeTrak,
+  makeTrakCreated,
   makeWaiting,
   makeHostGit,
   makeHostedProcess,
@@ -585,6 +587,54 @@ describe("TraksListPage — the context ring", () => {
     // A clean checkout draws nothing, and a row with no ring is never asked about.
     expect(screen.getAllByRole("img", { name: /changed and not committed/ })).toHaveLength(1)
     expect(new Set(asked)).toEqual(new Set([nth(1), nth(2)]))
+  })
+
+  it("asks once for a resting trak's count, from the row to its open page", async () => {
+    const id = nth(1)
+    const state = {
+      _tag: "AwaitingHuman",
+      gate: 2,
+      filed: true,
+      step: 1,
+      kind: "approval",
+    } as const
+    const held = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 1_000, cacheWriteTokens: 0 }
+    let counts = 0
+    server.use(
+      answers([
+        makeTrak({
+          id,
+          title: "parked work",
+          state,
+          moved: 2_000,
+          context: { held, window: 200_000 },
+        }),
+      ]),
+      http.get(`*/api/traks/${id}`, () =>
+        HttpResponse.json(
+          makeDetail({
+            id,
+            state,
+            log: [makeTrakCreated({ at: 1_000 }), makeAgentReturned({ step: 1, at: 2_000 })],
+            transcript: [makeText({ at: 1_500 })],
+          }),
+        ),
+      ),
+      http.get(`*/api/traks/${id}/access`, () =>
+        HttpResponse.json({ level: "owner", people: [], members: [] }),
+      ),
+      http.get(`*/api/traks/${id}/changes`, ({ request }) => {
+        if (new URL(request.url).searchParams.get("view") === "counts") counts += 1
+        return HttpResponse.json(makeChanges({ files: [makeFileChange({ path: "a.ts" })] }))
+      }),
+    )
+    renderList()
+    await screen.findByRole("img", { name: "1 file changed and not committed" })
+
+    fireEvent.click(screen.getByText("parked work"))
+    await screen.findByRole("button", { name: /^Changes\s*\(\s*1\s*\)$/ })
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 50)))
+    expect(counts).toBe(1)
   })
 })
 

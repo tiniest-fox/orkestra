@@ -6,9 +6,10 @@
 // read, and an append that counts as activity ends it with no wake press. The list sinks
 // an idle row and the engine stops reading its log (`Idle`, `src/workflow/ports/idle.ts`).
 //
-// Two times, for two readers. *Touched* is a person's newest press, and orders the list.
+// Three times, for three readers. *Touched* is a person's newest press, and orders the list.
 // *Active* adds a finished turn to that, and decides idleness: a trak a goal or an agent
-// worked on yesterday is not one anybody has left.
+// worked on yesterday is not one anybody has left. *Moved* is the newest event of any kind,
+// and tells a surface that what it read of the checkout may be out of date.
 
 import type { Event } from "./event.js"
 import { archived, type Trak, waitingAt } from "./trak.js"
@@ -100,6 +101,10 @@ export const touchedAt = (history: readonly Event[]): number | undefined =>
 /** When a person last pressed or a turn last finished — what idleness counts from. */
 export const activeAt = (history: readonly Event[]): number | undefined =>
   newestAt(history, activeBy)
+
+/** When anything at all was last appended to the trak's log. */
+export const movedAt = (history: readonly Event[]): number | undefined =>
+  newestAt(history, () => true)
 
 /**
  * Whether the log alone lets the trak go idle: it is not put away, and not resting on a

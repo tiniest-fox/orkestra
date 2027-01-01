@@ -29,6 +29,46 @@ export const trakChanges = async (
 ): Promise<ChangesDto> =>
   decodeChanges(await get(`${trakPath(id)}/changes?at=${encodeURIComponent(at)}&view=${view}`))
 
+interface CountLine {
+  /** Settles once the read now running has ended, however it ended. */
+  ended: Promise<void>
+  /** The read not yet begun, which every ask made meanwhile shares. */
+  next: Promise<ChangesDto> | undefined
+}
+
+/** The counts being read, by trak; a trak with none running or waiting has no entry. */
+const counting = new Map<string, CountLine>()
+
+/**
+ * Every uncommitted file of a trak's checkout and no lines — what a count is read off.
+ *
+ * **One read of a trak at a time, and one waiting behind it.** Each is a whole `git diff`,
+ * and a trak moves faster than a slow one answers. An ask made during a read never takes that
+ * read's answer, which may have passed a file before it changed: it shares the next read with
+ * every other ask made meanwhile. Asks made in one task share the first.
+ *
+ * A read that fails fails the asks waiting on it and no later one.
+ */
+export const trakUncommittedCounts = (id: string): Promise<ChangesDto> => {
+  const line: CountLine = counting.get(id) ?? {
+    ended: new Promise((resolve) => {
+      setTimeout(resolve, 0)
+    }),
+    next: undefined,
+  }
+  counting.set(id, line)
+  line.next ??= line.ended.then(() => {
+    const answer = trakChanges(id, "uncommitted", "counts")
+    const settle = (): void => {
+      if (line.next === undefined) counting.delete(id)
+    }
+    line.next = undefined
+    line.ended = answer.then(settle, settle)
+    return answer
+  })
+  return line.next
+}
+
 /**
  * `GET /api/traks/:id/changes?at=&path=&path=` — the named files of a slice, with their
  * hunks. How a file the slice sent without lines, `generated` or `deferred`, is filled in. A

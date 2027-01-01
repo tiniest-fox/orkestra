@@ -1678,7 +1678,7 @@ const TrakDetailPage = (): ReactNode => {
    * tab's key, and whose Open in Changes lands this tab on a file. Never on Trak, which is
    * what keeps a drawer left open there from running `git diff` every fifteen seconds.
    * The tab's count is the one read at every altitude, and it asks only when the trak's
-   * transcript or state moves — `useUncommittedFiles`.
+   * log or transcript moves — `useUncommittedFiles`.
    */
   const changes = useChangeSurfaces(at, spot?.row, owner, level, setLevel)
   // The editor and the terminal at each band's checkout: the listing (asked at desk width

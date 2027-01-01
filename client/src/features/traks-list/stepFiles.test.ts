@@ -3,7 +3,7 @@
  */
 
 import { describe, expect, it } from "vitest"
-import { makeText, makeTrak } from "../../fixtures"
+import { makeTrak } from "../../fixtures"
 import { stepFilesAsks } from "./stepFiles"
 
 const held = {
@@ -16,6 +16,7 @@ const working = makeTrak({
   id: "w",
   state: { _tag: "AgentWorking", step: 2 },
   running: true,
+  moved: 1_000,
   context: { held, window: 200_000 },
 })
 
@@ -34,28 +35,11 @@ describe("stepFilesAsks", () => {
     expect(stepFilesAsks([again])).toEqual(stepFilesAsks([working]))
   })
 
-  it("stamps it anew when the running turn makes a call or its window grows", () => {
+  it("stamps it later when its trak moves, and later again when nothing holds it", () => {
     const [before] = stepFilesAsks([working])
-    const [called] = stepFilesAsks([{ ...working, activity: [makeText()] }])
-    const [grown] = stepFilesAsks([
-      {
-        ...working,
-        context: { held: { ...held, outputTokens: 1_200 }, window: 200_000 },
-      },
-    ])
-    expect(called?.stamp).not.toBe(before?.stamp)
-    expect(grown?.stamp).not.toBe(before?.stamp)
-  })
-
-  it("stamps it anew when the trak comes to rest", () => {
-    const [before] = stepFilesAsks([working])
-    const [resting] = stepFilesAsks([
-      {
-        ...working,
-        state: { _tag: "AwaitingHuman", gate: 3, filed: true, step: 2, kind: "approval" },
-        running: false,
-      },
-    ])
-    expect(resting?.stamp).not.toBe(before?.stamp)
+    const [moved] = stepFilesAsks([{ ...working, moved: 2_000 }])
+    const [resting] = stepFilesAsks([{ ...working, moved: 2_000, running: false }])
+    expect(moved?.stamp).toBeGreaterThan(before?.stamp ?? 0)
+    expect(resting?.stamp).toBeGreaterThan(moved?.stamp ?? 0)
   })
 })

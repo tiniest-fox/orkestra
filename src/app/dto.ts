@@ -412,7 +412,7 @@ import { Actions } from "../workflow/domain/human-action.js"
 import { Edits, type PlanEdit } from "../workflow/domain/plan-edit.js"
 import { AUTO_MERGE_SENDS } from "../workflow/domain/attention.js"
 import { attachedField } from "../workflow/domain/attachment.js"
-import { activeAt, leftSince, mayIdle, touchedAt } from "../workflow/domain/activity.js"
+import { activeAt, leftSince, mayIdle, movedAt, touchedAt } from "../workflow/domain/activity.js"
 import {
   composingAt,
   asGate,
@@ -2132,6 +2132,10 @@ const toWaitingDto = (trak: Trak): { waiting?: WaitingDto } => {
   }
 }
 
+/** The later of two times, either of which may be unknown. */
+const newestOf = (a: number | undefined, b: number | undefined): number | undefined =>
+  a === undefined || b === undefined ? (a ?? b) : Math.max(a, b)
+
 /**
  * One named input rather than a positional list, for both mappers: two branches each
  * adding an input to the same signature then disagree only on the object's property
@@ -2175,6 +2179,7 @@ export const toSummaryDto = ({
   const agent = stepAgent(trak, running)
   const touched = touchedAt(history)
   const active = activeAt(history)
+  const moved = newestOf(movedAt(history), activity?.findLast((e) => e.at !== undefined)?.at)
   const idle = now !== undefined && !running && mayIdle(trak) && leftSince(active, now)
   const context = contextOf(trak, history, spentInFlight(inFlight), lib)
   return {
@@ -2207,6 +2212,7 @@ export const toSummaryDto = ({
       : { worktreePath: trak.worktree.path, branch: trak.worktree.branch }),
     ...(touched === undefined ? {} : { touched }),
     ...(active === undefined ? {} : { active }),
+    ...(moved === undefined ? {} : { moved }),
     ...(idle ? { idle: true } : {}),
     ...(context === undefined ? {} : { context }),
     ...(deploy === undefined ? {} : { deploy: toDeployDto(deploy) }),

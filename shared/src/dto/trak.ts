@@ -695,6 +695,14 @@ export const TrakSummaryDto = Schema.Struct({
    */
   active: Schema.optional(Schema.Number),
   /**
+   * When the engine last wrote anything down about this trak — epoch milliseconds, the
+   * newest `at` in its log and in `activity`. A surface that holds the detail finds the
+   * same time in its `log` and `transcript`, which is how the list and an open trak know
+   * they are looking at the same moment and share one count of the uncommitted files.
+   * Absent on a log written before events carried `at`.
+   */
+  moved: Schema.optional(Schema.Number),
+  /**
    * The trak has been left: nothing drives it, it is not resting on a condition the engine
    * still asks, and nothing has been `active` for three days. Computed against the clock
    * on every list read and never recorded, so the next press or finished turn ends it.

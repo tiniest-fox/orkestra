@@ -1,3 +1,4 @@
+src/app/conditions.test.ts
 test/contract/store-publishing.test.ts
 test/contract/vcs-git-silent-origin.test.ts
 test/e2e/absent-sandbox.test.ts
@@ -21,6 +22,7 @@ test/e2e/conversation.test.ts
 test/e2e/conversational.test.ts
 test/e2e/declared-mcp.test.ts
 test/e2e/deploy.test.ts
+test/e2e/diagrams.test.ts
 test/e2e/effects.test.ts
 test/e2e/engine-environments.test.ts
 test/e2e/engine-in-process.test.ts
@@ -45,10 +47,14 @@ test/e2e/login.test.ts
 test/e2e/merge-conflict.test.ts
 test/e2e/no-repository-sandbox.test.ts
 test/e2e/persistence.test.ts
+test/e2e/place-host.test.ts
+test/e2e/places.test.ts
 test/e2e/plan-edits.test.ts
+test/e2e/preparing.test.ts
 test/e2e/process-tools.test.ts
 test/e2e/project-files.test.ts
 test/e2e/pull-request.test.ts
+test/e2e/push-drain.test.ts
 test/e2e/push.test.ts
 test/e2e/raised.test.ts
 test/e2e/recompose.test.ts
@@ -72,6 +78,7 @@ test/e2e/snapshot-logs.test.ts
 test/e2e/spawn-inherits.test.ts
 test/e2e/spawn-landing.test.ts
 test/e2e/spawn.test.ts
+test/e2e/spawned-record.test.ts
 test/e2e/stage-memory.test.ts
 test/e2e/stage-times.test.ts
 test/e2e/steering.test.ts
@@ -79,6 +86,9 @@ test/e2e/stuck.test.ts
 test/e2e/switch-model.test.ts
 test/e2e/time-wait.test.ts
 test/e2e/trak-mcp-wire.test.ts
+test/e2e/turn-log.test.ts
+test/e2e/unborn-sandbox.test.ts
+test/e2e/unfetched.test.ts
 test/e2e/unit-tools.test.ts
 test/e2e/units-flow.test.ts
 test/e2e/user-credential.test.ts

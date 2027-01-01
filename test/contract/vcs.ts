@@ -16,7 +16,15 @@
 // and runs against git alone.
 
 import { execFileSync, spawnSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs"
 import { createServer } from "node:http"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -1803,10 +1811,14 @@ const uncommittedOnGit = (inRepo: InRepo): void => {
       mkdirSync(join(worktree.path, "nested"))
       git(join(worktree.path, "nested"), "init", "--quiet")
       const index = git(worktree.path, "rev-parse", "--path-format=absolute", "--git-path", "index")
+      // Written again with the same content, as a formatter or a branch switch leaves a file:
+      // the state that makes a plain `git diff` rewrite the index.
+      utimesSync(join(worktree.path, ".gitignore"), new Date(0), new Date(0))
       const before = readFileSync(index)
 
       const { files } = await run(vcs.changes(ChangeRange.Uncommitted({ worktree })))
 
+      expect(files.map((f) => f.path)).not.toContain(".gitignore")
       expect(readFileSync(index).equals(before)).toBe(true)
       const readAs = (path: string) =>
         files.find((f) => f.path === path)?.hunks[0]?.lines.map((l) => [l.kind, l.text])

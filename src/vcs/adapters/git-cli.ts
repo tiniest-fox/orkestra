@@ -1842,12 +1842,20 @@ const fetchedOnOrigin = (
  * a hunk carries; a `textconv` driver would show something other than the file.
  * `core.quotePath=false` keeps a non-ASCII path readable rather than escaped.
  *
+ * **`diff.autoRefreshIndex=false` keeps a read from writing the checkout's index**, which
+ * an agent may be using. Without it, a diff against the checkout that meets a tracked file
+ * with a new timestamp and the same content writes the new timestamp back to the index.
+ * `--no-optional-locks`, the flag that reads as if it were for this, does not stop that
+ * write. Such a file is left out of the patch either way.
+ *
  * `-M` is on, so a moved file is one row naming both paths rather than two large
  * opposite ones.
  */
 const DIFF: readonly string[] = [
   "-c",
   "core.quotePath=false",
+  "-c",
+  "diff.autoRefreshIndex=false",
   "diff",
   "--patch",
   "--no-color",

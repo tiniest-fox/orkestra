@@ -146,6 +146,8 @@ export const stageLine = (stage: PreparingStageDto): string => {
       return "Waking the sandbox"
     case "Copying":
       return `Copying files into the sandbox · ${String(stage.sent)} of ${String(stage.total)}`
+    case "Installing":
+      return "Installing the sandbox's tools"
     case "Launching":
       return "Starting its script"
   }

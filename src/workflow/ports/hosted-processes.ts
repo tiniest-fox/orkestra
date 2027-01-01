@@ -8,8 +8,8 @@ import type { TrakId } from "../domain/trak.js"
  * Where a hosted process stands. The eight a surface draws, and `NotStarted` is a
  * declared process this engine has no run of.
  *
- * `Preparing` is a start before its script runs: the sandbox woken and sent its files,
- * the environment captured. `stage` is how far it has got, and each stage has a time
+ * `Preparing` is a start before its script runs: the sandbox woken, sent its files and its
+ * tools installed, the environment captured. `stage` is how far it has got, and each stage has a time
  * limit, so a start that stops moving ends `DidNotComeUp` naming the stage.
  *
  * `DidNotComeUp` is a start that failed — the port never answered in time, the script

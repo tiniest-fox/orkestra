@@ -276,6 +276,7 @@ const stageRow = (stage: SpawnStage) => ({
   // Strings, so a count of 0 still renders: Mustache skips a section on `0`.
   copying:
     stage._tag === "Copying" ? { sent: String(stage.sent), total: String(stage.total) } : undefined,
+  installing: stage._tag === "Installing",
   launching: stage._tag === "Launching",
 })
 

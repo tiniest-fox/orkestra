@@ -56,6 +56,11 @@ eval "$(mise env -s bash)"
 It runs before every command and is never cached, because a trak may change a pinned
 version. A failure or a timeout fails the command it ran for, with its stderr.
 
+Its `timeout_seconds:` counts from when the script itself starts. Under a runner, waking the
+sandbox, copying files into it and installing its tools come first and do not count. A script
+that has not started after 10 minutes fails the command too, with a reason that says it never
+started. For a [process](processes.md), the limit on each stage of its start applies instead.
+
 ## `.orkestra/.shims/` and `.orkestra/.units/`
 
 The engine writes these two directories in every checkout and keeps them out of git:
@@ -114,7 +119,7 @@ keys that matter here:
 | Key                | Type                  | Default      | What it does                                                                                                                                                                                                                                                                                                                                                                            |
 | ------------------ | --------------------- | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `description:`     | string                | **required** | What the script prepares                                                                                                                                                                                                                                                                                                                                                                |
-| `timeout_seconds:` | positive number       | `60`         | Wall-clock limit. Raise it for an install                                                                                                                                                                                                                                                                                                                                               |
+| `timeout_seconds:` | positive number       | `60`         | Wall-clock limit. Raise it for an install. On `env.sh` it counts from when the script itself starts — see [`env.sh`](#envsh)                                                                                                                                                                                                                                                            |
 | `reaches:`         | `local` or `external` | none         | Only on `setup.sh` and `teardown.sh`. How far the script's work goes outside the checkout, read only when traks run in sandboxes. `local` work dies with the sandbox, so a `local` setup runs again on each sandbox a trak is given and a `local` teardown is skipped. `external` work outlives it, so that setup is not repeated and that teardown runs before the sandbox is released |
 
 `asked_every_seconds:` is refused on `setup.sh` and `teardown.sh`, which run once per

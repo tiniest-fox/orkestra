@@ -476,7 +476,7 @@ once, at the tool's first call, as `<name>.sh <dir>` and must leave an executabl
 `<dir>/<name>`. `<dir>` becomes `~/.cache/orkestra-tools/<name>/<version>/` once the
 install is whole. The launchers sit last on the sandbox's PATH, so a tool `env.sh` or the sandbox already puts
 on PATH wins. A
-script that exits non-zero or times out fails the spawn it was for, with its stderr, and there is no fallback to the
+script that exits non-zero, times out — counted from when the script itself starts — or never starts fails the spawn it was for, with its stderr, and there is no fallback to the
 inherited environment: a turn is `TurnFailed` before any session starts, a check fails and
 goes back to its agent like any other, an effect settles `Failed{project}`, and `setup.sh`
 or `teardown.sh` settles `Failed{worktree}` or `Failed{archive}`. What it prints goes to stderr, so `echo` there is harmless. **It is

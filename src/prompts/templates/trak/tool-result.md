@@ -70,7 +70,7 @@ Its documents, each read with `read_artifact`:
 {{#unknownProcess}}Refused: no process `{{unknownProcess}}` is declared here.{{#unknownReason}} {{unknownReason}}{{/unknownReason}} `process_status` lists the ones that are.{{/unknownProcess}}
 {{#noProcesses}}No process is declared here. Declare one as `.orkestra/processes/<name>.sh` in this checkout.{{/noProcesses}}
 {{#processes}}
-- `{{name}}` — {{#notStarted}}not started{{/notStarted}}{{#preparing}}starting: {{#readying}}waking the sandbox{{/readying}}{{#copying}}copying files into the sandbox, {{sent}} of {{total}} sent{{/copying}}{{#launching}}starting its script{{/launching}}{{/preparing}}{{#starting}}starting{{/starting}}{{#url}}running at {{url}}{{/url}}{{#notUp}}did not come up: {{notUp}}{{/notUp}}{{#exited}}exited{{#exitCode}} with code {{exitCode}}{{/exitCode}}{{#exitSignal}} on {{exitSignal}}{{/exitSignal}}{{/exited}}{{#stopped}}stopped{{/stopped}}{{#stoppedByRestart}}stopped when the engine restarted{{/stoppedByRestart}}
+- `{{name}}` — {{#notStarted}}not started{{/notStarted}}{{#preparing}}starting: {{#readying}}waking the sandbox{{/readying}}{{#copying}}copying files into the sandbox, {{sent}} of {{total}} sent{{/copying}}{{#installing}}installing the sandbox's tools{{/installing}}{{#launching}}starting its script{{/launching}}{{/preparing}}{{#starting}}starting{{/starting}}{{#url}}running at {{url}}{{/url}}{{#notUp}}did not come up: {{notUp}}{{/notUp}}{{#exited}}exited{{#exitCode}} with code {{exitCode}}{{/exitCode}}{{#exitSignal}} on {{exitSignal}}{{/exitSignal}}{{/exited}}{{#stopped}}stopped{{/stopped}}{{#stoppedByRestart}}stopped when the engine restarted{{/stoppedByRestart}}
 {{/processes}}
 {{#unreadable.length}}
 

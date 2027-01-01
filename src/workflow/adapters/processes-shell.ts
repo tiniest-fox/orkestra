@@ -19,8 +19,8 @@
 // dev server logs for hours. So the run is held in memory, `list` answers off it, and
 // the deltas go on the `Feed` in 200 ms chunks.
 //
-// **A start is watched before its script runs.** Waking a sandbox and copying files into
-// it can take minutes, so a run is `Preparing` from the press, with the stage the Process
+// **A start is watched before its script runs.** Waking a sandbox, copying files into it
+// and installing its tools can take minutes, so a run is `Preparing` from the press, with the stage the Process
 // layer reports, and each stage has a time limit counted from the last report — the copy's
 // from its last finished batch. The preparation runs on a fiber of its own, outside the
 // process's permit, so a stop pressed while it waits interrupts it rather than queueing.
@@ -104,12 +104,15 @@ import { libraryNow } from "../ports/project-files.js"
 export type PreparingLimits = Readonly<Record<SpawnStage["_tag"], Duration.Duration>>
 
 /**
- * Readying may remake a stale sandbox, setup script and all, so it gets the longest. A
- * copy is one exec that reports only before and after, so its limit is the whole copy's.
+ * Readying may remake a stale sandbox, setup script and all, and a tool install may build
+ * from source, so they get the longest. A host that waits for installs stops waiting on a
+ * limit of its own, which `Installing` has to outlast. A copy is one exec that reports only
+ * before and after, so its limit is the whole copy's.
  */
 const LIMITS: PreparingLimits = {
   Readying: Duration.minutes(10),
   Copying: Duration.minutes(1),
+  Installing: Duration.minutes(10),
   Launching: Duration.minutes(2),
 }
 
@@ -1110,6 +1113,7 @@ const stageText = (stage: SpawnStage): string =>
   SpawnStage.$match(stage, {
     Readying: () => "waking the sandbox and checking its seed",
     Copying: (c) => `copying files into the sandbox (${String(c.sent)} of ${String(c.total)} sent)`,
+    Installing: () => "installing the sandbox's tools",
     Launching: () => "starting its script",
   })
 

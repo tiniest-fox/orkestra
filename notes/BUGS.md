@@ -40,3 +40,9 @@
   the HTTP server closes, which is never reached. Reproduced with `stop` and with a SIGTERM. No
   route of the engine's own accepts a WebSocket. Destroying the sockets before the platform's
   release starts would fix it.
+- **A process start ends an `env.sh` that runs past 2 minutes, whatever its `timeout_seconds`.**
+  The script runs while the start is at `Launching`, whose limit in `LIMITS` in
+  `src/workflow/adapters/processes-shell.ts` is 2 minutes, so a longer `timeout_seconds` is
+  never reached and the reason says `starting its script` rather than naming `env.sh`. Turns and
+  checks have no stage limits and wait the whole timeout. Found by reading; not reproduced. A
+  stage for the script's own run, or a pause of the limit while it runs, would fix it.

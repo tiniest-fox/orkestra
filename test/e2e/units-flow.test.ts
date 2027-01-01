@@ -255,7 +255,8 @@ const failedThenRetried = (id: TrakId) =>
     expect(ran.stderr).toContain(
       "env-file failed, so fakeenv did not run:\nenv-file waits for setup.sh, which failed:\nno lockfile",
     )
-    yield* until(() => statusOf(checkout, "bundle") === "passed")
+    // The status file is written before the log records `UnitPassed`: wait for the log.
+    yield* logged(id, has("UnitPassed"))
     expect(yield* passedOnLog(id)).toEqual(["bundle"])
     // No trigger is called after this: the retry's pass alone runs `env-file`.
     yield* advance(id, Events.restarted(undefined))

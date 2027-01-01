@@ -1,2 +1,7 @@
+test/e2e/boot-held-turns.test.ts
+test/e2e/boot-loads.test.ts
+test/e2e/boot-refusal.test.ts
+test/e2e/boot-update.test.ts
 test/e2e/engine-environments.test.ts
+test/e2e/engine-in-process.test.ts
 test/e2e/engine-restart.test.ts

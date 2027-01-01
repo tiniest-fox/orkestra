@@ -63,6 +63,7 @@ client/src/features/trak-detail/finished/FinishedView.test.tsx
 client/src/features/trak-detail/finished/merge/mergeRefusal.test.ts
 client/src/features/trak-detail/finished/merge/useCommitAndMerge.test.ts
 client/src/features/trak-detail/finished/merge/useMergePullRequest.test.ts
+client/src/features/trak-detail/finished/merge/useSetMergeMethod.test.ts
 client/src/features/trak-detail/finished/useFinishing.test.ts
 client/src/features/trak-detail/processes/SidePanel.test.tsx
 client/src/features/trak-detail/pull-request/usePullRequest.test.ts

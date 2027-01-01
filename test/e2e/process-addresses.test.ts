@@ -102,7 +102,7 @@ const tunneling = Layer.effect(
         const server = createServer((socket) => socket.end())
         yield* Effect.addFinalizer(() => Effect.sync(() => server.close()))
         yield* listening(server, port)
-        return { pid: 2 }
+        return { pid: 2, ended: Effect.never }
       }),
   })),
 ).pipe(Layer.provide(NoSandboxesLayer))

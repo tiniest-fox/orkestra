@@ -98,6 +98,16 @@ export interface Exposed {
   readonly pid: number
 }
 
+/** `expose`'s tunnel, which the caller opens again itself, so it has to hear of its end. */
+export interface Tunnel extends Exposed {
+  /**
+   * Completes once the local half `pid` names has exited, however it exited, with what the
+   * runner said — empty where it said nothing. Never before then, and never as a failure. A
+   * wait begun after the exit answers at once, and one that is interrupted ends nothing.
+   */
+  readonly ended: Effect.Effect<string>
+}
+
 /** A read's answer from a sandbox that is not running: it ran nothing, and nothing is readable. */
 export type Stopped = "stopped"
 
@@ -159,17 +169,23 @@ export interface SandboxesShape {
   readonly list: Effect.Effect<readonly string[], GitFailed>
   /**
    * Bring `<port>` in the trak's sandbox, on `127.0.0.1` or else `::1`, to the same port on
-   * this machine's loopback, for as long as the scope is open — closing it ends the tunnel. Answers the
-   * pid of the tunnel's local half once it is spawned, which is before it listens.
+   * this machine's loopback, for as long as the scope is open — closing it ends the tunnel,
+   * and has ended it once the close returns. Answers the pid of the tunnel's local half once
+   * it is spawned, which is before it listens and before the runner may refuse it, as it
+   * does for a sandbox that is not running. Never starts a stopped sandbox.
+   *
+   * **One tunnel a call, never opened again here**: the caller asks only once the sandbox is
+   * known to be running, and hears `ended` to call again, each time in a new scope. So it may
+   * be called many times for one port, and the port has to be free again once a scope closes.
    */
-  readonly expose: (trak: string, port: number) => Effect.Effect<Exposed, GitFailed, Scope.Scope>
+  readonly expose: (trak: string, port: number) => Effect.Effect<Tunnel, GitFailed, Scope.Scope>
   /**
    * The reverse: `127.0.0.1:<port>` in the trak's sandbox reaches the same port on this
    * machine's loopback — the engine's own, for a turn's MCP tools — for as long as the
    * scope is open. Answers once the tunnel's local half is spawned, as `expose` does, with
    * the pid of that first one.
    *
-   * **A tunnel that ends while the scope is open is opened again, with backoff**, and the
+   * **Unlike `expose`, a tunnel that ends while the scope is open is opened again, with backoff**, and the
    * first time it ends `unreached` is handed what the runner said — once per scope, since
    * a turn whose tools dropped is told so once.
    */

@@ -4,7 +4,7 @@
 // it is for: what comes back, where the script ran, and what a script that breaks
 // costs. Each case supplies its own script, because the script IS the environment.
 
-import { mkdtempSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Effect, type Layer } from "effect"
@@ -22,7 +22,7 @@ export interface EnvironmentUnderTest {
 /** A scratch directory the suite writes its scripts into. */
 const scratch = mkdtempSync(join(tmpdir(), "orkestra-env-"))
 
-const script = (name: string, body: string, timeoutSeconds = 10): Check => {
+export const script = (name: string, body: string, timeoutSeconds = 10): Check => {
   const path = join(scratch, `${name}.sh`)
   writeFileSync(path, `#!/bin/bash\n# ---\n# description: ${name}\n# ---\n${body}\n`)
   return {
@@ -71,6 +71,8 @@ export const environmentContract = (c: EnvironmentUnderTest): void => {
       // The inherited base comes back too, so a caller lays the answer over its own
       // environment rather than replacing it — PATH is the one every script builds on.
       expect(captured).toHaveProperty("PATH")
+      // Nor does anything the adapter prints around the script read as one of them.
+      expect(Object.keys(captured).filter((name) => name.includes("ORKESTRA"))).toEqual([])
     })
 
     it("leaves what the script merely set, unexported, out", async () => {
@@ -141,10 +143,13 @@ export const environmentContract = (c: EnvironmentUnderTest): void => {
       expect(captured).toMatchObject({ ORK_TEST_KEPT: "1" })
     })
 
-    it("fails a script that never returns, and says so", async () => {
-      const failure = await capture(script("hangs", "sleep 30", 1))
+    it("fails a script that never returns, says so, and kills it", async () => {
+      const pidFile = join(scratch, "hangs.pid")
+      const failure = await capture(script("hangs", `echo $$ > '${pidFile}'; sleep 30`, 1))
       expect(failure).toMatchObject({ _tag: "EnvironmentFailed" })
-      expect(reasonOf(failure)).toContain("timed out")
+      expect(reasonOf(failure)).toMatch(/hangs\.sh` timed out after 1s\.$/)
+      const pid = Number(readFileSync(pidFile, "utf8"))
+      expect(() => process.kill(pid, 0)).toThrow("ESRCH")
     })
 
     it("fails a script it cannot run at all, the same way", async () => {

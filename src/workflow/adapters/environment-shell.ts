@@ -8,15 +8,19 @@
 // and the spawn gets its result as plain variables.
 //
 // The script's stdout goes to stderr while it is sourced, so the only things on stdout are
-// `env -0` and the end marker after it — and anything the script had to say arrives with
-// its failure. Positional
-// parameters are cleared before it runs, so it does not see its own path as `$1`.
+// the start marker, `env -0` and the end marker after it — and anything the script had to
+// say arrives with its failure. Positional parameters are cleared before it runs, so it does
+// not see its own path as `$1`.
+//
+// **`timeout_seconds` is the script's alone.** It counts from the start marker, because a
+// spawn that lands in a sandbox may first wake it, copy files and install tools, and can do
+// any of that after `proc.spawn` has returned.
 //
 // An engine here has no host to ask: it lists no MCP server, signs in to none, and every spawn runs
 // on what the engine inherited. A host may provide an adapter that wraps this one and asks
 // the host.
 
-import { Duration, Effect, Either, Layer, Option, Stream } from "effect"
+import { Deferred, Duration, Effect, Either, Layer, Option, Stream } from "effect"
 import { capturedEnv } from "../../agent/logic/spawn-env.js"
 import { engineEnv, type Env } from "../../agent/ports/engine-env.js"
 import { Process, type ProcessShape, type ProcessSpec } from "../../agent/ports/process.js"
@@ -43,7 +47,13 @@ import { Sandboxes } from "../../vcs/ports/sandboxes.js"
  */
 const END = "__ORKESTRA_ENV_END__"
 
-const SOURCE_THEN_DUMP = `__orkestra_env="$1"; set --; source "$__orkestra_env" 1>&2 && env -0 && printf '%s' ${END}`
+/** Printed on a line of its own just before the script is sourced, which starts its clock. */
+const START = "__ORKESTRA_ENV_START__"
+
+/** How long a script may take to start, for a caller that has no stage limits of its own. */
+const START_LIMIT = Duration.minutes(10)
+
+const SOURCE_THEN_DUMP = `__orkestra_env="$1"; set --; printf '%s\\n' ${START}; source "$__orkestra_env" 1>&2 && env -0 && printf '%s' ${END}`
 
 const inherited: Readonly<Record<string, string>> = {}
 
@@ -65,14 +75,44 @@ const failed = (
     ...(carried === undefined ? {} : { carried }),
   })
 
-const capture = (
+/** By its end: what a login shell printed without a newline would share the marker's line. */
+const marksStart = (line: string): boolean => line.endsWith(START)
+
+/**
+ * Fails once the script has run past its timeout, counted from `started`, or — where
+ * `startLimited` — once it has gone `START_LIMIT` without starting.
+ */
+const overrun = (
+  script: Check,
+  started: Deferred.Deferred<void>,
+  startLimited: boolean,
+): Effect.Effect<never, EnvironmentFailed> =>
+  Effect.gen(function* () {
+    const starting = Deferred.await(started)
+    yield* startLimited
+      ? Effect.timeoutFail(starting, {
+          duration: START_LIMIT,
+          onTimeout: () =>
+            failed(
+              script,
+              `never started: ${Duration.format(START_LIMIT)} passed before the shell reached it, so it was stopped.`,
+            ),
+        })
+      : starting
+    yield* Effect.sleep(Duration.seconds(script.timeoutSeconds))
+    return yield* failed(script, `timed out after ${script.timeoutSeconds}s.`)
+  })
+
+/** The script sourced and its variables read back, settling `started` as it starts. */
+const sourced = (
   proc: ProcessShape,
   script: Check,
   cwd: string,
   onStage: ((stage: SpawnStage) => Effect.Effect<void>) | undefined,
   placed: Pick<ProcessSpec, "inProject" | "passOnly">,
   sandboxed: Sandboxed,
-): Effect.Effect<Readonly<Record<string, string>>, EnvironmentFailed> =>
+  started: Deferred.Deferred<void>,
+) =>
   Effect.gen(function* () {
     const spawned = yield* proc.spawn({
       command: "bash",
@@ -89,7 +129,13 @@ const capture = (
     // Drained before awaiting exit, for the reason `checks-shell.ts` gives: a full
     // pipe blocks the child, which looks exactly like a hang. Rejoined on the
     // newline readline split on, so a record holding one comes back whole.
-    const lines = yield* Stream.runCollect(spawned.lines)
+    const lines = [
+      ...(yield* Stream.runCollect(
+        Stream.tap(spawned.lines, (line) =>
+          marksStart(line) ? Deferred.succeed(started, undefined) : Effect.void,
+        ),
+      )),
+    ]
     const exited = yield* spawned.exited
     if (exited.code !== 0) {
       return yield* failed(
@@ -97,7 +143,7 @@ const capture = (
         `exited ${exited.code ?? "?"}${exited.signal === undefined ? "" : ` (${exited.signal})`}:\n${exited.stderr.trim()}`,
       )
     }
-    const dump = [...lines].join("\n")
+    const dump = lines.slice(lines.findIndex(marksStart) + 1).join("\n")
     if (!dump.endsWith(END)) {
       return yield* failed(
         script,
@@ -105,14 +151,27 @@ const capture = (
       )
     }
     return capturedEnv(dump.slice(0, -END.length))
+  })
+
+const capture = (
+  proc: ProcessShape,
+  script: Check,
+  cwd: string,
+  onStage: ((stage: SpawnStage) => Effect.Effect<void>) | undefined,
+  placed: Pick<ProcessSpec, "inProject" | "passOnly">,
+  sandboxed: Sandboxed,
+): Effect.Effect<Readonly<Record<string, string>>, EnvironmentFailed> =>
+  Effect.gen(function* () {
+    const started = yield* Deferred.make<void>()
+    // Scoped inside the race, so timing out closes the scope and kills the script — the
+    // same order `checks-shell.ts` keeps, for the same reason.
+    return yield* Effect.raceFirst(
+      Effect.scoped(sourced(proc, script, cwd, onStage, placed, sandboxed, started)),
+      // A caller that hears the stages limits each one, and names the stage that passed it.
+      // This limit beside those would end a start that is still moving from stage to stage.
+      overrun(script, started, onStage === undefined),
+    )
   }).pipe(
-    // Scoped inside the timeout, so timing out closes the scope and kills the script —
-    // the same order `checks-shell.ts` keeps, for the same reason.
-    Effect.scoped,
-    Effect.timeoutFail({
-      duration: Duration.seconds(script.timeoutSeconds),
-      onTimeout: () => failed(script, `timed out after ${script.timeoutSeconds}s.`),
-    }),
     Effect.catchTag("ProcessFailed", (e) =>
       failed(script, `could not be run: ${e.reason}`, e.runnersOnly, e.carried),
     ),

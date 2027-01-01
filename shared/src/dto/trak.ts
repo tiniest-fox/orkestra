@@ -903,12 +903,13 @@ export type CheckRunDto = Schema.Schema.Type<typeof CheckRunDto>
  *
  * `Preparing` is a start before its script runs, at `stage`: `Readying` the sandbox —
  * waking it and checking its seed — `Copying` the files a command there reads, `sent` of
- * `total`, or `Launching` the script. Each stage has a time limit, and a start that
+ * `total`, `Installing` the sandbox's tools, or `Launching` the script. A start may go back
+ * to an earlier stage. Each stage has a time limit, and a start that
  * passes one ends `DidNotComeUp` with a reason naming the stage.
  *
  * `DidNotComeUp` is a start that failed: nothing answered on `port` within the
- * declaration's `ready_seconds`, the script exited before anything did, or it could not
- * be spawned; `reason` says which, in a sentence, and where the script printed anything,
+ * declaration's `ready_seconds`, the port could not be brought out of the sandbox, the
+ * script exited before anything answered, or it could not be spawned; `reason` says which, in a sentence, and where the script printed anything,
  * its last lines follow on lines of their own. `Exited` is one that came up and later
  * ended on its own — `code` absent when a signal ended it. `Stopped` is a stop press, or
  * the command a turn runs. `StoppedByRestart` is a process the engine found still running
@@ -924,8 +925,14 @@ export const CopyingStageDto = Schema.TaggedStruct("Copying", {
   sent: Schema.Number,
   total: Schema.Number,
 })
+export const InstallingStageDto = Schema.TaggedStruct("Installing", {})
 export const LaunchingStageDto = Schema.TaggedStruct("Launching", {})
-export const PreparingStageDto = Schema.Union(ReadyingStageDto, CopyingStageDto, LaunchingStageDto)
+export const PreparingStageDto = Schema.Union(
+  ReadyingStageDto,
+  CopyingStageDto,
+  InstallingStageDto,
+  LaunchingStageDto,
+)
 export type PreparingStageDto = Schema.Schema.Type<typeof PreparingStageDto>
 export const HostedPreparingDto = Schema.TaggedStruct("Preparing", {
   port: Schema.Number,

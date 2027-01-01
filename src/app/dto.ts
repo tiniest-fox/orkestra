@@ -71,6 +71,7 @@ import {
 import {
   type ArchivedTrakListDto,
   CopyingStageDto,
+  InstallingStageDto,
   LaunchingStageDto,
   ReadyingStageDto,
   ServerRequestDto,
@@ -2330,6 +2331,7 @@ const toHostedStateDto = (state: HostedState): HostedStateDto =>
         stage: SpawnStage.$match(s.stage, {
           Readying: () => ReadyingStageDto.make({}),
           Copying: (c) => CopyingStageDto.make({ sent: c.sent, total: c.total }),
+          Installing: () => InstallingStageDto.make({}),
           Launching: () => LaunchingStageDto.make({}),
         }),
       }),

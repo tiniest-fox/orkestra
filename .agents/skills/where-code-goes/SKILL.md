@@ -37,6 +37,10 @@ the shell exports that variable. No file reads one from the process, except
 `serve.ts`, which reads `ORKESTRA_STORE` only to refuse to boot. The
 Process, the sandboxes and the traks placed on this machine are one seam, `machine`:
 `PUBLIC_SEAMS` holds the node layer and `NoSandboxesLayer`.
+A host's `people` opens no archived trak's log: it asks `Archive.access` for an archived trak
+and `liveTrak` for any other, never `sharedLevel`, which opens every log it climbs. A host's
+`watch` owes, on news of a trak's log, what the publishing store does for an append:
+`StartReads.drop`, then `readLog`, then `keepSummary` where the trak is archived.
 
 **One process may hold several engines, each for its own project.** So nothing under
 `engineLayers` keeps a project's state at module level or reads `process.env`: a layer asks
@@ -308,6 +312,14 @@ machine.
 pass never runs on one. A reason to ask an idle trak goes on its log, where `mayIdle`
 (`domain/activity.ts`) refuses to let it go idle.
 
+**Code that runs while the engine starts never opens a trak's log to learn whether it has
+work.** A start lasts until the first pass of each `StartPass` ends, or one minute, and every
+log opened in it delays the first list. Ask `src/app/archive.ts`: `liveTrak` answers nothing
+for an archived trak, and `standingOf` answers its `Owed` from the `Archive`. For any other
+trak both use the one read the start shares (`StartReads`). That read may be out of date by
+the time you act, so read the log again under its permit first. A layer that reads the `Archive` as it is built goes above
+`archiveFillLayer` in `src/app/layers.ts`; below it, the `Archive` is empty.
+
 **A sweep the engine starts by itself runs under a job lease**, so two engine copies on one
 store that offers leases never run it twice: `heldJob(name, loop)` from `workflow/ports/locks.ts` for a loop
 that never ends, `locks.withJob(name)` for one pass. With no leases the loop simply runs.
@@ -318,8 +330,11 @@ each copy would act on each append once per copy.
 **Work the engine does or owes by itself is in the rest report**, `src/app/rest-report.ts`,
 or a host reads an engine that is working as one it may stop. New work that outlives a drive
 adds its reading there, through the predicate the actor itself uses, and a new actor that
-finds work on a timer or at boot counts its first pass in `BootPasses`. A merge, or the end of
-a goal, that no drive carries runs inside `asEngineAction` (`src/app/engine-actions.ts`), and
+finds work on a timer or at boot counts its first pass in `BootPasses`. If that pass reads
+traks, it is a `StartPass` too, listed in `PASSES` in `src/app/start-reads.ts`, and reports
+`StartReads.passed` through `Effect.ensuring`, so a pass that fails does not hold the shared
+reads until the time limit. A merge, or the end of a goal, that no drive carries runs inside
+`asEngineAction` (`src/app/engine-actions.ts`), and
 starts whatever follows it before that ends; `HostGit` counts its own work in `busy`. A
 notification the engine sends by itself runs inside `asEngineAction` too, since no later boot
 sends it again: one that is forked goes through `EngineActions.forkIn`, which counts before it forks. So does

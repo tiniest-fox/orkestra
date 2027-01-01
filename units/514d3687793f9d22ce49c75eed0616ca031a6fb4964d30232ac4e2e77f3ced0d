@@ -1,0 +1,7 @@
+test/e2e/boot-refusal.test.ts
+test/e2e/boot-update.test.ts
+test/e2e/engine-in-process.test.ts
+test/e2e/http-api.test.ts
+test/e2e/sim.test.ts
+test/e2e/spawn-landing.test.ts
+test/e2e/worktrees.test.ts

@@ -1,5 +1,18 @@
+src/app/conditions.test.ts
+src/app/push.test.ts
+src/workflow/domain/goal.test.ts
+src/workflow/domain/outputs/step-output.test.ts
+src/workflow/domain/prompt.test.ts
+src/workflow/domain/summary.test.ts
+test/contract/goal-store-file.test.ts
+test/contract/goal-store-memory.test.ts
+test/contract/goal-store-publishing.test.ts
+test/contract/ids-phrase.test.ts
 test/contract/provider-claude-fixtures.test.ts
 test/contract/provider-codex-fixtures.test.ts
+test/contract/provider-scripted.test.ts
+test/contract/store-file.test.ts
+test/contract/store-memory.test.ts
 test/contract/store-publishing.test.ts
 test/contract/store-sqlite.test.ts
 test/e2e/absent-sandbox.test.ts
@@ -24,6 +37,7 @@ test/e2e/conversation.test.ts
 test/e2e/conversational.test.ts
 test/e2e/declared-mcp.test.ts
 test/e2e/deploy.test.ts
+test/e2e/details-memory.test.ts
 test/e2e/diagrams.test.ts
 test/e2e/effects.test.ts
 test/e2e/engine-environments.test.ts
@@ -50,7 +64,9 @@ test/e2e/merge-conflict.test.ts
 test/e2e/no-repository-sandbox.test.ts
 test/e2e/persistence.test.ts
 test/e2e/place-host.test.ts
+test/e2e/places.test.ts
 test/e2e/plan-edits.test.ts
+test/e2e/preparing.test.ts
 test/e2e/process-tools.test.ts
 test/e2e/project-files.test.ts
 test/e2e/pull-request.test.ts
@@ -62,6 +78,7 @@ test/e2e/records.test.ts
 test/e2e/reentry-move.test.ts
 test/e2e/rejoin.test.ts
 test/e2e/reload.test.ts
+test/e2e/report.test.ts
 test/e2e/rest-report.test.ts
 test/e2e/rest.test.ts
 test/e2e/run-mode.test.ts
@@ -87,6 +104,7 @@ test/e2e/time-wait.test.ts
 test/e2e/trak-mcp-wire.test.ts
 test/e2e/turn-log.test.ts
 test/e2e/unborn-sandbox.test.ts
+test/e2e/unfetched.test.ts
 test/e2e/unit-tools.test.ts
 test/e2e/units-flow.test.ts
 test/e2e/user-credential.test.ts
